@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``datasheets`` resource table.
+
+A row records where a part's datasheet came from (URL or file) and, for a local
+file, the name it is kept under in the application's datasheet folder and its
+file type.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -22,15 +30,22 @@ def get_datasheet_id(con: "_connector_base.ConnectorBase",  # NOQA
                      path: str) -> bytes | None:  # NOQA
 
     """
-    Return the datasheet ID.
+    Return the row id of a datasheet, adding the row when the path is new.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    A URL (a path starting with ``http``) is stored as it is. A local file is
+    collected into the folder named by the ``datasheet_path`` setting (see
+    :func:`~harness_designer.resources.collect_resource`), moved into a sub
+    folder named by the first two characters of its generated name, and the row
+    records that name and the file type. A new row is committed.
 
-    :param path: Filesystem path.
-    :type path: str
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :returns: Return value. UNKNOWN details.
+    :param path: URL or file path of the datasheet.
+    :type path: str | None
+
+    :returns: The 16 byte id of the datasheet row, or ``None`` when ``path`` is
+              empty or the file could not be collected.
     :rtype: bytes | None
     """
 

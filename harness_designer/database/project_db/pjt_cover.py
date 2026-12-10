@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database layer for the cover accessories placed in a project.
+
+:class:`PJTCoversTable` wraps the ``pjt_covers`` table, :class:`PJTCover` is one placed
+cover and :class:`PJTCoverControl` is its property editor.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable
 
 import weakref
@@ -30,10 +37,10 @@ if TYPE_CHECKING:
 
 
 class PJTCoversTable(PJTTableBase):
-    """Represent a PJT covers table in :mod:`harness_designer.database.project_db.pjt_cover`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_covers`` table: the placed covers of the open project.
+    """
+
     __table_name__ = 'pjt_covers'
 
     _control: "PJTCoverControl" = None
@@ -41,14 +48,15 @@ class PJTCoversTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTCoverControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTCoverControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        The property editor shared by every placed cover.
+
+        :returns: The editor made by :meth:`start_control`.
+        :rtype: :class:`PJTCoverControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -57,74 +65,76 @@ class PJTCoversTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the hidden property editor for cover rows.
+
+        :param mainframe: The main window, used as the editor's parent.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         cls._control = PJTCoverControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``pjt_covers`` table lacks any field of its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
+
         from ..create_database import covers
 
         return covers.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_covers`` table.
+        """
+
         from ..create_database import covers
 
         covers.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the missing fields to the ``pjt_covers`` table.
+        """
+
         from ..create_database import covers
 
         covers.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTCover"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTCover']
         """
+        Iterate over the project's placed covers.
+
+        :returns: A generator that yields one :class:`PJTCover` per row.
+        :rtype: Iterable[PJTCover]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTCover(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTCover":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTCover`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the placed cover with a given row id.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row.
+        :rtype: :class:`PJTCover`
+
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTCover or item in self:
                 return PJTCover(self, item)
@@ -135,19 +145,25 @@ class PJTCoversTable(PJTTableBase):
 
     @_check_types.do
     def insert(self, part_id: bytes, name: str, position3d_id: bytes, housing_id: bytes | None) -> "PJTCover":
-        """Execute the insert operation.
+        """
+        Add a placed cover, unrotated and visible.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_id: Identifier for the part.
+        :param part_id: Catalog part of the cover.
         :type part_id: bytes
-        :param position3d_id: Identifier for the position 3D.
+
+        :param name: Name of the new accessory.
+        :type name: str
+
+        :param position3d_id: Row id of the 3D point giving its position.
         :type position3d_id: bytes
-        :param housing_id: Identifier for the housing.
+
+        :param housing_id: Row id of the housing it belongs to, or ``None``.
         :type housing_id: bytes | None
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`PJTCover`
         """
+
         db_id = PJTTableBase.insert(
             self, part_id=part_id, name=name, point3d_id=position3d_id, housing_id=housing_id,
             scale3d_id=None, notes='', quat3d='[1.0, 0.0, 0.0, 0.0]', angle3d='[0.0, 0.0, 0.0]',
@@ -159,22 +175,25 @@ class PJTCoversTable(PJTTableBase):
 @capturable()
 class PJTCover(PJTEntryBase, Angle3DMixin, Position3DMixin, NotesMixin, Scale3DMixin,
                PartMixin, HousingMixin, Visible3DMixin, NameMixin, SmoothMixin):
-    """Represent a PJT cover in :mod:`harness_designer.database.project_db.pjt_cover`.
+    """
+    One cover placed in a project.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Position, angle, scale, visibility, name, notes, smoothing, the catalog part
+    and the owning housing come from the mixins. There are no peg-board position or
+    angle properties.
     """
 
     _table: PJTCoversTable = None
 
     @_check_types.do
     def get_object(self) -> "_cover_obj.Cover":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_cover_obj.Cover`
         """
+        Return the live scene object of this cover.
+
+        :returns: The object, or ``None`` when none is bound.
+        :rtype: :class:`~harness_designer.objects.cover.Cover` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -182,24 +201,27 @@ class PJTCover(PJTEntryBase, Angle3DMixin, Position3DMixin, NotesMixin, Scale3DM
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been collected.
+
+        :param _: The dead weak reference. Unused.
+        :type _: weakref.ref
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_cover_obj.Cover") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cover_obj.Cover`
         """
+        Bind the live scene object, keeping only a weak reference to it.
+
+        Binding an object also runs the callbacks waiting on
+        :meth:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase.bind_object`.
+
+        :param obj: The scene object, or ``None`` to unbind.
+        :type obj: :class:`~harness_designer.objects.cover.Cover` | None
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -209,13 +231,13 @@ class PJTCover(PJTEntryBase, Angle3DMixin, Position3DMixin, NotesMixin, Scale3DM
     @property
     @_check_types.do
     def table(self) -> PJTCoversTable:
-        """Return the table.
+        """
+        The table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The table.
         :rtype: :class:`PJTCoversTable`
         """
+
         return self._table
 
     _stored_part: _cover.Cover | None | DefaultStoredValueType = DefaultStoredValue
@@ -224,13 +246,16 @@ class PJTCover(PJTEntryBase, Angle3DMixin, Position3DMixin, NotesMixin, Scale3DM
     @dump_property(severity=2)
     @_check_types.do
     def part(self) -> _cover.Cover:
-        """Return the part.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_cover.Cover`
         """
+        The catalog part of this cover.
+
+        Looked up once and kept. When a scene object is bound it is registered with the
+        part so that it reloads when the part changes.
+
+        :returns: The part, or ``None`` when the row has no part id.
+        :rtype: :class:`~harness_designer.database.global_db.cover.Cover` | None
+        """
+
         if self._stored_part is DefaultStoredValue:
             part_id = self.part_id
 
@@ -247,24 +272,33 @@ class PJTCover(PJTEntryBase, Angle3DMixin, Position3DMixin, NotesMixin, Scale3DM
 
 
 class PJTCoverControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT cover control in :mod:`harness_designer.database.project_db.pjt_cover`.
+    """
+    Tabbed property editor of a placed cover.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The pages are General (name, notes, smoothing), Angle, Position, Visible and
+    Part. A page is filled in only when it is shown.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTCover | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTCover`
         """
+        Point the editor at a cover row, or clear it.
+
+        :param db_obj: The row to edit, or ``None``.
+        :type db_obj: :class:`PJTCover` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current row.
+
+        :param index: Index of the page to load.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.name_ctrl.set_obj(self.db_obj)
@@ -282,12 +316,11 @@ class PJTCoverControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTCoverControl` instance.
+        """
+        Build the editor pages and their controls.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
         """
 
         self.db_obj: PJTCover | None = None

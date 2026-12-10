@@ -1,7 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The machine's physical memory and processor core/thread counts, for the
-"Machine" block of the startup log.
+"""
+The machine's physical memory and processor core/thread counts,
+for the "Machine" block of the startup log.
 
 No third-party package (``psutil`` would do all of it): the same approach as
 :mod:`.process_memory`, a hand-rolled binding per platform.
@@ -31,13 +32,15 @@ _GIB = 1024 ** 3
 
 @_check_types.do
 def get() -> dict[str, int | None]:
-    """The machine's memory and processor counts.
+    """
+    Return the machine's memory and processor counts.
 
-    :returns: ``physical_cores``, ``logical_cores`` (threads),
-        ``memory_total`` and ``memory_available`` (bytes of physical memory);
-        any of them ``None`` if it could not be read.
+    :returns: ``physical_cores``, ``logical_cores`` (threads), ``memory_total``
+              and ``memory_available`` (bytes of physical memory); any of them
+              is ``None`` if it could not be read.
     :rtype: dict[str, int | None]
     """
+
     if sys.platform == 'win32':
         total, available = _windows_memory()
         physical_cores = _windows_physical_cores()
@@ -62,10 +65,14 @@ def get() -> dict[str, int | None]:
 
 @_check_types.do
 def describe() -> list[str]:
-    """The lines the startup log's Machine block adds for :func:`get`.
+    """
+    Return the lines :func:`get` adds to the startup log's Machine block.
 
+    :returns: Core and thread counts and the total, available and used physical
+              memory; what could not be read is shown as ``unknown``.
     :rtype: list[str]
     """
+
     info = get()
 
     lines = [
@@ -91,6 +98,16 @@ def describe() -> list[str]:
 
 @_check_types.do
 def _count(value: int | None) -> str:
+    """
+    Format a count, or ``unknown``.
+
+    :param value: The count.
+    :type value: int | None
+
+    :returns: The text.
+    :rtype: str
+    """
+
     if value is None:
         return 'unknown'
 
@@ -99,6 +116,16 @@ def _count(value: int | None) -> str:
 
 @_check_types.do
 def _gib(value: int | None) -> str:
+    """
+    Format a byte count in GiB, or ``unknown``.
+
+    :param value: Number of bytes.
+    :type value: int | None
+
+    :returns: The text.
+    :rtype: str
+    """
+
     if value is None:
         return 'unknown'
 
@@ -107,13 +134,22 @@ def _gib(value: int | None) -> str:
 
 @_check_types.do
 def _windows_memory() -> tuple[int | None, int | None]:
-    """:returns: ``(total_bytes, available_bytes)`` or ``(None, None)``.
+    """
+    Read the physical memory sizes with ``GlobalMemoryStatusEx``.
+
+    :returns: ``(total_bytes, available_bytes)``, or ``(None, None)``
+              if the call failed.
     :rtype: tuple[int | None, int | None]
     """
+
     import ctypes
     from ctypes import wintypes
 
     class _MemoryStatusEx(ctypes.Structure):
+        """
+        The Win32 ``MEMORYSTATUSEX`` structure.
+        """
+
         _fields_ = [
             ('dwLength', wintypes.DWORD),
             ('dwMemoryLoad', wintypes.DWORD),
@@ -129,6 +165,7 @@ def _windows_memory() -> tuple[int | None, int | None]:
     try:
         kernel32 = ctypes.WinDLL('kernel32.dll', use_last_error=True)
         kernel32.GlobalMemoryStatusEx.restype = wintypes.BOOL
+
         kernel32.GlobalMemoryStatusEx.argtypes = [
             ctypes.POINTER(_MemoryStatusEx)]
 
@@ -145,11 +182,16 @@ def _windows_memory() -> tuple[int | None, int | None]:
 
 @_check_types.do
 def _windows_physical_cores() -> int | None:
-    """Count the ``RelationProcessorCore`` records of
-    ``GetLogicalProcessorInformationEx`` -- one per physical core.
+    """
+    Count the physical processor cores on Windows.
 
+    One ``RelationProcessorCore`` record of ``GetLogicalProcessorInformationEx``
+    is one physical core.
+
+    :returns: The count, or ``None`` if it could not be read.
     :rtype: int | None
     """
+
     import ctypes
     from ctypes import wintypes
 
@@ -158,12 +200,14 @@ def _windows_physical_cores() -> int | None:
     try:
         kernel32 = ctypes.WinDLL('kernel32.dll', use_last_error=True)
         kernel32.GetLogicalProcessorInformationEx.restype = wintypes.BOOL
+
         kernel32.GetLogicalProcessorInformationEx.argtypes = [
             wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
 
         # The first call only reports how big the buffer has to be (it
         # fails with ERROR_INSUFFICIENT_BUFFER on purpose).
         length = wintypes.DWORD(0)
+
         kernel32.GetLogicalProcessorInformationEx(
             relation_processor_core, None, ctypes.byref(length))
 
@@ -171,8 +215,10 @@ def _windows_physical_cores() -> int | None:
             return None
 
         buffer = ctypes.create_string_buffer(length.value)
+
         if not kernel32.GetLogicalProcessorInformationEx(
                 relation_processor_core, buffer, ctypes.byref(length)):
+
             return None
 
         raw = buffer.raw[:length.value]
@@ -200,9 +246,14 @@ def _windows_physical_cores() -> int | None:
 
 @_check_types.do
 def _linux_memory() -> tuple[int | None, int | None]:
-    """:returns: ``(MemTotal, MemAvailable)`` in bytes or ``(None, None)``.
+    """
+    Read the physical memory sizes from ``/proc/meminfo``.
+
+    :returns: ``(MemTotal, MemAvailable)`` in bytes, or ``(None, None)`` if the
+              file could not be read.
     :rtype: tuple[int | None, int | None]
     """
+
     try:
         total = None
         available = None
@@ -221,11 +272,16 @@ def _linux_memory() -> tuple[int | None, int | None]:
 
 @_check_types.do
 def _linux_physical_cores() -> int | None:
-    """Count the distinct (package, core) pairs the kernel lists for the
-    CPUs that are online (an offline CPU has no ``topology`` folder).
+    """
+    Count the physical processor cores on Linux.
 
+    The distinct (package, core) pairs the kernel lists for the CPUs that are
+    online are counted (an offline CPU has no ``topology`` folder).
+
+    :returns: The count, or ``None`` if it could not be read.
     :rtype: int | None
     """
+
     base = '/sys/devices/system/cpu'
 
     try:
@@ -238,13 +294,18 @@ def _linux_physical_cores() -> int | None:
             topology = os.path.join(base, name, 'topology')
 
             try:
-                with open(os.path.join(topology, 'physical_package_id'),
-                          'r', encoding='utf-8') as f:
-                    package = f.read().strip()
+                f = open(os.path.join(topology, 'physical_package_id'),
+                         'r', encoding='utf-8')
 
-                with open(os.path.join(topology, 'core_id'),
-                          'r', encoding='utf-8') as f:
-                    core = f.read().strip()
+                package = f.read().strip()
+                f.close()
+
+                f = open(os.path.join(topology, 'core_id'),
+                         'r', encoding='utf-8')
+
+                core = f.read().strip()
+                f.close()
+
             except OSError:
                 continue
 
@@ -260,33 +321,44 @@ def _linux_physical_cores() -> int | None:
 
 @_check_types.do
 def _macos_sysctl_int(name: str) -> int | None:
-    """:returns: the integer ``sysctl -n <name>`` prints, or ``None``.
+    """
+    Read an integer value with ``sysctl -n``.
+
+    :param name: Name of the ``sysctl`` value.
+    :type name: str
+
+    :returns: The integer, or ``None`` if it could not be read.
     :rtype: int | None
     """
+
     try:
-        result = subprocess.run(
-            ['sysctl', '-n', name], capture_output=True, text=True,
-            timeout=5, check=True)
+        result = subprocess.run(['sysctl', '-n', name],
+                                capture_output=True, text=True,
+                                timeout=5, check=True)
 
         return int(result.stdout.strip())
+
     except Exception:  # NOQA
         return None
 
 
 @_check_types.do
 def _macos_memory() -> tuple[int | None, int | None]:
-    """Total from ``hw.memsize``; available is ``vm_stat``'s free plus
+    """
+    Read the physical memory sizes on macOS.
+
+    The total comes from ``hw.memsize``; available is ``vm_stat``'s free plus
     inactive pages (what ``psutil`` reports as available).
 
     :returns: ``(total_bytes, available_bytes)``, each possibly ``None``.
     :rtype: tuple[int | None, int | None]
     """
+
     total = _macos_sysctl_int('hw.memsize')
 
     try:
-        result = subprocess.run(
-            ['vm_stat'], capture_output=True, text=True, timeout=5,
-            check=True)
+        result = subprocess.run(['vm_stat'], capture_output=True,
+                                text=True, timeout=5, check=True)
 
         page_size = None
         pages = {}
@@ -306,5 +378,6 @@ def _macos_memory() -> tuple[int | None, int | None]:
 
         free_pages = pages['Pages free'] + pages['Pages inactive']
         return total, free_pages * page_size
+
     except Exception:  # NOQA
         return total, None

@@ -5,6 +5,15 @@
 # Run directly by the CI workflows to put OCP into the build interpreter, whose
 # copy is then bundled into the frozen app.
 
+"""
+Install OCP for free-threaded Python (3.14t) from our own release.
+
+OCP is the Python binding for OCCT. It is released at
+https://github.com/kdschlosser/OCP and run from here by the CI workflows to
+put it into the build interpreter, whose copy is then bundled into the frozen
+application.
+"""
+
 import json
 import os
 import subprocess
@@ -27,6 +36,16 @@ _TIMEOUT_SECONDS = 60
 
 
 def _read_release() -> dict:
+    """
+    Fetch the release description from GitHub's API.
+
+    The ``GITHUB_TOKEN`` environment variable is sent when set. GitHub limits
+    anonymous requests per address, and hosted CI runners share addresses.
+
+    :returns: The decoded JSON of the release.
+    :rtype: dict
+    """
+
     request = urllib.request.Request(
         RELEASE_URL, headers={'Accept': 'application/vnd.github+json'})
 
@@ -42,11 +61,17 @@ def _read_release() -> dict:
 
 
 def wheel_requirement() -> str:
-    """The pip argument that installs OCP on this platform.
+    """
+    Return the pip argument that installs OCP on this platform.
 
     It is the wheel's URL with its SHA-256 as the fragment, which pip verifies.
-    Raises RuntimeError if the release has no wheel for this platform.
+
+    :returns: The requirement string.
+    :rtype: str
+
+    :raises RuntimeError: The release has no wheel for this platform.
     """
+
     for asset in _read_release()['assets']:
         name = asset['name']
 
@@ -66,7 +91,15 @@ def wheel_requirement() -> str:
 
 
 def main() -> int:
-    """Install OCP into the interpreter running this script."""
+    """
+    Install OCP into the interpreter running this script.
+
+    :returns: pip's exit status.
+    :rtype: int
+
+    :raises RuntimeError: The release has no wheel for this platform.
+    """
+
     command = [sys.executable, '-m', 'pip', 'install', wheel_requirement()]
     return subprocess.run(command, check=False).returncode
 

@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of contact and conductor platings.
+
+The ``platings`` lookup table, plus the mapping from a plating symbol to
+the named color used to draw it.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING
 
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
@@ -31,56 +38,59 @@ _DEFAULT_PLATING_COLOR_NAME = 'Tin'
 
 
 class PlatingsTable(TableBase):
-    """Represent a platings table in :mod:`harness_designer.database.global_db.plating`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``platings`` rows.
+    """
+
     __table_name__ = 'platings'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``platings`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import platings
 
         return platings.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``platings`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import platings
 
         platings.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``platings`` table is missing.
+        """
+
         from ..create_database import platings
 
         platings.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Plating"]:
-        """Iterate over the available items.
+        """
+        Iterate over every row of the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
 
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Plating']
+        :returns: Yields one :class:`Plating` per row.
+        :rtype: Iterable[:class:`Plating`]
         """
 
         for db_id in TableBase.__iter__(self):
@@ -88,17 +98,23 @@ class PlatingsTable(TableBase):
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Plating":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Plating`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Plating` with the given row id or symbol.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id, or the value of the ``symbol`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Plating`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``symbol``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Plating or item in self:
                 return Plating(self, item)
@@ -113,38 +129,42 @@ class PlatingsTable(TableBase):
 
     @_check_types.do
     def insert(self, symbol: str, description: str) -> "Plating":
-        """Execute the insert operation.
+        """
+        Add a plating.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param symbol: Value for ``symbol``.
+        :param symbol: Short symbol, for example ``Sn60/Pb40``.
         :type symbol: str
-        :param description: Value for ``description``.
+
+        :param description: Free text description.
         :type description: str
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Plating`
         """
+
         db_id = TableBase.insert(self, symbol=symbol, description=description)
         return Plating(self, db_id)
 
     @property
     @_check_types.do
     def choices(self) -> list[str]:
-        """Return the choices.
+        """
+        Return the symbols of all rows.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Queries the database on every access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The distinct values of the ``symbol`` column.
         :rtype: list[str]
         """
+
         return [row[0] for row in self.execute(f'SELECT DISTINCT symbol FROM {self.__table_name__};')]
 
 
 class Plating(EntryBase, DescriptionMixin):
-    """Represent a plating in :mod:`harness_designer.database.global_db.plating`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One row of the ``platings`` table.
+    """
+
     _table: PlatingsTable = None
 
     _stored_symbol: DefaultStoredValueType | str = DefaultStoredValue
@@ -152,13 +172,15 @@ class Plating(EntryBase, DescriptionMixin):
     @property
     @_check_types.do
     def symbol(self) -> str:
-        """Return the symbol.
+        """
+        Return the plating symbol.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``symbol`` column.
         :rtype: str
         """
+
         if self._stored_symbol is DefaultStoredValue:
             self._stored_symbol = self._table.select('symbol', id=self._db_id)[0][0]
 
@@ -167,13 +189,16 @@ class Plating(EntryBase, DescriptionMixin):
     @symbol.setter
     @_check_types.do
     def symbol(self, value: str) -> None:
-        """Set the symbol.
+        """
+        Set the plating symbol.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'symbol'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_symbol = value
 
         self._table.update(self._db_id, symbol=value)
@@ -182,14 +207,16 @@ class Plating(EntryBase, DescriptionMixin):
     @property
     @_check_types.do
     def color_name(self) -> str:
-        """Return the ``colors_table`` lookup name that visually
-        represents this plating (e.g. ``'Sn60/Pb40'`` -> ``'Tin'``).
+        """
+        Return the color name that visually represents this plating.
 
-        :returns: The matching color name, or
-            :data:`_DEFAULT_PLATING_COLOR_NAME` if :attr:`symbol` doesn't
-            start with any known prefix.
+        The name is a lookup key into the ``colors`` table of this database.
+
+        :returns: The name matching the prefix of :attr:`symbol` (``Sn60/Pb40``
+                  gives ``Tin``), or ``Tin`` when no known prefix matches.
         :rtype: str
         """
+
         symbol = self.symbol
         for prefix, name in _PLATING_PREFIX_COLOR_NAMES:
             if symbol.startswith(prefix):
@@ -200,10 +227,11 @@ class Plating(EntryBase, DescriptionMixin):
     @property
     @_check_types.do
     def color(self) -> "_color.Color":
-        """Return the actual :class:`~harness_designer.database.global_db.color.Color`
-        that visually represents this plating (see :attr:`color_name`).
+        """
+        Return the color that visually represents this plating.
 
-        :returns: Property value.
+        :returns: The color row named by :attr:`color_name`.
         :rtype: :class:`~harness_designer.database.global_db.color.Color`
         """
+
         return self._table.db.colors_table[self.color_name]

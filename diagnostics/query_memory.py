@@ -50,6 +50,13 @@ _COMMANDS = (
 
 
 def main():
+    """
+    Send one diagnostics command to the running application and print the reply.
+
+    The command is the first argument and the port the optional second one. Exits
+    with status 1 for an unknown command or if the connection is refused.
+    """
+
     if len(sys.argv) < 2 or sys.argv[1] not in _COMMANDS:
         print(f'usage: python {sys.argv[0]} <{"|".join(_COMMANDS)}> [port]')
         sys.exit(1)

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's temperature range.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,9 +17,9 @@ if TYPE_CHECKING:
 
 
 class TemperatureMixin(BaseMixin):
-    """Represent a temperature mixin in :mod:`harness_designer.database.global_db.mixins.temperature`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``min_temp_id`` and ``max_temp_id`` columns of a part and the
+    ``temperatures`` rows they refer to.
     """
 
     _stored_min_temp: _Union[DefaultStoredValueType, "_temperature.Temperature"] = DefaultStoredValue
@@ -23,13 +27,14 @@ class TemperatureMixin(BaseMixin):
     @property
     @_check_types.do
     def min_temp(self) -> _Union["_temperature.Temperature", None]:
-        """Return the min temp.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_temperature.Temperature`
         """
+        The minimum temperature of the part.
+
+        :returns: The ``temperatures`` row, or ``None`` when the column holds the nil
+                  id, meaning none is set.
+        :rtype: :class:`~harness_designer.database.global_db.temperature.Temperature` | None
+        """
+
         if self._stored_min_temp is DefaultStoredValue:
             from .. import temperature as _temperature  # NOQA
 
@@ -48,13 +53,13 @@ class TemperatureMixin(BaseMixin):
     @property
     @_check_types.do
     def min_temp_id(self) -> bytes:
-        """Return the min temp ID.
+        """
+        Row id of the part's minimum temperature.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_min_temp_id is DefaultStoredValue:
             self._stored_min_temp_id = self._table.select('min_temp_id', id=self._db_id)[0][0]
 
@@ -63,13 +68,13 @@ class TemperatureMixin(BaseMixin):
     @min_temp_id.setter
     @_check_types.do
     def min_temp_id(self, value: bytes) -> None:
-        """Set the min temp ID.
+        """
+        Set the minimum temperature id, write it and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``temperatures``.
         :type value: bytes
         """
+
         self._stored_min_temp_id = value
         self._stored_min_temp = DefaultStoredValue
 
@@ -81,13 +86,14 @@ class TemperatureMixin(BaseMixin):
     @property
     @_check_types.do
     def max_temp(self) -> _Union["_temperature.Temperature", None]:
-        """Return the max temp.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_temperature.Temperature`
         """
+        The maximum temperature of the part.
+
+        :returns: The ``temperatures`` row, or ``None`` when the column holds the nil
+                  id, meaning none is set.
+        :rtype: :class:`~harness_designer.database.global_db.temperature.Temperature` | None
+        """
+
         if self._stored_max_temp is DefaultStoredValue:
             from .. import temperature as _temperature  # NOQA
 
@@ -106,13 +112,13 @@ class TemperatureMixin(BaseMixin):
     @property
     @_check_types.do
     def max_temp_id(self) -> bytes:
-        """Return the max temp ID.
+        """
+        Row id of the part's maximum temperature.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_max_temp_id is DefaultStoredValue:
             self._stored_max_temp_id = self._table.select('max_temp_id', id=self._db_id)[0][0]
 
@@ -121,13 +127,13 @@ class TemperatureMixin(BaseMixin):
     @max_temp_id.setter
     @_check_types.do
     def max_temp_id(self, value: bytes) -> None:
-        """Set the max temp ID.
+        """
+        Set the maximum temperature id, write it and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``temperatures``.
         :type value: bytes
         """
+
         self._stored_max_temp_id = value
         self._stored_max_temp = DefaultStoredValue
 
@@ -136,20 +142,19 @@ class TemperatureMixin(BaseMixin):
 
 
 class TemperatureControl(_prop_ctrls.Category):
-    """Represent a temperature control in :mod:`harness_designer.database.global_db.mixins.temperature`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Property category that picks a part's minimum and maximum temperature.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`TemperatureControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the minimum and maximum combo boxes.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         super().__init__(parent, 'Temperatures')
 
         self.choices: list[str] = []
@@ -166,13 +171,16 @@ class TemperatureControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_obj(self, db_obj: TemperatureMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`TemperatureMixin`
         """
+        Show the temperature range of a row.
+
+        The choices are read from the ``temperatures`` table. With no row the combo
+        boxes are emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`TemperatureMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -210,13 +218,16 @@ class TemperatureControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_min_temp(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the min temp event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Handle a choice in the minimum temperature combo box.
+
+        The name is looked up in ``temperatures``; the code is meant to assign that row
+        as the minimum temperature, adding it first when the name is new.
+
+        :param evt: Property change event carrying the temperature name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute(f'SELECT id FROM temperatures WHERE name="{name}";')
@@ -242,13 +253,16 @@ class TemperatureControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_max_temp(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the max temp event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Handle a choice in the maximum temperature combo box.
+
+        The name is looked up in ``temperatures``; the code is meant to assign that row
+        as the maximum temperature, adding it first when the name is new.
+
+        :param evt: Property change event carrying the temperature name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute(f'SELECT id FROM temperatures WHERE name="{name}";')

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``colors`` lookup table and its row class.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -16,73 +20,76 @@ if TYPE_CHECKING:
 
 
 class ColorsTable(TableBase):
-    """Represent a colors table in :mod:`harness_designer.database.global_db.color`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Lookup table of colors.
+    """
+
     __table_name__ = 'colors'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``colors`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import colors
 
         return colors.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``colors`` table.
+
+        :param splash: Splash screen. Not used here.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import colors
 
         colors.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``colors`` table.
+        """
+
         from ..create_database import colors
 
         colors.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Color"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Color']
         """
+        Iterate over every color in the table.
+
+        :returns: A generator that yields each color.
+        :rtype: Iterable[:class:`Color`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Color(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Color":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Color`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return one color, looked up by row id or name.
+
+        :param item: The row id (int or bytes), or the name (str).
+        :type item: int | bytes | str
+
+        :returns: The color.
+        :rtype: :class:`Color`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When no row has that name.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Color or item in self:
                 return Color(self, item)
@@ -97,38 +104,40 @@ class ColorsTable(TableBase):
 
     @_check_types.do
     def insert(self, name: str, rgb: int) -> "Color":
-        """Execute the insert operation.
+        """
+        Add a color to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param name: Name value.
+        :param name: Color name.
         :type name: str
-        :param rgb: Value for ``rgb``.
+
+        :param rgb: Color packed as ``0xRRGGBBAA``.
         :type rgb: int
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`Color`
         """
+
         db_id = TableBase.insert(self, name=name, rgb=rgb)
         return Color(self, db_id)
 
 
 class Color(EntryBase, NameMixin):
-    """Represent a color in :mod:`harness_designer.database.global_db.color`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One named color.
+    """
+
     _table: ColorsTable = None
     _color_id: bytes | None = None
 
     @_check_types.do
     def _update_color(self, c: _color.Color) -> None:
-        """Update the color.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param c: Value for ``c``.
-        :type c: :class:`_color.Color`
         """
+        Save a change made to the color object returned by :attr:`ui`.
+
+        :param c: The changed color.
+        :type c: :class:`~harness_designer.color.Color`
+        """
+
         self._stored_rgb = (c.GetRed(), c.GetGreen(), c.GetBlue(), c.GetAlpha())
         self._table.update(self._db_id, rgb=c.GetRGBA())
 
@@ -137,13 +146,15 @@ class Color(EntryBase, NameMixin):
     @property
     @_check_types.do
     def ui(self) -> _color.Color:
-        """Return the UI.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_color.Color`
         """
+        The color as an object the user interface can use.
+
+        Changing the returned object saves it.
+
+        :returns: The color object.
+        :rtype: :class:`~harness_designer.color.Color`
+        """
+
         if self._stored_ui is DefaultStoredValue:
             if self._color_id is None:
                 self._color_id = uuid.uuid4().bytes
@@ -160,13 +171,13 @@ class Color(EntryBase, NameMixin):
     @property
     @_check_types.do
     def rgb(self) -> tuple[int, int, int, int]:
-        """Return the RGB.
+        """
+        The color as red, green, blue and alpha.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The four channel values, 0 to 255.
         :rtype: tuple[int, int, int, int]
         """
+
         if self._stored_rgb is DefaultStoredValue:
             rgba = self._table.select('rgb', id=self._db_id)[0][0]
 
@@ -181,13 +192,13 @@ class Color(EntryBase, NameMixin):
     @rgb.setter
     @_check_types.do
     def rgb(self, value: tuple[int, int, int, int]) -> None:
-        """Set the RGB.
+        """
+        Set the color and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Red, green, blue and alpha, 0 to 255 each.
         :type value: tuple[int, int, int, int]
         """
+
         r, g, b, a = value
 
         rgba = r << 24 | g << 16 | b << 8 | a

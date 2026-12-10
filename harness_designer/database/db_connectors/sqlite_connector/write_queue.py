@@ -33,10 +33,19 @@ _QUEUES: "weakref.WeakSet[WriteQueue]" = weakref.WeakSet()
 
 @_check_types.do
 def _callers() -> list[tuple]:
-    """Who queued a statement, in the form ``traceback.format_list`` takes, outermost first.
-
-    Only the frames' names and line numbers are read: ``traceback.extract_stack`` takes 25 times as long, on every write.
     """
+    List who queued a statement, for the error report if it fails.
+
+    The result is in the form ``traceback.format_list`` takes, outermost first,
+    starting a few frames above this function and holding at most
+    ``_STACK_DEPTH`` frames. Only the frames' names and line numbers are read:
+    ``traceback.extract_stack`` takes 25 times as long, on every write.
+
+    :returns: One ``(filename, line number, function name, None)`` tuple per
+              frame.
+    :rtype: list[tuple]
+    """
+
     frame = sys._getframe(3)  # NOQA -- past this, add() and the connector's execute
     callers = []
 
@@ -51,10 +60,20 @@ def _callers() -> list[tuple]:
 
 
 class _Transaction:
-    """The writes one commit makes."""
+    """
+    The writes one commit makes.
+
+    * statements: ``(sql, parameters, executemany, call stack)`` for each write.
+    * done: Event set once the writer is finished with the transaction.
+    * lastrowid: Row id left by the writer's cursor after the transaction.
+    """
 
     @_check_types.do
     def __init__(self):
+        """
+        Start an empty transaction.
+        """
+
         # (SQL, parameters, executemany, the caller's stack)
         self.statements: list[tuple] = []
         self.done = threading.Event()
@@ -62,14 +81,31 @@ class _Transaction:
 
 
 class WriteQueue:
-    """The write buffer of one database file."""
+    """
+    The write buffer of one database file.
+
+    Each thread gathers its own statements with :meth:`add` until it calls
+    :meth:`commit`, which moves them into the buffer for the writer thread.
+    Transactions are written in the order they were committed, on a connection of
+    the queue's own.
+    """
 
     @_check_types.do
     def __init__(self, db_path: str, report_error: Callable):
         """
+        Set up an empty buffer for a database file.
+
+        The writer's connection is not opened until there is something to write.
+
         :param db_path: The database file.
-        :param report_error: ``report_error(error, sql, parameters, call_stack)``, called on the writer thread.
+        :type db_path: str
+
+        :param report_error: ``report_error(error, sql, parameters, call_stack)``,
+                             called on the thread doing the writing when a write
+                             fails.
+        :type report_error: :class:`~collections.abc.Callable`
         """
+
         self._db_path = db_path
         self._report_error = report_error
 
@@ -95,15 +131,34 @@ class WriteQueue:
     @staticmethod
     @_check_types.do
     def running() -> bool:
-        """Whether there is a writer thread to hand writes to. Without one the caller writes for itself."""
+        """
+        Return whether there is a writer thread to hand writes to.
+
+        Without one the caller writes for itself.
+
+        :returns: ``True`` while the writer thread is running.
+        :rtype: bool
+        """
+
         return _task_threads.writer_running()
 
     @_check_types.do
     def add(self, operation: str, params: Any, many: bool) -> None:
-        """Take a statement into the calling thread's transaction.
-
-        :param params: A copy: the caller may change what it passed in before the statement is run.
         """
+        Add a statement to the calling thread's open transaction.
+
+        :param operation: SQL statement to run.
+        :type operation: str
+
+        :param params: The statement's parameters, or the list of parameter sets when
+                       *many* is ``True``. Pass a copy: the caller may change what it
+                       passed in before the statement is run.
+        :type params: Any
+
+        :param many: Whether to run the statement with ``executemany``.
+        :type many: bool
+        """
+
         call_stack = _callers()
         ident = threading.get_ident()
 
@@ -117,7 +172,12 @@ class WriteQueue:
 
     @_check_types.do
     def commit(self) -> None:
-        """Put the calling thread's transaction in the buffer for the writer. Does not wait."""
+        """
+        Put the calling thread's transaction in the buffer for the writer.
+
+        Does not wait for it to be written.
+        """
+
         transaction = self._put([threading.get_ident()])
 
         if transaction is not None:
@@ -125,7 +185,20 @@ class WriteQueue:
 
     @_check_types.do
     def _put(self, idents: list[int]) -> _Transaction | None:
-        """Move the transactions of *idents* into the buffer. Returns the last one moved."""
+        """
+        Move open transactions into the buffer and ask the writer to empty it.
+
+        The writer is only asked when it does not already have a request pending. If
+        it is stopping, the calling thread writes the buffer itself.
+
+        :param idents: Identifiers of the threads whose transactions are to be moved.
+                       Threads with nothing open are skipped.
+        :type idents: list[int]
+
+        :returns: The last transaction moved, or ``None`` if there was none.
+        :rtype: :class:`_Transaction` | None
+        """
+
         moved = None
 
         with self._lock:
@@ -152,7 +225,10 @@ class WriteQueue:
 
     @_check_types.do
     def _write_buffer(self) -> None:
-        """Take what is in the buffer, leaving it empty, and write it."""
+        """
+        Take what is in the buffer, leaving it empty, and write it.
+        """
+
         with self._writing:
             with self._lock:
                 transactions, self._buffer = self._buffer, []
@@ -163,11 +239,15 @@ class WriteQueue:
 
     @_check_types.do
     def drain(self) -> None:
-        """Return once everything passed in is in the database, the caller's own writes included.
-
-        A plain wait, with no event loop: the writer never calls the main thread, and running events in the middle of a
-        read could re-enter the code that is reading.
         """
+        Wait until everything passed in is in the database.
+
+        The calling thread's own uncommitted writes are committed first. This is a
+        plain wait, with no event loop: the writer never calls the main thread, and
+        running events in the middle of a read could re-enter the code that is
+        reading.
+        """
+
         if threading.get_ident() in self._open:
             self.commit()
 
@@ -179,7 +259,10 @@ class WriteQueue:
 
     @_check_types.do
     def flush(self) -> None:
-        """Buffer what every thread has written, committed or not, and wait for all of it."""
+        """
+        Write what every thread has queued, committed or not, and wait for it.
+        """
+
         with self._lock:
             idents = list(self._open)
 
@@ -188,19 +271,34 @@ class WriteQueue:
 
     @_check_types.do
     def thread_transaction(self) -> _Transaction | None:
-        """The calling thread's latest transaction, written. ``None`` if its last write did not come through here."""
+        """
+        Return the calling thread's latest transaction, once it has been written.
+
+        :returns: The transaction, or ``None`` if the thread's last write did not come
+                  through this queue.
+        :rtype: :class:`_Transaction` | None
+        """
+
         self.drain()
 
         return getattr(self._local, 'transaction', None)
 
     @_check_types.do
     def forget(self) -> None:
-        """The calling thread has written for itself: :meth:`thread_transaction` is no longer its latest write."""
+        """
+        Note that the calling thread has written for itself.
+
+        :meth:`thread_transaction` no longer describes its latest write.
+        """
+
         self._local.transaction = None
 
     @_check_types.do
     def close(self) -> None:
-        """Write everything that is left and close the writer's connection."""
+        """
+        Write everything that is left and close the writer's connection.
+        """
+
         self.flush()
 
         with self._writing:
@@ -210,7 +308,17 @@ class WriteQueue:
 
     @_check_types.do
     def _write(self, transaction: _Transaction) -> None:
-        """One transaction. A statement that fails is reported; the others are still written."""
+        """
+        Write one transaction and mark it done.
+
+        A statement that fails is reported and the others are still written. If the
+        transaction as a whole fails (opening the connection or committing, for
+        example) it is rolled back, and the loss is logged and reported.
+
+        :param transaction: The transaction to write.
+        :type transaction: :class:`_Transaction`
+        """
+
         try:
             if self._connection is None:
                 self._connection = sqlite3.connect(self._db_path, timeout=_BUSY_TIMEOUT, check_same_thread=False)
@@ -248,6 +356,11 @@ class WriteQueue:
 
 @_check_types.do
 def flush_all() -> None:
-    """Write everything every buffer holds. Before the writer thread is stopped."""
+    """
+    Write everything that every buffer holds.
+
+    Called before the writer thread is stopped.
+    """
+
     for queue in list(_QUEUES):
         queue.flush()

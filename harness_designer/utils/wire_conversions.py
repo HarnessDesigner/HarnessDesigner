@@ -1,5 +1,16 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Wire size conversions between AWG, mm², square inches and diameter.
+
+This is the single place wire sizes are derived from one another.
+
+Several functions take a *strands* count.  1 (the default) means a solid wire.
+0 means a stranded wire whose strand count is not known, in which case a usual
+count for that size is assumed.  Stranded diameters assume a concentric twist,
+so they are close estimates and not exact figures.
+"""
+
 import math
 
 from ..geometry.decimal import Decimal as _d
@@ -77,11 +88,13 @@ def _get_strand_count(awg: int | _d, strands: int | _d) -> int:
     """
     Resolve the strand count used for diameter calculations.
 
-    :param awg: Wire gauge used when ``strands`` is ``0``.
-    :type awg: int | _d
+    :param awg: Wire gauge, used when *strands* is 0.
+    :type awg: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
     :param strands: Requested strand count.
-    :type strands: int | _d
-    :returns: Effective strand count.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: The strand count to calculate with.
     :rtype: int
     """
 
@@ -98,11 +111,15 @@ def _get_strand_count(awg: int | _d, strands: int | _d) -> int:
 @_check_types.do
 def _get_packing_factor(strand_count: int | _d) -> float:
     """
-    Return or interpolate the bundle packing factor for a strand count.
+    Return the packing factor of a conductor bundle.
 
-    :param strand_count: Number of strands in the conductor bundle.
-    :type strand_count: int | _d
-    :returns: Packing factor used to approximate bundle diameter.
+    Counts between two entries of the table are linearly interpolated.  Counts
+    outside the table use the nearest entry.
+
+    :param strand_count: Number of strands in the bundle.
+    :type strand_count: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Fraction of the bundle area filled by conductor.
     :rtype: float
     """
 
@@ -126,14 +143,16 @@ def _get_packing_factor(strand_count: int | _d) -> float:
 @_check_types.do
 def _solid_to_bundle(solid_d_mm: float | _d, strand_count: int | _d) -> float:
     """
-    Convert a solid-conductor diameter to an approximate bundle diameter.
+    Convert a solid-conductor diameter to a stranded bundle diameter.
 
-    :param solid_d_mm: Equivalent solid diameter in millimetres.
-    :type solid_d_mm: float | _d
+    :param solid_d_mm: Diameter of the equivalent solid wire in mm.
+    :type solid_d_mm: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
     :param strand_count: Number of strands in the bundle.
-    :type strand_count: int | _d
-    :returns: Approximate stranded bundle diameter in millimetres.
-    :rtype: float
+    :type strand_count: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Approximate bundle diameter in mm.
+    :rtype: float | :class:`~harness_designer.geometry.decimal.Decimal`
     """
 
     if strand_count == 1:
@@ -145,14 +164,16 @@ def _solid_to_bundle(solid_d_mm: float | _d, strand_count: int | _d) -> float:
 @_check_types.do
 def _bundle_to_solid(bundle_d_mm: float | _d, strand_count: int | _d) -> float:
     """
-    Convert a bundle diameter back to an equivalent solid diameter.
+    Convert a stranded bundle diameter to a solid-conductor diameter.
 
-    :param bundle_d_mm: Stranded bundle diameter in millimetres.
-    :type bundle_d_mm: float | _d
+    :param bundle_d_mm: Diameter of the stranded bundle in mm.
+    :type bundle_d_mm: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
     :param strand_count: Number of strands in the bundle.
-    :type strand_count: int | _d
-    :returns: Equivalent solid diameter in millimetres.
-    :rtype: float
+    :type strand_count: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Diameter of the equivalent solid wire in mm.
+    :rtype: float | :class:`~harness_designer.geometry.decimal.Decimal`
     """
 
     if strand_count == 1:
@@ -168,15 +189,19 @@ def _bundle_to_solid(bundle_d_mm: float | _d, strand_count: int | _d) -> float:
 @_check_types.do
 def mm2_to_awg(mm2: float | _d, strands: int | _d = 1) -> int:  # NOQA
     """
-    Convert cross-sectional area in mm² to AWG.
+    Convert a cross-sectional area in mm² to AWG.
 
-    :param mm2: Conductor area in square millimetres.
-    :type mm2: float | _d
-    :param strands: Unused; AWG is the electrical cross-section and is
-        independent of stranding. Retained for API compatibility.
-    :type strands: int | _d
-    :returns: Rounded AWG value.
+    :param mm2: Conductor area in mm².
+    :type mm2: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Unused; kept so all conversions share one signature.
+                    AWG measures cross-section, which stranding does not change.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Nearest whole AWG.
     :rtype: int
+
+    :raises ValueError: *mm2* is zero or negative.
     """
 
     # Derive solid-conductor diameter directly to avoid the circular path
@@ -192,13 +217,15 @@ def mm2_to_awg(mm2: float | _d, strands: int | _d = 1) -> int:  # NOQA
 @_check_types.do
 def awg_to_mm2(awg: int | _d, strands: int | _d = 1) -> float:  # NOQA
     """
-    Convert AWG to electrical cross-sectional area in mm².
+    Convert AWG to the electrical cross-sectional area in mm².
 
     :param awg: Wire gauge.
-    :type awg: int | _d
-    :param strands: Unused for area conversion; retained for API compatibility.
-    :type strands: int | _d
-    :returns: Conductor area in square millimetres.
+    :type awg: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Unused; kept so all conversions share one signature.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Conductor area in mm².
     :rtype: float
     """
 
@@ -212,12 +239,15 @@ def awg_to_mm2(awg: int | _d, strands: int | _d = 1) -> float:  # NOQA
 @_check_types.do
 def awg_to_d_in(awg: int | _d, strands: int | _d = 1) -> float:
     """
-    Convert AWG to approximate conductor diameter in inches.
+    Convert AWG to an approximate conductor diameter in inches.
 
     :param awg: Wire gauge.
-    :type awg: int | _d
-    :param strands: Strand count hint used for bundle estimation.
-    :type strands: int | _d
+    :type awg: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Strand count: 1 for solid, 0 for stranded with an unknown
+                    count.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
     :returns: Diameter in inches.
     :rtype: float
     """
@@ -232,13 +262,16 @@ def awg_to_d_in(awg: int | _d, strands: int | _d = 1) -> float:
 @_check_types.do
 def awg_to_d_mm(awg: int | _d, strands: int | _d = 1) -> float:
     """
-    Convert AWG to approximate conductor diameter in millimetres.
+    Convert AWG to an approximate conductor diameter in mm.
 
     :param awg: Wire gauge.
-    :type awg: int | _d
-    :param strands: Strand count hint used for bundle estimation.
-    :type strands: int | _d
-    :returns: Diameter in millimetres.
+    :type awg: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Strand count: 1 for solid, 0 for stranded with an unknown
+                    count.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Diameter in mm.
     :rtype: float
     """
 
@@ -251,13 +284,15 @@ def awg_to_d_mm(awg: int | _d, strands: int | _d = 1) -> float:
 @_check_types.do
 def d_in_to_d_mm(d_in: float | _d, strands: int | _d = 1) -> float:  # NOQA
     """
-    Convert diameter in inches to millimetres.
+    Convert a diameter in inches to mm.
 
     :param d_in: Diameter in inches.
-    :type d_in: float | _d
-    :param strands: Unused; retained for API compatibility.
-    :type strands: int | _d
-    :returns: Diameter in millimetres.
+    :type d_in: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Unused; kept so all conversions share one signature.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Diameter in mm.
     :rtype: float
     """
 
@@ -267,12 +302,14 @@ def d_in_to_d_mm(d_in: float | _d, strands: int | _d = 1) -> float:  # NOQA
 @_check_types.do
 def d_mm_to_mm2(d_mm: float | _d, strands: int | _d = 1) -> float:  # NOQA
     """
-    Convert diameter in millimetres to area in mm².
+    Convert a diameter in mm to the area of that circle in mm².
 
-    :param d_mm: Diameter in millimetres.
-    :type d_mm: float | _d
-    :param strands: Unused; retained for API compatibility.
-    :type strands: int | _d
+    :param d_mm: Diameter in mm.
+    :type d_mm: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Unused; kept so all conversions share one signature.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
     :returns: Cross-sectional area in mm².
     :rtype: float
     """
@@ -283,13 +320,16 @@ def d_mm_to_mm2(d_mm: float | _d, strands: int | _d = 1) -> float:  # NOQA
 @_check_types.do
 def mm2_to_d_mm(mm2: float | _d, strands: int | _d = 1) -> float:
     """
-    Convert area in mm² to approximate conductor diameter in millimetres.
+    Convert an area in mm² to an approximate conductor diameter in mm.
 
-    :param mm2: Conductor area in square millimetres.
-    :type mm2: float | _d
-    :param strands: Strand count hint used for bundle estimation.
-    :type strands: int | _d
-    :returns: Approximate diameter in millimetres.
+    :param mm2: Conductor area in mm².
+    :type mm2: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Strand count: 1 for solid, 0 for stranded with an unknown
+                    count.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Diameter in mm.
     :rtype: float
     """
 
@@ -302,13 +342,16 @@ def mm2_to_d_mm(mm2: float | _d, strands: int | _d = 1) -> float:
 @_check_types.do
 def mm2_to_d_in(mm2: float | _d, strands: int | _d = 1) -> float:
     """
-    Convert area in mm² to approximate conductor diameter in inches.
+    Convert an area in mm² to an approximate conductor diameter in inches.
 
-    :param mm2: Conductor area in square millimetres.
-    :type mm2: float | _d
-    :param strands: Strand count hint used for bundle estimation.
-    :type strands: int | _d
-    :returns: Approximate diameter in inches.
+    :param mm2: Conductor area in mm².
+    :type mm2: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Strand count: 1 for solid, 0 for stranded with an unknown
+                    count.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Diameter in inches.
     :rtype: float
     """
 
@@ -318,13 +361,19 @@ def mm2_to_d_in(mm2: float | _d, strands: int | _d = 1) -> float:
 @_check_types.do
 def d_mm_to_awg(d_mm: float | _d, strands: int | _d = 1) -> int:
     """
-    Convert diameter in millimetres to AWG.
+    Convert a conductor diameter in mm to AWG.
 
-    :param d_mm: Diameter in millimetres.
-    :type d_mm: float | _d
-    :param strands: Strand count hint used for bundle estimation.
-    :type strands: int | _d
-    :returns: Rounded AWG value.
+    For a stranded wire the bundle diameter is first reduced to the diameter of
+    the equivalent solid wire.
+
+    :param d_mm: Diameter in mm.
+    :type d_mm: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Strand count: 1 for solid, 0 for stranded with an unknown
+                    count.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Nearest whole AWG.
     :rtype: int
     """
 
@@ -339,12 +388,14 @@ def d_mm_to_awg(d_mm: float | _d, strands: int | _d = 1) -> int:
 @_check_types.do
 def mm2_to_in2(mm2: float | _d, strands: int | _d = 1) -> float:  # NOQA
     """
-    Convert area in mm² to square inches.
+    Convert an area in mm² to square inches.
 
-    :param mm2: Area in square millimetres.
-    :type mm2: float | _d
-    :param strands: Unused; retained for API compatibility.
-    :type strands: int | _d
+    :param mm2: Area in mm².
+    :type mm2: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Unused; kept so all conversions share one signature.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
     :returns: Area in square inches.
     :rtype: float
     """
@@ -355,13 +406,15 @@ def mm2_to_in2(mm2: float | _d, strands: int | _d = 1) -> float:  # NOQA
 @_check_types.do
 def in2_to_mm2(in2: float | _d, strands: int | _d = 1) -> float:  # NOQA
     """
-    Convert area in square inches to mm².
+    Convert an area in square inches to mm².
 
     :param in2: Area in square inches.
-    :type in2: float | _d
-    :param strands: Unused; retained for API compatibility.
-    :type strands: int | _d
-    :returns: Area in square millimetres.
+    :type in2: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param strands: Unused; kept so all conversions share one signature.
+    :type strands: int | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Area in mm².
     :rtype: float
     """
 

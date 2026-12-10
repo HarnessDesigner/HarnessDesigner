@@ -37,13 +37,34 @@ if TYPE_CHECKING:
 
 
 class Terminal(_base.AddHandlerBase):
-    """Cavity-pick terminal placement -- see the module docstring."""
+    """
+    Placement session that seats a new terminal in a clicked cavity.
+
+    Nothing follows the cursor; see the module docstring.
+    """
 
     @_check_types.do
     def __init__(
         self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase", part: "_glb_terminal.Terminal",
         housing: _Union["_housing.Housing", None]
     ):
+        """
+        Bind the session to the hidden terminal being placed.
+
+        :param canvas: Schematic canvas the session runs on.
+        :type canvas:  :class:`~harness_designer.gl.canvas_schematic.canvas.Canvas`
+
+        :param target: The placeholder terminal.
+        :type target:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param part: The global terminal part.
+        :type part:  :class:`~harness_designer.database.global_db.terminal.Terminal`
+
+        :param housing: Restrict the pick to this housing's cavities, or None to
+                        allow any empty cavity in the project.
+        :type housing:  :class:`~harness_designer.objects.housing.Housing` | None
+        """
+
         super().__init__(canvas, target)
 
         self.mainframe = canvas.mainframe
@@ -56,11 +77,28 @@ class Terminal(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: True once the session no longer accepts events.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_schematic.BaseSchematic":
+        """
+        Return the schematic view object of a wrapper object.
+
+        :param obj: Wrapper object.
+        :type obj:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :returns: The schematic view object of *obj*.
+        :rtype: :class:`~harness_designer.objects.objects_schematic.base_schematic.BaseSchematic`
+        """
+
         return obj.objschematic
 
     @_check_types.do
@@ -69,6 +107,33 @@ class Terminal(_base.AddHandlerBase):
         interaction_type: _interaction.MouseInteraction,
         clicked_object: _Union["_objects.ObjectBase", None]
     ) -> bool:
+        """
+        Handle one mouse event of the placement session.
+
+        A left click without drag tries to seat the terminal and a cancel event
+        deletes the placeholder.
+
+        :param last_pos: Previous mouse position; not used.
+        :type last_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position on the canvas.
+        :type current_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True if the mouse was dragged since the button went down;
+                           such a release does not place anything.
+        :type had_motion:  bool
+
+        :param interaction_type: The kind of mouse event.
+        :type interaction_type:  :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse as picked by the canvas; not
+                               used, the session does its own picking.
+        :type clicked_object:  :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the session consumed the event.
+        :rtype: bool
+        """
+
         if self._finalized:
             return False
 
@@ -85,6 +150,16 @@ class Terminal(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self, mouse_pos: _point.Point) -> None:
+        """
+        Seat the terminal if the click is on an eligible cavity.
+
+        The click is ignored unless it hits an empty cavity, of the requested
+        housing when one was given.
+
+        :param mouse_pos: Mouse position of the click.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         from ...objects.objects_schematic import cavity as _cavity_schematic
 
         picked = _object_picker.find_object(mouse_pos, self.camera, self.camera.canvas)
@@ -105,6 +180,16 @@ class Terminal(_base.AddHandlerBase):
 
     @_check_types.do
     def _seat(self, cavity_obj: "_cavity.Cavity") -> None:
+        """
+        Put the terminal into a cavity and add it to the project.
+
+        The male or female attach position and the angle are computed from the
+        cavity, then loose wires are reconnected to the terminal.
+
+        :param cavity_obj: The empty cavity to seat in.
+        :type cavity_obj:  :class:`~harness_designer.objects.cavity.Cavity`
+        """
+
         from ...handlers import terminal_handler as _terminal_handler
         from ...handlers import handler_base as _handler_base
 
@@ -129,12 +214,20 @@ class Terminal(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the placeholder terminal.
+        """
+
         if self.target is not None:
             self.target.delete()
             self.target = None
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Tear down the session, cancelling it first if it is still running.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

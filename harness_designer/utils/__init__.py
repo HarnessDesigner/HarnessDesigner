@@ -1,5 +1,29 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Stateless helper functions shared by the whole application.
+
+Each helper lives in its own submodule.  This package re-exports the public
+names so that callers can write ``utils.remap(...)`` without knowing which
+submodule a helper is defined in.
+
+* :mod:`~harness_designer.utils.wire_conversions`: AWG, mm² and diameter
+                                                   conversions.
+* :mod:`~harness_designer.utils.remap`: Linear value-range conversion.
+* :mod:`~harness_designer.utils.ui_utils`: Qt layout helper and file-dialog
+                                           filters.
+* :mod:`~harness_designer.utils.snap_pool`: Nearest-point snapping.
+* :mod:`~harness_designer.utils.paths`: Application-data and documents
+                                        directories.
+* :mod:`~harness_designer.utils.mesh_normals`: Vertex and face normals.
+* :mod:`~harness_designer.utils.bounding_boxes`: AABB and OBB math.
+* :mod:`~harness_designer.utils.model_utils`: Triangle-mesh edge extraction.
+* :mod:`~harness_designer.utils.window_geometry`: Multi-monitor window
+                                                  centering.
+* :mod:`~harness_designer.utils.natural_sort`: Number-aware name sorting.
+* :mod:`~harness_designer.utils.hdm`: Reading and writing ``.hdm`` files.
+"""
+
 from . import wire_conversions as _wc
 from . import remap as _remap
 from . import ui_utils as _uu

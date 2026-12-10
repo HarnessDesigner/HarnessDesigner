@@ -23,6 +23,14 @@ import tracemalloc
 
 
 def main():
+    """
+    Load two snapshots named on the command line and print what grew.
+
+    Allocation sites are ranked by size increase per source line, followed by the
+    total change and the total traced size. Exits with status 1 if fewer than two
+    paths are given.
+    """
+
     if len(sys.argv) < 3:
         print(f'usage: python {sys.argv[0]} <old.snapshot> <new.snapshot> [top_n]')
         sys.exit(1)

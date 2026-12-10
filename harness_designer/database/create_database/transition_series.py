@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``transition_series`` lookup table.
+
+One row per transition series name.
+"""
+
 from typing import TYPE_CHECKING
 
 from .. import db_connectors as _con
@@ -18,16 +24,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", _: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``transition_series`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``transition_series`` table any more, so
+    this always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param _: Value for ``_``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param _: Not used.
     :type _: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -38,15 +49,21 @@ def get_transition_series_id(con: "_connector_base.ConnectorBase",
                              name: str) -> bytes:
 
     """
-    Return the transition series ID.
+    Return the row id of a transition series, adding the row when it is missing.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Looks the name up in the ``transition_series`` table. When no row has it, a
+    new row is inserted and committed.
 
-    :param name: Name value.
+    ``None`` or an empty string returns the nil id without touching the
+    database.
+
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param name: Name of the transition series.
     :type name: str
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the transition series row.
     :rtype: bytes
     """
 

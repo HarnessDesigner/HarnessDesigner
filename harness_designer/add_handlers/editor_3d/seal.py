@@ -64,7 +64,13 @@ def cavity_midpoint(
 ) -> tuple[float, float, float]:
 
     """
-    World-space midpoint of *pjt_cavity* along its insertion axis.
+    Return the world space midpoint of a cavity along its insertion axis.
+
+    :param pjt_cavity: Project cavity.
+    :type pjt_cavity: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
+
+    :returns: ``(x, y, z)`` of the midpoint.
+    :rtype: tuple[float, float, float]
     """
 
     cpos_np = pjt_cavity.position3d.as_numpy.astype(np.float64)
@@ -83,9 +89,17 @@ def cavity_midpoint_pegboard(
 ) -> tuple[float, float, float]:
 
     """
-    Peg-board equivalent of :func:`cavity_midpoint` -- same insertion-
-    axis-midpoint math, using the cavity's own ``position_pegboard``/
-    ``angle_pegboard`` instead of ``position3d``/``angle3d``.
+    Return the midpoint of a cavity in the peg board view.
+
+    The same insertion axis midpoint as :func:`cavity_midpoint`, using the
+    cavity's ``position_pegboard`` and ``angle_pegboard`` instead of
+    ``position3d`` and ``angle3d``.
+
+    :param pjt_cavity: Project cavity.
+    :type pjt_cavity: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
+
+    :returns: ``(x, y, z)`` of the midpoint.
+    :rtype: tuple[float, float, float]
     """
 
     cpos_np = pjt_cavity.position_pegboard.as_numpy.astype(np.float64)
@@ -104,16 +118,20 @@ def cavity_plug_search_params(
 ) -> _Union["_part_search.SearchParameters", None]:
 
     """
-    PLUG/dummy-pin search-box seed for a cavity whose dimensions fit
-    *max_dim* (the cavity's own ``max(width, height)``).
+    Build the part search seed for a plug or dummy pin that fits a cavity.
 
     Only ``o_dia`` is seeded, not the ``width`` alternative the old
-    ``s.width <= ? OR s.o_dia <= ?`` SQL also checked -- the search
-    grammar ANDs different columns together, it never ORs across two of
-    them, so there's no single expression for "fits either dimension".
-    o_dia is the dominant case (most plugs/dummy pins are round); a
-    non-round one sized by width instead still turns up once that bound
-    is cleared/widened in the dialog itself.
+    ``s.width <= ? OR s.o_dia <= ?`` SQL also checked: the search grammar ANDs
+    different columns together and never ORs two of them, so no single expression
+    says "fits either dimension". ``o_dia`` is the dominant case (most plugs and
+    dummy pins are round); a non-round one sized by width still turns up once that
+    bound is cleared or widened in the dialog.
+
+    :param max_dim: The cavity's ``max(width, height)``.
+    :type max_dim: float
+
+    :returns: The search parameters, or ``None`` if ``max_dim`` is not positive.
+    :rtype: :class:`~harness_designer.ui.dialogs.part_search.SearchParameters` | None
     """
 
     if max_dim <= 0.0:
@@ -135,7 +153,7 @@ def cavity_plug_search_params(
 
 class Seal(_base.AddHandlerBase):
     """
-    Category-driven seal placement -- see the module docstring.
+    Category-driven seal placement, see the module docstring.
     """
 
     @_check_types.do
@@ -144,6 +162,35 @@ class Seal(_base.AddHandlerBase):
                  cavity: _Union["_cavity.Cavity", None], is_instant: bool,
                  snap_targets: list[_Union[_housing.Housing, _terminal.Terminal, "_cavity.Cavity"]],
                  is_dummy_pin: bool):
+        """
+        Set up the session.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas_window.CanvasWindow`
+
+        :param target: The seal being placed.
+        :type target: :class:`~harness_designer.objects.ObjectBase`
+
+        :param housing: Housing the seal was started from, if any.
+        :type housing: :class:`~harness_designer.objects.housing.Housing` | None
+
+        :param terminal: Terminal the seal was started from, if any.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal` | None
+
+        :param cavity: Cavity the seal was started from, if any.
+        :type cavity: :class:`~harness_designer.objects.cavity.Cavity` | None
+
+        :param is_instant: The seal is already in place and only waits for the
+                           confirming click.
+        :type is_instant: bool
+
+        :param snap_targets: Objects the preview can snap to.
+        :type snap_targets: list[:class:`~harness_designer.objects.housing.Housing` | :class:`~harness_designer.objects.terminal.Terminal` | :class:`~harness_designer.objects.cavity.Cavity`]
+
+        :param is_dummy_pin: The part is a dummy pin, which sits differently in a
+                             male housing's cavity.
+        :type is_dummy_pin: bool
+        """
 
         super().__init__(canvas, target)
 
@@ -162,12 +209,43 @@ class Seal(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: ``True`` once finished.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event.
+
+        Movement hovers, a left click without a drag commits and a cancel removes the
+        preview.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse was dragged during this gesture.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` if the event was consumed.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -193,6 +271,16 @@ class Seal(_base.AddHandlerBase):
     @property
     @_check_types.do
     def snap_pool(self) -> _utils.SnapPool:
+        """
+        Snap points of the targets shown in the 3D view.
+
+        A housing gives its seal position, a terminal its wire position and a cavity
+        its midpoint (its own position for a dummy pin in a male housing).
+
+        :returns: A new pool.
+        :rtype: :class:`~harness_designer.utils.SnapPool`
+        """
+
         objects = []
         positions = []
 
@@ -226,6 +314,16 @@ class Seal(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Move the preview with the mouse, snapping to the target under the ray.
+
+        The preview takes the angle of the snapped target. Nothing moves for an
+        instant placement.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._is_instant:
             return
 
@@ -296,6 +394,13 @@ class Seal(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self) -> None:
+        """
+        Attach the seal to what it was snapped to and add it to the project.
+
+        Both the 3D and the peg board positions are set. An interactive placement with
+        nothing snapped does nothing.
+        """
+
         if not self._is_instant:
             if self._snapped is None:
                 return
@@ -366,11 +471,19 @@ class Seal(_base.AddHandlerBase):
 
     @_check_types.do
     def _clear_highlights(self) -> None:
+        """
+        Remove the highlight from every snap target.
+        """
+
         for target in self._snap_targets:
             target.identify(None)
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Remove the highlights and delete the seal being placed.
+        """
+
         self._clear_highlights()
 
         if self.target is not None:
@@ -379,6 +492,10 @@ class Seal(_base.AddHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the session, cancelling it if it had not finished.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

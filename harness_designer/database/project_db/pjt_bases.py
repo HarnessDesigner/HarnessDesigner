@@ -1,5 +1,20 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Base classes shared by every ``pjt_*`` row and table of a project database.
+
+* :class:`PJTEntryBase`: one row of a project table. There is a single live
+                         wrapper per row id.
+* :class:`PJTTableBase`: one project table, read through a per-table cache and
+                         written immediately or, during a drag or rotate
+                         gesture, deferred.
+* :class:`PJTTables`: every project table of the open project, plus the
+                      gesture mechanism and the pooled point / angle storage.
+
+The concrete table classes are imported part way down the module, after the
+base classes they derive from have been defined.
+"""
+
 from typing import Any, Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -26,26 +41,32 @@ _dependency_order_cache: list[str] | None = None
 
 @_check_types.do
 def _schema_dependency_order() -> list[str]:
-    """Every ``create_database`` module's own SQL table name,
-    topologically sorted so a table always comes after every OTHER
-    table one of its own columns holds a foreign key into (parent
-    before child) -- the real insert-safe order, derived straight from
-    each table's own ``SQLField.references`` metadata.
-
-    :meth:`PJTTables._ordered_project_tables`'s own hand-picked list is
-    NOT a valid order for this -- confirmed by its own prior comment
-    (``PJTTableBase.batch_insert``'s docstring): ``pjt_bundles``
-    references ``pjt_points3d`` but is visited before it there. That
-    list still exists for :meth:`~PJTTables.load`'s own use (plain
-    reads, so ordering doesn't matter for correctness); this is the
-    one the gesture flush actually needs for real cross-table inserts.
-
-    Computed once and cached -- the schema is fixed for the process's
-    whole lifetime, and building it imports every module under
-    ``database.create_database`` (global and project tables alike;
-    whichever aren't project tables just never show up in a flush's own
-    dirty set, so including them here is harmless).
     """
+    Return every SQL table name of the schema, parents before children.
+
+    Every ``create_database`` module's own SQL table name is topologically sorted
+    so a table always comes after every OTHER table one of its own columns holds a
+    foreign key into (parent before child). This is the real insert-safe order,
+    derived straight from each table's own ``SQLField.references`` metadata.
+
+    :meth:`PJTTables._ordered_project_tables`'s own hand-picked list is NOT a valid
+    order for this (see :meth:`PJTTableBase.batch_insert`): ``pjt_bundles``
+    references ``pjt_points3d`` but is visited before it there. That list still
+    exists for :meth:`PJTTables.load`'s own use (plain reads, so ordering doesn't
+    matter for correctness); this is the one the gesture flush actually needs for
+    real cross-table inserts.
+
+    Computed once and cached. The schema is fixed for the process's whole lifetime,
+    and building it imports every module under ``database.create_database`` (global
+    and project tables alike; whichever aren't project tables just never show up in
+    a flush's own dirty set, so including them here is harmless).
+
+    :returns: The SQL table names in parent-before-child order.
+    :rtype: list[str]
+
+    :raises RuntimeError: The foreign keys of the schema form a cycle.
+    """
+
     global _dependency_order_cache
     if _dependency_order_cache is not None:
         return _dependency_order_cache
@@ -75,6 +96,16 @@ def _schema_dependency_order() -> list[str]:
 
     @_check_types.do
     def _visit(name: str) -> None:
+        """
+        Append a table to the order after every table it depends on.
+
+        :param name: SQL table name to visit. A name that is not in the schema, or
+                     that has been visited already, is ignored.
+        :type name: str
+
+        :raises RuntimeError: The table is part of a foreign key cycle.
+        """
+
         if name in visited or name not in graph:
             return
         if name in visiting:
@@ -102,24 +133,24 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _project_id_bounds(project_id: int) -> tuple[bytes, bytes]:
-    """Return the inclusive ``(low, high)`` id bounds for every row
-    belonging to a project.
+    """
+    Return the inclusive ``(low, high)`` id bounds of a project's rows.
 
     There is no real ``project_id`` column. A ``GENERATED ALWAYS AS (...)
     VIRTUAL`` column was tried, but SQLite's schema-diffing (see
-    ``TableBase._table_needs_update``) can't tell a virtual column apart
-    from a genuinely missing one -- it kept trying to re-add the column on
-    every startup and failing against the one already there. project_id
-    is only ever embedded in the leading ``PROJECT_ID_BYTES`` of ``id``
-    (see database/id_generator.py), so filtering by project means an
-    inclusive byte-range scan on ``id`` itself instead: every id with the
-    same project_id prefix, followed by anything, falls between the
-    prefix padded with all-zero and the prefix padded with all-0xff.
+    ``TableBase._table_needs_update``) can't tell a virtual column apart from a
+    genuinely missing one: it kept trying to re-add the column on every startup and
+    failing against the one already there. project_id is only ever embedded in the
+    leading ``PROJECT_ID_BYTES`` of ``id`` (see database/id_generator.py), so
+    filtering by project means an inclusive byte-range scan on ``id`` itself
+    instead: every id with the same project_id prefix, followed by anything, falls
+    between the prefix padded with all-zero and the prefix padded with all-0xff.
 
     :param project_id: The project's plain integer id (``projects.id``).
+    :type project_id: int
 
-    :returns: ``(low, high)`` -- both 16-byte, both valid ``id`` values to
-        bind directly in a ``WHERE id >= ? AND id <= ?`` clause.
+    :returns: ``(low, high)``, both 16 bytes and both valid ``id`` values to bind
+              directly in a ``WHERE id >= ? AND id <= ?`` clause.
     :rtype: tuple[bytes, bytes]
     """
 
@@ -137,33 +168,53 @@ def _project_id_bounds(project_id: int) -> tuple[bytes, bytes]:
 #     ...
 #
 class DefaultStoredValueType(type):
+    """
+    Metaclass of :class:`DefaultStoredValue`, used to annotate cached attributes.
+
+    Declare a cached value as
+    ``_stored_value: DefaultStoredValueType | float = DefaultStoredValue``.
+    """
+
     pass
 
 
 class DefaultStoredValue(metaclass=DefaultStoredValueType):
+    """
+    Sentinel for a cached value that has not been read yet.
+
+    It is used where ``None`` is a legitimate stored value. Test for it with
+    ``if self._stored_value is DefaultStoredValue:``.
+    """
+
     pass
 
 
 class _PJTEntrySingleton(type):
-    """Represent a PJT entry singleton in :mod:`harness_designer.database.project_db.pjt_bases`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Metaclass that keeps one live instance of each entry class per row id.
+
+    Each class built with it gets its own ``_instances`` dict of weak references,
+    keyed on the row id, and its own lock. Calling the class returns the live
+    instance for an id when there is one and builds it otherwise.
+    """
+
     _instances = {}
 
     @_check_types.do
     def __init__(cls, name: str, bases: tuple[type, ...], dct: dict[str, Any]):
-        """Initialise the :class:`_PJTEntrySingleton` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param name: Name value.
-        :type name: UNKNOWN
-        :param bases: Value for ``bases``.
-        :type bases: UNKNOWN
-        :param dct: Value for ``dct``.
-        :type dct: UNKNOWN
         """
+        Give a newly created entry class its own instance registry and lock.
+
+        :param name: Name of the class being created.
+        :type name: str
+
+        :param bases: Base classes of the class being created.
+        :type bases: tuple[type, ...]
+
+        :param dct: Namespace of the class being created.
+        :type dct: dict[str, Any]
+        """
+
         super().__init__(name, bases, dct)
         cls._instances = {}
         # See _EntrySingleton (global_db/bases.py) for why this needs a
@@ -179,27 +230,28 @@ class _PJTEntrySingleton(type):
     @staticmethod
     @_check_types.do
     def __remove_instance_ref(cls, ref: weakref.ref) -> None:
-        """Remove the instance ref.
-
-        A plain staticmethod, not a classmethod -- this is defined ON
-        the metaclass, and a classmethod accessed via ``cls.method``
-        where ``cls`` is itself an instance of this metaclass (i.e. any
-        real entry class like PJTHousing) binds to ``type(cls)`` (this
-        metaclass) rather than ``cls``, per the classmethod descriptor
-        protocol. That silently broke this method for every entry class:
-        the weakref callback below always ran with ``cls`` rebound to
-        ``_PJTEntrySingleton`` itself, which never got its own
-        ``_instances_lock``/``_instances`` (those are only set on real
-        entry classes, once each, by ``__init__`` above). A staticmethod
-        never auto-binds, so ``functools.partial`` in ``__call__`` below
-        is what supplies the correct ``cls`` instead.
-
-        :param cls: The real entry class whose ``_instances`` this
-            reference belongs to -- explicitly bound via
-            ``functools.partial`` at registration time (see ``__call__``).
-        :param ref: Value for ``ref``.
-        :type ref: UNKNOWN
         """
+        Drop a dead weak reference from an entry class's instance registry.
+
+        A plain staticmethod, not a classmethod. This is defined ON the metaclass, and
+        a classmethod accessed via ``cls.method`` where ``cls`` is itself an instance
+        of this metaclass (i.e. any real entry class like PJTHousing) binds to
+        ``type(cls)`` (this metaclass) rather than ``cls``, per the classmethod
+        descriptor protocol. That silently broke this method for every entry class: the
+        weakref callback always ran with ``cls`` rebound to ``_PJTEntrySingleton``
+        itself, which never got its own ``_instances_lock``/``_instances`` (those are
+        only set on real entry classes, once each, by :meth:`__init__`). A staticmethod
+        never auto-binds, so ``functools.partial`` in :meth:`__call__` is what supplies
+        the correct ``cls`` instead.
+
+        :param cls: The real entry class whose ``_instances`` this reference belongs
+                    to, bound with ``functools.partial`` at registration time.
+        :type cls: type
+
+        :param ref: The weak reference whose target has died.
+        :type ref: weakref.ref
+        """
+
         with cls._instances_lock:
             for key, value in cls._instances.items():
                 if value == ref:
@@ -211,23 +263,41 @@ class _PJTEntrySingleton(type):
 
     @_check_types.do
     def __contains__(cls, db_id: int | bytes) -> bool:
+        """
+        Return whether a live instance exists for a row id.
+
+        This is what ``row_id in PJTHousing`` runs.
+
+        :param db_id: Row id to look for.
+        :type db_id: int | bytes
+
+        :returns: ``True`` when the instance exists and has not been collected.
+        :rtype: bool
+        """
+
         # one look at the dict: the row can be dropped by another thread between a membership test and a second look
         ref = cls._instances.get(db_id)
         return ref is not None and ref() is not None
 
     @_check_types.do
     def __call__(cls, table: _Union["PJTTableBase", None], db_id: int | bytes) -> "PJTEntryBase":
-        """Call the instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param table: Value for ``table``.
-        :type table: UNKNOWN
-        :param db_id: Identifier for the database.
-        :type db_id: int | bytes
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the live entry for a row id, building it when there is none.
+
+        The row id alone is a sufficient cache key: it is globally unique on its own
+        (bytes ids embed project_id/timestamp/user_id; a Project's own int id is unique
+        within ProjectsTable), so there is no need for a separate project_id component.
+
+        :param table: Table the row belongs to. Only used when a new instance is built.
+        :type table: PJTTableBase | None
+
+        :param db_id: Row id.
+        :type db_id: int | bytes
+
+        :returns: The one instance of the class for that row id.
+        :rtype: :class:`PJTEntryBase`
+        """
+
         # db_id alone is a sufficient cache key: it's globally unique on
         # its own (bytes ids embed project_id/timestamp/user_id; a
         # Project's own int id is unique within ProjectsTable), so there's
@@ -250,22 +320,29 @@ class _PJTEntrySingleton(type):
 
 @capturable(severity=2)
 class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
-    """Represent a PJT entry base in :mod:`harness_designer.database.project_db.pjt_bases`.
+    """
+    Base class of one row of a project table.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    An instance holds its table and its row id; column values are read and written
+    through the table by properties on the subclasses. It also keeps weak
+    references to the scene objects registered with :meth:`add_object`.
+
+    There is only ever one live instance per row id and class, see
+    :class:`_PJTEntrySingleton`.
     """
 
     @_check_types.do
     def __init__(self, table: _Union["PJTTableBase", None], db_id: int | bytes):
-        """Initialise the :class:`PJTEntryBase` instance.
+        """
+        Bind the wrapper to its table and row id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param table: Table the row belongs to.
+        :type table: PJTTableBase | None
 
-        :param table: Value for ``table``.
-        :type table: :class:`PJTTableBase`
-        :param db_id: Identifier for the database.
+        :param db_id: Row id.
         :type db_id: int | bytes
         """
+
         self._table = table
         self._db_id = db_id
 
@@ -278,20 +355,21 @@ class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
     @dump_property(severity=2)
     @_check_types.do
     def project_id(self) -> int:
-        """Return the owning project's id.
+        """
+        The id of the project that owns this row.
 
-        For every migrated child table, this is derived from ``db_id``
-        itself -- the leading ``PROJECT_ID_BYTES`` bytes of the packed row
-        id (see database/id_generator.py).
+        For every project table this is derived from the row id itself: the leading
+        ``PROJECT_ID_BYTES`` bytes of the packed id (see database/id_generator.py).
 
-        ``Project`` rows are the one exception: ``db_id`` there is
-        ``ProjectsTable``'s own plain int id, and a project's id *is* its
-        own project_id -- there's no separate value to unpack, and no
-        other project it could belong to -- so ``db_id`` is returned as-is.
+        ``Project`` rows are the one exception: the id there is ``ProjectsTable``'s own
+        plain int, and a project's id *is* its own project_id, so there is no separate
+        value to unpack and no other project it could belong to; the id is returned as
+        it is.
 
-        :returns: The embedded project id.
+        :returns: The project id.
         :rtype: int
         """
+
         if isinstance(self._db_id, bytes):
             return _id_generator.unpack_project_id(self._db_id)
 
@@ -299,10 +377,10 @@ class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
 
     @_check_types.do
     def update_objects(self) -> None:
-        """Update the objects.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Tell every registered scene object to reload itself from the database.
+        """
+
         for ref in self._objects:
             obj = ref()
             if obj is None:
@@ -312,13 +390,13 @@ class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
 
     @_check_types.do
     def __remove_ref(self, ref: weakref.ref) -> None:
-        """Remove the ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param ref: Value for ``ref``.
-        :type ref: UNKNOWN
         """
+        Forget a registered scene object that has been collected.
+
+        :param ref: The dead weak reference.
+        :type ref: weakref.ref
+        """
+
         try:
             self._objects.remove(ref)
         except ValueError:
@@ -326,41 +404,58 @@ class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
 
     @_check_types.do
     def add_object(self, obj: "_object_base.ObjectBase") -> None:
-        """Add an object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Register a scene object to be reloaded by :meth:`update_objects`.
+
+        Only a weak reference is kept.
+
+        :param obj: Scene object built on this row.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         self._objects.append(weakref.ref(obj, self.__remove_ref))
 
     @_check_types.do
     def get_object(self) -> _Union["_object_base.ObjectBase", None]:
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :raises NotImplementedError: Raised when the operation cannot be completed.
         """
+        Return the live scene object of this row. Subclasses override this.
+
+        :returns: The scene object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :raises NotImplementedError: Always, in the base class.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def set_object(self, obj: _Union["_object_base.ObjectBase", None]) -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
-        :raises NotImplementedError: Raised when the operation cannot be completed.
         """
+        Bind the live scene object of this row. Subclasses override this.
+
+        :param obj: The scene object, or ``None`` to unbind.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :raises NotImplementedError: Always, in the base class.
+        """
+
         raise NotImplementedError
 
     _bind_object_callbacks = {}
 
     @_check_types.do
     def bind_object(self, callback: Callable[..., None]) -> None:
+        """
+        Ask to be called when a scene object is bound to this row.
+
+        Only a weak reference to ``callback`` is kept, so the caller has to keep the
+        callable alive for it to run.
+
+        :param callback: Called with the scene object by
+                         :meth:`_process_bind_callbacks`.
+        :type callback: Callable[..., None]
+        """
+
         if self not in self._bind_object_callbacks:
             self._bind_object_callbacks[self] = []
 
@@ -368,6 +463,16 @@ class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
 
     @_check_types.do
     def _process_bind_callbacks(self, obj: _Union["_object_base.ObjectBase", None]) -> None:
+        """
+        Run, once, the callbacks registered with :meth:`bind_object`.
+
+        The callbacks of this row are removed first; one whose callable has been
+        collected is skipped.
+
+        :param obj: The scene object that was just bound.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
         if self in self._bind_object_callbacks:
             refs = self._bind_object_callbacks.pop(self)
             for ref in refs:
@@ -383,59 +488,59 @@ class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
     @dump_property(severity=2)
     @_check_types.do
     def selected(self) -> bool:
-        """Return the selected.
+        """
+        Whether the row is flagged as selected. Not stored in the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The selection flag.
         :rtype: bool
         """
+
         return self._selected
 
     @selected.setter
     @_check_types.do
     def selected(self, flag: bool) -> None:
-        """Set the selected.
+        """
+        Set the selection flag.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` when the row is selected.
         :type flag: bool
         """
+
         self._selected = flag
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def db_id(self) -> int | bytes:
-        """Return the database ID.
+        """
+        The row id.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``bytes`` for project tables, ``int`` for a project row.
         :rtype: int | bytes
         """
+
         return self._db_id
 
     @property
     @dump_property(severity=1)
     @_check_types.do
     def table(self) -> "PJTTableBase":
-        """Return the table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The table this row belongs to.
+
+        :returns: The table.
+        :rtype: :class:`PJTTableBase`
+        """
+
         return self._table
 
     @_check_types.do
     def delete(self) -> None:
-        """Execute the delete operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Delete the row and drop the wrapper from the instance registry.
+        """
+
         self._table.delete(self.db_id)
 
         key = self.db_id
@@ -447,10 +552,23 @@ class PJTEntryBase(_callback.CallbackMixin, metaclass=_PJTEntrySingleton):
 
 @capturable(severity=1)
 class PJTTableBase:
-    """Represent a PJT table base in :mod:`harness_designer.database.project_db.pjt_bases`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Base class of one project database table.
+
+    The constructor creates or upgrades the SQL table. For the tables with
+    client-generated ids, :meth:`load_cache` then loads the project's rows into a
+    :class:`~harness_designer.database.project_db.table_data.TableData` cache that
+    answers every read. Writes go to the database and the cache together, except
+    during a gesture (see :meth:`PJTTables.begin_gesture`), when they are held in
+    the cache until the gesture ends.
+
+    Class attributes a subclass sets:
+
+    * __table_name__: SQL name of the table.
+    * __uses_uuid_id__: ``True`` for ``bytes`` row ids scoped to a project,
+                        ``False`` for the projects table's AUTO_INCREMENT id.
+    """
+
     __dump_schema__ = (Attr('_cache', severity=1),)
 
     __table_name__: str | None = None
@@ -462,19 +580,22 @@ class PJTTableBase:
 
     @_check_types.do
     def __init__(self, db: "PJTTables", project_id: int | None, table_names: list[str], splash: _Union["_splash_screen.Splash", type]):
-        """Initialise the :class:`PJTTableBase` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db: Database accessor or connection.
-        :type db: :class:`PJTTables`
-        :param project_id: Identifier for the project.
-        :type project_id: int | None
-        :param table_names: Value for ``table_names``.
-        :type table_names: list['str']
-        :param splash: Value for ``splash``.
-        :type splash: :class:`_splash_screen.Splash`
         """
+        Create or upgrade the SQL table as needed. No rows are loaded here.
+
+        :param db: The project tables this table belongs to.
+        :type db: :class:`PJTTables`
+
+        :param project_id: Id of the open project, or ``None``.
+        :type project_id: int | None
+
+        :param table_names: Names of the tables already in the database.
+        :type table_names: list[str]
+
+        :param splash: Object whose ``SetText`` shows progress messages.
+        :type splash: :class:`~harness_designer.splash_screen.Splash` | type
+        """
+
         self.db = db
         self._con = db.connector
         self.__field_names__ = None
@@ -496,11 +617,15 @@ class PJTTableBase:
 
     @_check_types.do
     def _require_cache(self) -> _table_data.TableData:
-        """Return the loaded cache, or raise if this table was never loaded.
+        """
+        Return the loaded cache.
 
         :returns: The table's cache.
-        :rtype: _table_data.TableData
+        :rtype: :class:`~harness_designer.database.project_db.table_data.TableData`
+
+        :raises RuntimeError: The cache has not been loaded.
         """
+
         if self._cache is None:
             raise RuntimeError(f'{self.__table_name__} cache is not loaded')
 
@@ -508,11 +633,13 @@ class PJTTableBase:
 
     @_check_types.do
     def load_cache(self) -> None:
-        """Load this project's rows into the table cache with one query.
-
-        Only tables whose ids are project-scoped (``__uses_uuid_id__``) are
-        cached. The others keep reading the database.
         """
+        Load this project's rows into the table cache with one query.
+
+        Only tables whose ids are project-scoped (``__uses_uuid_id__``) are cached. The
+        others keep reading the database.
+        """
+
         if not self.__uses_uuid_id__:
             return
 
@@ -524,26 +651,31 @@ class PJTTableBase:
     @property
     @_check_types.do
     def control(self) -> _Union["QtWidgets.QWidget", None]:
-        """Return the property editor control for this table's rows.
-
-        Tables whose rows have a property editor override this. Every other
-        table (lookup tables, and tables with no editor of their own) returns
-        ``None``, so callers can check for it instead of probing with getattr.
-
-        :returns: Property value.
         """
+        The property editor control for this table's rows.
+
+        Tables whose rows have a property editor override this. Every other table
+        (lookup tables, and tables with no editor of their own) returns ``None``, so
+        callers can check for it instead of probing with getattr.
+
+        :returns: ``None`` in the base class.
+        :rtype: QtWidgets.QWidget | None
+        """
+
         return None
 
     @property
     @_check_types.do
     def field_names(self) -> list[str]:
-        """Return the field names.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The column names of the table, ``id`` first and the rest sorted.
+
+        Read from the database on first use and kept.
+
+        :returns: The column names.
+        :rtype: list[str]
+        """
+
         if self.__field_names__ is None:
             field_names = list(self._con.get_table_column_names(self.__table_name__))
             if 'id' in field_names:
@@ -558,15 +690,17 @@ class PJTTableBase:
 
     @_check_types.do
     def get_records(self, project_id: int) -> list[tuple]:
-        """Return the records.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param project_id: Identifier for the project.
-        :type project_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Read every row of a project straight from the database.
+
+        :param project_id: Project whose rows are read.
+        :type project_id: int
+
+        :returns: A tuple of the column names followed by one tuple per row, in the
+                  same column order.
+        :rtype: list[tuple]
+        """
+
         low, high = _project_id_bounds(project_id)
         self.execute(f'SELECT {", ".join(self.field_names)} FROM {self.__table_name__} WHERE id>=? AND id<=?;',
                      (low, high))
@@ -583,58 +717,62 @@ class PJTTableBase:
 
     @_check_types.do
     def set_project(self, project_id: int | None = None) -> None:
-        """Set the project.
+        """
+        Set the project id this table works for.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param project_id: Identifier for the project.
+        :param project_id: Project id, or ``None`` for no project.
         :type project_id: int | None
         """
+
         self.project_id = project_id
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: bool
-        :raises NotImplementedError: Raised when the operation cannot be completed.
         """
+        Return whether the SQL table lacks fields. Subclasses override this.
+
+        :returns: ``True`` when :meth:`_update_table_in_db` has to run.
+        :rtype: bool
+
+        :raises NotImplementedError: Always, in the base class.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :raises NotImplementedError: Raised when the operation cannot be completed.
         """
+        Create the SQL table. Subclasses override this.
+
+        :raises NotImplementedError: Always, in the base class.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :raises NotImplementedError: Raised when the operation cannot be completed.
         """
+        Add the missing fields to the SQL table. Subclasses override this.
+
+        :raises NotImplementedError: Always, in the base class.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> tuple | None:
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the raw column values of one row.
+
+        Subclasses override this to return their entry objects instead.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row as a tuple, or ``None`` when there is no such row.
+        :rtype: tuple | None
+        """
+
         if self.__uses_uuid_id__:
             return self._require_cache().row(item)
 
@@ -646,13 +784,15 @@ class PJTTableBase:
 
     @_check_types.do
     def __iter__(self) -> _Iterable[int | bytes]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable[int]
         """
+        Iterate over the row ids of the project.
+
+        Subclasses override this to yield their entry objects instead.
+
+        :returns: A generator that yields one row id per row.
+        :rtype: Iterable[int | bytes]
+        """
+
         if self.__uses_uuid_id__:
             yield from self._require_cache().row_ids()
             return
@@ -670,26 +810,27 @@ class PJTTableBase:
     @property
     @_check_types.do
     def table_name(self) -> str:
-        """Return the table name.
+        """
+        The SQL name of the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The table name.
         :rtype: str
         """
+
         return self.__table_name__
 
     @_check_types.do
     def __contains__(self, db_id: int | bytes) -> bool:
-        """Return whether the requested item is present.
+        """
+        Return whether a row id exists in the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
+        :param db_id: Row id.
         :type db_id: int | bytes
-        :returns: ``True`` when the condition is satisfied.
+
+        :returns: ``True`` when there is such a row.
         :rtype: bool
         """
+
         if self.__uses_uuid_id__:
             return self._require_cache().contains(db_id)
 
@@ -703,16 +844,21 @@ class PJTTableBase:
 
     @_check_types.do
     def insert(self, **kwargs) -> int | bytes:
-        """Execute the insert operation.
+        """
+        Insert one row.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        For a table with client-generated ids the id is made here. While a gesture is
+        open the row only goes into the cache and is written when the gesture ends;
+        otherwise it is written and committed at once.
 
-        :param kwargs: Additional keyword arguments.
-        :type kwargs: UNKNOWN
-        :returns: The new row's id -- ``bytes`` for every migrated table,
-            or a plain ``int`` for ``ProjectsTable`` (still AUTO_INCREMENT).
+        :param kwargs: Column values of the new row, by column name, without ``id``.
+        :type kwargs: Any
+
+        :returns: The new row's id: ``bytes`` for every project table, or a plain
+                  ``int`` for ``ProjectsTable`` (still AUTO_INCREMENT).
         :rtype: int | bytes
         """
+
         if self.__uses_uuid_id__:
             cache = self._require_cache()
             new_id = _id_generator.generate_project_row_id(self._con, self.project_id)
@@ -782,19 +928,25 @@ class PJTTableBase:
 
     @_check_types.do
     def select(self, *args: str, OR: bool = False, **kwargs: Any) -> list[tuple]:
-        """Execute the select operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param args: Additional positional arguments.
-        :type args: UNKNOWN
-        :param OR: Value for ``OR``.
-        :type OR: bool
-        :param kwargs: Additional keyword arguments.
-        :type kwargs: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Read columns of the project's rows that match the conditions.
+
+        Answered from the cache for project tables, otherwise by a SQL query. A
+        condition value of ``None`` matches a NULL column.
+
+        :param args: Names of the columns to return, in order.
+        :type args: str
+
+        :param OR: Match any condition instead of all of them.
+        :type OR: bool
+
+        :param kwargs: Conditions, as ``column=value``.
+        :type kwargs: Any
+
+        :returns: One tuple of the requested columns per matching row.
+        :rtype: list[tuple]
+        """
+
         if self.__uses_uuid_id__:
             return self._require_cache().select(*args, OR=OR, **kwargs)
 
@@ -840,13 +992,17 @@ class PJTTableBase:
 
     @_check_types.do
     def delete(self, db_id: int | bytes) -> None:
-        """Execute the delete operation.
+        """
+        Delete one row.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        While a gesture is open the row is only marked deleted in the cache, so reads
+        made during the gesture already see it that way, and the real ``DELETE`` runs
+        when the gesture ends.
 
-        :param db_id: Identifier for the database.
+        :param db_id: Row id.
         :type db_id: int | bytes
         """
+
         cache = self._require_cache() if self.__uses_uuid_id__ else None
 
         # A gesture defers this into the cache instead of touching the
@@ -871,15 +1027,19 @@ class PJTTableBase:
 
     @_check_types.do
     def update(self, db_id: int | bytes, **kwargs) -> None:
-        """Execute the update operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: int | bytes
-        :param kwargs: Additional keyword arguments.
-        :type kwargs: UNKNOWN
         """
+        Change columns of one row.
+
+        While a gesture is open the change is held in the cache and written when the
+        gesture ends; otherwise it is written and committed at once.
+
+        :param db_id: Row id.
+        :type db_id: int | bytes
+
+        :param kwargs: New values, as ``column=value``.
+        :type kwargs: Any
+        """
+
         cache = self._require_cache() if self.__uses_uuid_id__ else None
 
         # A gesture (drag/rotate in progress -- WRITE_DESIGN.md section 4.12)
@@ -909,14 +1069,19 @@ class PJTTableBase:
 
     @_check_types.do
     def batch_update(self, field_names: list, rows: list) -> None:
-        """Update multiple rows in one transaction.
+        """
+        Update multiple rows in one transaction.
+
+        Deferred into the cache during a gesture, like :meth:`update`.
 
         :param field_names: Column names to update, e.g. ``['x', 'y', 'z']``.
-        :type field_names: list[str]
-        :param rows: Sequence of ``(val1, val2, ..., row_id)`` tuples.
-            The last element of every tuple must be the row ``id``.
-        :type rows: list[tuple]
+        :type field_names: list
+
+        :param rows: Sequence of ``(val1, val2, ..., row_id)`` tuples. The last element
+                     of every tuple must be the row ``id``.
+        :type rows: list
         """
+
         if not rows:
             return
 
@@ -941,52 +1106,52 @@ class PJTTableBase:
 
     @_check_types.do
     def batch_insert(self, rows: list[dict], commit: bool = True) -> None:
-        """Insert many complete rows into this table in ONE ``executemany``.
-
-        Unlike :meth:`insert`, there is no read-back: every row here already
-        carries an explicit value for every column (id included), so there is
-        no database-computed default left to discover. This is what lets a
-        caller building hundreds of rows at once (e.g. a housing's cavity
-        set -- see ``PJTHousingsTable.insert``/``PJTHousing.update_cavities``)
-        do it as one statement instead of looping a per-row ``insert()``.
-
-        Trade-off that comes with skipping the read-back: a caller that
-        wants every row's columns to exactly match the schema's OWN
-        defaults (``create_database/cavities.py`` etc.) has to keep its own
-        copy of those defaults up to date by hand -- unlike ``insert()``'s
-        read-back, which tolerates the live table carrying columns beyond
-        what any one INSERT names (e.g. a column kept around from an
-        earlier schema revision) because it asks the database what actually
-        landed instead of assuming. A schema change that adds, removes, or
-        re-defaults a column must update every :meth:`batch_insert` caller
-        for that table in the same change, or the next call raises (see
-        below) rather than silently drifting.
-
-        Always immediate -- this never defers into the cache during an open
-        gesture, unlike :meth:`update`/:meth:`batch_update`. A cross-table
-        insert batch's statement order has to match real foreign-key
-        dependency order (every point row before the cavity row that
-        references it, etc.), and that order is this method's CALLER's job,
-        not something to hand off to the gesture flush's own table order --
-        confirmed that order is not a valid dependency order for inserts in
-        general (``pjt_bundles`` references ``pjt_points3d`` but is visited
-        before it there), so :meth:`batch_insert` deliberately doesn't ride
-        on it. See WRITE_DESIGN.md section 4.12 for the gesture mechanism
-        this intentionally stays outside of.
-
-        :param rows: Every row to insert, each a dict covering every column
-            of this table (id included) with its real intended value.
-        :type rows: list[dict]
-        :param commit: Commit after this table's insert. ``False`` lets a
-            caller inserting into several tables at once (e.g. points then
-            the cavity row referencing them) share ONE commit at the end,
-            instead of one per table -- see the callers above for why that
-            matters (a failure partway through must not leave an earlier
-            table's rows committed with nothing yet referencing them).
-        :type commit: bool
-        :raises ValueError: A row's keys don't match this table's columns
-            exactly.
         """
+        Insert many complete rows into this table in ONE ``executemany``.
+
+        Unlike :meth:`insert`, there is no read-back: every row here already carries an
+        explicit value for every column (id included), so there is no database-computed
+        default left to discover. This is what lets a caller building hundreds of rows
+        at once (e.g. a housing's cavity set, see ``PJTHousingsTable.insert`` and
+        ``PJTHousing.update_cavities``) do it as one statement instead of looping a
+        per-row ``insert()``.
+
+        Trade-off that comes with skipping the read-back: a caller that wants every
+        row's columns to exactly match the schema's OWN defaults
+        (``create_database/cavities.py`` etc.) has to keep its own copy of those
+        defaults up to date by hand, unlike ``insert()``'s read-back, which tolerates
+        the live table carrying columns beyond what any one INSERT names (e.g. a column
+        kept around from an earlier schema revision) because it asks the database what
+        actually landed instead of assuming. A schema change that adds, removes, or
+        re-defaults a column must update every :meth:`batch_insert` caller for that
+        table in the same change, or the next call raises (see below) rather than
+        silently drifting.
+
+        Always immediate: this never defers into the cache during an open gesture,
+        unlike :meth:`update` and :meth:`batch_update`. A cross-table insert batch's
+        statement order has to match real foreign-key dependency order (every point row
+        before the cavity row that references it, etc.), and that order is this
+        method's CALLER's job, not something to hand off to the gesture flush's own
+        table order. That order is not a valid dependency order for inserts in general
+        (``pjt_bundles`` references ``pjt_points3d`` but is visited before it there),
+        so :meth:`batch_insert` deliberately doesn't ride on it. See WRITE_DESIGN.md
+        section 4.12 for the gesture mechanism this intentionally stays outside of.
+
+        :param rows: Every row to insert, each a dict covering every column of this
+                     table (id included) with its real intended value.
+        :type rows: list[dict]
+
+        :param commit: Commit after this table's insert. ``False`` lets a caller
+                       inserting into several tables at once (e.g. points then the
+                       cavity row referencing them) share ONE commit at the end,
+                       instead of one per table. That matters because a failure partway
+                       through must not leave an earlier table's rows committed with
+                       nothing yet referencing them.
+        :type commit: bool
+
+        :raises ValueError: A row's keys don't match this table's columns exactly.
+        """
+
         if not rows:
             return
 
@@ -1018,72 +1183,73 @@ class PJTTableBase:
     @property
     @_check_types.do
     def has_points3d(self) -> bool:
-        """Return the has points 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Whether any column name ends in ``point3d_id``.
+
+        :returns: ``True`` when the table refers to 3D points.
+        :rtype: bool
+        """
+
         return any([name for name in self.field_names if name.endswith('point3d_id')])
 
     @property
     @_check_types.do
     def has_points2d(self) -> bool:
-        """Return the has points 2D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Whether any column name ends in ``point2d_id``.
+
+        :returns: ``True`` when the table refers to schematic points.
+        :rtype: bool
+        """
+
         return any([name for name in self.field_names if name.endswith('point2d_id')])
 
     @_check_types.do
     def find_unreferenced_point3d_ids(self, candidate_ids: list[int]) -> list[int]:
-        """Find the unreferenced point 3D IDs.
+        """
+        Return the candidate 3D point ids that no row of this table refers to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param candidate_ids: Identifier for the candidate.
+        :param candidate_ids: Point ids to check.
         :type candidate_ids: list[int]
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The ids not referenced by any ``*point3d_id`` column.
         :rtype: list[int]
         """
+
         return self._find_unreferenced_point_ids(candidate_ids, 'point3d_id')
 
     @_check_types.do
     def find_unreferenced_point2d_ids(self, candidate_ids: list[int]) -> list[int]:
-        """Find the unreferenced point 2D IDs.
+        """
+        Return the candidate schematic point ids no row of this table refers to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param candidate_ids: Identifier for the candidate.
+        :param candidate_ids: Point ids to check.
         :type candidate_ids: list[int]
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The ids not referenced by any ``*point2d_id`` column.
         :rtype: list[int]
         """
+
         return self._find_unreferenced_point_ids(candidate_ids, 'point2d_id')
 
     @_check_types.do
     def _find_unreferenced_point_ids(self, candidate_ids: list[int], suffix: str) -> list[int]:
         """
-        Given a set of candidate point IDs, return only those NOT referenced
-        by any column in this table that ends with *suffix*.
+        Return the candidate point ids NOT referenced by this table's point columns.
 
-        Uses a CTE to define the candidates, LEFT JOINs against a UNION of
-        every matching column, and returns the rows where the join found
-        nothing — the IDs not present in this table.
+        Every column whose name ends with ``suffix`` counts. A CTE defines the
+        candidates, which are LEFT JOINed against a UNION of every matching column; the
+        rows where the join found nothing are the ids not present in this table.
 
-        The returned set is passed to the next table in the chain.  Each
-        table call can only reduce or maintain the set, never grow it, so
-        the set monotonically shrinks toward the confirmed orphan set.
+        The result is passed to the next table in the chain. Each table call can only
+        reduce or maintain the set, never grow it, so the set monotonically shrinks
+        toward the confirmed orphan set.
 
-        A ``project_id`` filter is applied to every SELECT in the UNION so
-        that only rows belonging to the currently open project are considered.
-        This prevents a cleanup pass on one seat from treating another
-        project's mid-operation points as orphaned when multiple users share
-        the same database with different projects open.
+        A project id range filter is applied to every SELECT in the UNION so that only
+        rows belonging to the currently open project are considered. This prevents a
+        cleanup pass on one seat from treating another project's mid-operation points
+        as orphaned when multiple users share the same database with different projects
+        open.
 
         Query structure::
 
@@ -1099,21 +1265,19 @@ class PJTTableBase:
             ) AS referenced ON candidates.id = referenced.point_id
             WHERE referenced.point_id IS NULL;
 
-        Parameters
-        ----------
-        candidate_ids : set[int]
-            IDs still unconfirmed as referenced.  Passed in from the
-            previous table call (or the full batch on the first call).
-        suffix : str
-            Column suffix to match, e.g. ``'point3d_id'``.
+        :param candidate_ids: Ids still unconfirmed as referenced, passed in from the
+                              previous table call (or the full batch on the first).
+        :type candidate_ids: list[int]
 
-        Returns
-        -------
-        set[int]
-            The subset of *candidate_ids* not found in this table for the
-            current project.  If this table has no columns matching *suffix*,
-            the full input set is returned unchanged so the chain continues.
+        :param suffix: Column name suffix to match, e.g. ``'point3d_id'``.
+        :type suffix: str
+
+        :returns: The candidates not found in this table for the current project. If
+                  the table has no column matching ``suffix``, the input list is
+                  returned unchanged so the chain continues.
+        :rtype: list[int]
         """
+
         if not candidate_ids:
             return []
 
@@ -1164,17 +1328,19 @@ class PJTTableBase:
 
     @_check_types.do
     def execute(self, cmd: str, params: tuple | list | None = None) -> sqlite3.Cursor | None:
-        """Execute the execute operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param cmd: Value for ``cmd``.
-        :type cmd: UNKNOWN
-        :param params: Value for ``params``.
-        :type params: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Run one SQL statement on the project database connector.
+
+        :param cmd: SQL statement.
+        :type cmd: str
+
+        :param params: Values for the statement's placeholders.
+        :type params: tuple | list | None
+
+        :returns: Whatever the connector's ``execute`` returns.
+        :rtype: sqlite3.Cursor | None
+        """
+
         if params is None:
             return self._con.execute(cmd)
         else:
@@ -1182,44 +1348,44 @@ class PJTTableBase:
 
     @_check_types.do
     def fetchall(self) -> list[tuple]:
-        """Execute the fetchall operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Fetch all remaining rows of the last query.
+
+        :returns: The rows.
+        :rtype: list[tuple]
+        """
+
         return self._con.fetchall()
 
     @_check_types.do
     def fetchone(self) -> list[tuple] | None:
-        """Execute the fetchone operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Fetch the next row of the last query.
+
+        :returns: The row, or ``None`` when there are no more.
+        :rtype: tuple | None
+        """
+
         return self._con.fetchone()
 
     @_check_types.do
     def commit(self) -> None:
-        """Execute the commit operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Commit what has been written.
+        """
+
         self._con.commit()
 
     @property
     @_check_types.do
     def lastrowid(self) -> int | None:
-        """Return the lastrowid.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The connector's last inserted row id.
+
+        :returns: The row id, or ``None``.
+        :rtype: int | None
+        """
+
         return self._con.lastrowid
 
 
@@ -1261,59 +1427,86 @@ from .project import ProjectsTable  # NOQA
 
 
 class _GestureContext:
-    """``with tables.gesture():`` -- opens a gesture on entry, closes it on
-    exit (committing/flushing on the outermost exit) even if the block
-    raises. See ``PJTTables.gesture``/``begin_gesture``/``end_gesture`` and
+    """
+    Context manager behind ``with tables.gesture():``.
+
+    Opens a gesture on entry and closes it on exit (flushing on the outermost exit)
+    even if the block raises. See :meth:`PJTTables.gesture`,
+    :meth:`PJTTables.begin_gesture`, :meth:`PJTTables.end_gesture` and
     WRITE_DESIGN.md section 4.12.
     """
 
     @_check_types.do
     def __init__(self, tables: "PJTTables"):
-        """Hold the :class:`PJTTables` this gesture belongs to.
-
-        :param tables: The tables instance to open/close the gesture on.
-        :type tables: PJTTables
         """
+        Hold the :class:`PJTTables` this gesture belongs to.
+
+        :param tables: The tables instance to open and close the gesture on.
+        :type tables: :class:`PJTTables`
+        """
+
         self._tables = tables
 
     @_check_types.do
     def __enter__(self) -> "_GestureContext":
-        """Open the gesture.
+        """
+        Open the gesture.
 
         :returns: This context manager.
-        :rtype: _GestureContext
+        :rtype: :class:`_GestureContext`
         """
+
         self._tables.begin_gesture()
         return self
 
     @_check_types.do
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
-        """Close the gesture regardless of whether the block raised.
+        """
+        Close the gesture whether or not the block raised.
 
         :param exc_type: Exception type, if the block raised. Unused.
+        :type exc_type: object
+
         :param exc_val: Exception value, if the block raised. Unused.
+        :type exc_val: object
+
         :param exc_tb: Traceback, if the block raised. Unused.
+        :type exc_tb: object
         """
+
         self._tables.end_gesture()
 
 
 class PJTTables:
-    """Represent a PJT tables in :mod:`harness_designer.database.project_db.pjt_bases`.
+    """
+    Every project table of the open project.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    One instance lives as long as the application; :meth:`load` builds the table
+    objects for a project. Each table is reached through its ``pjt_*_table``
+    property, and the project list through :attr:`projects_table`.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    * global_db: The global (parts catalog) database.
+    * connector: The database connector.
+    * slot_pools3d: Pooled 3D point and angle storage of the housings.
+    * slot_pools_pegboard: The same for the peg board.
+    * slot_pools_schematic: Pooled schematic points of the housings.
     """
 
     @_check_types.do
     def __init__(self, splash: "_splash_screen.Splash", mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`PJTTables` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
         """
+        Open the projects table and set up empty storage for the project tables.
+
+        :param splash: Splash screen that shows progress messages.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+        :param mainframe: The main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         self.mainframe = mainframe
         self.global_db = mainframe.global_db
         self.connector = mainframe.db_connector
@@ -1392,25 +1585,29 @@ class PJTTables:
     @property
     @_check_types.do
     def tables(self) -> list[PJTTableBase]:
-        """Return the tables.
+        """
+        Every table held, in reverse order of attribute name.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        These are the public attributes whose names end in ``_table``.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The tables. Entries are ``None`` before a project is loaded.
         :rtype: list[PJTTableBase]
         """
+
         return [getattr(self, name) for name in sorted(list(dir(self)), reverse=True)
                 if name.endswith('_table') and not name.startswith('_')]
 
     @_check_types.do
     def load(self, project_id: int) -> None:
-        """Execute the load operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param project_id: Identifier for the project.
-        :type project_id: UNKNOWN
         """
+        Load a project: build every table, fill its cache and allocate the slots.
+
+        The main window is unloaded and the slot pools are reset first.
+
+        :param project_id: Id of the project to load.
+        :type project_id: int
+        """
+
         self.mainframe.unload()
         self.slot_pools3d.reset()
         self.slot_pools_pegboard.reset()
@@ -1420,21 +1617,20 @@ class PJTTables:
         _logger.database('TABLES:', tables)
 
         class Splash:
-            """Represent a splash in :mod:`harness_designer.database.project_db.pjt_bases`.
-
-            UNKNOWN details are inferred from the class name and surrounding code.
+            """
+            Stand-in for the splash screen that logs the table progress messages.
             """
 
             @staticmethod
             @_check_types.do
             def SetText(msg: str) -> None:
-                """Execute the set text operation.
-
-                UNKNOWN details are inferred from the callable name and signature.
-
-                :param msg: Value for ``msg``.
-                :type msg: UNKNOWN
                 """
+                Write a progress message to the main window's log.
+
+                :param msg: Message to log.
+                :type msg: str
+                """
+
                 self.mainframe.logger.info(msg)
 
         self._current_count = 0
@@ -1484,19 +1680,19 @@ class PJTTables:
 
     @_check_types.do
     def _ordered_project_tables(self) -> list[PJTTableBase]:
-        """Every project (UUID-id) table, parents before the children that
-        reference them.
+        """
+        Return every project (``bytes`` id) table, in the order they are loaded.
 
-        This is the one order every project table was already loaded in
-        (``load()`` above); the gesture flush (section 4.12) reuses it for
-        the same reason ``load()`` needed it -- a child's foreign key (e.g.
-        a housing's ``position3d_id``) must point at a row that already
-        exists, so on insert a parent table's statement must run before the
-        children that reference it, and on delete the reverse.
+        The intent is parents before the children that reference them, since a child's
+        foreign key (e.g. a housing's ``position3d_id``) must point at a row that
+        already exists. The list is hand picked and has a known gap (``pjt_bundles``
+        references ``pjt_points3d`` but comes before it), so inserts that depend on the
+        order use :meth:`_insert_safe_project_tables` instead.
 
-        :returns: Every project table, in parent-before-child order.
+        :returns: Every project table; entries are ``None`` before a project is loaded.
         :rtype: list[PJTTableBase]
         """
+
         return [
             self._pjt_bundles_table, self._pjt_bundle_layouts_table, self._pjt_circuits_table,
             self._pjt_points2d_table, self._pjt_points3d_table, self._pjt_housings_table,
@@ -1514,21 +1710,21 @@ class PJTTables:
 
     @_check_types.do
     def _insert_safe_project_tables(self) -> list[PJTTableBase]:
-        """Every project table this :class:`PJTTables` holds, ordered so
-        a table's own row can always be inserted before anything that
-        references it -- the real dependency order from
-        :func:`_schema_dependency_order`, not
-        :meth:`_ordered_project_tables`'s own hand-picked list.
+        """
+        Return the project tables in true foreign-key dependency order.
 
-        Computed once and cached on ``self`` -- this instance's own
-        table set is fixed for its whole lifetime (built once in
-        ``__init__``), so there is nothing here that could ever change
-        between flushes; a fresh project load gets its own new
-        ``PJTTables`` (and so its own fresh cache) regardless.
+        A table's rows can always be inserted before anything that references them: the
+        order comes from :func:`_schema_dependency_order`, not from
+        :meth:`_ordered_project_tables`'s hand-picked list.
 
-        :returns: Every project table, in true parent-before-child order.
+        Computed once and cached on ``self``. This instance's own table set is fixed
+        once a project is loaded, so there is nothing here that could change between
+        flushes.
+
+        :returns: Every project table, in parent-before-child order.
         :rtype: list[PJTTableBase]
         """
+
         if self._insert_order_cache is not None:
             return self._insert_order_cache
 
@@ -1550,33 +1746,38 @@ class PJTTables:
     @property
     @_check_types.do
     def gesture_depth(self) -> int:
-        """How many gestures are currently nested (0 = none open).
+        """
+        How many gestures are currently nested (0 = none open).
 
         :returns: The current gesture depth.
         :rtype: int
         """
+
         return self._gesture_depth
 
     @property
     @_check_types.do
     def gesture_serial(self) -> int:
-        """How many gestures have been opened so far (a new one gets a new number).
+        """
+        How many gestures have been opened so far (a new one gets a new number).
 
         :returns: The serial of the most recently opened gesture.
         :rtype: int
         """
+
         return self._gesture_serial
 
     @_check_types.do
     def begin_gesture(self) -> None:
-        """Open one gesture (a drag or rotate in progress).
-
-        Writes made while any gesture is open are deferred into each
-        table's cache instead of reaching the database -- see
-        ``PJTTableBase.update``/``batch_update`` and WRITE_DESIGN.md section
-        4.12. Nested calls just increment the depth; only the outermost
-        :meth:`end_gesture` flushes.
         """
+        Open one gesture (a drag or rotate in progress).
+
+        Writes made while any gesture is open are deferred into each table's cache
+        instead of reaching the database (see :meth:`PJTTableBase.update`,
+        :meth:`PJTTableBase.batch_update` and WRITE_DESIGN.md section 4.12). Nested
+        calls just increment the depth; only the outermost :meth:`end_gesture` flushes.
+        """
+
         with _table_data.BUFFER_LOCK:
             self._gesture_depth += 1
 
@@ -1585,11 +1786,15 @@ class PJTTables:
 
     @_check_types.do
     def end_gesture(self) -> None:
-        """Close one gesture. The outermost call flushes every table that
-        accumulated a pending write, in one transaction.
+        """
+        Close one gesture.
+
+        The outermost call flushes every table that accumulated a pending write, in one
+        transaction.
 
         :raises RuntimeError: Called with no gesture open.
         """
+
         with _table_data.BUFFER_LOCK:
             if self._gesture_depth == 0:
                 raise RuntimeError('end_gesture() called with no gesture open')
@@ -1601,32 +1806,36 @@ class PJTTables:
 
     @_check_types.do
     def gesture(self) -> "_GestureContext":
-        """A ``with`` block that opens a gesture on entry and closes it on
-        exit, flushing on the outermost exit even if the block raises.
+        """
+        Return a ``with`` block that holds a gesture open.
+
+        The gesture opens on entry and closes on exit, flushing on the outermost exit
+        even if the block raises.
 
         :returns: The context manager.
-        :rtype: _GestureContext
+        :rtype: :class:`_GestureContext`
         """
+
         return _GestureContext(self)
 
     @_check_types.do
     def _flush_gesture(self) -> None:
-        """Write every pending change, across every project table, in one
-        transaction (WRITE_DESIGN.md section 4.8). Called only by
-        :meth:`end_gesture` on the outermost close.
-
-        Deletes run before inserts (children before the parents they
-        reference go away), inserts run before updates (a row's own
-        insert must exist before anything can update it -- now a real
-        case, not just a defensive one, since ``insert()`` defers too --
-        see its own comment). Both the delete and insert phases visit
-        tables in :meth:`_insert_safe_project_tables`'s own real
-        dependency order (reversed for delete) -- NOT
-        :meth:`_ordered_project_tables`'s hand-picked one, which is not
-        a valid insert order in general. The update phase's own order
-        never mattered either way (a plain ``UPDATE`` never depends on
-        another table's row existing).
         """
+        Write every pending change of every project table in one transaction.
+
+        See WRITE_DESIGN.md section 4.8. Called only by :meth:`end_gesture` on the
+        outermost close.
+
+        Deletes run before inserts (children before the parents they reference go
+        away), and inserts run before updates (a row's own insert must exist before
+        anything can update it, which is a real case since ``insert()`` defers too).
+        Both the delete and insert phases visit tables in
+        :meth:`_insert_safe_project_tables`'s own real dependency order (reversed for
+        delete), NOT :meth:`_ordered_project_tables`'s hand-picked one, which is not a
+        valid insert order in general. The update phase's own order never matters (a
+        plain ``UPDATE`` never depends on another table's row existing).
+        """
+
         tables = [table for table in self._ordered_project_tables() if table is not None]
 
         # held until the writes are on their way, so nothing recorded after them can be written before them
@@ -1663,391 +1872,407 @@ class PJTTables:
     @property
     @_check_types.do
     def pjt_bundles_table(self) -> PJTBundlesTable:
-        """Return the PJT bundles table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTBundlesTable`
         """
+        The placed bundles table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundlesTable`
+        """
+
         return self._pjt_bundles_table
 
     @property
     @_check_types.do
     def pjt_bundle_layouts_table(self) -> PJTBundleLayoutsTable:
-        """Return the PJT bundle layouts table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTBundleLayoutsTable`
         """
+        The bundle layouts table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayoutsTable`
+        """
+
         return self._pjt_bundle_layouts_table
 
     @property
     @_check_types.do
     def pjt_circuits_table(self) -> PJTCircuitsTable:
-        """Return the PJT circuits table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTCircuitsTable`
         """
+        The circuits table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuitsTable`
+        """
+
         return self._pjt_circuits_table
 
     @property
     @_check_types.do
     def pjt_points2d_table(self) -> PJTPoints2DTable:
-        """Return the PJT points 2D table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTPoints2DTable`
         """
+        The schematic points table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoints2DTable`
+        """
+
         return self._pjt_points2d_table
 
     @property
     @_check_types.do
     def pjt_points3d_table(self) -> PJTPoints3DTable:
-        """Return the PJT points 3D table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTPoints3DTable`
         """
+        The 3D points table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_point3d.PJTPoints3DTable`
+        """
+
         return self._pjt_points3d_table
 
     @property
     @_check_types.do
     def pjt_housings_table(self) -> PJTHousingsTable:
-        """Return the PJT housings table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTHousingsTable`
         """
+        The placed housings table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousingsTable`
+        """
+
         return self._pjt_housings_table
 
     @property
     @_check_types.do
     def pjt_splices_table(self) -> PJTSplicesTable:
-        """Return the PJT splices table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTSplicesTable`
         """
+        The placed splices table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_splice.PJTSplicesTable`
+        """
+
         return self._pjt_splices_table
 
     @property
     @_check_types.do
     def pjt_transitions_table(self) -> PJTTransitionsTable:
-        """Return the PJT transitions table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTTransitionsTable`
         """
+        The placed transitions table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransitionsTable`
+        """
+
         return self._pjt_transitions_table
 
     @property
     @_check_types.do
     def pjt_wires_table(self) -> PJTWiresTable:
-        """Return the PJT wires table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTWiresTable`
         """
+        The placed wires table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire.PJTWiresTable`
+        """
+
         return self._pjt_wires_table
 
     @property
     @_check_types.do
     def pjt_wire_layouts_table(self) -> PJTWireLayoutsTable:
-        """Return the PJT wire layouts table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTWireLayoutsTable`
         """
+        The wire layouts table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+        """
+
         return self._pjt_wire_layouts_table
 
     @property
     @_check_types.do
     def pjt_wire_paths_table(self) -> PJTWirePathsTable:
-        """Return the PJT wire paths table (every wire's route, one row per
-        point per wire per view).
-
-        :returns: The wire paths table.
-        :rtype: :class:`PJTWirePathsTable`
         """
+        The wire routes table, one row per point per wire per view.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+        """
+
         return self._pjt_wire_paths_table
 
     @property
     @_check_types.do
     def pjt_bundle_paths_table(self) -> PJTBundlePathsTable:
-        """Return the PJT bundle paths table (every bundle's interior
-        waypoint list, one row per point per bundle per view).
-
-        :returns: The bundle paths table.
-        :rtype: :class:`PJTBundlePathsTable`
         """
+        The bundle routes table, one row per interior waypoint per bundle per view.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle_path.PJTBundlePathsTable`
+        """
+
         return self._pjt_bundle_paths_table
 
     @property
     @_check_types.do
     def projects_table(self) -> ProjectsTable:
-        """Return the projects table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`ProjectsTable`
         """
+        The table of projects. It exists before any project is loaded.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.project.ProjectsTable`
+        """
+
         return self._projects_table
 
     @property
     @_check_types.do
     def pjt_cavities_table(self) -> PJTCavitiesTable:
-        """Return the PJT cavities table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTCavitiesTable`
         """
+        The placed cavities table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavitiesTable`
+        """
+
         return self._pjt_cavities_table
 
     @property
     @_check_types.do
     def pjt_terminals_table(self) -> PJTTerminalsTable:
-        """Return the PJT terminals table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTTerminalsTable`
         """
+        The placed terminals table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminalsTable`
+        """
+
         return self._pjt_terminals_table
 
     @property
     @_check_types.do
     def pjt_seals_table(self) -> PJTSealsTable:
-        """Return the PJT seals table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTSealsTable`
         """
+        The placed seals table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_seal.PJTSealsTable`
+        """
+
         return self._pjt_seals_table
 
     @property
     @_check_types.do
     def pjt_covers_table(self) -> PJTCoversTable:
-        """Return the PJT covers table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTCoversTable`
         """
+        The placed covers table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cover.PJTCoversTable`
+        """
+
         return self._pjt_covers_table
 
     @property
     @_check_types.do
     def pjt_boots_table(self) -> PJTBootsTable:
-        """Return the PJT boots table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTBootsTable`
         """
+        The placed boots table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_boot.PJTBootsTable`
+        """
+
         return self._pjt_boots_table
 
     @property
     @_check_types.do
     def pjt_cpa_locks_table(self) -> PJTCPALocksTable:
-        """Return the PJT CPA locks table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTCPALocksTable`
         """
+        The placed CPA locks table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cpa_lock.PJTCPALocksTable`
+        """
+
         return self._pjt_cpa_locks_table
 
     @property
     @_check_types.do
     def pjt_tpa_locks_table(self) -> PJTTPALocksTable:
-        """Return the PJT TPA locks table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTTPALocksTable`
         """
+        The placed TPA locks table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_tpa_lock.PJTTPALocksTable`
+        """
+
         return self._pjt_tpa_locks_table
 
     @property
     @_check_types.do
     def pjt_wire_markers_table(self) -> PJTWireMarkersTable:
-        """Return the PJT wire markers table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTWireMarkersTable`
         """
+        The placed wire markers table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire_marker.PJTWireMarkersTable`
+        """
+
         return self._pjt_wire_markers_table
 
     @property
     @_check_types.do
     def pjt_wire_service_loops_table(self) -> PJTWireServiceLoopsTable:
-        """Return the PJT wire service loops table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTWireServiceLoopsTable`
         """
+        The placed wire service loops table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoopsTable`
+        """
+
         return self._pjt_wire_service_loops_table
 
     @property
     @_check_types.do
     def pjt_notes_table(self) -> PJTNotesTable:
-        """Return the PJT notes table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTNotesTable`
         """
+        The project notes table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_note.PJTNotesTable`
+        """
+
         return self._pjt_notes_table
 
     @property
     @_check_types.do
     def pjt_concentrics_table(self) -> PJTConcentricsTable:
-        """Return the PJT concentrics table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTConcentricsTable`
         """
+        The concentric groups table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentricsTable`
+        """
+
         return self._pjt_concentrics_table
 
     @property
     @_check_types.do
     def pjt_concentric_layers_table(self) -> PJTConcentricLayersTable:
-        """Return the PJT concentric layers table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTConcentricLayersTable`
         """
+        The concentric layers table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric_layer.PJTConcentricLayersTable`
+        """
+
         return self._pjt_concentric_layers_table
 
     @property
     @_check_types.do
     def pjt_concentric_wires_table(self) -> PJTConcentricWiresTable:
-        """Return the PJT concentric wires table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTConcentricWiresTable`
         """
+        The concentric layer wires table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWiresTable`
+        """
+
         return self._pjt_concentric_wires_table
 
     @property
     @_check_types.do
     def pjt_transition_branches_table(self) -> PJTTransitionBranchesTable:
-        """Return the PJT transition branches table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTTransitionBranchesTable`
         """
+        The transition branches table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranchesTable`
+        """
+
         return self._pjt_transition_branches_table
 
     @property
     @_check_types.do
     def pjt_points_pegboard_table(self) -> PJTPointsPegboardTable:
-        """Return the peg-board points table.
-
-        :returns: The peg-board points table for the loaded project.
-        :rtype: :class:`PJTPointsPegboardTable`
         """
+        The peg-board points table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
+        """
+
         return self._pjt_points_pegboard_table
 
     @property
     @_check_types.do
     def pjt_pegboard_tables_table(self) -> PJTPegboardTablesTable:
-        """Return the peg-board data-table overlay table.
-
-        :returns: The peg-board tables overlay table for the loaded project.
-        :rtype: :class:`PJTPegboardTablesTable`
         """
+        The table of the peg board's floating data tables.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTablesTable`
+        """
+
         return self._pjt_pegboard_tables_table
 
     @property
     @_check_types.do
     def pjt_pegboard_sections_table(self) -> PJTPegboardSectionsTable:
-        """Return the peg-board concentric section widget table.
-
-        :returns: The section widget placement table for the loaded project.
-        :rtype: :class:`PJTPegboardSectionsTable`
         """
+        The table of the peg board's concentric cross-section widgets.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_pegboard_section.PJTPegboardSectionsTable`
+        """
+
         return self._pjt_pegboard_sections_table
 
     @property
     @_check_types.do
     def pjt_cables_table(self) -> PJTCablesTable:
-        """Return the placed cables table (shielded wires and wires with more than one conductor).
-
-        :returns: The cables table for the loaded project.
-        :rtype: :class:`PJTCablesTable`
         """
+        The placed cables table (shielded wires and multi-conductor wires).
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cable.PJTCablesTable`
+        """
+
         return self._pjt_cables_table
 
     @property
     @_check_types.do
     def pjt_cable_paths_table(self) -> PJTCablePathsTable:
-        """Return the table of the placed cables' routes (one row per interior waypoint per cable per view).
-
-        :returns: The cable paths table for the loaded project.
-        :rtype: :class:`PJTCablePathsTable`
         """
+        The cable routes table, one row per interior waypoint per cable per view.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cable_path.PJTCablePathsTable`
+        """
+
         return self._pjt_cable_paths_table
 
     @property
     @_check_types.do
     def pjt_cable_conductors_table(self) -> PJTCableConductorsTable:
-        """Return the table of the conductors (and shields) of the placed cables.
-
-        :returns: The cable conductors table for the loaded project.
-        :rtype: :class:`PJTCableConductorsTable`
         """
+        The table of the conductors (and shields) of the placed cables.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cable_conductor.PJTCableConductorsTable`
+        """
+
         return self._pjt_cable_conductors_table
 
     @property
     @_check_types.do
     def pjt_project_plugins_table(self) -> PJTProjectPluginsTable:
-        """Return the table of the plugins the project lists.
-
-        :returns: The project plugins table for the loaded project.
-        :rtype: :class:`PJTProjectPluginsTable`
         """
+        The table of the plugins the project lists.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_project_plugin.PJTProjectPluginsTable`
+        """
+
         return self._pjt_project_plugins_table

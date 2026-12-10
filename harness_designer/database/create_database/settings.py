@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the ``settings`` table.
+
+Name and value pairs stored in the database, among them the folders the model,
+image, CAD and datasheet files are kept in.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -18,16 +25,18 @@ if TYPE_CHECKING:
 @_check_types.do
 def get_setting(con: "_connector_base.ConnectorBase", name: str) -> str:  # NOQA
     """
-    Return the setting.
+    Return the value of a setting.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param name: Name value.
+    :param name: Name of the setting.
     :type name: str
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The stored value.
     :rtype: str
+
+    :raises IndexError: If there is no setting of that name.
     """
 
     con.execute('SELECT value FROM settings WHERE name=?;', (name,))
@@ -40,15 +49,20 @@ def add_records(con: "_connector_base.ConnectorBase",
                 splash: "_splash_screen.Splash", appdata: str) -> None:
 
     """
-    Add a records.
+    Create the resource folders and record their paths as settings.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Does nothing when the ``model_path`` setting already exists. Otherwise the
+    ``models``, ``images``, ``cads`` and ``datasheets`` folders are made under
+    ``appdata``, each with the 256 sub folders ``00`` to ``ff``, and the four
+    paths are inserted as settings and committed.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param appdata: Value for ``appdata``.
+    :param splash: Splash screen the progress text is shown on.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param appdata: Application data folder the resource folders are made in.
     :type appdata: str
     """
 
@@ -123,21 +137,22 @@ def add_setting(con: "_connector_base.ConnectorBase", key: str, value: str,
                 commit: bool = True) -> bytes:
 
     """
-    Add a setting.
+    Insert one setting into the ``settings`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param key: Lookup key.
+    :param key: Name of the setting, unique within the table.
     :type key: str
 
-    :param value: Value to store or process.
+    :param value: Value to store.
     :type value: str
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 

@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
 class Terminal(_base.AddHandlerBase):
     """
-    Cavity-snapping terminal placement -- see the module docstring.
+    Cavity-snapping terminal placement, see the module docstring.
     """
 
     @_check_types.do
@@ -48,6 +48,25 @@ class Terminal(_base.AddHandlerBase):
                  part: "_glb_terminal.Terminal",
                  project_cavities: list["_cavity.Cavity"],
                  is_male: bool):
+        """
+        Set up the session.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The terminal being placed.
+        :type target: :class:`~harness_designer.objects.ObjectBase`
+
+        :param part: The terminal part.
+        :type part: :class:`~harness_designer.database.global_db.terminal.Terminal`
+
+        :param project_cavities: Cavities the terminal can be snapped to.
+        :type project_cavities: list[:class:`~harness_designer.objects.cavity.Cavity`]
+
+        :param is_male: Whether the terminal is male, which decides where it sits in a
+                        cavity.
+        :type is_male: bool
+        """
 
         super().__init__(canvas, target)
 
@@ -63,12 +82,43 @@ class Terminal(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: ``True`` once finished.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event.
+
+        Movement hovers, a left click without a drag commits and a cancel removes the
+        preview.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse was dragged during this gesture.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` if the event was consumed.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -94,6 +144,13 @@ class Terminal(_base.AddHandlerBase):
     @property
     @_check_types.do
     def snap_pool(self) -> _utils.SnapPool:
+        """
+        Where the terminal would sit in each cavity shown in the 3D view.
+
+        :returns: A new pool of cavities and positions.
+        :rtype: :class:`~harness_designer.utils.SnapPool`
+        """
+
         objects = []
         positions = []
 
@@ -115,6 +172,15 @@ class Terminal(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Move the preview with the mouse, snapping to the cavity under the ray.
+
+        It takes the angle of the snapped cavity.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # Snap by perpendicular distance from the actual mouse ray, not
         # by distance from a point unprojected onto the camera's own
         # (arbitrary, generally unrelated to any cavity's real depth)
@@ -158,6 +224,13 @@ class Terminal(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self) -> None:
+        """
+        Seat the terminal in the snapped cavity and add it to the project.
+
+        The peg board position is set as well and free wires are reconnected. Nothing
+        happens without a snapped cavity.
+        """
+
         if self._snapped is None:
             return
 
@@ -194,6 +267,10 @@ class Terminal(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Remove the highlights and delete the terminal being placed.
+        """
+
         for cavity in self._project_cavities:
             cavity.identify(None)
 
@@ -203,6 +280,10 @@ class Terminal(_base.AddHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the session, cancelling it if it had not finished.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

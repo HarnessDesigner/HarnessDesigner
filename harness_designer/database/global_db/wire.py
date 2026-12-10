@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of wires and the editors for a wire.
+
+The ``wires`` table, the :class:`Wire` row wrapper, :class:`WireControl`
+(the property editor of a wire) and the editors for the individual
+conductors of a multi-conductor wire. For a cable the ``wires`` row
+describes the outside and the ``wire_conductors`` rows each conductor.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -36,10 +45,10 @@ if TYPE_CHECKING:
 
 
 class WiresTable(TableBase):
-    """Represent a wires table in :mod:`harness_designer.database.global_db.wire`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``wires`` rows.
+    """
+
     __table_name__: str = 'wires'
 
     _control: "WireControl" = None
@@ -47,13 +56,15 @@ class WiresTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "WireControl":
-        """Return the control.
+        """
+        Return the property editor of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created, hidden, with the main window as its parent on first access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The one editor shared by all rows of the table.
         :rtype: :class:`WireControl`
         """
+
         if self._control is None:
             self._control = WireControl(self.db.mainframe)
             self._control.hide()
@@ -61,48 +72,51 @@ class WiresTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``wires`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import wires
 
         return wires.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``wires`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import wires
 
         wires.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``wires`` table is missing.
+        """
+
         from ..create_database import wires
 
         wires.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Wire"]:
-        """Iterate over the available items.
+        """
+        Iterate over every row of the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
 
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Wire']
+        :returns: Yields one :class:`Wire` per row.
+        :rtype: Iterable[:class:`Wire`]
         """
 
         for db_id in TableBase.__iter__(self):
@@ -110,17 +124,26 @@ class WiresTable(TableBase):
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Wire":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Wire`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Wire` with the given row id or part number.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        The part's derating table and its conductors are read along with the
+        part.
+
+        :param item: Row id, or the value of the ``part_number`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Wire`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``part_number``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Wire or item in self:
                 wire = Wire(self, item)
@@ -145,51 +168,70 @@ class WiresTable(TableBase):
                image_id: bytes, datasheet_id: bytes, cad_id: bytes, color_id: bytes, addl_color_ids: list,
                material_id: bytes, num_conductors: int, shielded: bool, tpi: int, conductor_dia_mm: float,
                size_mm2: float, size_awg: int, od_mm: float, max_temp_id: bytes, weight: float) -> "Wire":
-        """Execute the insert operation.
+        """
+        Add a wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Manufacturer row id.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Free text description.
         :type description: str
-        :param family_id: Identifier for the family.
+
+        :param family_id: Family row id.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Series row id.
         :type series_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Image row id.
         :type image_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Datasheet row id.
         :type datasheet_id: bytes
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: CAD file row id.
         :type cad_id: bytes
-        :param color_id: Identifier for the color.
+
+        :param color_id: Primary color row id.
         :type color_id: bytes
-        :param addl_color_ids: Identifier for the addl color.
+
+        :param addl_color_ids: Row ids of additional colors; stored as text.
         :type addl_color_ids: list
-        :param material_id: Identifier for the material.
+
+        :param material_id: Jacket material row id.
         :type material_id: bytes
-        :param num_conductors: Value for ``num_conductors``.
+
+        :param num_conductors: Number of conductors.
         :type num_conductors: int
-        :param shielded: Value for ``shielded``.
+
+        :param shielded: Whether the wire is shielded.
         :type shielded: bool
-        :param tpi: Value for ``tpi``.
+
+        :param tpi: Twists per inch.
         :type tpi: int
-        :param conductor_dia_mm: Value for ``conductor_dia_mm``.
+
+        :param conductor_dia_mm: Conductor diameter in millimeters.
         :type conductor_dia_mm: float
-        :param size_mm2: Value for ``size_mm2``.
+
+        :param size_mm2: Conductor cross section in mm².
         :type size_mm2: float
-        :param size_awg: Value for ``size_awg``.
+
+        :param size_awg: Conductor size in AWG.
         :type size_awg: int
-        :param od_mm: Value for ``od_mm``.
+
+        :param od_mm: Outside diameter in millimeters.
         :type od_mm: float
-        :param max_temp_id: Identifier for the max temp.
+
+        :param max_temp_id: Row id of the maximum temperature.
         :type max_temp_id: bytes
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Wire`
         """
 
@@ -206,13 +248,15 @@ class WiresTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Return the column description used by the part search.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index to a dict with the label, value type and database
+                  fields of that column, in the form taken by
+                  ``TableBase.search``.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -327,9 +371,12 @@ class WiresTable(TableBase):
 class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
            FamilyMixin, SeriesMixin, ResourceMixin, ColorMixin, MaterialMixin,
            TemperatureMixin, WireTypeMixin, DeratingMixin, WireConductorMixin):
-    """Represent a wire in :mod:`harness_designer.database.global_db.wire`.
+    """
+    One row of the ``wires`` table.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Most identifying properties come from the mixins; this class adds the
+    electrical and physical data. Sizes, resistance and weight are available
+    in several units, all worked out from the stored metric values.
     """
 
     _table: WiresTable = None
@@ -339,13 +386,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def resistance_1km(self) -> float:
-        """Return the resistance 1km.
+        """
+        Return the resistance per kilometer.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Ohms per kilometer.
         :rtype: float
         """
+
         if self._stored_resistance_1km is DefaultStoredValue:
             self._stored_resistance_1km = self._table.select('resistance_1km', id=self._db_id)[0][0]
 
@@ -354,13 +403,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @resistance_1km.setter
     @_check_types.do
     def resistance_1km(self, value: float) -> None:
-        """Set the resistance 1km.
+        """
+        Set the resistance per kilometer.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'resistance_1km'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_resistance_1km = value
         self._table.update(self._db_id, resistance_1km=value)
         self._populate('resistance_1km')
@@ -368,76 +420,88 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def resistance_1kft(self) -> float:
-        """Return the resistance 1kft.
+        """
+        Return the resistance per thousand feet.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`resistance_ft`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Ohms.
         :rtype: float
         """
+
         return self.resistance_ft * 1000
 
     @resistance_1kft.setter
     @_check_types.do
     def resistance_1kft(self, value: float) -> None:
-        """Set the resistance 1kft.
+        """
+        Set the resistance per thousand feet.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`resistance_ft`.
 
-        :param value: Value to store or process.
+        :param value: Ohms.
         :type value: float
         """
+
         self.resistance_ft = value / 1000
 
     @property
     @_check_types.do
     def resistance_m(self) -> float:
-        """Return the resistance m.
+        """
+        Return the resistance per meter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`resistance_1km`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Ohms.
         :rtype: float
         """
+
         resistance = self.resistance_1km
         return resistance / 1000
 
     @resistance_m.setter
     @_check_types.do
     def resistance_m(self, value: float) -> None:
-        """Set the resistance m.
+        """
+        Set the resistance per meter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`resistance_1km`.
 
-        :param value: Value to store or process.
+        :param value: Ohms.
         :type value: float
         """
+
         value *= 1000
         self.resistance_1km = value
 
     @property
     @_check_types.do
     def resistance_ft(self) -> float:
-        """Return the resistance ft.
+        """
+        Return the resistance per foot.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`resistance_m`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Ohms.
         :rtype: float
         """
+
         resistance = self.resistance_m
         return resistance * 3.28084
 
     @resistance_ft.setter
     @_check_types.do
     def resistance_ft(self, value: float) -> None:
-        """Set the resistance ft.
+        """
+        Set the resistance per foot.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`resistance_m`.
 
-        :param value: Value to store or process.
+        :param value: Ohms.
         :type value: float
         """
+
         value /= 3.28084
         self.resistance_m = value
 
@@ -446,13 +510,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def weight_1km(self) -> float:
-        """Return the weight 1km.
+        """
+        Return the weight per kilometer.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Grams per kilometer.
         :rtype: float
         """
+
         if self._stored_weight_1km is DefaultStoredValue:
             self._stored_weight_1km = self._table.select('weight_1km', id=self._db_id)[0][0]
 
@@ -461,13 +527,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @weight_1km.setter
     @_check_types.do
     def weight_1km(self, value: float) -> None:
-        """Set the weight 1km.
+        """
+        Set the weight per kilometer.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'weight_1km'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_weight_1km = value
         self._table.update(self._db_id, weight_1km=value)
         self._populate('weight_1km')
@@ -475,102 +544,118 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def weight_1kft(self) -> float:
-        """Return the weight 1kft.
+        """
+        Return the weight per thousand feet.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`weight_lb_ft`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Pounds.
         :rtype: float
         """
+
         return self.weight_lb_ft * 1000
 
     @weight_1kft.setter
     @_check_types.do
     def weight_1kft(self, value: float) -> None:
-        """Set the weight 1kft.
+        """
+        Set the weight per thousand feet.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`weight_lb_ft`.
 
-        :param value: Value to store or process.
+        :param value: Pounds.
         :type value: float
         """
+
         self.weight_lb_ft = value / 1000
 
     @property
     @_check_types.do
     def weight_g_m(self) -> float:
-        """Return the weight g m.
+        """
+        Return the weight per meter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`weight_1km`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Grams.
         :rtype: float
         """
+
         weight = self.weight_1km
         return weight / 1000
 
     @weight_g_m.setter
     @_check_types.do
     def weight_g_m(self, value: float) -> None:
-        """Set the weight g m.
+        """
+        Set the weight per meter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`weight_1km`.
 
-        :param value: Value to store or process.
+        :param value: Grams.
         :type value: float
         """
+
         value *= 1000
         self.weight_1km = value
 
     @property
     @_check_types.do
     def weight_g_ft(self) -> float:
-        """Return the weight g ft.
+        """
+        Return the weight per foot in grams.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`weight_g_m`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Grams.
         :rtype: float
         """
+
         weight = self.weight_g_m
         return weight * 3.28084
 
     @weight_g_ft.setter
     @_check_types.do
     def weight_g_ft(self, value: float) -> None:
-        """Set the weight g ft.
+        """
+        Set the weight per foot in grams.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`weight_g_m`.
 
-        :param value: Value to store or process.
+        :param value: Grams.
         :type value: float
         """
+
         value /= 3.28084
         self.weight_g_m = value
 
     @property
     @_check_types.do
     def weight_lb_ft(self) -> float:
-        """Return the weight lb ft.
+        """
+        Return the weight per foot in pounds.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`weight_g_ft`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Pounds.
         :rtype: float
         """
+
         weight = self.weight_g_ft
         return weight / 453.592
 
     @weight_lb_ft.setter
     @_check_types.do
     def weight_lb_ft(self, value: float) -> None:
-        """Set the weight lb ft.
+        """
+        Set the weight per foot in pounds.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`weight_g_ft`.
 
-        :param value: Value to store or process.
+        :param value: Pounds.
         :type value: float
         """
+
         value *= 453.592
         self.weight_g_ft = value
 
@@ -579,13 +664,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def volts(self) -> float:
-        """Return the volts.
+        """
+        Return the voltage rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Volts.
         :rtype: float
         """
+
         if self._stored_volts is DefaultStoredValue:
             self._stored_volts = self._table.select('volts', id=self._db_id)[0][0]
 
@@ -594,13 +681,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @volts.setter
     @_check_types.do
     def volts(self, value: float) -> None:
-        """Set the volts.
+        """
+        Set the voltage rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'volts'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_volts = value
         self._table.update(self._db_id, volts=value)
         self._populate('volts')
@@ -610,13 +700,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def od_mm(self) -> float:
-        """Return the od mm.
+        """
+        Return the outside diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_od_mm is DefaultStoredValue:
             self._stored_od_mm = self._table.select('od_mm', id=self._db_id)[0][0]
 
@@ -625,13 +717,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @od_mm.setter
     @_check_types.do
     def od_mm(self, value: float) -> None:
-        """Set the od mm.
+        """
+        Set the outside diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'od_mm'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_od_mm = value
         self._table.update(self._db_id, od_mm=value)
         self._populate('od_mm')
@@ -641,13 +736,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def shielded(self) -> bool:
-        """Return the shielded.
+        """
+        Return whether the wire is shielded.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``shielded`` column.
         :rtype: bool
         """
+
         if self._stored_shielded is DefaultStoredValue:
             self._stored_shielded = bool(self._table.select('shielded', id=self._db_id)[0][0])
 
@@ -656,13 +753,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @shielded.setter
     @_check_types.do
     def shielded(self, value: bool) -> None:
-        """Set the shielded.
+        """
+        Set whether the wire is shielded.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'shielded'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: bool
         """
+
         self._stored_shielded = value
         self._table.update(self._db_id, shielded=int(value))
         self._populate('shielded')
@@ -672,13 +772,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def strands(self) -> int:
-        """Return the strands.
+        """
+        Return the number of strands.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``strands`` column.
         :rtype: int
         """
+
         if self._stored_strands is DefaultStoredValue:
             self._stored_strands = self._table.select('strands', id=self._db_id)[0][0]
 
@@ -687,13 +789,17 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @strands.setter
     @_check_types.do
     def strands(self, value: int) -> None:
-        """Set the strands.
+        """
+        Set the number of strands.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The conductor diameter, cross section and AWG fall back to strand based
+        conversions when their own column is NULL, so their caches are dropped
+        too. Writes the column and runs the callbacks bound to ``'strands'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: int
         """
+
         self._stored_strands = value
 
         # conductor_dia_mm/size_mm2/size_awg fall back to strand-based
@@ -711,11 +817,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def tpi(self) -> float:
-        """Return the twists (turns) per inch of the wire's conductors.
+        """
+        Return the twists (turns) per inch of the wire's conductors.
+
+        Cached after the first read.
 
         :returns: Twists per inch. A lay length in mm is ``25.4 / tpi``.
         :rtype: float
         """
+
         if self._stored_tpi is DefaultStoredValue:
             self._stored_tpi = self._table.select('tpi', id=self._db_id)[0][0]
 
@@ -724,11 +834,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @tpi.setter
     @_check_types.do
     def tpi(self, value: float) -> None:
-        """Set the twists (turns) per inch of the wire's conductors.
+        """
+        Set the twists (turns) per inch of the wire's conductors.
+
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'tpi'``.
 
         :param value: Twists per inch.
         :type value: float
         """
+
         self._stored_tpi = value
         self._table.update(self._db_id, tpi=value)
         self._populate('tpi')
@@ -738,13 +853,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def num_conductors(self) -> int:
-        """Return the num conductors.
+        """
+        Return the number of conductors.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``num_conductors`` column.
         :rtype: int
         """
+
         if self._stored_num_conductors is DefaultStoredValue:
             self._stored_num_conductors = self._table.select('num_conductors', id=self._db_id)[0][0]
 
@@ -753,13 +870,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @num_conductors.setter
     @_check_types.do
     def num_conductors(self, value: int) -> None:
-        """Set the num conductors.
+        """
+        Set the number of conductors.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'num_conductors'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: int
         """
+
         self._stored_num_conductors = value
         self._table.update(self._db_id, num_conductors=value)
         self._populate('num_conductors')
@@ -769,13 +889,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def core_material(self) -> "_plating.Plating":
-        """Return the core material.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_plating.Plating`
         """
+        Return the core (conductor metal) plating.
+
+        Cached after the first read.
+
+        :returns: The plating row.
+        :rtype: :class:`~harness_designer.database.global_db.plating.Plating`
+        """
+
         if self._stored_core_material is DefaultStoredValue:
             self._stored_core_material = self._table.db.platings_table[self.core_material_id]
 
@@ -786,13 +908,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def core_material_id(self) -> bytes:
-        """Return the core material ID.
+        """
+        Return the core material id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Row id in the ``platings`` table.
         :rtype: bytes
         """
+
         if self._stored_core_material_id is DefaultStoredValue:
             self._stored_core_material_id = self._table.select('core_material_id', id=self._db_id)[0][0]
 
@@ -801,13 +925,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @core_material_id.setter
     @_check_types.do
     def core_material_id(self, value: bytes) -> None:
-        """Set the core material ID.
+        """
+        Set the core material id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Writes the column, drops the cached core material and runs the callbacks
+        bound to ``'core_material_id'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: bytes
         """
+
         self._stored_core_material_id = value
         self._stored_core_material = DefaultStoredValue
 
@@ -819,13 +946,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def conductor_dia_mm(self) -> float:
-        """Return the conductor dia mm.
+        """
+        Return the conductor diameter in mm.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The ``wire_size_dia`` column; when NULL it is worked out from the AWG
+        size and the strand count. Cached.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_conductor_dia_mm is DefaultStoredValue:
             mm = self._table.select('wire_size_dia', id=self._db_id)[0][0]
 
@@ -839,13 +969,17 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @conductor_dia_mm.setter
     @_check_types.do
     def conductor_dia_mm(self, value: float) -> None:
-        """Set the conductor dia mm.
+        """
+        Set the conductor diameter in mm.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Also writes the AWG and cross section columns converted from this
+        diameter, drops their caches and runs the callbacks bound to
+        ``'conductor_dia_mm'``.
 
-        :param value: Value to store or process.
+        :param value: Millimeters.
         :type value: float
         """
+
         self._stored_conductor_dia_mm = value
         self._stored_size_awg = DefaultStoredValue
         self._stored_size_mm2 = DefaultStoredValue
@@ -859,25 +993,29 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def conductor_dia_in(self) -> float:
-        """Return the conductor dia in.
+        """
+        Return the conductor diameter in inches.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`size_awg` and the strand count.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Inches.
         :rtype: float
         """
+
         return _utils.awg_to_d_in(self.size_awg, self.strands)
 
     @conductor_dia_in.setter
     @_check_types.do
     def conductor_dia_in(self, value: float) -> None:
-        """Set the conductor dia in.
+        """
+        Set the conductor diameter in inches.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`conductor_dia_mm`.
 
-        :param value: Value to store or process.
+        :param value: Inches.
         :type value: float
         """
+
         self.conductor_dia_mm = value * 25.4
 
     _stored_size_mm2: DefaultStoredValueType | float = DefaultStoredValue
@@ -885,14 +1023,19 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def size_mm2(self) -> float:
-        """Return the size mm 2.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: float
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Return the conductor cross section in mm².
+
+        The ``wire_size_cross`` column; when NULL it is converted from the AWG
+        size, or from the diameter. Cached.
+
+        :returns: Cross section in mm².
+        :rtype: float
+
+        :raises RuntimeError: There is no AWG size and no diameter to convert
+                              from.
+        """
+
         if self._stored_size_mm2 is DefaultStoredValue:
             mm2 = self._table.select('wire_size_cross', id=self._db_id)[0][0]
 
@@ -916,13 +1059,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @size_mm2.setter
     @_check_types.do
     def size_mm2(self, value: float) -> None:
-        """Set the size mm 2.
+        """
+        Set the conductor cross section in mm².
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Also writes the AWG and diameter columns converted from this area, drops
+        their caches and runs the callbacks bound to ``'size_mm2'``.
 
-        :param value: Value to store or process.
+        :param value: Cross section in mm².
         :type value: float
         """
+
         self._stored_size_mm2 = value
         self._stored_size_awg = DefaultStoredValue
         self._stored_conductor_dia_mm = DefaultStoredValue
@@ -937,14 +1083,19 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def size_awg(self) -> int:
-        """Return the size awg.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: int
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Return the conductor size in AWG.
+
+        The ``wire_size_awg`` column; when NULL it is converted from the cross
+        section, or from the diameter. Cached.
+
+        :returns: AWG gauge.
+        :rtype: int
+
+        :raises RuntimeError: There is no cross section and no diameter to
+                              convert from.
+        """
+
         if self._stored_size_awg is DefaultStoredValue:
             awg = self._table.select('wire_size_awg', id=self._db_id)[0][0]
 
@@ -968,13 +1119,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @size_awg.setter
     @_check_types.do
     def size_awg(self, value: int) -> None:
-        """Set the size awg.
+        """
+        Set the conductor size in AWG.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Also writes the diameter and cross section columns converted from this
+        gauge, drops their caches and runs the callbacks bound to ``'size_awg'``.
 
-        :param value: Value to store or process.
+        :param value: AWG gauge.
         :type value: int
         """
+
         self._stored_size_awg = value
         self._stored_size_mm2 = DefaultStoredValue
         self._stored_conductor_dia_mm = DefaultStoredValue
@@ -987,49 +1141,53 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def size_in2(self) -> float:
-        """Return the size in 2.
+        """
+        Return the conductor cross section in in².
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Worked out from :attr:`size_mm2`.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Square inches.
         :rtype: float
         """
+
         return _utils.mm2_to_in2(self.size_mm2, self.strands)
 
     @size_in2.setter
     @_check_types.do
     def size_in2(self, value: float) -> None:
-        """Set the size in 2.
+        """
+        Set the conductor cross section in in².
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Stored through :attr:`size_mm2`.
 
-        :param value: Value to store or process.
+        :param value: Square inches.
         :type value: float
         """
+
         self.size_mm2 = _utils.in2_to_mm2(value, self.strands)
 
     @property
     @_check_types.do
     def in2_symbol(self) -> str:
-        """Return the in 2 symbol.
+        """
+        Return the unit symbol for square inches.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``'in²'``.
         :rtype: str
         """
+
         return 'in²'
 
     @property
     @_check_types.do
     def mm2_symbol(self) -> str:
-        """Return the mm 2 symbol.
+        """
+        Return the unit symbol for square millimeters.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``'mm²'``.
         :rtype: str
         """
+
         return 'mm²'
 
     _stored_stripe_color: _Union[DefaultStoredValueType, "_color.Color", None] = DefaultStoredValue
@@ -1037,13 +1195,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def stripe_color(self) -> _Union["_color.Color", None]:
-        """Return the stripe color.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_color.Color` | None
         """
+        Return the stripe color.
+
+        Cached after the first read.
+
+        :returns: The color row, or ``None`` when the stripe is "no color".
+        :rtype: :class:`~harness_designer.database.global_db.color.Color` | None
+        """
+
         if self._stored_stripe_color is DefaultStoredValue:
             stripe_color_id = self.stripe_color_id
 
@@ -1059,13 +1219,15 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def stripe_color_id(self) -> bytes | None:
-        """Return the stripe color ID.
+        """
+        Return the stripe color id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Cached after the first read.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``stripe_color_id`` column.
         :rtype: bytes | None
         """
+
         if self._stored_stripe_color_id is DefaultStoredValue:
             self._stored_stripe_color_id = self._table.select('stripe_color_id', id=self._db_id)[0][0]
 
@@ -1074,13 +1236,16 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @stripe_color_id.setter
     @_check_types.do
     def stripe_color_id(self, value: bytes | None) -> None:
-        """Set the stripe color ID.
+        """
+        Set the stripe color id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Writes the column, drops the cached color and runs the callbacks bound
+        to ``'stripe_color_id'``.
 
-        :param value: Value to store or process.
+        :param value: Row id in the ``colors`` table.
         :type value: bytes | None
         """
+
         self._stored_stripe_color_id = value
         self._stored_stripe_color = DefaultStoredValue
 
@@ -1090,57 +1255,160 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
 
 @_check_types.do
 def _stripe_color_of(db_obj: "Wire") -> _Union["_color.Color", None]:
+    """
+    Return the stripe color of a wire.
+
+    Hooks a color or plating control to a column other than its default one.
+
+    :param db_obj: The row being edited.
+    :type db_obj: :class:`Wire`
+
+    :returns: The color row, or ``None``.
+    :rtype: :class:`~harness_designer.database.global_db.color.Color` | None
+    """
+
     return db_obj.stripe_color
 
 
 @_check_types.do
 def _set_stripe_color_id(db_obj: "Wire", db_id: bytes | None) -> None:
+    """
+    Set the stripe color of a wire.
+
+    Hooks a color or plating control to a column other than its default one.
+
+    :param db_obj: The row being edited.
+    :type db_obj: :class:`Wire`
+
+    :param db_id: Row id chosen in the control.
+    :type db_id: bytes | None
+    """
+
     db_obj.stripe_color_id = db_id
 
 
 @_check_types.do
 def _core_material_of(db_obj: "Wire") -> "_plating.Plating":
+    """
+    Return the core plating of a wire.
+
+    Hooks a color or plating control to a column other than its default one.
+
+    :param db_obj: The row being edited.
+    :type db_obj: :class:`Wire`
+
+    :returns: The plating row.
+    :rtype: :class:`~harness_designer.database.global_db.plating.Plating`
+    """
+
     return db_obj.core_material
 
 
 @_check_types.do
 def _set_core_material_id(db_obj: "Wire", db_id: bytes) -> None:
+    """
+    Set the core plating of a wire.
+
+    Hooks a color or plating control to a column other than its default one.
+
+    :param db_obj: The row being edited.
+    :type db_obj: :class:`Wire`
+
+    :param db_id: Row id chosen in the control.
+    :type db_id: bytes
+    """
+
     db_obj.core_material_id = db_id
 
 
 @_check_types.do
 def _conductor_stripe_color_of(conductor: "_wire_conductor.WireConductor") -> "_color.Color":
-    """The stripe colour of a conductor as a colour row ("no color" is a row of its own, so there is always one)."""
+    """
+    Return the stripe color of a conductor as a color row.
+
+    "No color" is a row of its own in the ``colors`` table, so there is
+    always one.
+
+    :param conductor: The conductor being edited.
+    :type conductor: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor`
+
+    :returns: The color row.
+    :rtype: :class:`~harness_designer.database.global_db.color.Color`
+    """
+
     return conductor.table.db.colors_table[conductor.stripe_color_id]
 
 
 @_check_types.do
 def _set_conductor_stripe_color_id(conductor: "_wire_conductor.WireConductor", db_id: bytes) -> None:
+    """
+    Set the stripe color of a conductor.
+
+    Hooks a color or plating control to a column other than its default one.
+
+    :param conductor: The row being edited.
+    :type conductor: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor`
+
+    :param db_id: Row id chosen in the control.
+    :type db_id: bytes
+    """
+
     conductor.stripe_color_id = db_id
 
 
 @_check_types.do
 def _conductor_core_material_of(conductor: "_wire_conductor.WireConductor") -> "_plating.Plating":
+    """
+    Return the core plating of a conductor.
+
+    Hooks a color or plating control to a column other than its default one.
+
+    :param conductor: The row being edited.
+    :type conductor: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor`
+
+    :returns: The plating row.
+    :rtype: :class:`~harness_designer.database.global_db.plating.Plating`
+    """
+
     return conductor.core_material
 
 
 @_check_types.do
 def _set_conductor_core_material_id(conductor: "_wire_conductor.WireConductor", db_id: bytes) -> None:
+    """
+    Set the core plating of a conductor.
+
+    Hooks a color or plating control to a column other than its default one.
+
+    :param conductor: The row being edited.
+    :type conductor: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor`
+
+    :param db_id: Row id chosen in the control.
+    :type db_id: bytes
+    """
+
     conductor.core_material_id = db_id
 
 
 class WireConductorControl(_prop_ctrls.Category):
-    """The properties of ONE conductor of a multi-conductor wire (one ``wire_conductors`` row): colour, stripe colour, the
-    insulation and the metal, the size, strands, outside diameter and resistance. It edits the catalog row, so a change is made
-    to the part itself and shows in every placed cable of it (``Project.reload_cable_looks`` redraws them)."""
+    """
+    Property editor for one conductor of a multi-conductor wire.
+
+    One ``wire_conductors`` row: color, stripe color, the insulation and the
+    metal, the size, strands, outside diameter and resistance. It edits the
+    catalog row, so a change is made to the part itself and shows in every
+    placed cable of it (``Project.reload_cable_looks`` redraws them).
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`WireConductorControl` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Build the property fields and connect their signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: "_wire_conductor.WireConductor | None" = None
 
         super().__init__(parent, 'Conductor')
@@ -1191,11 +1459,14 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_obj(self, db_obj: "_wire_conductor.WireConductor | None") -> None:
-        """Show one conductor (``None`` clears the control).
-
-        :param db_obj: The conductor's catalog row.
-        :type db_obj: :class:`_wire_conductor.WireConductor`
         """
+        Show one conductor in the control.
+
+        :param db_obj: The conductor's catalog row; ``None`` clears the control.
+        :type db_obj: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor`
+                      | None
+        """
+
         self.db_obj = db_obj
 
         self.color_ctrl.set_obj(db_obj)
@@ -1208,7 +1479,12 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _show_size(self) -> None:
-        """Fill the size controls from the conductor."""
+        """
+        Fill the size fields from the conductor.
+
+        With no conductor they are zeroed and disabled.
+        """
+
         controls = (self.conductor_dia_mm_ctrl, self.size_mm2_ctrl, self.size_awg_ctrl, self.strands_ctrl, self.od_mm_ctrl,
                     self.resistance_1km_ctrl)
         row = self.db_obj
@@ -1240,7 +1516,16 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _changed(self, *_) -> None:
-        """The part was edited: redraw every placed cable of it (the colours and sizes are the catalog's)."""
+        """
+        Redraw every placed cable of the part.
+
+        The colors and sizes drawn are those of the catalog, so this runs after
+        an edit. Does nothing without a conductor or an open project.
+
+        :param _: Ignored; receives the arguments of the signal when used as a
+                  slot.
+        """
+
         row = self.db_obj
 
         if row is None:
@@ -1254,6 +1539,15 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_dia(self, evt: "_prop_events.PropertyEvent") -> None:
+        """
+        Save the conductor diameter entered in the editor.
+
+        The other size fields are refreshed and the placed cables redrawn.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         if self.db_obj is not None:
             self.db_obj.conductor_dia_mm = evt.GetValue()
             self._show_size()
@@ -1261,6 +1555,15 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_mm2(self, evt: "_prop_events.PropertyEvent") -> None:
+        """
+        Save the cross section entered in the editor.
+
+        The other size fields are refreshed and the placed cables redrawn.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         if self.db_obj is not None:
             self.db_obj.size_mm2 = evt.GetValue()
             self._show_size()
@@ -1268,6 +1571,15 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_awg(self, evt: "_prop_events.PropertyEvent") -> None:
+        """
+        Save the AWG size entered in the editor.
+
+        The other size fields are refreshed and the placed cables redrawn.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         if self.db_obj is not None:
             self.db_obj.size_awg = int(evt.GetValue())
             self._show_size()
@@ -1275,6 +1587,15 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_strands(self, evt: "_prop_events.PropertyEvent") -> None:
+        """
+        Save the strand count entered in the editor.
+
+        The other size fields are refreshed and the placed cables redrawn.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         if self.db_obj is not None:
             self.db_obj.strands = int(evt.GetValue())
             self._show_size()
@@ -1282,26 +1603,48 @@ class WireConductorControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_od(self, evt: "_prop_events.PropertyEvent") -> None:
+        """
+        Save the outside diameter entered in the editor.
+
+        The placed cables are redrawn.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         if self.db_obj is not None:
             self.db_obj.od_mm = evt.GetValue()
             self._changed()
 
     @_check_types.do
     def _on_resistance(self, evt: "_prop_events.PropertyEvent") -> None:
+        """
+        Save the resistance entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         if self.db_obj is not None:
             self.db_obj.resistance_1km = evt.GetValue()
 
 
 class WireConductorsControl(QtWidgets.QTabWidget):
-    """A notebook with one tab per conductor of a multi-conductor wire, each a :class:`WireConductorControl`."""
+    """
+    Notebook with one tab per conductor of a multi-conductor wire.
+
+    Each tab is a :class:`WireConductorControl`.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`WireConductorsControl` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Create the empty notebook.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         super().__init__(parent)
         self.setTabPosition(QtWidgets.QTabWidget.TabPosition.North)
         self.setUsesScrollButtons(True)
@@ -1311,11 +1654,17 @@ class WireConductorsControl(QtWidgets.QTabWidget):
 
     @_check_types.do
     def set_obj(self, db_obj: "Wire | None") -> None:
-        """Show the conductors of *db_obj* (a wire with none, or ``None``, clears the notebook).
-
-        :param db_obj: The wire.
-        :type db_obj: :class:`Wire`
         """
+        Show the conductors of a wire.
+
+        The conductor editors are created as they are first needed and then
+        reused.
+
+        :param db_obj: The wire; a wire with no conductors, or ``None``, clears
+                       the notebook.
+        :type db_obj: :class:`Wire` | None
+        """
+
         conductors = () if db_obj is None else db_obj.conductors
 
         self.clear()
@@ -1333,20 +1682,30 @@ class WireConductorsControl(QtWidgets.QTabWidget):
 
 
 class WireControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a wire control in :mod:`harness_designer.database.global_db.wire`.
+    """
+    Property editor for a :class:`Wire`.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A tab widget with one page per group of wire properties. A page is
+    filled in the first time it is shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`),
+    so only the visible tab queries the database.
+
+    A Conductors page is shown only for a wire that has ``wire_conductors``
+    rows.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: Wire | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Wire`
         """
+        Show a wire in the control.
+
+        Only the current tab is loaded now. The Conductors tab is made visible
+        only when the wire has conductors of its own.
+
+        :param db_obj: The wire to edit.
+        :type db_obj: :class:`Wire` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
         # the Conductors tab is there only for a wire that has conductors of its own
@@ -1354,6 +1713,13 @@ class WireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill one tab page with the current part.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._conductors_page:
             self.conductors_ctrl.set_obj(self.db_obj)
@@ -1426,73 +1792,76 @@ class WireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_tpi(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the tpi event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the twists per inch entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.tpi = value
 
     @_check_types.do
     def _on_weight_1km(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the weight 1km event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the weight per kilometer entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.weight_1km = value
 
     @_check_types.do
     def _on_volts(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the volts event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the voltage rating entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.volts = value
 
     @_check_types.do
     def _on_resistance_1km(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the resistance 1km event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the resistance per kilometer entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.resistance_1km = value
 
     @_check_types.do
     def _on_num_conductors(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the num conductors event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the conductor count entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.num_conductors = value
 
     @_check_types.do
     def _on_strands(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the strands event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the strand count entered in the editor.
+
+        The AWG size shown is written again afterwards, which recalculates the
+        cross section and diameter for the new strand count.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         awg = self.size_awg_ctrl.GetValue()
         self.db_obj.strands = value
@@ -1503,25 +1872,27 @@ class WireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_shielded(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the shielded event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the shielded flag entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.shielded = value
 
     @_check_types.do
     def _on_conductor_dia_mm(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the conductor dia mm event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the conductor diameter entered in the editor.
+
+        The other two size fields are refreshed to match.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.conductor_dia_mm = value
         self.size_mm2_ctrl.SetValue(self.db_obj.size_mm2)
@@ -1529,13 +1900,15 @@ class WireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_size_mm2(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the size mm 2 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the cross section entered in the editor.
+
+        The other two size fields are refreshed to match.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.size_mm2 = value
 
@@ -1544,13 +1917,15 @@ class WireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_size_awg(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the size awg event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the AWG size entered in the editor.
+
+        The other two size fields are refreshed to match.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.size_awg = value
         self.conductor_dia_mm_ctrl.SetValue(self.db_obj.conductor_dia_mm)
@@ -1558,25 +1933,25 @@ class WireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_od_mm(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the od mm event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the outside diameter entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.od_mm = value
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`WireControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tab pages and connect their signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Wire | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

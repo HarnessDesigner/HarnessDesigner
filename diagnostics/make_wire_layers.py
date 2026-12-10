@@ -38,12 +38,33 @@ _out_dir = ''
 
 
 def _down(a: np.ndarray) -> np.ndarray:
-    """Average a (HEIGHT * SUPERSAMPLE, WIDTH * SUPERSAMPLE) array down to (HEIGHT, WIDTH)."""
+    """
+    Average a supersampled array down to the image size.
+
+    :param a: Array of shape ``(HEIGHT * SUPERSAMPLE, WIDTH * SUPERSAMPLE)``.
+    :type a: numpy.ndarray
+
+    :returns: Array of shape ``(HEIGHT, WIDTH)``.
+    :rtype: numpy.ndarray
+    """
+
     return a.reshape(HEIGHT, SUPERSAMPLE, WIDTH, SUPERSAMPLE).mean(axis=(1, 3))
 
 
 def _save(name: str, alpha: np.ndarray, black: bool = False) -> None:
-    """Write ``name``.png: white (or black) RGB with ``alpha`` (0..255) as its alpha channel."""
+    """
+    Write one layer PNG into the output folder.
+
+    :param name: File name without ``.png``.
+    :type name: str
+
+    :param alpha: Alpha channel, 0 to 255, of shape ``(HEIGHT, WIDTH)``.
+    :type alpha: numpy.ndarray
+
+    :param black: Make the RGB black (a shadow layer) instead of white (a mask).
+    :type black: bool
+    """
+
     arr = np.zeros((HEIGHT, WIDTH, 4), np.uint8)
     arr[..., 0:3] = 0 if black else 255
     arr[..., 3] = np.clip(np.rint(alpha), 0, 255).astype(np.uint8)
@@ -51,23 +72,53 @@ def _save(name: str, alpha: np.ndarray, black: bool = False) -> None:
 
 
 def _wrap(a: np.ndarray) -> np.ndarray:
-    """Wrap an angle (or an array of them) into -pi..pi."""
+    """
+    Wrap an angle, or an array of angles, into -pi to pi.
+
+    :param a: Angle in radians.
+    :type a: numpy.ndarray
+
+    :returns: The wrapped angle.
+    :rtype: numpy.ndarray
+    """
+
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
 def make_twisted(count: int, prefix: str, diameter: float, orbit: float, lay: float, end_phases: list[float],
                  insulation_end: int = 300, stripe_half_width: float = 0.30) -> None:
-    """Write the layer set for ``count`` twisted conductors.
+    """
+    Write the layer set for a number of twisted conductors.
+
+    For each conductor a base, stripe and bare end layer is written, plus one
+    shadow layer for the set.
 
     :param count: Number of conductors.
-    :param prefix: File name prefix (``twisted2``).
-    :param diameter: Diameter of one conductor in px.
-    :param orbit: Distance of a conductor's centre from the cable axis in px.
-    :param lay: Length of one full twist in px.
-    :param end_phases: Orbital angle of each conductor at the end of the insulation; they set where the bare ends leave.
+    :type count: int
+
+    :param prefix: File name prefix, for example ``twisted2``.
+    :type prefix: str
+
+    :param diameter: Diameter of one conductor in pixels.
+    :type diameter: float
+
+    :param orbit: Distance of a conductor's center from the cable axis in pixels.
+    :type orbit: float
+
+    :param lay: Length of one full twist in pixels.
+    :type lay: float
+
+    :param end_phases: Orbital angle of each conductor at the end of the
+                       insulation; they set where the bare ends leave.
+    :type end_phases: list[float]
+
     :param insulation_end: x where the insulation is cut.
+    :type insulation_end: int
+
     :param stripe_half_width: Half the angular width of a stripe in radians.
+    :type stripe_half_width: float
     """
+
     r = diameter / 2.0
     shape = (HEIGHT * SUPERSAMPLE, WIDTH * SUPERSAMPLE)
     zbuf = np.full(shape, -1e9)
@@ -136,7 +187,18 @@ def make_twisted(count: int, prefix: str, diameter: float, orbit: float, lay: fl
 
 
 def make_jacket(name: str, x_end: int) -> None:
-    """Write a plain outer jacket tube from x = 0 to ``x_end`` (full height) and its shadow layer."""
+    """
+    Write a plain outer jacket tube and its shadow layer.
+
+    The tube is the full image height and starts at x = 0.
+
+    :param name: File name of the mask; the shadow is ``name`` + ``_shadow``.
+    :type name: str
+
+    :param x_end: x where the jacket ends.
+    :type x_end: int
+    """
+
     sel = (_XS < x_end)[None, :] & np.ones((HEIGHT * SUPERSAMPLE, 1), bool)
     _save(name, _down(sel.astype(float)) * 255)
 
@@ -146,15 +208,29 @@ def make_jacket(name: str, x_end: int) -> None:
 
 
 def make_shield(name: str, diameter: float, x0: float, x_end: float, jacket_end: float, spacing: float) -> None:
-    """Write an exposed braid from ``x0`` to ``x_end`` as an opaque tube; the weave is drawn in its shadow layer.
-
-    :param name: File name of the mask (the shadow is ``name`` + ``_shadow``).
-    :param diameter: Diameter of the braid in px.
-    :param x0: Left end of the braid (hidden under the jacket when there is one).
-    :param x_end: Right end of the braid.
-    :param jacket_end: Where the jacket ends; the braid is darkened just past it. Use a negative value for no jacket.
-    :param spacing: Distance between strands in px.
     """
+    Write an exposed braid as an opaque tube with the weave in its shadow layer.
+
+    :param name: File name of the mask; the shadow is ``name`` + ``_shadow``.
+    :type name: str
+
+    :param diameter: Diameter of the braid in pixels.
+    :type diameter: float
+
+    :param x0: Left end of the braid, hidden under the jacket if there is one.
+    :type x0: float
+
+    :param x_end: Right end of the braid.
+    :type x_end: float
+
+    :param jacket_end: Where the jacket ends; the braid is darkened just past it.
+                       A negative value means no jacket.
+    :type jacket_end: float
+
+    :param spacing: Distance between strands in pixels.
+    :type spacing: float
+    """
+
     radius = diameter / 2.0
     sel = (_XS >= x0)[None, :] & (_XS < x_end)[None, :] & (np.abs(_YS - 50.0) < radius)[:, None]
     _save(name, _down(sel.astype(float)) * 255)
@@ -181,7 +257,13 @@ def make_shield(name: str, diameter: float, x0: float, x_end: float, jacket_end:
 
 
 def main(out_dir: str) -> None:
-    """Write every layer into ``out_dir``."""
+    """
+    Write every layer into a folder.
+
+    :param out_dir: Output folder, created if needed.
+    :type out_dir: str
+    """
+
     global _out_dir
     _out_dir = out_dir
     os.makedirs(out_dir, exist_ok=True)

@@ -26,7 +26,12 @@ _PANEL_H = 314   # welcome/finish left-panel height
 
 
 def build_ico() -> None:
-    """Build a multi-size .ico from the individual icon PNGs."""
+    """
+    Build the multi-size ``.ico`` from the individual icon PNGs.
+
+    A size with no PNG of its own is scaled from the 64x64 image.
+    """
+
     sizes = [16, 32, 48, 64, 128, 256]
     frames: list[Image.Image] = []
     for s in sizes:
@@ -46,7 +51,13 @@ def build_ico() -> None:
 
 
 def build_header_bmp() -> None:
-    """Scale header_600x80.png to wizard width and centre-crop to header height."""
+    """
+    Make the installer header strip bitmap.
+
+    ``header_600x80.png`` is scaled to the wizard width and center cropped to the
+    header height.
+    """
+
     img = Image.open(os.path.join(_IMGS_DIR, 'header_600x80.png')).convert('RGB')
     new_h = int(img.height * _WIZARD_W / img.width)
     img = img.resize((_WIZARD_W, new_h), Image.LANCZOS)
@@ -60,7 +71,13 @@ def build_header_bmp() -> None:
 
 
 def build_wizard_panel_bmp() -> None:
-    """Scale large_splash.png to fill the portrait wizard-panel, centre-crop width."""
+    """
+    Make the portrait panel bitmap of the welcome and finish pages.
+
+    ``large_splash.png`` is scaled to the panel height, then center cropped to
+    the panel width, or centered on a dark background if it is too narrow.
+    """
+
     img = Image.open(os.path.join(_IMGS_DIR, 'large_splash.png')).convert('RGB')
     # Scale so height fills the panel, then centre-crop to panel width
     new_w = int(img.width * _PANEL_H / img.height)
@@ -78,7 +95,13 @@ def build_wizard_panel_bmp() -> None:
 
 
 def prepare_all() -> None:
-    """Prepare all installer image assets. Call before compiling harness_designer.iss."""
+    """
+    Create every installer image asset.
+
+    Call this before compiling ``harness_designer.iss``. The output folder is
+    created if needed.
+    """
+
     os.makedirs(_OUT_DIR, exist_ok=True)
     print('Preparing installer assets...')
     build_ico()

@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the ``projects`` table.
+
+One row per project: its name, creator, description, object count and the extent
+of the project in each editor view, which is used to frame the camera while the
+project loads.
+"""
+
 from .. import db_connectors as _con
 from . import models3d as _models3d
 from . import colors as _colors

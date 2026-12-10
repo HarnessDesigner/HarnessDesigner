@@ -86,15 +86,24 @@ def drop_joint_layout(
     mainframe: "_ui.MainFrame", branch: "_transition_3d.Branch"
 ) -> "_bundle_layout_facade.BundleLayout":
     """
-    Create a ``BundleLayout`` marker exactly on *branch*'s own shared
-    point -- used at every branch attach (phase 0's start attach, phase
-    1's end attach, and :meth:`objects.objects_3d.bundle.Bundle.
-    start_add_from_branch`'s own pre-attached start, all three going
-    through this one function so they can't drift apart). Its own
-    diameter/color derive automatically from whatever bundle now sits on
-    that same point the moment it's constructed (``PJTBundleLayout.
-    attached_bundles`` / ``objects_3d.bundle_layout.BundleLayout.
-    __init__``) -- no separate diameter/color plumbing needed here.
+    Create a ``BundleLayout`` marker exactly on a branch's shared point.
+
+    It is used at every branch attach: phase 0's start attach, phase 1's end
+    attach and the pre-attached start of
+    :meth:`~harness_designer.objects.objects_3d.bundle.Bundle.start_add_from_branch`,
+    all three going through this one function so that they cannot drift apart.
+    Its diameter and colour come from whatever bundle sits on that point when it
+    is constructed (``PJTBundleLayout.attached_bundles`` /
+    ``objects_3d.bundle_layout.BundleLayout.__init__``), so none are passed here.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param branch: Transition branch to mark.
+    :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+
+    :returns: The new layout, already added to the project.
+    :rtype: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
     """
 
     from ...objects import bundle_layout as _bundle_layout
@@ -112,8 +121,7 @@ def drop_joint_layout(
 
 class Bundle(_base.AddHandlerBase):
     """
-    Skeleton-first bundle placement session -- see the module
-    docstring.
+    Skeleton-first bundle placement session, see the module docstring.
     """
 
     @_check_types.do
@@ -129,6 +137,39 @@ class Bundle(_base.AddHandlerBase):
         start_branch_orig_diameter: float | None = None,
         start_layout: _Union["_bundle_layout_facade.BundleLayout", None] = None
     ):
+        """
+        Set up the session.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The bundle being placed.
+        :type target: :class:`~harness_designer.objects.ObjectBase`
+
+        :param part: Bundle cover part, which gives the starting diameter range.
+        :type part: :class:`~harness_designer.database.global_db.bundle_cover.BundleCover`
+
+        :param phase: 0 to place the start point, 1 to grow the stop point.
+        :type phase: int
+
+        :param diameter_lo: Lower bound of the diameter range.
+        :type diameter_lo: float
+
+        :param diameter_hi: Upper bound of the diameter range.
+        :type diameter_hi: float
+
+        :param start_branch: ``(transition, branch)`` the start is already attached
+                             to, or ``None``.
+        :type start_branch: tuple[:class:`~harness_designer.objects.transition.Transition`, :class:`~harness_designer.objects.objects_3d.transition.Branch`] | None
+
+        :param start_branch_orig_diameter: Diameter that branch had before, restored
+                                           on cancel.
+        :type start_branch_orig_diameter: float | None
+
+        :param start_layout: Joint layout already dropped at the start.
+        :type start_layout: :class:`~harness_designer.objects.bundle_layout.BundleLayout` | None
+        """
+
         super().__init__(canvas, target)
 
         self.mainframe = canvas.mainframe
@@ -169,6 +210,13 @@ class Bundle(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: ``True`` once finished.
+        :rtype: bool
+        """
+
         return self._finalized
 
     # ------------------------------------------------------------------
@@ -184,6 +232,32 @@ class Bundle(_base.AddHandlerBase):
         interaction_type: _interaction.MouseInteraction,
         clicked_object: _Union["_objects.ObjectBase", None]
     ) -> bool:
+        """
+        Handle one mouse event.
+
+        Movement hovers; a left click without a drag sets the start (phase 0) or adds
+        a waypoint or attaches the end (phase 1); a right click ends the bundle; a
+        cancel removes it.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse was dragged during this gesture.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` if the event was consumed.
+        :rtype: bool
+        """
+
         if self._finalized:
             return False
 
@@ -219,6 +293,16 @@ class Bundle(_base.AddHandlerBase):
     @property
     @_check_types.do
     def _growing_point(self) -> _point.Point:
+        """
+        The end currently following the mouse.
+
+        It is the start during phase 0 and the stop from phase 1 on (a bundle, unlike
+        a wire, never grows from its own stop end).
+
+        :returns: The 3D point of that end.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._phase == 0:
             return self.target.obj3d.start_position
 
@@ -226,6 +310,13 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _set_growing_position3d_id(self, point_id: bytes) -> None:
+        """
+        Point the bundle's growing end at another database point.
+
+        :param point_id: Database id of the 3D point.
+        :type point_id: bytes
+        """
+
         if self._phase == 0:
             self.target.db_obj.start_position3d_id = point_id
         else:
@@ -233,6 +324,13 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _set_growing_obj3d_position(self, point: _point.Point) -> None:
+        """
+        Give the 3D object's growing end another point object.
+
+        :param point: New end point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._phase == 0:
             self.target.obj3d.set_start_position(point)
         else:
@@ -240,6 +338,14 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _move_growing_point(self, position: _point.Point) -> None:
+        """
+        Move the growing end's point in place.
+
+        :param position: New position; anything else a ``Point`` can be built from is
+                         converted.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if not isinstance(position, _point.Point):
             position = _point.Point(*position)
 
@@ -248,6 +354,13 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _apply_diameter(self, diameter: float) -> None:
+        """
+        Set the diameter of the bundle in the 3D and peg board views.
+
+        :param diameter: New diameter.
+        :type diameter: float
+        """
+
         self.target.obj3d._diameter = diameter  # NOQA
         self.target.obj3d.scale.x = diameter
         self.target.obj3d.scale.y = diameter
@@ -271,6 +384,17 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Follow the mouse with the growing end, snapping onto a free branch.
+
+        A branch under the mouse ray is highlighted by whether its diameter fits. No
+        branch is offered for the stop end when the start landed on a branch that
+        already carries wires. The bundle body stays hidden through phase 0.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         with self.mainframe.editor3d.context:
             if self._start_branch is not None:
                 exclude_transition = self._start_branch[0]
@@ -329,6 +453,10 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _clear_branch_hover(self) -> None:
+        """
+        Remove the highlight of the hovered branch, if any.
+        """
+
         if self._hovered_branch is not None:
             t_obj, branch = self._hovered_branch
             t_obj.obj3d.clear_branch_highlight(branch)
@@ -336,16 +464,35 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _branch_fits(self, branch: "_transition_3d.Branch") -> bool:
+        """
+        Whether a branch's diameter range overlaps the session's range.
+
+        :param branch: Branch to test.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+
+        :returns: ``True`` if the bundle can attach to it.
+        :rtype: bool
+        """
+
         return (self._diameter_lo <= branch.max_diameter and
                 self._diameter_hi >= branch.min_diameter)
 
     @_check_types.do
     def _branch_has_wires(self, branch: "_transition_3d.Branch") -> bool:
-        """Whether *branch* already has a wire routed directly onto it
-        with no bundle attached (BUNDLE_DESIGN.md 2.6: such a wire's
-        ``pjt_wire_paths`` row carries ``transition_branch_id`` with
-        ``bundle_id`` left ``NULL``) -- checked only in the 3D view,
-        since this handler never touches the peg-board one."""
+        """
+        Whether a branch has wires routed onto it with no bundle attached.
+
+        Such a wire's ``pjt_wire_paths`` row carries ``transition_branch_id`` with
+        ``bundle_id`` left ``NULL`` (``BUNDLE_DESIGN.md`` 2.6). Only the 3D view is
+        checked, since this handler never touches the peg board one.
+
+        :param branch: Branch to look at.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+
+        :returns: ``True`` if it has wires.
+        :rtype: bool
+        """
+
         rows = self.ptables.pjt_wire_paths_table.for_transition_branch(
             branch.db_obj.db_id)
 
@@ -353,14 +500,18 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _adopt_branch_wires(self, branch: "_transition_3d.Branch") -> None:
-        """Tag every wire path row already sitting at *branch* (3D view)
-        with this session's own newly-placed bundle, so wires that were
-        already routed directly onto the branch become members of the
-        bundle now plugged in there -- "the wire would be added to it
-        once the end position of the bundle is selected"
-        (BUNDLE_PLACEMENT.md section 3, 2026-10-10). A no-op when
-        *branch* has no wires.
         """
+        Make the wires routed onto a branch members of this bundle.
+
+        Every 3D wire path row at the branch is tagged with the new bundle, which is
+        "the wire would be added to it once the end position of the bundle is
+        selected" (``BUNDLE_PLACEMENT.md`` section 3). Nothing happens when the branch
+        has no wires.
+
+        :param branch: Branch the bundle is plugged into.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+        """
+
         bundle_id = self.target.db_obj.db_id
         rows = self.ptables.pjt_wire_paths_table.for_transition_branch(
             branch.db_obj.db_id)
@@ -376,17 +527,17 @@ class Bundle(_base.AddHandlerBase):
     @_check_types.do
     def _handle_first_click(self, mouse_pos: _point.Point | None) -> None:  # NOQA
         """
-        Lock the start point wherever hover last left it (free, or a
-        fitting branch's own tip) and move on to phase 1. A click while
-        hovering a NON-fitting branch is ignored -- stays in phase 0.
+        Lock the start point where hover left it and move on to phase 1.
 
-        *mouse_pos* is unused -- everything this needs was already
-        decided by the last :meth:`hover` call (``self._hovered_branch``)
-        -- which is exactly why ``objects_3d.bundle.Bundle.
-        start_add_from_branch`` can call this directly with ``None`` to
-        replay a synthetic "click" on a branch it already knows about,
-        reusing this method's own real attach path instead of a second
-        copy of it.
+        The start is free, or on a fitting branch's tip. A click while hovering a
+        branch that does not fit is ignored and the session stays in phase 0.
+
+        :param mouse_pos: Not used: everything needed was decided by the last
+                          :meth:`hover` (``_hovered_branch``), which is why
+                          ``objects_3d.bundle.Bundle.start_add_from_branch`` can pass
+                          ``None`` to replay a click on a branch it already knows,
+                          reusing the real attach path.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         if self._hovered_branch is not None:
@@ -422,11 +573,14 @@ class Bundle(_base.AddHandlerBase):
     @_check_types.do
     def _handle_later_click(self, mouse_pos: _point.Point) -> None:  # NOQA
         """
-        A click on a fitting free branch attaches the stop end there
-        and ends the whole placement; any other click (empty space, or a
-        non-fitting branch, ignored the same way phase 0 ignores one)
-        commits the current growing point as an interior waypoint and
-        keeps the session going.
+        Handle a click in phase 1.
+
+        A fitting free branch takes the stop end and ends the placement. A branch that
+        does not fit is ignored. A click anywhere else commits the growing point as an
+        interior waypoint and the session goes on.
+
+        :param mouse_pos: Not used.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._hovered_branch is not None:
@@ -442,6 +596,12 @@ class Bundle(_base.AddHandlerBase):
     @_check_types.do
     def _attach_growing_end_to_branch(self,
                                       branch: "_transition_3d.Branch") -> None:
+        """
+        Move the growing end onto a branch's point and delete its own point.
+
+        :param branch: Branch to attach to.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+        """
 
         stale_id = self._growing_point.db_id[:-2]
 
@@ -452,6 +612,16 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _narrow_diameter_range(self, branch: "_transition_3d.Branch") -> None:
+        """
+        Narrow the diameter range to a newly attached branch and apply it.
+
+        The bundle, the attached branches and every layout already made get the new
+        lower bound.
+
+        :param branch: Branch that was attached.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+        """
+
         self._diameter_lo = max(self._diameter_lo, branch.min_diameter)
         self._diameter_hi = min(self._diameter_hi, branch.max_diameter)
         self._apply_diameter(self._diameter_lo)
@@ -477,6 +647,15 @@ class Bundle(_base.AddHandlerBase):
     @_check_types.do
     def _finish_attached(self, t_obj: "_transition_obj.Transition",
                          branch: "_transition_3d.Branch") -> None:
+        """
+        Attach the stop end to a branch and finish the placement.
+
+        :param t_obj: Transition owning the branch.
+        :type t_obj: :class:`~harness_designer.objects.transition.Transition`
+
+        :param branch: Branch to attach to.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+        """
 
         self._attach_growing_end_to_branch(branch)
 
@@ -495,6 +674,12 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _commit_waypoint(self) -> None:
+        """
+        Commit the growing point as a waypoint and start a new end point there.
+
+        A ``BundleLayout`` is created on the committed point.
+        """
+
         from ...objects import bundle_layout as _bundle_layout
 
         self._has_committed_waypoint = True
@@ -528,6 +713,13 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def finalize_at_last_point(self) -> None:
+        """
+        End the bundle at the last committed waypoint.
+
+        Nothing happens before the start is set; with no committed waypoint the whole
+        placement is cancelled.
+        """
+
         if self._finalized or self._phase == 0:
             return
 
@@ -541,6 +733,12 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _promote_last_committed(self) -> None:
+        """
+        Turn the last committed waypoint into the bundle's end point.
+
+        Its layout is deleted, as is the point that was following the mouse.
+        """
+
         stale_id = self._growing_point.db_id[:-2]
 
         last_waypoint = self.target.db_obj.waypoints3d[-1]
@@ -564,6 +762,14 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def _finish_common(self) -> None:
+        """
+        Complete the placement.
+
+        Wires on the attached branches join the bundle, the diameter is recalculated
+        and given to every layout, the peg board side is seeded and the bundle is
+        added to the project.
+        """
+
         self._clear_branch_hover()
 
         for branch_info in (self._start_branch, self._stop_branch):
@@ -595,6 +801,12 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete everything the session created.
+
+        The attached start branch gets its original diameter back.
+        """
+
         self._clear_branch_hover()
 
         for layout_obj in reversed(self._committed_layouts):
@@ -617,6 +829,10 @@ class Bundle(_base.AddHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the session, cancelling it if it had not finished.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()
@@ -630,12 +846,14 @@ class Bundle(_base.AddHandlerBase):
                                     branch: "_transition_3d.Branch") -> None:
 
         """
-        Peg-board counterpart of :func:`drop_joint_layout` -- a branch
-        attach needs its own marker in EACH view (a ``BundleLayout`` row
-        is exclusive to one view, section 2.5), so the 3D joint layout
-        created by :func:`drop_joint_layout` does not cover the peg-board
-        side at all; this drops the peg-board one, at the branch's own
-        peg-board position, from :meth:`_seed_pegboard`.
+        Create the peg board marker of a branch attach.
+
+        The peg board counterpart of :func:`drop_joint_layout`: a branch attach needs
+        its own marker in each view (a ``BundleLayout`` row belongs to one view), so
+        the 3D joint layout does not cover the peg board.
+
+        :param branch: Attached transition branch.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
         """
 
         from ...objects import bundle_layout as _bundle_layout
@@ -649,46 +867,27 @@ class Bundle(_base.AddHandlerBase):
     @_check_types.do
     def _seed_pegboard(self) -> None:
         """
-        Give the freshly placed bundle a non-degenerate peg-board
-        presence (BUNDLE_PLACEMENT.md section 10 item 1) by unfolding its
-        3D path into the peg-board plane: walk from the peg-board start,
-        stepping each 3D segment's own REAL length along that segment's
-        own X/Z-projected direction (a vertical segment reuses the
-        previous segment's own direction, or +X for the very first) --
-        one new peg-board waypoint per interior 3D waypoint, seeded 1:1
-        at creation time (section 6 item 1: "the peg-board waypoints are
-        its own" -- they only need to start out matching, not stay that
-        way). Each interior waypoint and each branch attach also gets its
-        own peg-board ``BundleLayout`` marker (a row is exclusive to one
-        view, so these are separate rows from the 3D joint layouts
-        :func:`drop_joint_layout` already drops -- see
-        :meth:`_drop_joint_layout_pegboard`), matching the same diameter/
-        color the bundle's 3D layouts get.
+        Give the new bundle its peg board route by unfolding the 3D path.
 
-        This keeps the peg-board bundle's total length EXACTLY equal to
-        the 3D one whenever at most one end is pinned to a branch (the
-        free/free and free/branch cases: the walk's own final point IS
-        the peg-board stop, by construction). When BOTH ends are pinned,
-        the peg-board stop is instead forced onto the stop branch's own
-        already-fixed peg-board position (section 6 question 7: "in
-        peg-board the two ends are then moved to coincide") regardless of
-        where the walk itself lands -- the resulting length mismatch is
-        real and NOT corrected here. Absorbing it (bowing a waypoint, or
-        adding one) is the peg-board chain solver's own job
-        (BUNDLE_PLACEMENT.md section 6b), not yet built.
+        ``BUNDLE_PLACEMENT.md`` section 10 item 1. Starting at the peg board start,
+        each 3D segment's real length is stepped along that segment's own X/Z
+        direction (a vertical segment reuses the previous direction, or +X for the
+        first). One peg board waypoint is made per interior 3D waypoint, matching them
+        only at creation time. Each interior waypoint and each branch attach also gets
+        its own peg board ``BundleLayout``.
 
-        The bundle's own peg-board start/stop points already exist by
-        the time this runs -- ``objects_pegboard.bundle.Bundle.__init__``
-        (built the moment the facade was constructed, back in
-        ``objects_3d.bundle.Bundle.start_add``/``start_add_from_branch``)
-        reads ``db_obj.start/stop_position_pegboard``, and that mixin
-        lazily creates a (0, 0, 0) row the first time it's ever read, same
-        as the 3D mixin does. So the free case MOVES that existing point
-        in place (``+=``, which also persists it -- never creates a
-        second row the first is then abandoned next to), and the
-        branch-attach case SWAPS to the branch's own point the same way
-        the 3D attach does (``set_start/stop_position`` + deleting the
-        now-stale lazy one).
+        The peg board length equals the 3D one whenever at most one end is on a
+        branch, since the walk's final point is then the stop. With both ends on
+        branches the stop is forced onto the stop branch's peg board position
+        (section 6 question 7), and the resulting length mismatch is not corrected
+        here: absorbing it is the job of the peg board chain solver (section 6b),
+        which is not built yet.
+
+        The peg board start and stop points already exist by now: the peg board
+        bundle view is built together with the facade and reading them creates a
+        (0, 0, 0) row. So a free end moves that point in place (``+=``, which also
+        saves it and never leaves a second row behind), and a branch end swaps to the
+        branch's point, as the 3D attach does, deleting the unused one.
         """
 
         ptables = self.ptables

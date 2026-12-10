@@ -40,6 +40,17 @@ _SCRIPT_SAFE_ESCAPES = {
 
 @_check_types.do
 def _json_safe(value):
+    """
+    Replace non-finite floats by strings, recursively.
+
+    NaN and the infinities become ``'NaN'``, ``'Infinity'`` and ``'-Infinity'``;
+    tuples become lists.
+
+    :param value: Value of a record.
+
+    :returns: The value, safe for strict JSON.
+    """
+
     if isinstance(value, float):
         if math.isnan(value):
             return 'NaN'
@@ -60,6 +71,18 @@ def _json_safe(value):
 
 @_check_types.do
 def dumps_for_script_embed(record: dict) -> str:
+    """
+    Serialize one record for embedding in a ``<script>`` element.
+
+    See the module docstring for the escaping.
+
+    :param record: The record.
+    :type record:  dict
+
+    :returns: One line of compact JSON.
+    :rtype: str
+    """
+
     safe_record = _json_safe(record)
 
     return json.dumps(safe_record,

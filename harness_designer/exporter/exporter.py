@@ -1,12 +1,18 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-supported export formats
+Export triangle meshes to CAD and mesh file formats.
 
-pyassimp: OBJ OPENGEX PLY 3DS ASSBIN ASSXML COLLADA FBX STL X X3D GLTF 3MF PBRT ASSJSON STEP
+Two independent backends work on the same ``(verts, normals)`` buffers, with no
+shared intermediate mesh type:
 
-cadquery: IGES BREP VRML
+* OCP (OpenCascade): IGES, BREP and VRML.
+* pyassimp (libassimp): OBJ, OPENGEX, PLY, 3DS, ASSBIN, ASSXML, COLLADA, FBX,
+  STL, X, X3D, GLTF, 3MF, PBRT, ASSJSON and STEP.
 
+The ``EXPORT_TYPE_*`` constants number the formats, and ``FILE_WILDCARDS``,
+``FORMAT_NAMES``, ``OCP_FORMAT_STRINGS`` and ``ASSIMP_FORMAT_IDS`` map them to
+file dialog filters, display names and backend format ids.
 """
 
 from typing import Any
@@ -35,6 +41,24 @@ from .. import check_types as _check_types
 
 @_check_types.do
 def _unpack(packed: np.ndarray, vertex_count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Split a packed mesh buffer into its three arrays.
+
+    The buffer is the layout produced by ``compute_normals()``: ``vertex_count``
+    triangle-soup positions, then the same number of smooth normals, then the same
+    number of face normals, three floats each.
+
+    :param packed: Flat packed array.
+    :type packed: np.ndarray
+
+    :param vertex_count: Number of vertices, three per triangle.
+    :type vertex_count: int
+
+    :returns: ``(verts, smooth_normals, face_normals)``, each of shape
+              ``(vertex_count, 3)``, as views into ``packed``.
+    :rtype: tuple[np.ndarray, np.ndarray, np.ndarray]
+    """
+
     n = vertex_count
     verts = packed[:n * 3].reshape(-1, 3)
     smooth = packed[n * 3:n * 6].reshape(-1, 3)
@@ -49,7 +73,21 @@ def _unpack(packed: np.ndarray, vertex_count: int) -> tuple[np.ndarray, np.ndarr
 
 @_check_types.do
 def _safe_dir(nx: float, ny: float, nz: float) -> gp_Dir:
-    """Return a gp_Dir; falls back to (0,0,1) for zero-length normals."""
+    """
+    Build a ``gp_Dir`` from a normal, tolerating a zero-length one.
+
+    :param nx: X component.
+    :type nx: float
+
+    :param ny: Y component.
+    :type ny: float
+
+    :param nz: Z component.
+    :type nz: float
+
+    :returns: The direction, or ``(0, 0, 1)`` when the vector has no length.
+    :rtype: :class:`OCP.gp.gp_Dir`
+    """
 
     if nx * nx + ny * ny + nz * nz < 1e-12:
         return gp_Dir(0.0, 0.0, 1.0)
@@ -59,6 +97,19 @@ def _safe_dir(nx: float, ny: float, nz: float) -> gp_Dir:
 
 @_check_types.do
 def _build_ocp_face(verts: np.ndarray, normals: np.ndarray) -> TopoDS_Face:
+    """
+    Build a triangulated OpenCascade face from a triangle soup.
+
+    :param verts: Vertex positions, shape ``(N, 3)``, three per triangle.
+    :type verts: np.ndarray
+
+    :param normals: Normal of each vertex, shape ``(N, 3)``.
+    :type normals: np.ndarray
+
+    :returns: A face that carries only the triangulation and its normals.
+    :rtype: :class:`OCP.TopoDS.TopoDS_Face`
+    """
+
     n_verts = len(verts)
     n_tris = n_verts // 3
 
@@ -87,19 +138,25 @@ def _export_ocp(
     fmt: str
 ) -> None:
     """
-    Export model data via OCP (cadquery-ocp / OCCT).
+    Export a packed mesh buffer via OCP/OCCT.
 
-    Parameters
-    ----------
-    packed : np.ndarray
-        Flat float32 array from compute_normals().
-    vertex_count : int
-        Second return value of compute_normals().
-    path : str
-        Output file path.
-    fmt : str
-        One of 'brep', 'iges', 'vrml'.
+    The second array of the packed buffer (the smooth normals) supplies the normals.
+
+    :param packed: Flat float32 array from ``compute_normals()``.
+    :type packed: np.ndarray
+
+    :param vertex_count: Second return value of ``compute_normals()``.
+    :type vertex_count: int
+
+    :param path: Output file path.
+    :type path: str
+
+    :param fmt: ``'brep'``, ``'iges'`` or ``'vrml'``, case-insensitive.
+    :type fmt: str
+
+    :raises ValueError: ``fmt`` is not one of the three formats.
     """
+
     verts, _, normals = _unpack(packed, vertex_count)
     shape = _build_ocp_face(verts, normals)
 
@@ -132,12 +189,23 @@ def _export_ocp(
 @_check_types.do
 def _build_assimp_scene(verts: np.ndarray, normals: np.ndarray) -> tuple[structs.Scene, list[Any]]:
     """
-    Construct a minimal aiScene ctypes structure pointing at the mesh data.
+    Construct a minimal assimp scene structure that points at the mesh data.
 
-    Returns (scene, refs).  ``refs`` must be kept alive until after
-    pyassimp.export() returns — it holds every ctypes allocation that
-    the scene's internal pointers reference.
+    The scene holds one mesh, one material with no properties and a root node with an
+    identity transform, all wired together with raw ctypes pointers.
+
+    :param verts: Vertex positions, shape ``(N, 3)``, three per triangle.
+    :type verts: np.ndarray
+
+    :param normals: Normal of each vertex, shape ``(N, 3)``.
+    :type normals: np.ndarray
+
+    :returns: ``(scene, refs)``. ``refs`` holds every ctypes allocation the scene's
+              pointers refer to and must be kept alive until after
+              ``pyassimp.export()`` returns.
+    :rtype: tuple[:class:`pyassimp.structs.Scene`, list[Any]]
     """
+
     n_verts = len(verts)
     n_tris = n_verts // 3
     _AI_PRIMITIVE_TRIANGLES = 4
@@ -231,20 +299,25 @@ def _export_assimp(
     file_type: str
 ) -> None:
     """
-    Export model data via pyassimp / libassimp.
+    Export a packed mesh buffer via pyassimp/libassimp.
 
-    Parameters
-    ----------
-    packed : np.ndarray
-        Flat float32 array from compute_normals().
-    vertex_count : int
-        Second return value of compute_normals().
-    path : str
-        Output file path.
-    file_type : str
-        Assimp exporter id, e.g. 'obj', 'stl', 'collada', 'fbx', 'gltf2',
-        'ply', '3ds', 'x3d', 'assxml', 'step'.
+    The second array of the packed buffer (the smooth normals) supplies the normals.
+
+    :param packed: Flat float32 array from ``compute_normals()``.
+    :type packed: np.ndarray
+
+    :param vertex_count: Second return value of ``compute_normals()``.
+    :type vertex_count: int
+
+    :param path: Output file path.
+    :type path: str
+
+    :param file_type: Assimp exporter id, e.g. ``'obj'``, ``'stl'``, ``'collada'``,
+                      ``'fbx'``, ``'gltf2'``, ``'ply'``, ``'3ds'``, ``'x3d'``,
+                      ``'assxml'`` or ``'stp'``.
+    :type file_type: str
     """
+
     verts, _, normals = _unpack(packed, vertex_count)
 
     scene, refs = _build_assimp_scene(verts, normals)
@@ -257,6 +330,23 @@ def _export_assimp(
 @_check_types.do
 def _build_ocp_face_with_progress(verts: np.ndarray, normals: np.ndarray,
                                    progress_cb: Callable[[int, int, str], None] | None = None) -> TopoDS_Face:
+    """
+    Build a triangulated OpenCascade face, reporting progress as it goes.
+
+    :param verts: Vertex positions, shape ``(N, 3)``, three per triangle.
+    :type verts: np.ndarray
+
+    :param normals: Normal of each vertex, shape ``(N, 3)``.
+    :type normals: np.ndarray
+
+    :param progress_cb: Called as ``progress_cb(current, total, label)``, or
+                        ``None``.
+    :type progress_cb: Callable[[int, int, str], None] | None
+
+    :returns: A face that carries only the triangulation and its normals.
+    :rtype: :class:`OCP.TopoDS.TopoDS_Face`
+    """
+
     n_verts = len(verts)
     n_tris = n_verts // 3
     total = n_verts + n_tris
@@ -287,6 +377,26 @@ def _build_ocp_face_with_progress(verts: np.ndarray, normals: np.ndarray,
 def _build_assimp_scene_with_progress(verts: np.ndarray, normals: np.ndarray,
                                        progress_cb: Callable[[int, int, str], None] | None = None
                                        ) -> tuple[structs.Scene, list[Any]]:
+    """
+    Construct the assimp scene structure, reporting progress as it goes.
+
+    Builds the same structure as :func:`_build_assimp_scene`.
+
+    :param verts: Vertex positions, shape ``(N, 3)``, three per triangle.
+    :type verts: np.ndarray
+
+    :param normals: Normal of each vertex, shape ``(N, 3)``.
+    :type normals: np.ndarray
+
+    :param progress_cb: Called as ``progress_cb(current, total, label)``, or
+                        ``None``.
+    :type progress_cb: Callable[[int, int, str], None] | None
+
+    :returns: ``(scene, refs)``. ``refs`` must be kept alive until after
+              ``pyassimp.export()`` returns.
+    :rtype: tuple[:class:`pyassimp.structs.Scene`, list[Any]]
+    """
+
     n_verts = len(verts)
     n_tris = n_verts // 3
     total = n_verts * 2 + n_tris
@@ -376,11 +486,30 @@ def _build_assimp_scene_with_progress(verts: np.ndarray, normals: np.ndarray,
 def export_ocp(verts: np.ndarray, normals: np.ndarray, path: str, fmt: str,
                progress_cb: Callable[[int, int, str], None] | None = None) -> None:
     """
-    Export a mesh (verts + normals, each (N,3) float32) via OCP/OCCT.
+    Export a mesh to BREP, IGES or VRML via OCP/OCCT.
 
-    progress_cb(current: int, total: int, phase: str) — called periodically.
-    fmt: 'brep', 'iges', or 'vrml'.
+    :param verts: Vertex positions, float32 array of shape ``(N, 3)``, three per
+                  triangle.
+    :type verts: np.ndarray
+
+    :param normals: Normal of each vertex, float32 array of shape ``(N, 3)``.
+    :type normals: np.ndarray
+
+    :param path: Output file path.
+    :type path: str
+
+    :param fmt: ``'brep'``, ``'iges'`` or ``'vrml'``, case-insensitive.
+    :type fmt: str
+
+    :param progress_cb: Called periodically as
+                        ``progress_cb(current, total, phase)``. It is called with
+                        ``current`` and ``total`` of ``-1`` just before the file is
+                        written.
+    :type progress_cb: Callable[[int, int, str], None] | None
+
+    :raises ValueError: ``fmt`` is not one of the three formats.
     """
+
     fmt = fmt.lower()
 
     if fmt == 'brep':
@@ -416,11 +545,28 @@ def export_ocp(verts: np.ndarray, normals: np.ndarray, path: str, fmt: str,
 def export_assimp(verts: np.ndarray, normals: np.ndarray, path: str, file_type: str,
                   progress_cb: Callable[[int, int, str], None] | None = None) -> None:
     """
-    Export a mesh (verts + normals, each (N,3) float32) via pyassimp/libassimp.
+    Export a mesh via pyassimp/libassimp.
 
-    progress_cb(current: int, total: int, phase: str) — called periodically.
-    file_type: assimp exporter id string (e.g. 'obj', 'gltf2', 'stl').
+    :param verts: Vertex positions, float32 array of shape ``(N, 3)``, three per
+                  triangle.
+    :type verts: np.ndarray
+
+    :param normals: Normal of each vertex, float32 array of shape ``(N, 3)``.
+    :type normals: np.ndarray
+
+    :param path: Output file path.
+    :type path: str
+
+    :param file_type: Assimp exporter id, e.g. ``'obj'``, ``'gltf2'`` or ``'stl'``.
+    :type file_type: str
+
+    :param progress_cb: Called periodically as
+                        ``progress_cb(current, total, phase)``. It is called with
+                        ``current`` and ``total`` of ``-1`` just before the file is
+                        written.
+    :type progress_cb: Callable[[int, int, str], None] | None
     """
+
     scene, refs = _build_assimp_scene_with_progress(verts, normals, progress_cb)
     try:
         if progress_cb:

@@ -176,6 +176,15 @@ _ANNOTATION_NOISE = {
 
 @dataclass
 class Usage:
+    """
+    How one dotted chain of an imported name is used in a file.
+
+    * count: number of uses
+    * called: at least one use is a call
+    * type_only: a use is inside a quoted annotation
+    * lines: line numbers of the uses, without duplicates
+    """
+
     count: int = 0
     called: bool = False
     type_only: bool = False
@@ -184,6 +193,17 @@ class Usage:
 
 @dataclass
 class ImportBinding:
+    """
+    One name bound by an import statement.
+
+    * local_name: the name the file refers to it by
+    * module: module as written, relative imports keeping their leading dots
+    * imported_name: name taken by ``from ... import``, ``None`` for ``import``
+    * lineno: line of the import statement
+    * is_type_checking: it is inside an ``if TYPE_CHECKING:`` block
+    * usages: dotted chain to its :class:`Usage`
+    """
+
     local_name: str
     module: str
     imported_name: str | None
@@ -193,6 +213,17 @@ class ImportBinding:
 
 
 def _make_matcher(name_filter: str | None) -> Callable[[str], bool]:
+    """
+    Build the name filter predicate used by the modes.
+
+    :param name_filter: Regular expression matched with :func:`re.search`; empty
+                        or ``None`` accepts every name.
+    :type name_filter: str | None
+
+    :returns: A function that tells whether a name matches.
+    :rtype: Callable[[str], bool]
+    """
+
     if not name_filter:
         return lambda candidate: True
     pattern = re.compile(name_filter)
@@ -200,25 +231,66 @@ def _make_matcher(name_filter: str | None) -> Callable[[str], bool]:
 
 
 def _module_name(node: ast.Import | ast.ImportFrom) -> str:
+    """
+    Return the module of a ``from`` import as written in the source.
+
+    :param node: Import statement.
+    :type node: ast.Import | ast.ImportFrom
+
+    :returns: Leading dots plus module name; empty for a plain ``import``.
+    :rtype: str
+    """
+
     if isinstance(node, ast.ImportFrom):
         return '.' * node.level + (node.module or '')
     return ''
 
 
 def _is_type_checking_test(test: ast.expr) -> bool:
+    """
+    Tell whether an ``if`` condition is ``TYPE_CHECKING``.
+
+    :param test: Condition, a bare name or an attribute such as
+                 ``typing.TYPE_CHECKING``.
+    :type test: ast.expr
+
+    :returns: ``True`` if it is.
+    :rtype: bool
+    """
+
     if isinstance(test, ast.Name) and test.id == 'TYPE_CHECKING':
         return True
     return isinstance(test, ast.Attribute) and test.attr == 'TYPE_CHECKING'
 
 
 def _iter_module_level_imports(tree: ast.Module) -> list[tuple[ast.stmt, bool]]:
-    """Module-level import statements, descending into ``if``/``try`` bodies
-    (so ``if TYPE_CHECKING:`` and ``try/except ImportError`` guards are seen)
-    but not into function/class scopes. Each result is tagged with whether it
-    sits inside an ``if TYPE_CHECKING:`` branch."""
+    """
+    Collect the module level import statements of a file.
+
+    ``if`` and ``try`` bodies are descended into, so ``if TYPE_CHECKING:`` and
+    ``try`` / ``except ImportError`` guards are seen, but function and class
+    scopes are not.
+
+    :param tree: Parsed module.
+    :type tree: ast.Module
+
+    :returns: ``(statement, in_type_checking_block)`` pairs.
+    :rtype: list[tuple[ast.stmt, bool]]
+    """
+
     results: list[tuple[ast.stmt, bool]] = []
 
     def _walk(stmts: list[ast.stmt], type_checking: bool) -> None:
+        """
+        Add the imports of a list of statements to the results.
+
+        :param stmts: Statements to look through.
+        :type stmts: list[ast.stmt]
+
+        :param type_checking: The statements are inside a ``TYPE_CHECKING`` branch.
+        :type type_checking: bool
+        """
+
         for stmt in stmts:
             if isinstance(stmt, (ast.Import, ast.ImportFrom)):
                 results.append((stmt, type_checking))
@@ -237,12 +309,31 @@ def _iter_module_level_imports(tree: ast.Module) -> list[tuple[ast.stmt, bool]]:
 
 
 def _attach_parents(tree: ast.AST) -> None:
+    """
+    Give every node of a syntax tree a ``parent`` attribute.
+
+    :param tree: Tree to annotate in place.
+    :type tree: ast.AST
+    """
+
     for parent in ast.walk(tree):
         for child in ast.iter_child_nodes(parent):
             child.parent = parent
 
 
 def _parse_file(path: Path) -> ast.Module | None:
+    """
+    Read and parse a Python file.
+
+    A file that cannot be read or parsed is reported on stderr.
+
+    :param path: File to parse.
+    :type path: ~pathlib.Path
+
+    :returns: The tree, or ``None`` if the file was skipped.
+    :rtype: ast.Module | None
+    """
+
     try:
         source = path.read_text(encoding='utf-8')
     except (OSError, UnicodeDecodeError) as exc:
@@ -257,6 +348,17 @@ def _parse_file(path: Path) -> ast.Module | None:
 
 
 def collect_bindings(tree: ast.Module) -> tuple[dict[str, ImportBinding], list[tuple[int, str, bool]]]:
+    """
+    Collect the names bound by the module level imports.
+
+    :param tree: Parsed module.
+    :type tree: ast.Module
+
+    :returns: Local name to :class:`ImportBinding`, and the star imports as
+              ``(lineno, module, in_type_checking_block)``.
+    :rtype: tuple[dict[str, ImportBinding], list[tuple[int, str, bool]]]
+    """
+
     bindings: dict[str, ImportBinding] = {}
     star_imports: list[tuple[int, str, bool]] = []
 
@@ -293,6 +395,22 @@ def collect_bindings(tree: ast.Module) -> tuple[dict[str, ImportBinding], list[t
 
 
 def _record_chain(name_node: ast.Name, bindings: dict[str, ImportBinding], type_only: bool, lineno: int) -> None:
+    """
+    Record one use of an imported name with its trailing attributes.
+
+    :param name_node: Name node of an imported name, with parents attached.
+    :type name_node: ast.Name
+
+    :param bindings: Import bindings; the one of this name is updated.
+    :type bindings: dict[str, ImportBinding]
+
+    :param type_only: The use is inside a quoted annotation.
+    :type type_only: bool
+
+    :param lineno: Line of the use.
+    :type lineno: int
+    """
+
     binding = bindings[name_node.id]
     parts = [name_node.id]
     current: ast.AST = name_node
@@ -317,12 +435,38 @@ def _record_chain(name_node: ast.Name, bindings: dict[str, ImportBinding], type_
 
 
 def _record_usages(tree: ast.AST, bindings: dict[str, ImportBinding], type_only: bool) -> None:
+    """
+    Record every read of an imported name in a tree.
+
+    :param tree: Tree with parents attached.
+    :type tree: ast.AST
+
+    :param bindings: Import bindings to update.
+    :type bindings: dict[str, ImportBinding]
+
+    :param type_only: Mark the uses as type only.
+    :type type_only: bool
+    """
+
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in bindings:
             _record_chain(node, bindings, type_only, getattr(node, 'lineno', -1))
 
 
 def _scan_string_annotations(tree: ast.Module, bindings: dict[str, ImportBinding]) -> None:
+    """
+    Record the imported names used inside quoted annotations.
+
+    String constants in parameter, return and variable annotations are parsed as
+    expressions, which a plain walk of the tree would miss.
+
+    :param tree: Parsed module.
+    :type tree: ast.Module
+
+    :param bindings: Import bindings to update.
+    :type bindings: dict[str, ImportBinding]
+    """
+
     annotation_nodes: list[ast.AST] = []
 
     for node in ast.walk(tree):
@@ -357,6 +501,17 @@ def _scan_string_annotations(tree: ast.Module, bindings: dict[str, ImportBinding
 
 @dataclass
 class TypeUsage:
+    """
+    One place a type is named in an annotation.
+
+    * chain: dotted type name
+    * file: file path
+    * qualname: dotted name of the enclosing function or class
+    * role: ``'param'``, ``'return'`` or ``'variable'``
+    * member: parameter or variable name, ``None`` for a return
+    * lineno: line number
+    """
+
     chain: str
     file: str
     qualname: str
@@ -366,6 +521,18 @@ class TypeUsage:
 
 
 def _qualname(node: ast.AST) -> str:
+    """
+    Return the dotted name of the classes and functions around a node.
+
+    The node itself is included if it is one.
+
+    :param node: Node with parents attached.
+    :type node: ast.AST
+
+    :returns: For example ``Housing3D.set_position``; empty at module level.
+    :rtype: str
+    """
+
     parts: list[str] = []
     current: ast.AST | None = node
 
@@ -378,6 +545,18 @@ def _qualname(node: ast.AST) -> str:
 
 
 def _annotation_chains(annotation: ast.AST) -> set[str]:
+    """
+    Find the dotted type names in an annotation, quoted ones included.
+
+    Builtins and typing names in ``_ANNOTATION_NOISE`` are left out.
+
+    :param annotation: Annotation expression with parents attached.
+    :type annotation: ast.AST
+
+    :returns: The dotted names.
+    :rtype: set[str]
+    """
+
     chains: set[str] = set()
 
     for node in ast.walk(annotation):
@@ -402,6 +581,19 @@ def _annotation_chains(annotation: ast.AST) -> set[str]:
 
 
 def collect_type_usages(tree: ast.Module, file_path: str) -> list[TypeUsage]:
+    """
+    Collect every annotated type of a file.
+
+    :param tree: Parsed module with parents attached.
+    :type tree: ast.Module
+
+    :param file_path: File path stored in the results.
+    :type file_path: str
+
+    :returns: One entry per type per annotation.
+    :rtype: list[TypeUsage]
+    """
+
     usages: list[TypeUsage] = []
 
     for node in ast.walk(tree):
@@ -440,6 +632,18 @@ def collect_type_usages(tree: ast.Module, file_path: str) -> list[TypeUsage]:
 
 @dataclass
 class StringTypeUsage:
+    """
+    One string literal used as part of a type annotation.
+
+    * file: file path
+    * qualname: dotted name of the enclosing function or class
+    * role: ``'param'``, ``'return'`` or ``'variable'``
+    * member: parameter or variable name, ``None`` for a return
+    * lineno: line of the literal
+    * literal: text of the string
+    * annotation_source: the whole annotation as source text
+    """
+
     file: str
     qualname: str
     role: str
@@ -450,6 +654,16 @@ class StringTypeUsage:
 
 
 def _string_constants_in_annotation(annotation: ast.AST) -> list[ast.Constant]:
+    """
+    Return the string constants anywhere inside an annotation.
+
+    :param annotation: Annotation expression.
+    :type annotation: ast.AST
+
+    :returns: The constant nodes.
+    :rtype: list[ast.Constant]
+    """
+
     return [
         node for node in ast.walk(annotation)
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
@@ -457,9 +671,38 @@ def _string_constants_in_annotation(annotation: ast.AST) -> list[ast.Constant]:
 
 
 def collect_string_type_usages(tree: ast.Module, file_path: str) -> list[StringTypeUsage]:
+    """
+    Collect the annotations of a file that contain string literals.
+
+    :param tree: Parsed module with parents attached.
+    :type tree: ast.Module
+
+    :param file_path: File path stored in the results.
+    :type file_path: str
+
+    :returns: One entry per string literal.
+    :rtype: list[StringTypeUsage]
+    """
+
     usages: list[StringTypeUsage] = []
 
     def _record(annotation: ast.AST, qualname: str, role: str, member: str | None) -> None:
+        """
+        Add an entry for every string literal in one annotation.
+
+        :param annotation: Annotation expression.
+        :type annotation: ast.AST
+
+        :param qualname: Dotted name of the enclosing scope.
+        :type qualname: str
+
+        :param role: ``'param'``, ``'return'`` or ``'variable'``.
+        :type role: str
+
+        :param member: Parameter or variable name, or ``None``.
+        :type member: str | None
+        """
+
         try:
             annotation_source = ast.unparse(annotation)
         except Exception:
@@ -506,6 +749,16 @@ def collect_string_type_usages(tree: ast.Module, file_path: str) -> list[StringT
 
 
 def _find_getattr_setattr(tree: ast.Module) -> list[int]:
+    """
+    Find the lines that call ``getattr`` or ``setattr``.
+
+    :param tree: Parsed module.
+    :type tree: ast.Module
+
+    :returns: The line numbers, sorted and without duplicates.
+    :rtype: list[int]
+    """
+
     lines: list[int] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -515,6 +768,18 @@ def _find_getattr_setattr(tree: ast.Module) -> list[int]:
 
 
 def _local_package_name(path: Path) -> str | None:
+    """
+    Return the name of the top level package that holds a file.
+
+    The folders above the file are walked while they have an ``__init__.py``.
+
+    :param path: File path.
+    :type path: ~pathlib.Path
+
+    :returns: The package name, or ``None`` if the file is not in a package.
+    :rtype: str | None
+    """
+
     current = path.resolve().parent
     package_name = None
     while (current / '__init__.py').exists():
@@ -524,6 +789,19 @@ def _local_package_name(path: Path) -> str | None:
 
 
 def _is_local_module(module: str, local_package: str | None) -> bool:
+    """
+    Tell whether an imported module belongs to the project.
+
+    :param module: Module as written in the import.
+    :type module: str
+
+    :param local_package: Top level package of the importing file, or ``None``.
+    :type local_package: str | None
+
+    :returns: ``True`` for relative imports and imports rooted at that package.
+    :rtype: bool
+    """
+
     if module.startswith('.'):
         return True
     if local_package is None:
@@ -532,6 +810,18 @@ def _is_local_module(module: str, local_package: str | None) -> bool:
 
 
 def analyze_file(path: Path) -> dict | None:
+    """
+    Trace what a file imports and how each import is used.
+
+    :param path: File to analyse.
+    :type path: ~pathlib.Path
+
+    :returns: A dict with ``file``, ``local_package``, ``bindings``,
+              ``star_imports`` and ``dynamic_lines``, or ``None`` if the file
+              could not be parsed.
+    :rtype: dict | None
+    """
+
     tree = _parse_file(path)
     if tree is None:
         return None
@@ -552,6 +842,16 @@ def analyze_file(path: Path) -> dict | None:
 
 
 def _format_usage_kind(usage: Usage) -> str:
+    """
+    Label a usage for the text report.
+
+    :param usage: Usage to label.
+    :type usage: Usage
+
+    :returns: ``'called'``, ``'type-only'`` or ``'attr'``.
+    :rtype: str
+    """
+
     if usage.called:
         return 'called'
     if usage.type_only:
@@ -560,6 +860,21 @@ def _format_usage_kind(usage: Usage) -> str:
 
 
 def print_report(result: dict, depth: str, local_only: bool = False) -> None:
+    """
+    Print the import trace of one file.
+
+    :param result: Result of :func:`analyze_file`.
+    :type result: dict
+
+    :param depth: ``'shallow'`` lists the imports only; ``'deep'`` adds their
+                  uses.
+    :type depth: str
+
+    :param local_only: The result was filtered to local imports; only changes the
+                       "nothing found" message.
+    :type local_only: bool
+    """
+
     print(f'== {result["file"]} ==')
 
     bindings: dict[str, ImportBinding] = result['bindings']
@@ -608,6 +923,16 @@ def print_report(result: dict, depth: str, local_only: bool = False) -> None:
 
 
 def result_to_json(result: dict) -> dict:
+    """
+    Convert the result of one file to JSON serializable data.
+
+    :param result: Result of :func:`analyze_file`.
+    :type result: dict
+
+    :returns: The data.
+    :rtype: dict
+    """
+
     bindings_out = {}
     for local_name, binding in result['bindings'].items():
         bindings_out[local_name] = {
@@ -639,10 +964,33 @@ def result_to_json(result: dict) -> dict:
 
 
 def _matches_type_filter(chain: str, name_filter: str) -> bool:
+    """
+    Tell whether a type name matches the filter.
+
+    :param chain: Dotted type name.
+    :type chain: str
+
+    :param name_filter: Regular expression.
+    :type name_filter: str
+
+    :returns: ``True`` if it matches anywhere.
+    :rtype: bool
+    """
+
     return re.search(name_filter, chain) is not None
 
 
 def print_type_report(all_usages: list[TypeUsage], name_filter: str | None) -> None:
+    """
+    Print the type usages grouped by type name.
+
+    :param all_usages: Usages from :func:`collect_type_usages`.
+    :type all_usages: list[TypeUsage]
+
+    :param name_filter: Regular expression on the type name, or ``None``.
+    :type name_filter: str | None
+    """
+
     if name_filter:
         matches = [u for u in all_usages if _matches_type_filter(u.chain, name_filter)]
         grouped: dict[str, list[TypeUsage]] = {}
@@ -672,6 +1020,19 @@ def print_type_report(all_usages: list[TypeUsage], name_filter: str | None) -> N
 
 
 def type_usages_to_json(all_usages: list[TypeUsage], name_filter: str | None) -> list[dict]:
+    """
+    Convert type usages to JSON serializable data.
+
+    :param all_usages: Usages from :func:`collect_type_usages`.
+    :type all_usages: list[TypeUsage]
+
+    :param name_filter: Regular expression on the type name, or ``None``.
+    :type name_filter: str | None
+
+    :returns: One dict per matching usage.
+    :rtype: list[dict]
+    """
+
     if name_filter:
         matches = [u for u in all_usages if _matches_type_filter(u.chain, name_filter)]
     else:
@@ -691,11 +1052,35 @@ def type_usages_to_json(all_usages: list[TypeUsage], name_filter: str | None) ->
 
 
 def _matches_string_type_filter(usage: StringTypeUsage, name_filter: str) -> bool:
+    """
+    Tell whether a string type usage matches the filter.
+
+    :param usage: Usage to test.
+    :type usage: StringTypeUsage
+
+    :param name_filter: Regular expression, searched in the literal and in the
+                        annotation source.
+    :type name_filter: str
+
+    :returns: ``True`` if either matches.
+    :rtype: bool
+    """
+
     pattern = re.compile(name_filter)
     return pattern.search(usage.literal) is not None or pattern.search(usage.annotation_source) is not None
 
 
 def print_string_type_report(usages: list[StringTypeUsage], name_filter: str | None) -> None:
+    """
+    Print the string literal annotations.
+
+    :param usages: Usages from :func:`collect_string_type_usages`.
+    :type usages: list[StringTypeUsage]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+    """
+
     if name_filter:
         matches = [u for u in usages if _matches_string_type_filter(u, name_filter)]
     else:
@@ -722,6 +1107,19 @@ def print_string_type_report(usages: list[StringTypeUsage], name_filter: str | N
 
 
 def string_type_usages_to_json(usages: list[StringTypeUsage], name_filter: str | None) -> list[dict]:
+    """
+    Convert string type usages to JSON serializable data.
+
+    :param usages: Usages from :func:`collect_string_type_usages`.
+    :type usages: list[StringTypeUsage]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+
+    :returns: One dict per matching usage.
+    :rtype: list[dict]
+    """
+
     if name_filter:
         matches = [u for u in usages if _matches_string_type_filter(u, name_filter)]
     else:
@@ -742,6 +1140,18 @@ def string_type_usages_to_json(usages: list[StringTypeUsage], name_filter: str |
 
 
 def _dotted_name(node: ast.AST) -> str | None:
+    """
+    Return the dotted name of a base class expression.
+
+    Subscripts are dropped, so ``Base[int]`` gives ``Base``.
+
+    :param node: Expression.
+    :type node: ast.AST
+
+    :returns: The name, or ``None`` if the expression is not a name.
+    :rtype: str | None
+    """
+
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Attribute):
@@ -756,6 +1166,16 @@ def _dotted_name(node: ast.AST) -> str | None:
 
 @dataclass
 class ClassInfo:
+    """
+    What is known about one class definition.
+
+    * name: class name
+    * file: file path
+    * lineno: line of the class
+    * base_chains: dotted names of the bases as written
+    * methods: method name to its function node
+    """
+
     name: str
     file: str
     lineno: int
@@ -764,6 +1184,16 @@ class ClassInfo:
 
 
 def build_class_registry(paths: list[Path]) -> dict[str, list[ClassInfo]]:
+    """
+    Index every class defined in a set of files.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :returns: Class name to every class of that name.
+    :rtype: dict[str, list[ClassInfo]]
+    """
+
     registry: dict[str, list[ClassInfo]] = {}
 
     for path in paths:
@@ -789,10 +1219,43 @@ def build_class_registry(paths: list[Path]) -> dict[str, list[ClassInfo]]:
 
 
 def _resolve_base(base_chain: str, registry: dict[str, list[ClassInfo]]) -> list[ClassInfo]:
+    """
+    Find the classes a base class expression may refer to.
+
+    Only the last component of the name is matched.
+
+    :param base_chain: Dotted base name.
+    :type base_chain: str
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :returns: The matching classes, empty for a base outside the target.
+    :rtype: list[ClassInfo]
+    """
+
     return registry.get(base_chain.split('.')[-1], [])
 
 
 def _ancestors(info: ClassInfo, registry: dict[str, list[ClassInfo]], _seen: set[int] | None = None) -> list[ClassInfo]:
+    """
+    Return the ancestors of a class, depth first in the order bases are written.
+
+    This is not a full C3 linearization.
+
+    :param info: Class to start from.
+    :type info: ClassInfo
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :param _seen: Ids of classes already listed, used by the recursion.
+    :type _seen: set[int] | None
+
+    :returns: The ancestor classes.
+    :rtype: list[ClassInfo]
+    """
+
     if _seen is None:
         _seen = set()
 
@@ -809,6 +1272,16 @@ def _ancestors(info: ClassInfo, registry: dict[str, list[ClassInfo]], _seen: set
 
 
 def _enclosing_class(node: ast.AST) -> ast.ClassDef | None:
+    """
+    Return the nearest class around a node.
+
+    :param node: Node with parents attached.
+    :type node: ast.AST
+
+    :returns: The class node, or ``None``.
+    :rtype: ast.ClassDef | None
+    """
+
     current = getattr(node, 'parent', None)
     while current is not None:
         if isinstance(current, ast.ClassDef):
@@ -823,6 +1296,17 @@ def _enclosing_class(node: ast.AST) -> ast.ClassDef | None:
 
 @dataclass
 class DefInfo:
+    """
+    One class, function or method definition.
+
+    * name: bare name
+    * kind: ``'class'``, ``'function'`` or ``'method'``
+    * qualname: dotted name
+    * file: file path
+    * lineno: line number
+    * header: the ``class`` or ``def`` line rebuilt from the tree
+    """
+
     name: str
     kind: str
     qualname: str
@@ -832,6 +1316,16 @@ class DefInfo:
 
 
 def _function_header(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """
+    Rebuild the ``def`` line of a function, without decorators.
+
+    :param node: Function node.
+    :type node: ast.FunctionDef | ast.AsyncFunctionDef
+
+    :returns: The header with its signature.
+    :rtype: str
+    """
+
     prefix = 'async def' if isinstance(node, ast.AsyncFunctionDef) else 'def'
     args_text = ast.unparse(node.args)
     ret_text = f' -> {ast.unparse(node.returns)}' if node.returns is not None else ''
@@ -839,6 +1333,16 @@ def _function_header(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
 
 
 def _class_header(node: ast.ClassDef) -> str:
+    """
+    Rebuild the ``class`` line of a class, with bases and keywords.
+
+    :param node: Class node.
+    :type node: ast.ClassDef
+
+    :returns: The header.
+    :rtype: str
+    """
+
     parts = [ast.unparse(base) for base in node.bases]
     parts += [f'{kw.arg}={ast.unparse(kw.value)}' for kw in node.keywords]
     bases_text = ', '.join(parts)
@@ -848,6 +1352,19 @@ def _class_header(node: ast.ClassDef) -> str:
 
 
 def collect_definitions(paths: list[Path], name_filter: str) -> list[DefInfo]:
+    """
+    Find the classes, functions and methods whose name matches.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression on the bare name.
+    :type name_filter: str
+
+    :returns: The matching definitions.
+    :rtype: list[DefInfo]
+    """
+
     matcher = _make_matcher(name_filter)
     results: list[DefInfo] = []
 
@@ -872,6 +1389,16 @@ def collect_definitions(paths: list[Path], name_filter: str) -> list[DefInfo]:
 
 
 def print_def_report(defs: list[DefInfo], name_filter: str | None) -> None:
+    """
+    Print the definitions found.
+
+    :param defs: Definitions from :func:`collect_definitions`.
+    :type defs: list[DefInfo]
+
+    :param name_filter: Filter used, shown when nothing was found.
+    :type name_filter: str | None
+    """
+
     if not defs:
         print(f'no definitions found matching {name_filter!r}' if name_filter else 'no definitions found')
         return
@@ -882,6 +1409,16 @@ def print_def_report(defs: list[DefInfo], name_filter: str | None) -> None:
 
 
 def defs_to_json(defs: list[DefInfo]) -> list[dict]:
+    """
+    Convert definitions to JSON serializable data.
+
+    :param defs: Definitions from :func:`collect_definitions`.
+    :type defs: list[DefInfo]
+
+    :returns: One dict per definition.
+    :rtype: list[dict]
+    """
+
     return [
         {'name': d.name, 'kind': d.kind, 'qualname': d.qualname, 'file': d.file, 'lineno': d.lineno, 'header': d.header}
         for d in defs
@@ -894,6 +1431,21 @@ def defs_to_json(defs: list[DefInfo]) -> list[dict]:
 
 @dataclass
 class CallSite:
+    """
+    One call expression.
+
+    * name: name of the function or method called
+    * file: file path
+    * lineno: line of the call
+    * caller_qualname: dotted name of the enclosing scope
+    * receiver_kind: ``'function'``, ``'self'``, ``'cls'``, ``'super'`` or
+                     ``'other'``
+    * receiver_desc: source text of the receiver
+    * resolved_class: class whose method runs, if it could be resolved
+    * resolved_file: file of that method
+    * resolved_lineno: line of that method
+    """
+
     name: str
     file: str
     lineno: int
@@ -906,6 +1458,27 @@ class CallSite:
 
 
 def _resolve_receiver(node: ast.Call, method_name: str, receiver_kind: str, registry: dict[str, list[ClassInfo]]) -> ClassInfo | None:
+    """
+    Find which class's method a ``self``, ``cls`` or ``super()`` call runs.
+
+    :param node: Call node with parents attached.
+    :type node: ast.Call
+
+    :param method_name: Name of the method called.
+    :type method_name: str
+
+    :param receiver_kind: ``'self'``, ``'cls'`` or ``'super'``.
+    :type receiver_kind: str
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :returns: The class that defines the method, or ``None`` if it cannot be
+              resolved, including when two classes share the enclosing class's
+              name.
+    :rtype: ClassInfo | None
+    """
+
     enclosing = _enclosing_class(node)
     if enclosing is None or enclosing.name not in registry:
         return None
@@ -928,6 +1501,23 @@ def _resolve_receiver(node: ast.Call, method_name: str, receiver_kind: str, regi
 
 
 def collect_calls(paths: list[Path], name_filter: str, registry: dict[str, list[ClassInfo]]) -> list[CallSite]:
+    """
+    Find the calls whose function or method name matches.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression on the name; empty for every call.
+    :type name_filter: str
+
+    :param registry: Class registry, used to resolve ``self`` / ``super()``
+                     calls.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :returns: The call sites.
+    :rtype: list[CallSite]
+    """
+
     matcher = _make_matcher(name_filter)
     results: list[CallSite] = []
 
@@ -983,6 +1573,16 @@ def collect_calls(paths: list[Path], name_filter: str, registry: dict[str, list[
 
 
 def print_calls_report(call_sites: list[CallSite], name_filter: str | None) -> None:
+    """
+    Print the call sites and what they resolve to.
+
+    :param call_sites: Sites from :func:`collect_calls`.
+    :type call_sites: list[CallSite]
+
+    :param name_filter: Filter used, shown when nothing was found.
+    :type name_filter: str | None
+    """
+
     if not call_sites:
         print(f'no calls found matching {name_filter!r}' if name_filter else 'no calls found')
         return
@@ -997,6 +1597,16 @@ def print_calls_report(call_sites: list[CallSite], name_filter: str | None) -> N
 
 
 def calls_to_json(call_sites: list[CallSite]) -> list[dict]:
+    """
+    Convert call sites to JSON serializable data.
+
+    :param call_sites: Sites from :func:`collect_calls`.
+    :type call_sites: list[CallSite]
+
+    :returns: One dict per call site.
+    :rtype: list[dict]
+    """
+
     return [
         {
             'name': cs.name,
@@ -1020,6 +1630,17 @@ def calls_to_json(call_sites: list[CallSite]) -> list[dict]:
 
 @dataclass
 class ConstructSite:
+    """
+    One call that instantiates a class.
+
+    * class_name: name of the class
+    * file: file path of the call
+    * lineno: line of the call
+    * caller_qualname: dotted name of the enclosing scope
+    * class_locations: ``(file, lineno)`` of the class meant, or of every class
+                       of that name when it could not be pinned down
+    """
+
     class_name: str
     file: str
     lineno: int
@@ -1028,19 +1649,28 @@ class ConstructSite:
 
 
 def _build_import_resolution_map(path: Path, module_index: dict[str, Path]) -> dict[str, Path]:
-    """For one file, map every locally-bound import name to the resolved
-    Path of the file it actually comes from (the specific submodule for
-    ``from X import Y``, or the module file for ``import X [as Y]``) --
-    reuses the exact resolution ``--imported-by`` does, just keyed by the
-    LOCAL name a construct call site would use, not the importer.
+    """
+    Map each name a file imports to the file it comes from.
 
-    Unlike ``--imported-by`` (which only resolves module-level imports via
-    ``_iter_module_level_imports``), this walks the *whole* file, including
-    imports inside function bodies -- a common pattern in this codebase for
-    avoiding circular imports (``from .. import housing as _housing_facade``
-    written right before the one function that needs it). Construct-site
-    resolution needs to see those too, or every qualifier bound by a
-    function-local import would wrongly fall back to 'ambiguous'."""
+    For ``from X import Y`` that is the submodule, for ``import X [as Y]`` the
+    module file. It resolves the same way ``--imported-by`` does but is keyed by
+    the local name a call site would use.
+
+    Unlike ``--imported-by``, which only reads module level imports, the whole
+    file is walked, function bodies included. This codebase often imports inside
+    a function to avoid a circular import, and a name bound that way would
+    otherwise be reported as ambiguous.
+
+    :param path: File whose imports are resolved.
+    :type path: ~pathlib.Path
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :returns: Local name to file path; empty if the file cannot be parsed.
+    :rtype: dict[str, ~pathlib.Path]
+    """
+
     tree = _parse_file(path)
     if tree is None:
         return {}
@@ -1073,12 +1703,39 @@ def _resolve_construct_target(
     module_index: dict[str, Path],
     candidates: list[ClassInfo],
 ) -> ClassInfo | None:
-    """Pin a construct call site to the one specific class (among possibly
-    several sharing ``class_name``) actually in scope there, by following
-    this file's own import bindings -- the same way Python itself would
-    resolve the name -- rather than matching the bare name against every
-    class under target. Returns None (ambiguous/unresolved) rather than
-    guessing when the chain can't be followed statically."""
+    """
+    Pick the one class a constructor call refers to.
+
+    Several classes under the target may share a name. This file's own import
+    bindings are followed, through re-export chains such as a package
+    ``__init__.py``, the way Python would resolve the name. A class defined in
+    the calling file wins for a bare name.
+
+    :param path: File that holds the call.
+    :type path: ~pathlib.Path
+
+    :param class_name: Name being called.
+    :type class_name: str
+
+    :param module_qualifier: ``obj`` of an ``obj.ClassName(...)`` call, or
+                             ``None``.
+    :type module_qualifier: str | None
+
+    :param import_maps: Per file results of
+                        :func:`_build_import_resolution_map`, filled as needed.
+    :type import_maps: dict[str, dict[str, ~pathlib.Path]]
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :param candidates: All classes named ``class_name``.
+    :type candidates: list[ClassInfo]
+
+    :returns: The class, or ``None`` rather than a guess when the chain cannot be
+              followed statically.
+    :rtype: ClassInfo | None
+    """
+
     if module_qualifier is None:
         local_match = next((c for c in candidates if c.file == str(path)), None)
         if local_match is not None:
@@ -1113,6 +1770,25 @@ def _resolve_construct_target(
 def collect_constructs(
     paths: list[Path], name_filter: str, registry: dict[str, list[ClassInfo]], module_index: dict[str, Path],
 ) -> list[ConstructSite]:
+    """
+    Find the calls that instantiate a class defined under the target.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression on the class name; empty for all.
+    :type name_filter: str
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :returns: The construct sites.
+    :rtype: list[ConstructSite]
+    """
+
     matcher = _make_matcher(name_filter)
     results: list[ConstructSite] = []
     import_maps: dict[str, dict[str, Path]] = {}
@@ -1153,6 +1829,16 @@ def collect_constructs(
 
 
 def print_constructs_report(construct_sites: list[ConstructSite], name_filter: str | None) -> None:
+    """
+    Print the constructor calls and the class each one resolves to.
+
+    :param construct_sites: Sites from :func:`collect_constructs`.
+    :type construct_sites: list[ConstructSite]
+
+    :param name_filter: Filter used, shown when nothing was found.
+    :type name_filter: str | None
+    """
+
     if not construct_sites:
         print(f'no constructor calls found matching {name_filter!r}' if name_filter else 'no constructor calls found')
         return
@@ -1171,6 +1857,16 @@ def print_constructs_report(construct_sites: list[ConstructSite], name_filter: s
 
 
 def constructs_to_json(construct_sites: list[ConstructSite]) -> list[dict]:
+    """
+    Convert construct sites to JSON serializable data.
+
+    :param construct_sites: Sites from :func:`collect_constructs`.
+    :type construct_sites: list[ConstructSite]
+
+    :returns: One dict per site.
+    :rtype: list[dict]
+    """
+
     return [
         {
             'class_name': cs.class_name,
@@ -1189,6 +1885,18 @@ def constructs_to_json(construct_sites: list[ConstructSite]) -> list[dict]:
 
 @dataclass
 class OverrideInfo:
+    """
+    One method that overrides an ancestor's method.
+
+    * method_name: name of the method
+    * class_name: class that overrides it
+    * file: file path
+    * lineno: line of the override
+    * overrides: ``(class_name, file, lineno)`` of every ancestor definition
+    * calls_super: the override calls the base implementation
+    * super_call_line: line of that call, or ``None``
+    """
+
     method_name: str
     class_name: str
     file: str
@@ -1199,6 +1907,24 @@ class OverrideInfo:
 
 
 def _calls_super_method(func_node: ast.AST, method_name: str, ancestor_names: set[str]) -> int | None:
+    """
+    Find where a method calls its base implementation.
+
+    Both ``super().name()`` and ``Ancestor.name()`` count.
+
+    :param func_node: Function node of the override.
+    :type func_node: ast.AST
+
+    :param method_name: Name of the method.
+    :type method_name: str
+
+    :param ancestor_names: Names of the class's ancestors.
+    :type ancestor_names: set[str]
+
+    :returns: Line of the call, or ``None`` if there is none.
+    :rtype: int | None
+    """
+
     for node in ast.walk(func_node):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == method_name):
             continue
@@ -1211,6 +1937,16 @@ def _calls_super_method(func_node: ast.AST, method_name: str, ancestor_names: se
 
 
 def collect_overrides(registry: dict[str, list[ClassInfo]]) -> list[OverrideInfo]:
+    """
+    Find every override relationship in the class registry.
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :returns: One entry per overriding method.
+    :rtype: list[OverrideInfo]
+    """
+
     results: list[OverrideInfo] = []
 
     for infos in registry.values():
@@ -1238,6 +1974,16 @@ def collect_overrides(registry: dict[str, list[ClassInfo]]) -> list[OverrideInfo
 
 
 def print_override_report(overrides: list[OverrideInfo], name_filter: str | None) -> None:
+    """
+    Print the overrides whose class or method name matches.
+
+    :param overrides: Overrides from :func:`collect_overrides`.
+    :type overrides: list[OverrideInfo]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+    """
+
     if not name_filter:
         matches = overrides
     else:
@@ -1261,6 +2007,16 @@ def print_override_report(overrides: list[OverrideInfo], name_filter: str | None
 
 
 def overrides_to_json(overrides: list[OverrideInfo]) -> list[dict]:
+    """
+    Convert overrides to JSON serializable data.
+
+    :param overrides: Overrides from :func:`collect_overrides`.
+    :type overrides: list[OverrideInfo]
+
+    :returns: One dict per override.
+    :rtype: list[dict]
+    """
+
     return [
         {
             'method_name': o.method_name,
@@ -1282,6 +2038,17 @@ def overrides_to_json(overrides: list[OverrideInfo]) -> list[dict]:
 # ---------------------------------------------------------------------------
 
 def _module_path_for_file(path: Path) -> str:
+    """
+    Return the dotted module path of a file.
+
+    :param path: File path.
+    :type path: ~pathlib.Path
+
+    :returns: Package names found through ``__init__.py`` files plus the file
+              name; ``__init__`` stands for its package.
+    :rtype: str
+    """
+
     resolved = path.resolve()
     parts: list[str] = []
     if resolved.stem != '__init__':
@@ -1296,10 +2063,33 @@ def _module_path_for_file(path: Path) -> str:
 
 
 def build_module_index(paths: list[Path]) -> dict[str, Path]:
+    """
+    Map the dotted module path of each file to the file.
+
+    :param paths: Files to index.
+    :type paths: list[~pathlib.Path]
+
+    :returns: Module path to file path.
+    :rtype: dict[str, ~pathlib.Path]
+    """
+
     return {_module_path_for_file(path): path for path in paths}
 
 
 def _current_package(importing_path: Path, importing_module: str) -> str:
+    """
+    Return the package that relative imports of a module start from.
+
+    :param importing_path: File doing the import.
+    :type importing_path: ~pathlib.Path
+
+    :param importing_module: Its dotted module path.
+    :type importing_module: str
+
+    :returns: The package path, empty for a top level module.
+    :rtype: str
+    """
+
     if importing_path.resolve().stem == '__init__':
         return importing_module
     if '.' in importing_module:
@@ -1308,6 +2098,20 @@ def _current_package(importing_path: Path, importing_module: str) -> str:
 
 
 def _relative_anchor(current_package: str, level: int) -> str | None:
+    """
+    Apply the leading dots of a relative import to a package.
+
+    :param current_package: Package of the importing module.
+    :type current_package: str
+
+    :param level: Number of leading dots.
+    :type level: int
+
+    :returns: The package the import starts from, or ``None`` if it goes above
+              the top.
+    :rtype: str | None
+    """
+
     parts = current_package.split('.') if current_package else []
     cut = len(parts) - (level - 1)
     if cut < 0:
@@ -1316,6 +2120,23 @@ def _relative_anchor(current_package: str, level: int) -> str | None:
 
 
 def _from_base(node: ast.ImportFrom, importing_path: Path, importing_module: str) -> str | None:
+    """
+    Return the absolute module path a ``from`` import takes names from.
+
+    :param node: Import statement.
+    :type node: ast.ImportFrom
+
+    :param importing_path: File doing the import.
+    :type importing_path: ~pathlib.Path
+
+    :param importing_module: Its dotted module path.
+    :type importing_module: str
+
+    :returns: The module path, or ``None`` if a relative import cannot be
+              resolved.
+    :rtype: str | None
+    """
+
     if node.level == 0:
         return node.module or ''
 
@@ -1329,6 +2150,15 @@ def _from_base(node: ast.ImportFrom, importing_path: Path, importing_module: str
 
 @dataclass
 class ReverseImportEdge:
+    """
+    One import of a file by another.
+
+    * importer_file: file that imports
+    * lineno: line of the import
+    * imported_name: name imported, ``'*'`` for a star import
+    * is_type_checking: it is inside an ``if TYPE_CHECKING:`` block
+    """
+
     importer_file: str
     lineno: int
     imported_name: str
@@ -1336,12 +2166,47 @@ class ReverseImportEdge:
 
 
 def _resolve_import(node: ast.Import, module_index: dict[str, Path]) -> list[tuple[str, Path]]:
+    """
+    Resolve the names of a plain ``import`` to files under the target.
+
+    :param node: Import statement.
+    :type node: ast.Import
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :returns: ``(module_name, file_path)`` pairs.
+    :rtype: list[tuple[str, ~pathlib.Path]]
+    """
+
     return [(alias.name, module_index[alias.name]) for alias in node.names if alias.name in module_index]
 
 
 def _resolve_from_import(
     node: ast.ImportFrom, importing_path: Path, importing_module: str, module_index: dict[str, Path],
 ) -> list[tuple[str, Path]]:
+    """
+    Resolve the names of a ``from`` import to files under the target.
+
+    A name that is a submodule resolves to the submodule, otherwise to the module
+    it is taken from.
+
+    :param node: Import statement.
+    :type node: ast.ImportFrom
+
+    :param importing_path: File doing the import.
+    :type importing_path: ~pathlib.Path
+
+    :param importing_module: Its dotted module path.
+    :type importing_module: str
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :returns: ``(imported_name, file_path)`` pairs.
+    :rtype: list[tuple[str, ~pathlib.Path]]
+    """
+
     base = _from_base(node, importing_path, importing_module)
     if base is None:
         return []
@@ -1363,6 +2228,18 @@ def _resolve_from_import(
 
 
 def collect_reverse_imports(paths: list[Path]) -> dict[str, list[ReverseImportEdge]]:
+    """
+    Build the graph of who imports each file.
+
+    Only module level imports are read.
+
+    :param paths: Files to read; only these can be targets.
+    :type paths: list[~pathlib.Path]
+
+    :returns: Imported file path to its importers.
+    :rtype: dict[str, list[ReverseImportEdge]]
+    """
+
     module_index = build_module_index(paths)
     reverse: dict[str, list[ReverseImportEdge]] = {}
 
@@ -1387,6 +2264,25 @@ def collect_reverse_imports(paths: list[Path]) -> dict[str, list[ReverseImportEd
 
 
 def _matches_file_filter(file_path: str, module_path: str, name_filter: str) -> bool:
+    """
+    Tell whether a file matches the ``--imported-by`` filter.
+
+    The path as given, the path with forward slashes and the dotted module path
+    are all searched.
+
+    :param file_path: File path.
+    :type file_path: str
+
+    :param module_path: Dotted module path of the file.
+    :type module_path: str
+
+    :param name_filter: Regular expression.
+    :type name_filter: str
+
+    :returns: ``True`` if any of them matches.
+    :rtype: bool
+    """
+
     pattern = re.compile(name_filter)
     normalized_file = file_path.replace('\\', '/')
     return (
@@ -1399,6 +2295,19 @@ def _matches_file_filter(file_path: str, module_path: str, name_filter: str) -> 
 def print_reverse_report(
     reverse: dict[str, list[ReverseImportEdge]], module_index: dict[str, Path], name_filter: str | None,
 ) -> None:
+    """
+    Print each imported file with its importers.
+
+    :param reverse: Graph from :func:`collect_reverse_imports`.
+    :type reverse: dict[str, list[ReverseImportEdge]]
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :param name_filter: Regular expression on the file, or ``None``.
+    :type name_filter: str | None
+    """
+
     path_to_module = {str(path): module for module, path in module_index.items()}
 
     targets = sorted(reverse.keys(), key=lambda f: (path_to_module.get(f, f)))
@@ -1419,6 +2328,19 @@ def print_reverse_report(
 
 
 def reverse_to_json(reverse: dict[str, list[ReverseImportEdge]], module_index: dict[str, Path]) -> list[dict]:
+    """
+    Convert the reverse import graph to JSON serializable data.
+
+    :param reverse: Graph from :func:`collect_reverse_imports`.
+    :type reverse: dict[str, list[ReverseImportEdge]]
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :returns: One dict per imported file.
+    :rtype: list[dict]
+    """
+
     path_to_module = {str(path): module for module, path in module_index.items()}
 
     return [
@@ -1446,6 +2368,19 @@ def reverse_to_json(reverse: dict[str, list[ReverseImportEdge]], module_index: d
 # ---------------------------------------------------------------------------
 
 def _capture(fn: Callable[..., None], *args: object) -> str:
+    """
+    Run a function and return what it prints to stdout.
+
+    :param fn: Function to run.
+    :type fn: Callable[..., None]
+
+    :param args: Arguments passed to it.
+    :type args: object
+
+    :returns: The captured text.
+    :rtype: str
+    """
+
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         fn(*args)
@@ -1453,6 +2388,19 @@ def _capture(fn: Callable[..., None], *args: object) -> str:
 
 
 def _run_types(paths: list[Path], name_filter: str | None) -> tuple[str, list[dict]]:
+    """
+    Run the ``--types`` mode.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+
+    :returns: The text report and the JSON data.
+    :rtype: tuple[str, list[dict]]
+    """
+
     all_usages: list[TypeUsage] = []
     for path in paths:
         tree = _parse_file(path)
@@ -1467,6 +2415,19 @@ def _run_types(paths: list[Path], name_filter: str | None) -> tuple[str, list[di
 
 
 def _run_string_types(paths: list[Path], name_filter: str | None) -> tuple[str, list[dict]]:
+    """
+    Run the ``--string-types`` mode.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+
+    :returns: The text report and the JSON data.
+    :rtype: tuple[str, list[dict]]
+    """
+
     all_usages: list[StringTypeUsage] = []
     for path in paths:
         tree = _parse_file(path)
@@ -1481,6 +2442,22 @@ def _run_string_types(paths: list[Path], name_filter: str | None) -> tuple[str, 
 
 
 def _run_calls(paths: list[Path], name_filter: str | None, registry: dict[str, list[ClassInfo]]) -> tuple[str, list[dict]]:
+    """
+    Run the ``--calls`` mode.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :returns: The text report and the JSON data.
+    :rtype: tuple[str, list[dict]]
+    """
+
     call_sites = collect_calls(paths, name_filter or '', registry)
     text = _capture(print_calls_report, call_sites, name_filter)
     data = calls_to_json(call_sites)
@@ -1490,6 +2467,25 @@ def _run_calls(paths: list[Path], name_filter: str | None, registry: dict[str, l
 def _run_constructs(
     paths: list[Path], name_filter: str | None, registry: dict[str, list[ClassInfo]], module_index: dict[str, Path],
 ) -> tuple[str, list[dict]]:
+    """
+    Run the ``--constructs`` mode.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :returns: The text report and the JSON data.
+    :rtype: tuple[str, list[dict]]
+    """
+
     construct_sites = collect_constructs(paths, name_filter or '', registry, module_index)
     text = _capture(print_constructs_report, construct_sites, name_filter)
     data = constructs_to_json(construct_sites)
@@ -1497,6 +2493,19 @@ def _run_constructs(
 
 
 def _run_overrides(registry: dict[str, list[ClassInfo]], name_filter: str | None) -> tuple[str, list[dict]]:
+    """
+    Run the ``--overrides`` mode.
+
+    :param registry: Class registry.
+    :type registry: dict[str, list[ClassInfo]]
+
+    :param name_filter: Regular expression, or ``None``.
+    :type name_filter: str | None
+
+    :returns: The text report and the JSON data.
+    :rtype: tuple[str, list[dict]]
+    """
+
     overrides = collect_overrides(registry)
     text = _capture(print_override_report, overrides, name_filter)
 
@@ -1510,6 +2519,22 @@ def _run_overrides(registry: dict[str, list[ClassInfo]], name_filter: str | None
 
 
 def _run_imported_by(paths: list[Path], name_filter: str | None, module_index: dict[str, Path]) -> tuple[str, list[dict]]:
+    """
+    Run the ``--imported-by`` mode.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :param name_filter: Regular expression on the imported file, or ``None``.
+    :type name_filter: str | None
+
+    :param module_index: Dotted module name to file path.
+    :type module_index: dict[str, ~pathlib.Path]
+
+    :returns: The text report and the JSON data.
+    :rtype: tuple[str, list[dict]]
+    """
+
     reverse = collect_reverse_imports(paths)
 
     if name_filter:
@@ -1525,6 +2550,14 @@ def _run_imported_by(paths: list[Path], name_filter: str | None, module_index: d
 
 
 def main() -> None:
+    """
+    Parse the command line and run the requested mode or modes.
+
+    With no mode flag the import trace runs, or the definition lookup when
+    ``--name`` is given. With several mode flags the outputs are combined, as
+    labeled text sections or one JSON object keyed by mode.
+    """
+
     parser = argparse.ArgumentParser(description='Trace import, type, call, construct, and override usage in Python source.')
     parser.add_argument('target', help='a .py file, or a directory to scan recursively')
     parser.add_argument('--depth', choices=['shallow', 'deep'], default='deep', help='import-trace detail level')

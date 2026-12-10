@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
 class Splice(_base.AddHandlerBase):
     """
-    Wire-snapping splice placement -- see the module docstring.
+    Wire-snapping splice placement, see the module docstring.
     """
 
     @_check_types.do
@@ -54,6 +54,30 @@ class Splice(_base.AddHandlerBase):
                  preview_material: "_materials.GLMaterial",
                  compat_material: "_materials.GLMaterial",
                  snapped_wire: _wire.Wire | None = None):
+        """
+        Set up the session.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The preview splice.
+        :type target: :class:`~harness_designer.objects.ObjectBase`
+
+        :param part_id: Database id of the splice part.
+        :type part_id: bytes
+
+        :param part: The splice part.
+        :type part: :class:`~harness_designer.database.global_db.splice.Splice`
+
+        :param preview_material: Material of the preview.
+        :type preview_material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param compat_material: Material for compatible wires.
+        :type compat_material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param snapped_wire: Wire the splice was started on, if any.
+        :type snapped_wire: :class:`~harness_designer.objects.wire.Wire` | None
+        """
 
         super().__init__(canvas, target)
 
@@ -70,17 +94,58 @@ class Splice(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: ``True`` once finished.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_3d.Base3D":
+        """
+        Return the 3D view object of an object.
+
+        :param obj: Object.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+
+        :returns: Its 3D object.
+        :rtype: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+        """
+
         return obj.obj3d
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event.
+
+        Movement hovers, a left click without a drag commits and a cancel removes the
+        preview.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse was dragged during this gesture.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` if the event was consumed.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -106,6 +171,16 @@ class Splice(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Slide the preview along a compatible wire under the mouse.
+
+        A different wire gets a new preview. With no compatible wire under the
+        mouse the preview is hidden.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         picked = _object_picker.find_object(
             mouse_pos, self.camera, self.camera.canvas)
 
@@ -148,10 +223,14 @@ class Splice(_base.AddHandlerBase):
     @_check_types.do
     def _recreate_preview(self, wire: _wire.Wire) -> None:
         """
-        Tear down the current preview (if any -- the placeholder
-        built at arm time, or whichever wire's preview this replaces)
-        and build a new one locked to *wire*, re-arming this same
-        session on the new facade's own view instance.
+        Replace the preview with one lying on a wire.
+
+        The current preview (the placeholder built at the start, or the one of another
+        wire) is deleted and a new one locked to ``wire`` is built, with this same
+        session attached to the new object. A wire of no length gets no preview.
+
+        :param wire: Wire to build the preview on.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
         """
 
         from ...objects import splice as _splice
@@ -208,6 +287,17 @@ class Splice(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self, mouse_pos: _point.Point) -> None:
+        """
+        Cut the snapped wire around the splice and add it to the project.
+
+        The splice takes the wire's circuit and operating temperature and becomes the
+        sibling of the two halves. Nothing happens without a snapped wire; if no point
+        on the wire can be found the preview is deleted and the session ends.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._snapped_wire is None or self.target is None:
             return
 
@@ -279,6 +369,10 @@ class Splice(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Remove the wire highlights and delete the preview.
+        """
+
         for w in self.mainframe.project.wires:
             w.identify(None)
 
@@ -288,6 +382,10 @@ class Splice(_base.AddHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the session, cancelling it if it had not finished.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

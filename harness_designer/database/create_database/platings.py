@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``platings`` lookup table.
+
+Each row is a short symbol with a description. Platings are used for terminal
+and splice plating and for the core material of wires.
+"""
+
 from typing import TYPE_CHECKING
 
 import json
@@ -21,16 +28,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``platings`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``platings`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -42,26 +54,26 @@ def add_plating(con: "_connector_base.ConnectorBase", symbol: str,  # NOQA
                 commit: bool = True) -> bytes:  # NOQA
 
     """
-    Add a plating.
+    Insert one plating into the ``platings`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param symbol: Value for ``symbol``.
+    :param symbol: Short symbol of the plating, unique within the table.
     :type symbol: str
 
-    :param description: Value for ``description``.
+    :param description: Longer name of the plating.
     :type description: str
 
-    :param id: ``0`` from the catalog JSON stores the nil UUID
-               (the "none" row that unassigned foreign keys
-               default to) instead of a generated id; ``None`` generates one.
+    :param id: ``None`` generates a new row id. Any other value (the catalog
+               JSON uses ``0``) stores the nil UUID, the "none" row that
+               unassigned foreign keys default to.
     :type id: int | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: A value only when ``commit`` is true; ``None`` otherwise.
     :rtype: bytes
     """
 
@@ -83,15 +95,24 @@ def add_plating(con: "_connector_base.ConnectorBase", symbol: str,  # NOQA
 @_check_types.do
 def get_plating_id(con: "_connector_base.ConnectorBase", symbol: str) -> bytes:
     """
-    Return the plating ID.
+    Return the row id of a plating, adding the row when it is missing.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The text is matched against the symbols, then against the descriptions.
+    Failing that, every known description found inside the text is replaced by
+    its symbol and the symbols are joined with ``/`` in the order they appear
+    (the original text becomes the description); that symbol is looked up too.
+    Only then is a new row inserted and committed.
 
-    :param symbol: Value for ``symbol``.
+    An empty value returns the nil id without touching the database.
+
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param symbol: Plating symbol, description or free text naming one or more
+                   platings.
     :type symbol: str
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the plating row.
     :rtype: bytes
     """
 

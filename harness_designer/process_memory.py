@@ -1,6 +1,7 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""This process's own OS-reported memory footprint -- independent of
+"""
+This process's own OS-reported memory footprint -- independent of
 anything Python's own allocator tracks.
 
 :mod:`tracemalloc` only ever sees Python-managed allocations (anything
@@ -29,17 +30,22 @@ from . import check_types as _check_types
 
 @_check_types.do
 def get_process_memory() -> tuple[int | None, int | None]:
-    """This process's current OS-reported memory footprint.
+    """
+    Return this process's memory footprint as the OS reports it.
 
-    :returns: ``(rss_bytes, private_bytes)``. Either may be ``None`` if
-        unavailable on this platform or the underlying call failed.
-        ``rss_bytes`` is physical/working-set memory currently resident;
-        ``private_bytes`` is memory committed to this process alone, not
-        shared with others (e.g. via shared DLLs/mapped files) -- the more
-        useful figure when hunting a process-specific leak, since RSS can
-        include pages this process doesn't exclusively own.
+    Implemented for Windows and Linux; other platforms report ``None``.
+
+    ``rss_bytes`` is the physical (working set) memory currently resident.
+    ``private_bytes`` is the memory committed to this process alone, not shared
+    with others (through shared DLLs or mapped files, for example). It is the
+    more useful figure when hunting a leak, since the resident set can include
+    pages the process does not own exclusively.
+
+    :returns: ``(rss_bytes, private_bytes)``. Either may be ``None`` if it is
+              not available on this platform or the underlying call failed.
     :rtype: tuple[int | None, int | None]
     """
+
     if sys.platform == 'win32':
         return _windows_memory()
 
@@ -51,13 +57,19 @@ def get_process_memory() -> tuple[int | None, int | None]:
 
 @_check_types.do
 def _windows_memory() -> tuple[int | None, int | None]:
-    """:returns: ``(working_set_bytes, private_usage_bytes)`` or ``(None, None)``.
+    """
+    Read the process memory counters from ``GetProcessMemoryInfo``.
+
+    :returns: ``(working_set_bytes, private_usage_bytes)``, or ``(None, None)``
+              if the call failed.
     :rtype: tuple[int | None, int | None]
     """
+
     import ctypes
     from ctypes import wintypes
 
     class _ProcessMemoryCountersEx(ctypes.Structure):
+
         _fields_ = [
             ('cb', wintypes.DWORD),
             ('PageFaultCount', wintypes.DWORD),
@@ -87,32 +99,47 @@ def _windows_memory() -> tuple[int | None, int | None]:
 
         psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
         psapi.GetProcessMemoryInfo.argtypes = [
-            wintypes.HANDLE, ctypes.POINTER(_ProcessMemoryCountersEx), wintypes.DWORD]
+            wintypes.HANDLE,
+            ctypes.POINTER(_ProcessMemoryCountersEx),
+            wintypes.DWORD]
 
         counters = _ProcessMemoryCountersEx()
         counters.cb = ctypes.sizeof(_ProcessMemoryCountersEx)
         handle = kernel32.GetCurrentProcess()
-        ok = psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+
+        ok = psapi.GetProcessMemoryInfo(
+            handle, ctypes.byref(counters), counters.cb)
+
         if not ok:
             return None, None
+
         return counters.WorkingSetSize, counters.PrivateUsage
+
     except Exception:  # NOQA -- psapi unavailable, or the call itself failed
         return None, None
 
 
 @_check_types.do
 def _linux_memory() -> tuple[int | None, int | None]:
-    """:returns: ``(rss_bytes, data_segment_bytes)`` or ``(None, None)``.
+    """
+    Read the process memory figures from ``/proc/self/status``.
+
+    :returns: ``(rss_bytes, data_segment_bytes)`` from ``VmRSS`` and ``VmData``,
+              or ``(None, None)`` if the file could not be read.
     :rtype: tuple[int | None, int | None]
     """
+
     try:
         rss = private = None
-        with open('/proc/self/status', 'r', encoding='utf-8', errors='ignore') as f:
-            for line in f:
-                if line.startswith('VmRSS:'):
-                    rss = int(line.split()[1]) * 1024
-                elif line.startswith('VmData:'):
-                    private = int(line.split()[1]) * 1024
+
+        f = open('/proc/self/status', 'r', encoding='utf-8', errors='ignore')
+        for line in f:
+            if line.startswith('VmRSS:'):
+                rss = int(line.split()[1]) * 1024
+            elif line.startswith('VmData:'):
+                private = int(line.split()[1]) * 1024
+
+        f.close()
 
         return rss, private
     except Exception:  # NOQA

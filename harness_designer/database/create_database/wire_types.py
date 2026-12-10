@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``wire_types`` lookup table.
+
+The nil row, "Wire", is the default row; "Coaxial" and "Ribbon" are further
+types. The ``wire_type_id`` column of ``wires`` refers to this table.
+"""
+
 from typing import TYPE_CHECKING
 
 from .. import db_connectors as _con
@@ -18,18 +25,24 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", _: str) -> None:  # NOQA
 
     """
-    Add the default wire types when the table has none.
+    Refuse to seed the ``wire_types`` table.
 
-    The nil row, "Wire", is what a wire's ``wire_type_id`` defaults to, so a plain wire never needs a type set.
+    The nil row, "Wire", is what a wire's ``wire_type_id`` defaults to, so a
+    plain wire never needs a type set.
 
-    :param con: Database connection.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``wire_types`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Splash screen to report progress on.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param _: Unused data path.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param _: Not used.
     :type _: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -40,21 +53,22 @@ def add_wire_type(con: "_connector_base.ConnectorBase", name: str,  # NOQA
                   id: bytes | None = None, commit: bool = True) -> bytes | None:  # NOQA
 
     """
-    Add a wire type.
+    Insert one wire type into the ``wire_types`` table.
 
-    :param con: Database connection.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
     :param name: Name of the wire type ("Wire", "Coaxial", "Ribbon", ...).
     :type name: str
 
-    :param id: Row id to use, the nil UUID for the default row; one is generated when it is ``None``.
+    :param id: Row id to use, the nil UUID for the default row; one is generated
+               when it is ``None``.
     :type id: bytes | None
 
-    :param commit: Commit after the insert.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: The new row id when ``commit`` is true.
+    :returns: The new row id, or ``None`` when ``commit`` is false.
     :rtype: bytes | None
     """
 
@@ -78,10 +92,12 @@ def get_wire_type_id(con: "_connector_base.ConnectorBase",
                      name: str | None) -> bytes:
 
     """
-    Return the id of the wire type called ``name``, adding it when it does not exist.
+    Return the id of a wire type, adding the row when it is missing.
 
-    :param con: Database connection.
-    :type con: _connector_base.ConnectorBase
+    A new row is committed as soon as it is inserted.
+
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
     :param name: Wire type name; blank or ``None`` is the default row ("Wire").
     :type name: str | None

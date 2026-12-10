@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's width, height and length.
+"""
+
 from typing import TYPE_CHECKING
 
 import uuid
@@ -15,22 +19,28 @@ if TYPE_CHECKING:
 
 
 class DimensionMixin(BaseMixin):
-    """Represent a dimension mixin in :mod:`harness_designer.database.global_db.mixins.dimension`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Add the ``width``, ``height`` and ``length`` columns of a part, in mm.
+
+    The three can be used one at a time, together through :attr:`size` (one
+    ``UPDATE`` instead of three), or as the scale point of the 3D model through
+    :attr:`scale`.
+    """
+
     _scale_id: bytes | None = None
     _stored_scale3d: _point.Point | None | DefaultStoredValueType = DefaultStoredValue
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """Update the scale.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
         """
+        Write the dimensions back when the scale point changes.
+
+        The point's ``x`` is the width, ``y`` the height and ``z`` the length.
+
+        :param scale: The scale point that changed.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         width, height, length = scale.as_float
 
         self._stored_width = width
@@ -43,12 +53,15 @@ class DimensionMixin(BaseMixin):
     @property
     @_check_types.do
     def scale(self) -> _point.Point:
-        """Return the scale.
+        """
+        The dimensions as a point, for scaling the 3D model.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point is made on first use and bound so that changing it writes the
+        dimensions back. A dimension of zero or less is first set to ``1.0``, in the
+        database as well.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: Point with ``x`` = width, ``y`` = height and ``z`` = length.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_scale3d is DefaultStoredValue:
@@ -87,13 +100,13 @@ class DimensionMixin(BaseMixin):
     @property
     @_check_types.do
     def length(self) -> float:
-        """Return the length.
+        """
+        The length of the part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Length in mm.
         :rtype: float
         """
+
         if self._stored_length is DefaultStoredValue:
             self._stored_length = self._table.select('length', id=self._db_id)[0][0]
 
@@ -102,13 +115,13 @@ class DimensionMixin(BaseMixin):
     @length.setter
     @_check_types.do
     def length(self, value: float) -> None:
-        """Set the length.
+        """
+        Set the length, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Length in mm.
         :type value: float
         """
+
         self._stored_length = value
         stored_size = self._stored_size
 
@@ -125,13 +138,13 @@ class DimensionMixin(BaseMixin):
     @property
     @_check_types.do
     def width(self) -> float:
-        """Return the width.
+        """
+        The width of the part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Width in mm.
         :rtype: float
         """
+
         if self._stored_width is DefaultStoredValue:
             self._stored_width = self._table.select('width', id=self._db_id)[0][0]
 
@@ -140,13 +153,13 @@ class DimensionMixin(BaseMixin):
     @width.setter
     @_check_types.do
     def width(self, value: float) -> None:
-        """Set the width.
+        """
+        Set the width, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Width in mm.
         :type value: float
         """
+
         self._stored_width = value
         stored_size = self._stored_size
 
@@ -163,13 +176,13 @@ class DimensionMixin(BaseMixin):
     @property
     @_check_types.do
     def height(self) -> float:
-        """Return the height.
+        """
+        The height of the part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Height in mm.
         :rtype: float
         """
+
         if self._stored_height is DefaultStoredValue:
             self._stored_height = self._table.select('height', id=self._db_id)[0][0]
 
@@ -178,13 +191,13 @@ class DimensionMixin(BaseMixin):
     @height.setter
     @_check_types.do
     def height(self, value: float) -> None:
-        """Set the height.
+        """
+        Set the height, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Height in mm.
         :type value: float
         """
+
         self._stored_height = value
         stored_size = self._stored_size
 
@@ -201,6 +214,13 @@ class DimensionMixin(BaseMixin):
     @property
     @_check_types.do
     def size(self) -> tuple[float, float, float]:
+        """
+        The three dimensions at once.
+
+        :returns: ``(width, height, length)`` in mm.
+        :rtype: tuple[float, float, float]
+        """
+
         if self._stored_size is DefaultStoredValue:
             self._stored_size = self._table.select('width', 'height', 'length', id=self._db_id)[0]
 
@@ -209,6 +229,13 @@ class DimensionMixin(BaseMixin):
     @size.setter
     @_check_types.do
     def size(self, value: tuple[float, float, float]) -> None:
+        """
+        Set all three dimensions with a single database update.
+
+        :param value: ``(width, height, length)`` in mm.
+        :type value: tuple[float, float, float]
+        """
+
         self._stored_size = value
         self._stored_width = value[0]
         self._stored_height = value[1]
@@ -218,20 +245,19 @@ class DimensionMixin(BaseMixin):
 
 
 class DimensionControl(_prop_ctrls.Category):
-    """Represent a dimension control in :mod:`harness_designer.database.global_db.mixins.dimension`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Property category that edits a part's length, width and height.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`DimensionControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the three dimension controls under "Dimensions".
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: DimensionMixin | None = None
 
         super().__init__(parent, 'Dimensions')
@@ -255,13 +281,15 @@ class DimensionControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_obj(self, db_obj: DimensionMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`DimensionMixin`
         """
+        Show the dimensions of a row.
+
+        With no row the controls show zero and are disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`DimensionMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -281,33 +309,33 @@ class DimensionControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_length(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the length event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited length on the row.
+
+        :param evt: Property change event carrying the length.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.length = evt.GetValue()
 
     @_check_types.do
     def _on_width(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the width event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited width on the row.
+
+        :param evt: Property change event carrying the width.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.width = evt.GetValue()
 
     @_check_types.do
     def _on_height(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the height event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited height on the row.
+
+        :param evt: Property change event carrying the height.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.height = evt.GetValue()

@@ -5,6 +5,15 @@
 # bootstrap.py (Linux, run from inside the main app on first launch, since
 # Linux has no separate installer process any more).
 
+"""
+The PySide6/Qt license Accept/Cancel screen.
+
+Shared by ``dep_installer`` (Windows and macOS, during installation) and
+``bootstrap`` (Linux, on first launch from inside the application, since
+Linux has no separate installer process), so that it reads the same
+everywhere.
+"""
+
 import os
 import sys
 import tkinter as tk
@@ -14,15 +23,22 @@ _LICENSE_FILENAMES = ('LGPLv3.txt', 'GPLv3.txt', 'Qt-Commercial-Reference.txt')
 
 
 def resolve_licenses_dir(bundled_subdir=''):
-    """Locate this tool's bundled copy of harness_designer/licenses/.
-
-    :param bundled_subdir: path under ``sys._MEIPASS`` to the licenses dir
-        when frozen -- `''` for a tool that bundles the `.txt` files
-        directly at the MEIPASS root (dep_installer's own `--add-data`), or
-        `'harness_designer/licenses'` for a tool built from the full
-        harness_designer package (`--collect-all`, e.g. the main app's own
-        bootstrap.py).
     """
+    Locate the bundled copy of ``harness_designer/licenses``.
+
+    Unfrozen, the folder in the source tree is returned.
+
+    :param bundled_subdir: Path of the licenses folder under ``sys._MEIPASS``
+                           when frozen: ``''`` for ``dep_installer``, which adds
+                           the ``.txt`` files at the root, or
+                           ``'harness_designer/licenses'`` for the main
+                           application, built with ``--collect-all``.
+    :type bundled_subdir: str
+
+    :returns: Path of the folder.
+    :rtype: str
+    """
+
     meipass = getattr(sys, '_MEIPASS', None)
     if meipass:
         return os.path.join(meipass, bundled_subdir) if bundled_subdir else meipass
@@ -32,6 +48,19 @@ def resolve_licenses_dir(bundled_subdir=''):
 
 
 def _read_license_file(licenses_dir, filename):
+    """
+    Read one license text file.
+
+    :param licenses_dir: Folder holding the license files.
+    :type licenses_dir: str
+
+    :param filename: File to read.
+    :type filename: str
+
+    :returns: The text, or a "not found" note if the file cannot be read.
+    :rtype: str
+    """
+
     try:
         with open(os.path.join(licenses_dir, filename), 'r', encoding='utf-8') as f:
             return f.read()
@@ -40,12 +69,21 @@ def _read_license_file(licenses_dir, filename):
 
 
 def license_text(licenses_dir):
-    """Combined PySide6/Qt LGPLv3 notice + the LGPLv3/GPLv3/commercial-reference text.
-
-    Mirrors harness_designer/ui/dialogs/about_dialog.py's _qt_license_text(),
-    kept independent here since this module must not import the
-    harness_designer package.
     """
+    Build the full license text shown on the screen.
+
+    A notice about the PySide6 and Shiboken6 build is followed by the LGPLv3, the
+    GPLv3 and the commercial license referral. It mirrors
+    ``_qt_license_text()`` of the application's About dialog and is kept separate
+    because this module must not import the ``harness_designer`` package.
+
+    :param licenses_dir: Folder holding the license files.
+    :type licenses_dir: str
+
+    :returns: The combined text.
+    :rtype: str
+    """
+
     sep = '\n\n' + ('=' * 78) + '\n\n'
     notice = (
         'This application uses PySide6 and Shiboken6 (Qt for Python) with the\n'
@@ -77,7 +115,25 @@ def license_text(licenses_dir):
 
 
 def build_license_screen(root, licenses_dir, on_accept, on_cancel):
-    """Build the PySide6/Qt license Accept/Cancel screen as a frame inside `root`."""
+    """
+    Build the license Accept/Cancel screen as a frame inside a Tk window.
+
+    :param root: Window the frame is packed into.
+    :type root: tkinter.Tk
+
+    :param licenses_dir: Folder holding the license files.
+    :type licenses_dir: str
+
+    :param on_accept: Called with no arguments when Accept is pressed.
+    :type on_accept: Callable[[], None]
+
+    :param on_cancel: Called with no arguments when Cancel is pressed.
+    :type on_cancel: Callable[[], None]
+
+    :returns: The frame.
+    :rtype: tkinter.Frame
+    """
+
     frame = tk.Frame(root, padx=16, pady=12)
     frame.pack(fill='both', expand=True)
 

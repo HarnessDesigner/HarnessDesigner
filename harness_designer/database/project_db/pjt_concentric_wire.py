@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database layer for the wires placed in the layers of concentric-twist groups.
+
+:class:`PJTConcentricWiresTable` wraps ``pjt_concentric_wires`` and
+:class:`PJTConcentricWire` is the membership of one wire (or filler) in one
+layer, with the schematic point that places it.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 from ...ui import prop_ctrls as _prop_ctrls
@@ -17,70 +25,72 @@ if TYPE_CHECKING:
 
 
 class PJTConcentricWiresTable(PJTTableBase):
-    """Represent a PJT concentric wires table in :mod:`harness_designer.database.project_db.pjt_concentric_wire`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_concentric_wires`` table: which wire sits where in each concentric layer.
+    """
+
     __table_name__ = 'pjt_concentric_wires'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``pjt_concentric_wires`` table lacks any field of its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
+
         from ..create_database import concentric_wires
 
         return concentric_wires.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_concentric_wires`` table.
+        """
+
         from ..create_database import concentric_wires
 
         concentric_wires.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the missing fields to the ``pjt_concentric_wires`` table.
+        """
+
         from ..create_database import concentric_wires
 
         concentric_wires.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTConcentricWire"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTConcentricWire']
         """
+        Iterate over the project's concentric layer wires.
+
+        :returns: A generator that yields one :class:`PJTConcentricWire` per row.
+        :rtype: Iterable[PJTConcentricWire]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTConcentricWire(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTConcentricWire":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTConcentricWire`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the concentric layer wire with a given row id.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row.
+        :rtype: :class:`PJTConcentricWire`
+
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTConcentricWire or item in self:
                 return PJTConcentricWire(self, item)
@@ -91,23 +101,28 @@ class PJTConcentricWiresTable(PJTTableBase):
     @_check_types.do
     def insert(self, layer_id: bytes, idx: int, wire_id: bytes, point2d_id: bytes,
                is_filler: bool) -> "PJTConcentricWire":
-        """Execute the insert operation.
+        """
+        Add a wire to a concentric layer, with empty notes.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param layer_id: Identifier for the layer.
+        :param layer_id: Layer the wire belongs to.
         :type layer_id: bytes
-        :param idx: Value for ``idx``.
+
+        :param idx: Position of the wire within the layer.
         :type idx: int
-        :param wire_id: Identifier for the wire.
+
+        :param wire_id: Row id of the placed wire.
         :type wire_id: bytes
-        :param is_filler: Boolean flag for whether filler.
-        :type is_filler: bool
-        :param point2d_id: Identifier for the point 2D.
+
+        :param point2d_id: Row id of the schematic point that places the wire.
         :type point2d_id: bytes
-        :returns: Return value. UNKNOWN details.
+
+        :param is_filler: ``True`` for a filler wire.
+        :type is_filler: bool
+
+        :returns: The new row.
         :rtype: :class:`PJTConcentricWire`
         """
+
         db_id = PJTTableBase.insert(self, layer_id=layer_id, idx=idx, wire_id=wire_id,
                                     point2d_id=point2d_id, is_filler=int(is_filler),
                                     notes='')
@@ -117,10 +132,10 @@ class PJTConcentricWiresTable(PJTTableBase):
 
 @capturable()
 class PJTConcentricWire(PJTEntryBase, NotesMixin, Position2DMixin):
-    """Represent a PJT concentric wire in :mod:`harness_designer.database.project_db.pjt_concentric_wire`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One wire's membership in a concentric-twist layer.
+    """
+
     _table: PJTConcentricWiresTable = None
 
     #
@@ -148,50 +163,50 @@ class PJTConcentricWire(PJTEntryBase, NotesMixin, Position2DMixin):
     @property
     @_check_types.do
     def table(self) -> PJTConcentricWiresTable:
-        """Return the table.
+        """
+        The table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The table.
         :rtype: :class:`PJTConcentricWiresTable`
         """
+
         return self._table
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def layer(self) -> "_pjt_concentric_layer.PJTConcentricLayer":
-        """Return the layer.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_concentric_layer.PJTConcentricLayer`
         """
+        The layer this wire belongs to.
+
+        :returns: The layer row.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric_layer.PJTConcentricLayer`
+        """
+
         return self._table.db.pjt_concentric_layers_table[self.layer_id]
 
     @property
     @_check_types.do
     def layer_id(self) -> bytes:
-        """Return the layer ID.
+        """
+        Row id of the layer this wire belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The id.
         :rtype: bytes
         """
+
         return self._table.select('layer_id', id=self._db_id)[0][0]
 
     @layer_id.setter
     @_check_types.do
     def layer_id(self, value: bytes) -> None:
-        """Set the layer ID.
+        """
+        Move the wire to another layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: bytes
         """
+
         self._table.update(self._db_id, layer_id=value)
         self._populate('layer_id')
 
@@ -199,25 +214,25 @@ class PJTConcentricWire(PJTEntryBase, NotesMixin, Position2DMixin):
     @dump_property(severity=2)
     @_check_types.do
     def idx(self) -> int:
-        """Return the idx.
+        """
+        Position of the wire within its layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The index.
         :rtype: int
         """
+
         return self._table.select('idx', id=self._db_id)[0][0]
 
     @idx.setter
     @_check_types.do
     def idx(self, value: int) -> None:
-        """Set the idx.
+        """
+        Set the position of the wire within its layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: int
         """
+
         self._table.update(self._db_id, idx=value)
         self._populate('idx')
 
@@ -225,25 +240,25 @@ class PJTConcentricWire(PJTEntryBase, NotesMixin, Position2DMixin):
     @dump_property(severity=2)
     @_check_types.do
     def is_filler(self) -> bool:
-        """Return the is filler.
+        """
+        Whether this entry is a filler wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``True`` for a filler.
         :rtype: bool
         """
+
         return bool(self._table.select('is_filler', id=self._db_id)[0][0])
 
     @is_filler.setter
     @_check_types.do
     def is_filler(self, value: bool) -> None:
-        """Set the is filler.
+        """
+        Set whether this entry is a filler wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: bool
         """
+
         self._table.update(self._db_id, is_filler=int(value))
         self._populate('is_filler')
 
@@ -251,50 +266,52 @@ class PJTConcentricWire(PJTEntryBase, NotesMixin, Position2DMixin):
     @dump_property(severity=2)
     @_check_types.do
     def wire(self) -> "_pjt_wire.PJTWire":
-        """Return the wire.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_wire.PJTWire`
         """
+        The placed wire this entry stands for.
+
+        :returns: The wire row.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
         return self.table.db.pjt_wires_table[self.wire_id]
 
     @property
     @_check_types.do
     def wire_id(self) -> bytes:
-        """Return the wire ID.
+        """
+        Row id of the placed wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The id.
         :rtype: bytes
         """
+
         return self._table.select('wire_id', id=self._db_id)[0][0]
 
     @wire_id.setter
     @_check_types.do
     def wire_id(self, value: bytes) -> None:
-        """Set the wire ID.
+        """
+        Point the entry at another placed wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: bytes
         """
+
         self._table.update(self._db_id, wire_id=value)
         self._populate('wire_id')
 
     @property
     @_check_types.do
     def propgrid(self) -> _prop_ctrls.Property:
-        """Return the propgrid.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_prop_ctrls.Property`
         """
+        Build a property-grid group describing this wire.
+
+        It is meant to hold the notes, the filler flag and the schematic position.
+
+        :returns: The group.
+        :rtype: :class:`~harness_designer.ui.prop_ctrls.prop_base.Property`
+        """
+
         group = _prop_ctrls.Property(f'Wire {self.idx}')
 
         notes_prop = self._notes_propgrid

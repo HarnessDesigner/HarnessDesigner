@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's manufacturer.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -14,9 +18,8 @@ if TYPE_CHECKING:
 
 
 class ManufacturerMixin(BaseMixin):
-    """Represent a manufacturer mixin in :mod:`harness_designer.database.global_db.mixins.manufacturer`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``mfg_id`` column and the manufacturer it refers to.
     """
 
     _stored_manufacturer: _Union[DefaultStoredValueType, "_manufacturer.Manufacturer"] = DefaultStoredValue
@@ -24,13 +27,14 @@ class ManufacturerMixin(BaseMixin):
     @property
     @_check_types.do
     def manufacturer(self) -> _Union["_manufacturer.Manufacturer", None]:
-        """Return the manufacturer.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_manufacturer.Manufacturer`
         """
+        The manufacturer of the part.
+
+        :returns: The ``manufacturers`` row, or ``None`` when the column holds the nil
+                  id, meaning no manufacturer is set.
+        :rtype: :class:`~harness_designer.database.global_db.manufacturer.Manufacturer` | None
+        """
+
         if self._stored_manufacturer is DefaultStoredValue:
             from .. import manufacturer as _manufacturer  # NOQA
 
@@ -49,13 +53,13 @@ class ManufacturerMixin(BaseMixin):
     @property
     @_check_types.do
     def mfg_id(self) -> bytes:
-        """Return the mfg ID.
+        """
+        Row id of the part's manufacturer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_mfg_id is DefaultStoredValue:
             self._stored_mfg_id = self._table.select('mfg_id', id=self._db_id)[0][0]
 
@@ -64,13 +68,13 @@ class ManufacturerMixin(BaseMixin):
     @mfg_id.setter
     @_check_types.do
     def mfg_id(self, value: bytes) -> None:
-        """Set the mfg ID.
+        """
+        Set the manufacturer id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``manufacturers``.
         :type value: bytes
         """
+
         self._stored_mfg_id = value
         self._stored_manufacturer = DefaultStoredValue
 
@@ -79,20 +83,22 @@ class ManufacturerMixin(BaseMixin):
 
 
 class ManufacturerControl(_prop_ctrls.Category):
-    """Represent a manufacturer control in :mod:`harness_designer.database.global_db.mixins.manufacturer`.
+    """
+    Property category that picks a part's manufacturer and edits its details.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The fields after the name are columns of the ``manufacturers`` row, so editing
+    them changes that manufacturer for every part that refers to it.
     """
     
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`ManufacturerControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the manufacturer fields and connect their change signals.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: ManufacturerMixin | None = None
         self.choices: list[str] = []
         
@@ -127,13 +133,15 @@ class ManufacturerControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_obj(self, db_obj: ManufacturerMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`ManufacturerMixin`
         """
+        Show the manufacturer of a row.
+
+        With no row the fields are emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`ManufacturerMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -195,13 +203,17 @@ class ManufacturerControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_name_change(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the name change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Handle a name picked or typed in the name combo box.
+
+        The name is looked up in ``manufacturers``; the code is meant to assign that
+        manufacturer to the row, adding one with empty details for a new name, and to
+        show its details.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
         rows = self.db_obj.table.execute(f'SELECT id, description, address, contact_person, phone, ext, email, website FROM manufacturers WHERE name="{name}";')
         if rows:
@@ -235,77 +247,77 @@ class ManufacturerControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_desc_change(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the desc change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited description on the row's manufacturer.
+
+        :param evt: Property change event carrying the description.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.manufacturer.description = evt.GetValue()
 
     @_check_types.do
     def _on_addr_change(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the addr change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited address on the row's manufacturer.
+
+        :param evt: Property change event carrying the address.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.manufacturer.address = evt.GetValue()
 
     @_check_types.do
     def _on_contact_change(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the contact change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited contact person on the row's manufacturer.
+
+        :param evt: Property change event carrying the contact name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.manufacturer.contact_person = evt.GetValue()
 
     @_check_types.do
     def _on_phone_change(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the phone change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited phone number on the row's manufacturer.
+
+        :param evt: Property change event carrying the phone number.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.manufacturer.phone = evt.GetValue()
 
     @_check_types.do
     def _on_ext_change(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the ext change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited phone extension on the row's manufacturer.
+
+        :param evt: Property change event carrying the extension.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.manufacturer.ext = evt.GetValue()
 
     @_check_types.do
     def _on_email_change(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the email change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited email address on the row's manufacturer.
+
+        :param evt: Property change event carrying the email address.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.manufacturer.email = evt.GetValue()
 
     @_check_types.do
     def _on_website_change(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the website change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited website on the row's manufacturer.
+
+        :param evt: Property change event carrying the website.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.manufacturer.website = evt.GetValue()

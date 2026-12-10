@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's list of compatible terminals.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -13,9 +17,11 @@ if TYPE_CHECKING:
 
 
 class CompatTerminalsMixin(BaseMixin):
-    """Represent a compat terminals mixin in :mod:`harness_designer.database.global_db.mixins.compat_terminals`.
+    """
+    Add the ``compat_terminals`` column: the part numbers of compatible terminals.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The column holds the part numbers separated by ``", "``; a value wrapped in
+    square brackets is also accepted.
     """
 
     _stored_compat_terminals: list["_terminal.Terminal"] | DefaultStoredValueType = DefaultStoredValue
@@ -23,13 +29,16 @@ class CompatTerminalsMixin(BaseMixin):
     @property
     @_check_types.do
     def compat_terminals(self) -> list["_terminal.Terminal"]:
-        """Return the compat terminals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_terminal.Terminal']
         """
+        The compatible terminals that exist in the catalog.
+
+        All part numbers are looked up with one query; a number with no terminal is left
+        out. The result is cached.
+
+        :returns: The terminal rows, in the order of the part numbers.
+        :rtype: list[:class:`~harness_designer.database.global_db.terminal.Terminal`]
+        """
+
         if self._stored_compat_terminals is DefaultStoredValue:
             part_numbers = [pn for pn in self.compat_terminals_array if pn]
 
@@ -58,13 +67,13 @@ class CompatTerminalsMixin(BaseMixin):
     @property
     @_check_types.do
     def compat_terminals_array(self) -> list[str]:
-        """Return the compat terminals array.
+        """
+        The part numbers of the compatible terminals, as stored.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The part numbers; ``['']`` when the column is empty.
         :rtype: list[str]
         """
+
         if self._stored_compat_terminals_array is DefaultStoredValue:
             value = self._table.select('compat_terminals', id=self._db_id)[0][0]
 
@@ -78,13 +87,13 @@ class CompatTerminalsMixin(BaseMixin):
     @compat_terminals_array.setter
     @_check_types.do
     def compat_terminals_array(self, value: list[str]) -> None:
-        """Set the compat terminals array.
+        """
+        Set the compatible part numbers, write them and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Part numbers of the compatible terminals.
         :type value: list[str]
         """
+
         self._stored_compat_terminals_array = value
         self._stored_compat_terminals = DefaultStoredValue
         real_value = ', '.join(value)
@@ -94,20 +103,19 @@ class CompatTerminalsMixin(BaseMixin):
 
 
 class CompatTerminalsControl(_prop_ctrls.ArrayStringProperty):
-    """Represent a compat terminals control in :mod:`harness_designer.database.global_db.mixins.compat_terminals`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Array property editor for the compatible terminal part numbers.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`CompatTerminalsControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Compatible Terminals" property and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: CompatTerminalsMixin | None = None
         super().__init__(parent, 'Compatible Terminals')
 
@@ -115,13 +123,15 @@ class CompatTerminalsControl(_prop_ctrls.ArrayStringProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: CompatTerminalsMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`CompatTerminalsMixin`
         """
+        Show the compatible terminal part numbers of a row.
+
+        With no row the list is empty and the control is disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`CompatTerminalsMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -133,12 +143,12 @@ class CompatTerminalsControl(_prop_ctrls.ArrayStringProperty):
 
     @_check_types.do
     def _on_compat_housings(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the compat housings event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited list of compatible terminal part numbers on the row.
+
+        :param evt: Property change event carrying the new list.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         compat_terminals = evt.GetValue()
         self.db_obj.compat_terminals_array = compat_terminals

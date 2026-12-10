@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``ip_supps`` lookup table: supplementary letters of an IP rating.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -13,34 +17,38 @@ if TYPE_CHECKING:
 
 
 class IPSuppsTable(TableBase):
-    """Represent an ip supps table in :mod:`harness_designer.database.global_db.ip.supp`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``ip_supps`` global catalog table of supplementary ratings.
+
+    Items of the table are :class:`IPSupp` rows.
+    """
+
     __table_name__ = 'ip_supps'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return the result of the schema's ``is_ok`` check for this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The value of the ``ip_supps`` table definition's ``is_ok``, which
+                  decides whether :meth:`_update_table_in_db` is run.
         :rtype: bool
         """
+
         from ...create_database import ip_supps
 
         return ip_supps.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``ip_supps`` table in the database and fill it with its
+        default rows.
+
+        :param splash: Splash screen that shows the progress.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ...create_database import ip_supps
 
         ip_supps.table.add_to_db(self)
@@ -48,27 +56,30 @@ class IPSuppsTable(TableBase):
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns that the ``ip_supps`` table is missing.
+        """
+
         from ...create_database import ip_supps
 
         ip_supps.table.update_fields(self)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "IPSupp":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`IPSupp`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return a row by row id or by name.
+
+        :param item: Row id (``int`` or ``bytes``), or the rating name (``str``).
+        :type item: int | bytes | str
+
+        :returns: The matching row.
+        :rtype: :class:`IPSupp`
+
+        :raises IndexError: There is no row with that id.
+
+        :raises KeyError: There is no row with that name.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in IPSupp or item in self:
                 return IPSupp(self, item)
@@ -83,40 +94,48 @@ class IPSuppsTable(TableBase):
 
     @_check_types.do
     def __iter__(self) -> _Iterable["IPSupp"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['IPSupp']
         """
+        Iterate over every row of the table.
+
+        :returns: A generator that yields one row wrapper per row.
+        :rtype: Iterable[:class:`IPSupp`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield IPSupp(self, db_id)
 
     @_check_types.do
     def insert(self, name: str, short_desc: str, description: str, icon_data: bytes | None) -> "IPSupp":
-        """Execute the insert operation.
+        """
+        Add a supplementary rating and return it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Only the name and the description are stored.
 
-        :param name: Name value.
+        :param name: Name of the rating, unique within the table.
         :type name: str
-        :param short_desc: Value for ``short_desc``.
+
+        :param short_desc: Not used; the table has no such column.
         :type short_desc: str
-        :param description: Value for ``description``.
+
+        :param description: Full description.
         :type description: str
-        :param icon_data: Value for ``icon_data``.
+
+        :param icon_data: Not used; the table has no such column.
         :type icon_data: bytes | None
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`IPSupp`
         """
+
         db_id = TableBase.insert(self, name=name, description=description)
         return IPSupp(self, db_id)
 
 
 class IPSupp(EntryBase, NameMixin, DescriptionMixin):
-    """Represent an ip supp in :mod:`harness_designer.database.global_db.ip.supp`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One supplementary rating.
+
+    The name and description come from the column mixins.
+    """
+
     _table: IPSuppsTable = None

@@ -1,5 +1,17 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for wires.
+
+Holds the table definition for the catalog table ``wires`` and for the project
+table ``pjt_wires``, whose rows are the placed instances of those parts,
+together with the functions that insert rows.
+
+A wire row describes the outside of a wire or cable; the individual conductors
+of a multi conductor wire are in ``wire_conductors``. The colour and stripe
+colour default to the "no color" id, not the nil id (which is Black).
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -40,12 +52,15 @@ def add_wires(con: "_connector_base.ConnectorBase",
               data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a wires.
+    Add several wires to the ``wires`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Calls :func:`add_wire` once per entry, so each row is committed by itself.
 
-    :param data: Data payload.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param data: One dict of keyword arguments for :func:`add_wire` per row,
+                 without ``con``.
     :type data: tuple[dict] | list[dict]
     """
 
@@ -58,16 +73,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``wires`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``wires`` table any more, so this always
+    raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -90,93 +110,107 @@ def add_wire(con: "_connector_base.ConnectorBase", part_number: str,
              commit: bool = True) -> bytes:
 
     """
-    Add a wire.
+    Insert one wire into the ``wires`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Names for the manufacturer and other lookup values are turned into row ids,
+    adding lookup rows where needed. The manufacturer, family and series names
+    are first cleaned up with
+    :func:`~harness_designer.database.create_database.manufacturers.inspect_mfg_fam_series`.
 
-    :param part_number: Value for ``part_number``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param part_number: Part number, unique within the table.
     :type part_number: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the part.
     :type description: str
 
-    :param mfg: Value for ``mfg``.
+    :param mfg: Manufacturer name; the manufacturer row is added when it is
+                missing.
     :type mfg: str | None
 
-    :param family: Value for ``family``.
+    :param family: Product family of that manufacturer, added when missing.
     :type family: str | None
 
-    :param series: Value for ``series``.
+    :param series: Product series of that manufacturer, added when missing.
     :type series: str | None
 
-    :param color: Value for ``color``.
+    :param color: Jacket colour name; the "no color" id is stored when it is
+                  empty or unknown.
     :type color: str | None
 
-    :param image: Value for ``image``.
+    :param image: Image URL or local file, see
+                  :func:`~harness_designer.database.create_database.images.get_image_id`.
     :type image: str | None
 
-    :param datasheet: Value for ``datasheet``.
+    :param datasheet: Datasheet URL or local file.
     :type datasheet: str | None
 
-    :param cad: Value for ``cad``.
+    :param cad: CAD file URL or local file.
     :type cad: str | None
 
-    :param min_temp: Value for ``min_temp``.
+    :param min_temp: Minimum temperature such as ``"-40°C"``; the temperature
+                     row is added when missing.
     :type min_temp: str | None
 
-    :param max_temp: Value for ``max_temp``.
+    :param max_temp: Maximum temperature such as ``"+125°C"``; the temperature
+                     row is added when missing.
     :type max_temp: str | None
 
-    :param material: Value for ``material``.
+    :param material: Insulation material name, added when missing.
     :type material: str | None
 
-    :param stripe_color: Value for ``stripe_color``.
+    :param stripe_color: Stripe colour name; the "no color" id is stored when it
+                         is empty or unknown.
     :type stripe_color: str | None
 
-    :param core_material: Value for ``core_material``.
+    :param core_material: Conductor material, looked up as a plating (see
+                          :func:`~harness_designer.database.create_database.platings.get_plating_id`).
     :type core_material: str | None
 
-    :param num_conductors: Value for ``num_conductors``.
+    :param num_conductors: Number of conductors.
     :type num_conductors: int
 
-    :param shielded: Value for ``shielded``.
+    :param shielded: Whether the wire is shielded, stored as an integer.
     :type shielded: int
 
-    :param tpi: Value for ``tpi``.
+    :param tpi: Twists per inch.
     :type tpi: float
 
-    :param wire_size_dia: Value for ``wire_size_dia``.
+    :param wire_size_dia: Conductor diameter in mm.
     :type wire_size_dia: float | None
 
-    :param wire_size_cross: Value for ``wire_size_cross``.
+    :param wire_size_cross: Conductor cross section in mm².
     :type wire_size_cross: float | None
 
-    :param wire_size_awg: Value for ``wire_size_awg``.
+    :param wire_size_awg: Conductor size, AWG.
     :type wire_size_awg: int | None
 
-    :param od_mm: Value for ``od_mm``.
+    :param od_mm: Outer diameter over the insulation, in mm.
     :type od_mm: float
 
-    :param weight_1km: Value for ``weight_1km``.
+    :param weight_1km: Weight of one kilometre.
     :type weight_1km: float
 
-    :param resistance_1km: Value for ``resistance_1km``.
+    :param resistance_1km: Resistance of one kilometre.
     :type resistance_1km: float
 
-    :param volts: Value for ``volts``.
+    :param volts: Voltage rating.
     :type volts: float
 
-    :param strands: Value for ``strands``.
+    :param strands: Number of strands.
     :type strands: int
 
-    :param wire_type: Name of the wire type ("Wire", "Coaxial", "Ribbon", ...); blank is "Wire".
+    :param wire_type: Name of the wire type ("Wire", "Coaxial", "Ribbon", ...);
+                      blank is "Wire".
     :type wire_type: str | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 

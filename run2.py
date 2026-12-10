@@ -1,5 +1,16 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Throwaway Windows diagnostic for the multiprocessing handle duplication.
+
+Not part of the application. It creates a Qt application and a
+:class:`multiprocessing.Queue`, then does what a spawned child would do with
+the queue's pipe handle: open the parent process with ``PROCESS_DUP_HANDLE``
+and duplicate the handle with ``DUPLICATE_CLOSE_SOURCE``. It prints whether
+each call succeeded, and the NTSTATUS code when one is refused. Everything
+runs at module level.
+"""
+
 import ctypes
 import multiprocessing
 import _winapi

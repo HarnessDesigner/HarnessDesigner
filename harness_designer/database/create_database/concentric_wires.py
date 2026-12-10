@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_concentric_wires``.
+
+One row per wire or filler in a concentric layer, saying which layer it is in
+and where it sits in it.
+"""
+
 from . import projects as _projects
 from . import concentric_layers as _concentric_layers
 from . import wires as _wires

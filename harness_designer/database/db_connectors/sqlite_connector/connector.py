@@ -48,7 +48,20 @@ _RowType = tuple[_ToPythonOutputTypes, ...]
 
 @_check_types.do
 def _copied(params: object) -> object:
-    """The parameters of a queued statement, safe from what the caller does with theirs afterwards."""
+    """
+    Copy the parameters of a queued statement.
+
+    A statement that goes to the write buffer is run later, so the copy keeps it
+    safe from whatever the caller does with its own object afterwards.
+
+    :param params: The statement's parameters. A dict is copied as a dict, any
+                   other sequence is turned into a tuple.
+    :type params: object
+
+    :returns: The copy, or ``None`` when *params* is ``None``.
+    :rtype: object
+    """
+
     if params is None:
         return None
 
@@ -61,31 +74,35 @@ def _copied(params: object) -> object:
 @_check_types.do
 def _enable_wal(connection: sqlite3.Connection) -> bool:
     """
-    Put *connection* in write-ahead-log mode with ``synchronous=NORMAL``.
+    Put a connection in write-ahead-log mode with ``synchronous=NORMAL``.
 
     In SQLite's default rollback-journal mode every commit waits for the disk
-    twice (journal, then database), which measured about 3 ms per commit
-    here, and the cost is per COMMIT, not per row. The app commits after
-    nearly every write (``update`` / ``batch_update`` / ``insert`` ...), so a
-    live drag that writes positions on every mouse move spent most of its
-    time waiting on the disk. In WAL mode with ``synchronous=NORMAL`` a
-    commit is an append to the log and takes about 0.03 ms.
+    twice (journal, then database), which measured about 3 ms per commit here,
+    and the cost is per COMMIT, not per row. The app commits after nearly every
+    write (``update`` / ``batch_update`` / ``insert`` ...), so a live drag that
+    writes positions on every mouse move spent most of its time waiting on the
+    disk. In WAL mode with ``synchronous=NORMAL`` a commit is an append to the
+    log and takes about 0.03 ms.
 
-    What it costs: the database gets ``-wal`` and ``-shm`` files beside it
-    while open (folded back into the main file when the connection closes
-    cleanly, or recovered automatically after a crash), so copying the
-    ``.db`` file WHILE the app runs can miss the newest commits; and after a
-    power failure (not an application crash) the last few commits can be
-    lost, though the database itself is never corrupted.
+    What it costs: the database gets ``-wal`` and ``-shm`` files beside it while
+    open (folded back into the main file when the connection closes cleanly, or
+    recovered automatically after a crash), so copying the ``.db`` file WHILE the
+    app runs can miss the newest commits; and after a power failure (not an
+    application crash) the last few commits can be lost, though the database
+    itself is never corrupted.
 
-    ``journal_mode=WAL`` is stored in the database file, so it stays on for
-    later connections. ``synchronous`` is per connection, so it is set here
-    every time -- and only when WAL actually took, because NORMAL is only
-    appropriate in WAL mode.
+    ``journal_mode=WAL`` is stored in the database file, so it stays on for later
+    connections. ``synchronous`` is per connection, so it is set here every time
+    -- and only when WAL actually took, because NORMAL is only appropriate in WAL
+    mode.
+
+    :param connection: The newly opened connection to configure.
+    :type connection: :class:`sqlite3.Connection`
 
     :returns: ``True`` if WAL is on. ``False`` -- and the defaults are left
-        alone -- where it isn't possible (a network share, a read-only file, an
-        in-memory database).
+              alone -- where it isn't possible (a network share, a read-only file,
+              an in-memory database).
+    :rtype: bool
     """
 
     try:
@@ -105,16 +122,31 @@ def _enable_wal(connection: sqlite3.Connection) -> bool:
 
 class SQLConnector(_base.ConnectorBase):
     """
-    Implement database access through :mod:`sqlite3`.
+    Database connector backed by a SQLite file through :mod:`sqlite3`.
+
+    One instance serves the whole application: the parts catalog and the project
+    data live in the same file and share the one connection. The connection is
+    used by several threads, so each thread gets a cursor of its own (see
+    :attr:`_cursor`) and :meth:`execute`, :meth:`executemany` and :meth:`commit`
+    run one at a time.
+
+    When WAL journaling is available, INSERT, UPDATE, DELETE and REPLACE
+    statements are handed to a
+    :class:`~harness_designer.database.db_connectors.sqlite_connector.write_queue.WriteQueue`
+    and written by the database writer thread; reads wait for the writes made
+    before them.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialize the SQLite connector state.
+        Set up the connector state without opening the database.
+
+        The database path is read from the settings
+        (``Config.database.sqlite.database_path``). :meth:`connect` opens it.
 
         :param mainframe: Main application frame that owns the connector.
-        :type mainframe: :class:`_ui.Mainframe`
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         db_path = _config.Config.database.sqlite.database_path
@@ -142,13 +174,23 @@ class SQLConnector(_base.ConnectorBase):
 
     @property
     def _cursor(self) -> sqlite3.Cursor | None:
-        """The cursor of the calling thread (made on first use), or ``None`` while there is no connection.
+        """
+        The cursor of the calling thread, made on first use.
 
-        One cursor shared by every thread broke a statement of one thread in the middle of another's (``Recursive use of cursors not
-        allowed``, or the rows of one query read by the other's ``fetchall``): the circuit editor builds its rows on a worker thread
-        while the main thread drags objects (their children's positions are looked up by a query), and that cost a housing its
-        terminals. A cursor of its own for each thread, on the one connection (``check_same_thread=False``), keeps each thread's
-        ``execute`` and the ``fetch`` that follows it together."""
+        One cursor shared by every thread broke a statement of one thread in the
+        middle of another's (``Recursive use of cursors not allowed``, or the rows of
+        one query read by the other's ``fetchall``): the circuit editor builds its
+        rows on a worker thread while the main thread drags objects (their children's
+        positions are looked up by a query), and that cost a housing its terminals.
+        A cursor of its own for each thread, on the one connection
+        (``check_same_thread=False``), keeps each thread's ``execute`` and the
+        ``fetch`` that follows it together.
+
+        :returns: The calling thread's cursor, or ``None`` while there is no
+                  connection.
+        :rtype: sqlite3.Cursor | None
+        """
+
         if self._connection is None:
             return None
 
@@ -162,7 +204,14 @@ class SQLConnector(_base.ConnectorBase):
 
     @_cursor.setter
     def _cursor(self, value: sqlite3.Cursor | None) -> None:
-        """Set the calling thread's cursor; ``None`` forgets it (the connector was closed)."""
+        """
+        Set the calling thread's cursor.
+
+        :param value: The cursor to use on this thread. ``None`` forgets it (the
+                      connector was closed).
+        :type value: sqlite3.Cursor | None
+        """
+
         local = self._local
 
         if value is None:
@@ -174,6 +223,16 @@ class SQLConnector(_base.ConnectorBase):
 
     @_check_types.do
     def get_part_counts(self) -> dict[str, int]:
+        """
+        Count the rows of every part table.
+
+        A part table here is any table, other than ``manufacturers``, that has an
+        ``mfg_id`` column.
+
+        :returns: Table name mapped to its row count.
+        :rtype: dict[str, int]
+        """
+
         # 1. Fetch all table names dynamically using your utility function
         all_tables = self.get_tables()
 
@@ -201,6 +260,18 @@ class SQLConnector(_base.ConnectorBase):
 
     @_check_types.do
     def get_part_counts_by_manufacturer(self) -> dict[str, int]:
+        """
+        Count the parts of every manufacturer across all part tables.
+
+        A part table here is any table, other than ``manufacturers``, that has an
+        ``mfg_id`` column. Rows with a ``NULL`` ``mfg_id`` are not counted. A
+        manufacturer id with no row in ``manufacturers`` is listed as
+        ``Unknown ID: <id>``.
+
+        :returns: Manufacturer name mapped to its part count, ordered from the most
+                  parts to the fewest.
+        :rtype: dict[str, int]
+        """
 
         # 1. Fetch all table names dynamically using your utility function
         all_tables = self.get_tables()
@@ -248,8 +319,9 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def reset_query_profile(self) -> None:
         """
-        Clear accumulated query-profile stats
-        (see ``Config.debug.database.profile_queries``).
+        Clear the accumulated query-profile stats.
+
+        See ``Config.debug.database.profile_queries``.
         """
 
         self._query_profile = {}
@@ -257,11 +329,17 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def dump_query_profile(self, top_n: int = 30, label: str = '') -> None:
         """
-        Log a summary of queries recorded since the last reset.
+        Log a summary of the queries recorded since the last reset.
 
-        Reports the ``top_n`` normalized statements by total time and by
-        call count, plus grand totals. No-op if nothing was recorded (e.g.
-        profiling was off).
+        Reports the *top_n* normalized statements by total time and by call count,
+        plus grand totals. Does nothing if nothing was recorded (e.g. profiling was
+        off).
+
+        :param top_n: How many statements to list in each of the two rankings.
+        :type top_n: int
+
+        :param label: Text added to the header line to tell one dump from another.
+        :type label: str
         """
 
         if not self._query_profile:
@@ -297,9 +375,9 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def get_tables(self) -> list[str]:
         """
-        Return the table names stored in the SQLite database.
+        Return the names of the tables stored in the database.
 
-        :returns: A list of table names.
+        :returns: The table names.
         :rtype: list[str]
         """
 
@@ -313,10 +391,10 @@ class SQLConnector(_base.ConnectorBase):
         """
         Return the column names defined for a table.
 
-        :param table_name: Name of the database table to inspect or update.
+        :param table_name: Name of the table to inspect.
         :type table_name: str
 
-        :returns: The column names defined for the table.
+        :returns: The table's column names.
         :rtype: list[str]
         """
 
@@ -330,13 +408,40 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def connect(self, splash: "_splash_screen.Splash") -> bool:
         """
-        Open the configured SQLite database and start update monitoring.
+        Open the configured database, downloading it first if it does not exist.
 
-        :returns: ``True`` when the connection succeeds; otherwise ``False``.
+        When the file is missing, the ``harness_designer_database.zip`` asset of the
+        newest database release matching the application's major.minor version is
+        downloaded and unpacked. If that cannot be done an empty database is opened
+        instead. After a download the model, CAD, datasheet and image path settings
+        are pointed at folders beside the database, and those folders (each with
+        ``00`` to ``ff`` subfolders) are created.
+
+        The connection is opened with no statement cache, WAL journaling is turned on
+        where possible (with a write queue when it is), and the process manager that
+        downloads resources is started.
+
+        :param splash: Splash screen that shows the download progress.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+        :returns: ``True``. Failures to open the database raise instead.
         :rtype: bool
         """
 
         def _download_data(url: str, label: str, dst: str) -> None:
+            """
+            Download a zip file into memory and unpack it into a folder.
+
+            :param url: Address of the zip file.
+            :type url: str
+
+            :param label: Name of the download, shown on the splash screen.
+            :type label: str
+
+            :param dst: Folder to extract the zip file into.
+            :type dst: str
+            """
+
             response = requests.get(url, stream=True)
 
             block_size = 1048576
@@ -370,13 +475,19 @@ class SQLConnector(_base.ConnectorBase):
 
         @_check_types.do
         def _find_release_asset_url() -> str | None:
-            """Return the harness_designer_database.zip download URL from the
-            newest database release whose major.minor matches this app's own
-            (MAJOR.MINOR) -- micro-version differences are data-only fixes and
-            don't need to match. Returns None on any lookup failure or if no
-            release matches, so the caller can fall back to an empty database
-            instead of crashing.
             """
+            Find the download URL of the database that matches this application.
+
+            Looks for the ``harness_designer_database.zip`` asset of the newest database
+            release whose major.minor matches the application's own (MAJOR.MINOR).
+            Micro-version differences are data-only fixes and don't need to match.
+
+            :returns: The asset's download URL, or ``None`` on any lookup failure or if no
+                      release matches, so the caller can fall back to an empty database
+                      instead of crashing.
+            :rtype: str | None
+            """
+
             try:
                 response = requests.get(
                     'https://api.github.com/repos/HarnessDesigner/database/releases',
@@ -524,16 +635,27 @@ class SQLConnector(_base.ConnectorBase):
                 _: None = None) -> sqlite3.Cursor | None:
 
         """
-        Execute a SQLite operation using the active cursor.
+        Run one SQL statement.
+
+        While a writer thread is running, an INSERT, UPDATE, DELETE or REPLACE is put
+        in the write buffer instead of being run here. Anything else first waits for
+        the buffered writes to reach the database, then runs on the calling thread's
+        cursor.
+
+        Errors are not raised. They are logged and reported by
+        :meth:`_report_sql_error`.
 
         :param operation: SQL statement to execute.
         :type operation: str
-        :param params: Parameters supplied for the SQL operation.
-        :type params: _ParamsSequenceOrDictType | None
+
+        :param params: Values for the statement's placeholders.
+        :type params: dict | list | tuple | None
+
         :param _: Unused compatibility argument.
         :type _: None
 
-        :returns: The connector-specific cursor result, if one is returned.
+        :returns: The calling thread's cursor, or ``None`` when the statement was
+                  queued, failed, or there is no connection.
         :rtype: sqlite3.Cursor | None
         """
 
@@ -577,27 +699,36 @@ class SQLConnector(_base.ConnectorBase):
                           params: _ParamsSequenceOrDictType | None,
                           call_stack: list | None = None) -> None:
 
-        """Log a failed SQL statement's traceback and pop an error dialog.
+        """
+        Log a failed SQL statement's traceback and pop an error dialog.
 
-        Never lets the exception itself propagate -- callers must keep
-        running so the app can be closed gracefully instead of hanging or
-        crashing. Logging always happens; the dialog is shown at most once
-        per distinct (normalized) statement per session so a broken
-        statement hit repeatedly from a hot loop (mouse-move handlers,
-        etc.) can't queue up a stack of modal dialogs -- that would be
-        just as effective a lockup as an uncaught exception.
+        Never lets the exception itself propagate -- callers must keep running so the
+        app can be closed gracefully instead of hanging or crashing. Logging always
+        happens; the dialog is shown at most once per distinct (normalized) statement
+        per session so a broken statement hit repeatedly from a hot loop (mouse-move
+        handlers, etc.) can't queue up a stack of modal dialogs -- that would be just
+        as effective a lockup as an uncaught exception.
 
-        Marshaled through :func:`harness_designer.app.CallAfter` since
-        ``execute``/``executemany`` can be reached from background threads
-        (see ``process/manager.py`` for the same dialog-from-worker-thread
-        pattern) -- constructing a ``QDialog`` off the main Qt thread is
-        not safe.
+        The dialog is marshaled through :func:`harness_designer.app.CallAfter` since
+        ``execute``/``executemany`` can be reached from background threads (see
+        ``process/manager.py`` for the same dialog-from-worker-thread pattern) --
+        constructing a ``QDialog`` off the main Qt thread is not safe.
 
-        *call_stack* is the live call stack captured at the ``execute``/
-        ``executemany`` call site (see there) -- ``err`` itself is caught in
-        the same frame it's raised in, so ``err.__traceback__`` alone never
-        shows which PJT*/global_db call actually built the failing
-        statement; *call_stack* is what supplies that.
+        :param err: The exception that was caught.
+        :type err: Exception
+
+        :param operation: The SQL statement that failed.
+        :type operation: str
+
+        :param params: The statement's parameters (the whole sequence of parameter
+                       sets for ``executemany``).
+        :type params: dict | list | tuple | None
+
+        :param call_stack: The live call stack captured at the ``execute`` /
+                           ``executemany`` call site. *err* is caught in the same frame
+                           it is raised in, so its ``__traceback__`` alone never shows
+                           which PJT*/global_db call built the failing statement.
+        :type call_stack: list | None
         """
 
         if call_stack:
@@ -620,6 +751,23 @@ class SQLConnector(_base.ConnectorBase):
         def _do(e: Exception = err, op: str = operation,
                 p: _ParamsSequenceOrDictType | None = params,
                 stack: str | None = stack_text) -> None:
+            """
+            Show the database error dialog. Runs on the main thread.
+
+            Every argument defaults to the matching value of the enclosing call.
+
+            :param e: The exception that was caught.
+            :type e: Exception
+
+            :param op: The SQL statement that failed.
+            :type op: str
+
+            :param p: The statement's parameters.
+            :type p: dict | list | tuple | None
+
+            :param stack: The formatted call stack, if one was captured.
+            :type stack: str | None
+            """
 
             from .... import critical_error_dialog as _ced
 
@@ -641,14 +789,19 @@ class SQLConnector(_base.ConnectorBase):
     ) -> sqlite3.Cursor | None:
 
         """
-        Execute a SQLite operation for multiple parameter sets.
+        Run one SQL statement once for each set of parameters.
+
+        Writes are queued and reads run on the calling thread, the same as
+        :meth:`execute`. Errors are logged and reported, not raised.
 
         :param operation: SQL statement to execute.
         :type operation: str
-        :param seq_params: Sequence of parameter sets to execute.
-        :type seq_params: list[_ParamsSequenceOrDictType] | tuple[_ParamsSequenceOrDictType]
 
-        :returns: The connector-specific cursor result, if one is returned.
+        :param seq_params: One set of placeholder values per run.
+        :type seq_params: list | tuple
+
+        :returns: The calling thread's cursor, or ``None`` when the statement was
+                  queued, failed, or there is no connection.
         :rtype: sqlite3.Cursor | None
         """
 
@@ -682,9 +835,12 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def lastrowid(self) -> int | None:
         """
-        Return the last inserted SQLite row identifier.
+        The row id of the calling thread's last insert.
 
-        :returns: The row identifier reported by the active cursor.
+        For a queued insert this waits for the writer thread, which is the only one
+        that knows the id it was given.
+
+        :returns: The row id, if there is one.
         :rtype: int | None
         """
 
@@ -700,10 +856,10 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def fetchone(self) -> _RowType | None:
         """
-        Fetch a single row from the SQLite cursor.
+        Fetch the next row of the calling thread's last query.
 
-        :returns: The next row from the cursor, if available.
-        :rtype: _RowType | None
+        :returns: The row, or ``None`` when there are no more.
+        :rtype: tuple | None
         """
 
         return self._cursor.fetchone()
@@ -711,13 +867,13 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def fetchmany(self, size: int | None = None) -> list[_RowType]:
         """
-        Fetch multiple rows from the SQLite cursor.
+        Fetch several rows of the calling thread's last query.
 
         :param size: Maximum number of rows to fetch.
         :type size: int | None
 
-        :returns: A list of fetched rows.
-        :rtype: list[_RowType] | None
+        :returns: The rows, empty when there are no more.
+        :rtype: list[tuple]
         """
 
         return self._cursor.fetchmany(size)
@@ -725,10 +881,10 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def fetchall(self) -> list[_RowType]:
         """
-        Fetch all remaining rows from the SQLite cursor.
+        Fetch all remaining rows of the calling thread's last query.
 
-        :returns: All remaining rows from the cursor.
-        :rtype: list[_RowType] | None
+        :returns: The remaining rows.
+        :rtype: list[tuple]
         """
 
         return self._cursor.fetchall()
@@ -736,10 +892,10 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def commit(self) -> None:
         """
-        Commit the active SQLite transaction.
+        Commit what has been written.
 
-        :returns: ``None``.
-        :rtype: None
+        The calling thread's queued writes are handed to the writer thread without
+        waiting for them, and the connection's own transaction is committed.
         """
 
         if self._writes is not None:
@@ -750,17 +906,19 @@ class SQLConnector(_base.ConnectorBase):
 
     @_check_types.do
     def drain(self) -> None:
-        """Return once every write given to the database is in it. For code that reads on a connection of its own."""
+        """
+        Wait until every write given to the database is in it.
+
+        For code that reads on a connection of its own.
+        """
+
         if self._writes is not None:
             self._writes.drain()
 
     @_check_types.do
     def close(self) -> None:
         """
-        Close the SQLite connector and stop related monitors.
-
-        :returns: ``None``.
-        :rtype: None
+        Write everything that is left, commit and close the connection.
         """
 
         if self._writes is not None:

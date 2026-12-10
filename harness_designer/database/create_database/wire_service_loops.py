@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helper for ``pjt_wire_service_loops``.
+
+A wire service loop is a placed loop of spare wire. Only the project table is
+defined here.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import projects as _projects
@@ -30,39 +37,40 @@ def add_pjt_wire_service_loop(con: "_connector_base.ConnectorBase",
                               is_visible3d: int = 1) -> None:
 
     """
-    Add a PJT wire service loop.
+    Insert a placed wire service loop and commit.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param project_id: Identifier for the project.
+    :param project_id: Id of the project the row belongs to; it is packed into
+                       the new row id.
     :type project_id: int
 
-    :param part_id: Identifier for the part.
+    :param part_id: Row id of the part of the loop.
     :type part_id: bytes
 
-    :param name: Value for ``name``.
+    :param name: Display name.
     :type name: str
 
-    :param start_point3d_id: Identifier for the start point 3D.
+    :param start_point3d_id: Row id of its 3D start point.
     :type start_point3d_id: bytes | None
 
-    :param stop_point3d_id: Identifier for the stop point 3D.
+    :param stop_point3d_id: Row id of its 3D stop point.
     :type stop_point3d_id: bytes | None
 
-    :param circuit_id: Identifier for the circuit.
+    :param circuit_id: Row id of the circuit it is in.
     :type circuit_id: bytes | None
 
-    :param notes: Value for ``notes``.
+    :param notes: Free text notes.
     :type notes: str
 
-    :param quat3d: Value for ``quat3d``.
+    :param quat3d: Orientation quaternion ``[w, x, y, z]`` in the 3D view.
     :type quat3d: list[float] | None
 
-    :param angle3d: Value for ``angle3d``.
+    :param angle3d: Euler angles ``[x, y, z]`` in the 3D view.
     :type angle3d: list[float] | None
 
-    :param is_visible3d: Boolean flag for whether visible 3D.
+    :param is_visible3d: ``1`` to show it in the 3D view, ``0`` to hide it.
     :type is_visible3d: int
     """
 

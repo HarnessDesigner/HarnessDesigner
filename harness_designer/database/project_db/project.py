@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The projects table: one row of project wide metadata per project.
+
+Defines :class:`ProjectsTable` and :class:`Project`, plus the helpers that
+convert the stored view bounds between a list string and nested lists.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 import ast
@@ -17,7 +24,16 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _parse_bounds(text: str | None) -> list[list[float]] | None:
-    """A stored bounds list string back into ``[[min xyz], [max xyz]]``."""
+    """
+    Turn a stored bounds list string back into nested lists.
+
+    :param text: The stored string, or ``None``.
+    :type text: str | None
+
+    :returns: ``[[min xyz], [max xyz]]`` as floats, or ``None``.
+    :rtype: list[list[float]] | None
+    """
+
     if text is None:
         return None
 
@@ -26,8 +42,19 @@ def _parse_bounds(text: str | None) -> list[list[float]] | None:
 
 @_check_types.do
 def _format_bounds(value: list[list[float]] | np.ndarray | None) -> str | None:
-    """``[[min xyz], [max xyz]]`` (a list or a ``(2, 3)`` array) as the
-    list string stored in the DB, or ``None`` for "no bounds"."""
+    """
+    Turn view bounds into the list string stored in the database.
+
+    :param value: ``[[min xyz], [max xyz]]``, as a list or a ``(2, 3)`` array,
+                  or ``None`` for "no bounds".
+    :type value: list[list[float]] | :class:`numpy.ndarray` | None
+
+    :returns: The list string, or ``None`` for "no bounds".
+    :rtype: str | None
+
+    :raises ValueError: *value* is not of shape ``(2, 3)``.
+    """
+
     if value is None:
         return None
 
@@ -39,10 +66,14 @@ def _format_bounds(value: list[list[float]] | np.ndarray | None) -> str | None:
 
 
 class ProjectsTable(PJTTableBase):
-    """Represent a projects table in :mod:`harness_designer.database.project_db.project`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``projects`` table: every project in the database.
+
+    Rows are returned as :class:`Project` objects. Unlike every other project
+    table, projects keep a plain auto increment ``int`` id instead of a client
+    generated one (see ``PJTTableBase.__uses_uuid_id__``).
+    """
+
     __table_name__ = 'projects'
 
     # Projects keep a plain AUTO_INCREMENT id, not a client-generated UUID
@@ -51,45 +82,44 @@ class ProjectsTable(PJTTableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Check the stored ``projects`` table against its schema definition.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import projects
 
         return projects.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``projects`` table in the database.
+        """
+
         from ..create_database import projects
 
         projects.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the columns of an existing ``projects`` table up to date.
+        """
+
         from ..create_database import projects
 
         projects.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Project"]:
-        """Iterate over the available items.
+        """
+        Iterate over the projects.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Project']
+        :returns: A generator that yields one :class:`Project` per row.
+        :rtype: Iterable[:class:`Project`]
         """
 
         for db_id in PJTTableBase.__iter__(self):
@@ -97,17 +127,20 @@ class ProjectsTable(PJTTableBase):
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Project":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Project`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Get the project with a given id.
+
+        :param item: Project id.
+        :type item: int | bytes | str
+
+        :returns: The project row object.
+        :rtype: :class:`Project`
+
+        :raises IndexError: *item* is an ``int`` that is not in the table.
+
+        :raises KeyError: *item* is not an ``int``.
+        """
+
         if isinstance(item, int):
             if item in self:
                 return Project(self, item)
@@ -118,47 +151,53 @@ class ProjectsTable(PJTTableBase):
 
     @_check_types.do
     def get_object_count(self, project_id: int) -> int:
-        """Return the object count.
+        """
+        Read the stored object count of a project.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param project_id: Project id.
+        :type project_id: int
 
-        :param project_id: Identifier for the project.
-        :type project_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
+        :returns: The ``object_count`` column.
         :rtype: int
         """
+
         return self.select('object_count', id=project_id)[0][0]
 
     @_check_types.do
     def set_object_count(self, project_id: int, value: int) -> None:
-        """Set the object count.
+        """
+        Store the object count of a project.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param project_id: Project id.
+        :type project_id: int
 
-        :param project_id: Identifier for the project.
-        :type project_id: UNKNOWN
-        :param value: Value to store or process.
+        :param value: The new count.
         :type value: int
         """
+
         self.update(project_id, object_count=value)
 
     @_check_types.do
     def insert(self, name: str, description: str, creator: str, model_id: bytes | None, color_id: bytes) -> "Project":
-        """Execute the insert operation.
+        """
+        Create a new project row.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param name: Name value.
+        :param name: Name of the project.
         :type name: str
-        :param description: Value for ``description``.
+
+        :param description: Description of the project.
         :type description: str
-        :param creator: Value for ``creator``.
+
+        :param creator: Who created the project.
         :type creator: str
-        :param model_id: Value for ``model_id``.
+
+        :param model_id: Optional 3D model for the project, ``None`` for none.
         :type model_id: bytes | None
-        :param color_id: Value for ``color_id``.
+
+        :param color_id: Color id of the project.
         :type color_id: bytes
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new project.
         :rtype: :class:`Project`
         """
 
@@ -171,55 +210,64 @@ class ProjectsTable(PJTTableBase):
 
 @capturable()
 class Project(PJTEntryBase, ColorMixin):
-    """Represent a project in :mod:`harness_designer.database.project_db.project`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One project (a row of ``projects``): the project wide metadata.
+
+    It holds the name, description, creator, the optional project model and its
+    color, and the bounds of each editor view. There are no position, scale or
+    angle columns, the project model stays at the origin.
+    """
+
     _table: ProjectsTable = None
 
     @_check_types.do
     def get_object(self) -> "_project_obj.Project":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_project_obj.Project`
         """
+        Get the live project object of this row.
+
+        :returns: The project object, or ``None`` when none is attached.
+        :rtype: :class:`~harness_designer.objects.project.Project`
+        """
+
         return self._obj
 
     @_check_types.do
     def set_object(self, obj: "_project_obj.Project") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_project_obj.Project`
         """
+        Attach the live project object to this row.
+
+        Unlike the other rows, a strong reference is kept.
+
+        :param obj: The project object, or ``None`` to detach.
+        :type obj: :class:`~harness_designer.objects.project.Project`
+        """
+
         self._obj = obj
 
     @property
     @_check_types.do
     def table(self) -> ProjectsTable:
-        """Return the table.
+        """
+        The table this project row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The projects table.
         :rtype: :class:`ProjectsTable`
         """
+
         return self._table
 
     @_check_types.do
     def _read_column(self, column: str) -> int | float | str | bytes | None:
-        """Read one column of this project's row with a direct query.
+        """
+        Read one column of this project's row with a direct query.
 
         :param column: The column to read.
         :type column: str
+
         :returns: The stored value, or ``None`` for a NULL column.
         :rtype: int | float | str | bytes | None
         """
+
         self._table.execute(
             f'SELECT {column} FROM {self._table.table_name} WHERE id = ?;', (self._db_id,))
         return self._table.fetchall()[0][0]
@@ -230,13 +278,13 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=2)
     @_check_types.do
     def name(self) -> str:
-        """Return the name.
+        """
+        Name of the project, cached after the first read.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``name`` column.
         :rtype: str
         """
+
         if self._stored_name is DefaultStoredValue:
             self._stored_name = self._read_column('name')
 
@@ -245,13 +293,13 @@ class Project(PJTEntryBase, ColorMixin):
     @name.setter
     @_check_types.do
     def name(self, value: str) -> None:
-        """Set the name.
+        """
+        Set the name of the project.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new name.
         :type value: str
         """
+
         self._stored_name = value
         self._table.update(self._db_id, name=value)
 
@@ -261,13 +309,13 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=2)
     @_check_types.do
     def description(self) -> str:
-        """Return the description.
+        """
+        Description of the project, cached after the first read.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``description`` column.
         :rtype: str
         """
+
         if self._stored_description is DefaultStoredValue:
             self._stored_description = self._read_column('description')
 
@@ -276,13 +324,13 @@ class Project(PJTEntryBase, ColorMixin):
     @description.setter
     @_check_types.do
     def description(self, value: str) -> None:
-        """Set the description.
+        """
+        Set the description of the project.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new description.
         :type value: str
         """
+
         self._stored_description = value
         self._table.update(self._db_id, description=value)
 
@@ -292,13 +340,13 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=2)
     @_check_types.do
     def creator(self) -> str:
-        """Return the creator.
+        """
+        Who created the project, cached after the first read.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``creator`` column.
         :rtype: str
         """
+
         if self._stored_creator is DefaultStoredValue:
             self._stored_creator = self._read_column('creator')
 
@@ -307,13 +355,13 @@ class Project(PJTEntryBase, ColorMixin):
     @creator.setter
     @_check_types.do
     def creator(self, value: str) -> None:
-        """Set the creator.
+        """
+        Set who created the project.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new creator.
         :type value: str
         """
+
         self._stored_creator = value
         self._table.update(self._db_id, creator=value)
 
@@ -323,6 +371,13 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=2)
     @_check_types.do
     def model_id(self) -> bytes | None:
+        """
+        Row id of the project's 3D model, cached after the first read.
+
+        :returns: The ``model_id`` column, ``None`` when there is no project model.
+        :rtype: bytes | None
+        """
+
         if self._stored_model_id is DefaultStoredValue:
             self._stored_model_id = self._read_column('model_id')
 
@@ -331,6 +386,13 @@ class Project(PJTEntryBase, ColorMixin):
     @model_id.setter
     @_check_types.do
     def model_id(self, value: bytes | None) -> None:
+        """
+        Set the project's 3D model and drop the cached model row.
+
+        :param value: Model row id, or ``None`` for no model.
+        :type value: bytes | None
+        """
+
         self._stored_model_id = value
         self._stored_model = DefaultStoredValue
 
@@ -342,6 +404,13 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=2)
     @_check_types.do
     def model(self) -> _Union["_model3d.Model3D", None]:
+        """
+        The project's 3D model, cached after the first read.
+
+        :returns: The model row, or ``None`` when there is no project model.
+        :rtype: :class:`~harness_designer.database.global_db.model3d.Model3D` | None
+        """
+
         if self._stored_model is DefaultStoredValue:
             model_id = self.model_id
             if model_id is None:
@@ -363,6 +432,15 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=1)
     @_check_types.do
     def bounds_3d(self) -> list[list[float]] | None:
+        """
+        Bounds of everything the project occupies in the 3D view.
+
+        :returns: ``[[min xyz], [max xyz]]``, or ``None`` if they have never been
+                  saved (a project that has not been unloaded yet, or one that was
+                  empty when it was).
+        :rtype: list[list[float]] | None
+        """
+
         if self._stored_bounds_3d is DefaultStoredValue:
             self._stored_bounds_3d = _parse_bounds(
                 self._read_column('bounds_3d'))
@@ -372,6 +450,13 @@ class Project(PJTEntryBase, ColorMixin):
     @bounds_3d.setter
     @_check_types.do
     def bounds_3d(self, value: list[list[float]] | np.ndarray | None) -> None:
+        """
+        Store the bounds of the 3D view.
+
+        :param value: ``[[min xyz], [max xyz]]``, or ``None`` for no bounds.
+        :type value: list[list[float]] | :class:`numpy.ndarray` | None
+        """
+
         text = _format_bounds(value)
         self._stored_bounds_3d = _parse_bounds(text)
         self._table.update(self._db_id, bounds_3d=text)
@@ -382,6 +467,14 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=1)
     @_check_types.do
     def bounds_schematic(self) -> list[list[float]] | None:
+        """
+        Bounds of everything the project occupies in the schematic view.
+
+        :returns: ``[[min xyz], [max xyz]]``, or ``None`` if they have never been
+                  saved.
+        :rtype: list[list[float]] | None
+        """
+
         if self._stored_bounds_schematic is DefaultStoredValue:
             self._stored_bounds_schematic = _parse_bounds(
                 self._read_column('bounds_schematic'))
@@ -391,6 +484,13 @@ class Project(PJTEntryBase, ColorMixin):
     @bounds_schematic.setter
     @_check_types.do
     def bounds_schematic(self, value: list[list[float]] | np.ndarray | None) -> None:
+        """
+        Store the bounds of the schematic view.
+
+        :param value: ``[[min xyz], [max xyz]]``, or ``None`` for no bounds.
+        :type value: list[list[float]] | :class:`numpy.ndarray` | None
+        """
+
         text = _format_bounds(value)
         self._stored_bounds_schematic = _parse_bounds(text)
         self._table.update(self._db_id, bounds_schematic=text)
@@ -401,6 +501,14 @@ class Project(PJTEntryBase, ColorMixin):
     @dump_property(severity=1)
     @_check_types.do
     def bounds_pegboard(self) -> list[list[float]] | None:
+        """
+        Bounds of everything the project occupies in the peg board view.
+
+        :returns: ``[[min xyz], [max xyz]]``, or ``None`` if they have never been
+                  saved.
+        :rtype: list[list[float]] | None
+        """
+
         if self._stored_bounds_pegboard is DefaultStoredValue:
             self._stored_bounds_pegboard = _parse_bounds(
                 self._read_column('bounds_pegboard'))
@@ -410,6 +518,13 @@ class Project(PJTEntryBase, ColorMixin):
     @bounds_pegboard.setter
     @_check_types.do
     def bounds_pegboard(self, value: list[list[float]] | np.ndarray | None) -> None:
+        """
+        Store the bounds of the peg board view.
+
+        :param value: ``[[min xyz], [max xyz]]``, or ``None`` for no bounds.
+        :type value: list[list[float]] | :class:`numpy.ndarray` | None
+        """
+
         text = _format_bounds(value)
         self._stored_bounds_pegboard = _parse_bounds(text)
         self._table.update(self._db_id, bounds_pegboard=text)

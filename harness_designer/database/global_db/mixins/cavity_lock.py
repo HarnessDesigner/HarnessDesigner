@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's cavity lock.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,9 +17,8 @@ if TYPE_CHECKING:
 
 
 class CavityLockMixin(BaseMixin):
-    """Represent a cavity lock mixin in :mod:`harness_designer.database.global_db.mixins.cavity_lock`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``cavity_lock_id`` column and the cavity lock it refers to.
     """
 
     _stored_cavity_lock: _Union[DefaultStoredValueType, "_cavity_lock.CavityLock"] = DefaultStoredValue
@@ -23,13 +26,14 @@ class CavityLockMixin(BaseMixin):
     @property
     @_check_types.do
     def cavity_lock(self) -> _Union["_cavity_lock.CavityLock", None]:
-        """Return the cavity lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_cavity_lock.CavityLock`
         """
+        The cavity lock of the part.
+
+        :returns: The ``cavity_locks`` row, or ``None`` when the column holds the nil
+                  id, meaning no cavity lock is set.
+        :rtype: :class:`~harness_designer.database.global_db.cavity_lock.CavityLock` | None
+        """
+
         if self._stored_cavity_lock is DefaultStoredValue:
             from ..cavity_lock import CavityLock
 
@@ -47,13 +51,13 @@ class CavityLockMixin(BaseMixin):
     @property
     @_check_types.do
     def cavity_lock_id(self) -> bytes:
-        """Return the cavity lock ID.
+        """
+        Row id of the part's cavity lock.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_cavity_lock_id is DefaultStoredValue:
             self._stored_cavity_lock_id = self._table.select('cavity_lock_id', id=self._db_id)[0][0]
 
@@ -62,13 +66,13 @@ class CavityLockMixin(BaseMixin):
     @cavity_lock_id.setter
     @_check_types.do
     def cavity_lock_id(self, value: bytes) -> None:
-        """Set the cavity lock ID.
+        """
+        Set the cavity lock id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``cavity_locks``.
         :type value: bytes
         """
+
         self._stored_cavity_lock_id = value
         self._stored_cavity_lock = DefaultStoredValue
         self._table.update(self._db_id, cavity_lock_id=value)
@@ -76,20 +80,21 @@ class CavityLockMixin(BaseMixin):
 
 
 class CavityLockControl(_prop_ctrls.Property):
-    """Represent a cavity lock control in :mod:`harness_designer.database.global_db.mixins.cavity_lock`.
+    """
+    Property group that picks a part's cavity lock and edits its description.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It has a name combo box and a description field.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`CavityLockControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the name and description controls.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         super().__init__(parent, 'Cavity Lock', orientation='vertical')
         self.db_obj: CavityLockMixin | None = None
         self.choices: list[str] = []
@@ -104,13 +109,16 @@ class CavityLockControl(_prop_ctrls.Property):
 
     @_check_types.do
     def set_obj(self, db_obj: CavityLockMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`CavityLockMixin`
         """
+        Show the cavity lock of a row.
+
+        The name list is read from the ``cavity_locks`` table. With no row the
+        controls are emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`CavityLockMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -140,13 +148,16 @@ class CavityLockControl(_prop_ctrls.Property):
 
     @_check_types.do
     def _on_name(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the name event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Assign the cavity lock with the chosen name to the row.
+
+        A name that no cavity lock has yet is added to the table, with an empty
+        description, and to the combo box.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute(f'SELECT id, description FROM cavity_locks WHERE name="{name}";')
@@ -170,12 +181,15 @@ class CavityLockControl(_prop_ctrls.Property):
 
     @_check_types.do
     def _on_desc(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the desc event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store a new description on the row's cavity lock.
+
+        The description belongs to the ``cavity_locks`` row, so it changes for every
+        part that uses that cavity lock.
+
+        :param evt: Property change event carrying the description.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         desc = evt.GetValue()
         self.db_obj.cavity_lock.description = desc

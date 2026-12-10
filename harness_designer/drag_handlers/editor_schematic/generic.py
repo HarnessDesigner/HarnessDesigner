@@ -70,6 +70,13 @@ _profile = {'stats': None, 'count': 0}
 
 @_check_types.do
 def _profile_report() -> None:
+    """
+    Print the profile gathered over the drag events and start over.
+
+    Prints the busiest functions by their own time and then by cumulative time. Does
+    nothing when no profile has been gathered.
+    """
+
     stats = _profile['stats']
     if stats is None:
         return
@@ -87,6 +94,15 @@ def _profile_report() -> None:
 
 @_check_types.do
 def _profile_event(profiler: cProfile.Profile) -> None:
+    """
+    Add one drag event's profile to the running total.
+
+    Prints the report once ``_PROFILE_EVENTS`` events have been collected.
+
+    :param profiler: The stopped profiler of the event.
+    :type profiler: :class:`cProfile.Profile`
+    """
+
     if _profile['stats'] is None:
         _profile['stats'] = pstats.Stats(profiler)
     else:
@@ -98,10 +114,36 @@ def _profile_event(profiler: cProfile.Profile) -> None:
 
 
 class Generic(_editor_schematic.DragHandlerSchematic):
-    """Generic locked-X/Z drag -- see the module docstring."""
+    """
+    Locked-X/Z drag of a housing, terminal or splice in the schematic.
+
+    Every wire attached to the dragged object is rerouted live on every move; see the
+    module docstring.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase"):
+        """
+        Arm the drag and work out which wires it will affect.
+
+        The attached wires are resolved once here, not per move, since what is attached
+        does not change during a drag. They are sorted so that the wires of a shielded
+        cable come first (they run side by side close to the housing and the rest route
+        around them), then junction wires (they have to claim their lanes around the
+        pushed-out attach point before anything else routes near it), then shortest
+        crow-flies distance first, as a short run is the more constrained one.
+
+        Finally opens the project's move gesture: every write the drag triggers is
+        deferred into the table caches until :meth:`delete` closes it. Opening the
+        gesture is the last statement on purpose.
+
+        :param canvas: The schematic canvas window the drag happens on.
+        :type canvas: :class:`~harness_designer.gl.canvas_schematic.canvas_window.CanvasWindow`
+
+        :param target: The object being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas, target)
 
         self._deadlocked = False
@@ -143,6 +185,22 @@ class Generic(_editor_schematic.DragHandlerSchematic):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- delta unused, the locked ortho camera gives an absolute world position directly
+        """
+        Handle one mouse move of the drag.
+
+        The GL context is entered once around the whole move. Many of the callbacks that
+        react to a position change enter it themselves, and the context is reference
+        counted, so holding it here turns all of those into cheap checks. Also profiles
+        the event when ``_PROFILE`` is set.
+
+        :param delta: Unused; the locked orthographic camera gives an absolute world
+                      position directly.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: The current screen-space cursor position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         objschematic = self.target.objschematic
 
         profiler = None
@@ -172,6 +230,28 @@ class Generic(_editor_schematic.DragHandlerSchematic):
     @_check_types.do
     def _event(self, objschematic: "_base_schematic.BaseSchematic", mouse_pos: _point.Point,
                t_begin: float, t_context: float) -> None:
+        """
+        Move the object to the cursor and update the wires attached to it.
+
+        The shielded cables are routed again first; if a shield ring then has no place,
+        the object is moved back and the frame is abandoned. Other attached wires simply
+        follow where their existing path allows, and only those that cannot are routed
+        again. If that leaves a wire with no legal lane, the whole batch is re-nested.
+
+        :param objschematic: Schematic view object of the dragged object.
+        :type objschematic: :class:`~harness_designer.objects.objects_schematic.base_schematic.BaseSchematic`
+
+        :param mouse_pos: The current screen-space cursor position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param t_begin: ``time.perf_counter()`` when the event began, for the timing
+                        print.
+        :type t_begin: float
+
+        :param t_context: ``time.perf_counter()`` once the GL context was entered.
+        :type t_context: float
+        """
+
         world_pos = self._world_xz(mouse_pos)
         current = objschematic.position
         world_delta = _point.Point(
@@ -221,6 +301,23 @@ class Generic(_editor_schematic.DragHandlerSchematic):
 
     @_check_types.do
     def _route(self, project: "_project.Project", wires: list["_wire_obj.Wire"]) -> None:
+        """
+        Reroute a batch of wires, one at a time, in the given order.
+
+        One routing frame is built for the whole batch. A wire not yet routed in this
+        pass stays out of the way of the one being routed (only its fixed exit stubs
+        count), and each routed wire becomes an obstacle for the next. The attached wires
+        that are not in the batch are the ones to run alongside. Also records whether the
+        frame had to relax a rule while the batch was only part of the plain wires, which
+        makes :meth:`_event` re-nest them all.
+
+        :param project: The project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
+        :param wires: The wires to route, in routing order.
+        :type wires: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         # One grid for the whole batch, built once (see RoutingFrame). Every
         # wire in it not yet routed THIS pass stays out of the way of whichever
         # one IS being routed (only its fixed exit stubs count), and each one
@@ -241,10 +338,20 @@ class Generic(_editor_schematic.DragHandlerSchematic):
 
     @_check_types.do
     def _route_shield_cables(self, project: "_project.Project") -> bool:
-        """Route every shielded cable that has a wire on the dragged object again (see ``reroute.route_shield_group``).
-
-        :returns: ``False`` when a shield ring of one of them found no place (the drag has to be refused).
         """
+        Route every affected shielded cable again.
+
+        Applies ``reroute.route_shield_group`` to each shielded cable that has a wire on
+        the dragged object. All of them are routed even after one has failed.
+
+        :param project: The project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
+        :returns: ``False`` when a shield ring of one of them found no place, in which
+                  case the drag has to be refused.
+        :rtype: bool
+        """
+
         placed = True
 
         for cable in self._shield_cables:
@@ -255,6 +362,15 @@ class Generic(_editor_schematic.DragHandlerSchematic):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Finish the drag.
+
+        Prints any remaining profile, sweeps for other wires left crossing the object's
+        new footprint, and closes the move gesture. The gesture is closed even if the
+        cleanup raises, because a gesture left open would defer every later write
+        app-wide.
+        """
+
         project = self.canvas.mainframe.project
 
         try:

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``cavities`` catalog table, its row class and the cavity editor.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -24,10 +28,10 @@ if TYPE_CHECKING:
 
 
 class CavitiesTable(TableBase):
-    """Represent a cavities table in :mod:`harness_designer.database.global_db.cavity`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The catalog table of housing cavities.
+    """
+
     __table_name__ = 'cavities'
 
     _control: "CavityControl" = None
@@ -35,14 +39,15 @@ class CavitiesTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "CavityControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`CavityControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        The cavity editor made by :meth:`start_control`.
+
+        :returns: The cavity editor.
+        :rtype: :class:`CavityControl`
+
+        :raises RuntimeError: When :meth:`start_control` has not been called.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -51,13 +56,13 @@ class CavitiesTable(TableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the hidden editor that :attr:`control` returns.
+
+        :param mainframe: Main application frame, the parent of the editor.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         cls._control = CavityControl(mainframe)
         cls._control.hide()
 
@@ -71,15 +76,19 @@ class CavitiesTable(TableBase):
 
     @_check_types.do
     def get_control(self, index: int) -> "CavityControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return one of the pooled cavity editors, creating more as needed.
+
+        A housing editor shows one editor per cavity, and they are reused from one
+        housing to the next.
+
+        :param index: Position of the editor in the pool.
+        :type index: int
+
+        :returns: The editor at that position.
+        :rtype: :class:`CavityControl`
+        """
+
         controls_len = len(self._controls)
 
         if controls_len - 1 < index:
@@ -93,53 +102,56 @@ class CavitiesTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``cavities`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import cavities
 
         return cavities.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, _: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Create the ``cavities`` table.
+
+        :param _: Splash screen. Not used.
+        :type _: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import cavities
 
         cavities.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``cavities`` table.
+        """
+
         from ..create_database import cavities
 
         cavities.table.update_fields(self)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Cavity":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Cavity`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the cavity with the given row id.
+
+        :param item: The row id. A str cannot be looked up in this table.
+        :type item: int | bytes | str
+
+        :returns: The cavity.
+        :rtype: :class:`Cavity`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When *item* is a str.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Cavity or item in self:
                 return Cavity(self, item)
@@ -149,39 +161,43 @@ class CavitiesTable(TableBase):
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Cavity"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Cavity']
         """
+        Iterate over every cavity in the table.
+
+        :returns: A generator that yields each cavity.
+        :rtype: Iterable[:class:`Cavity`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Cavity(self, db_id)
 
     @_check_types.do
     def insert(self, housing_id: bytes, idx: int) -> "Cavity":
-        """Execute the insert operation.
+        """
+        Add a cavity to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param housing_id: Identifier for the housing.
+        :param housing_id: Id of the housing the cavity belongs to.
         :type housing_id: bytes
-        :param idx: Value for ``idx``.
+
+        :param idx: Index of the cavity within the housing.
         :type idx: int
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`Cavity`
         """
+
         db_id = TableBase.insert(self, housing_id=housing_id, idx=idx)
 
         return Cavity(self, db_id)
 
 
 class Cavity(EntryBase, NameMixin, DimensionMixin):
-    """Represent a cavity in :mod:`harness_designer.database.global_db.cavity`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One cavity of a catalog housing.
+
+    Positions and angles are relative to the housing.
+    """
+
     _table: CavitiesTable = None
 
     _stored_housing: _Union[DefaultStoredValueType, "_housing.Housing"] = DefaultStoredValue
@@ -189,13 +205,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def housing(self) -> "_housing.Housing":
-        """Return the housing.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_housing.Housing`
         """
+        The housing this cavity belongs to.
+
+        :returns: The housing.
+        :rtype: :class:`~harness_designer.database.global_db.housing.Housing`
+        """
+
         if self._stored_housing is DefaultStoredValue:
             from .housing import Housing
 
@@ -208,13 +224,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def housing_id(self) -> bytes:
-        """Return the housing ID.
+        """
+        The id of the housing.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The housing row id.
         :rtype: bytes
         """
+
         if self._stored_housing_id is DefaultStoredValue:
             self._stored_housing_id = self._table.select('housing_id', id=self._db_id)[0][0]
 
@@ -225,13 +241,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def idx(self) -> int:
-        """Return the idx.
+        """
+        Index of the cavity within its housing.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The index.
         :rtype: int
         """
+
         if self._stored_idx is DefaultStoredValue:
             self._stored_idx = self._table.select('idx', id=self._db_id)[0][0]
 
@@ -240,13 +256,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @idx.setter
     @_check_types.do
     def idx(self, value: int) -> None:
-        """Set the idx.
+        """
+        Set the cavity index and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new index.
         :type value: int
         """
+
         self._stored_idx = value
         self._table.update(self._db_id, idx=value)
         self._populate('idx')
@@ -256,13 +272,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def terminal_sizes(self) -> list[float]:
-        """Return the terminal sizes.
+        """
+        The terminal sizes the cavity accepts.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: A copy of the sizes; empty when none are recorded.
         :rtype: list[float]
         """
+
         if self._stored_terminal_sizes is DefaultStoredValue:
             value = self._table.select('terminal_sizes', id=self._db_id)[0][0]
 
@@ -290,13 +306,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @terminal_sizes.setter
     @_check_types.do
     def terminal_sizes(self, value: list[float]) -> None:
-        """Set the terminal sizes.
+        """
+        Set the terminal sizes and save them.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new sizes. The list itself is rounded to 6 places in place.
         :type value: list[float]
         """
+
         for i, item in enumerate(value):
             value[i] = round(item, 6)
 
@@ -309,21 +325,27 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
 
     @_check_types.do
     def __update_position3d(self, point: _point.Point) -> None:
-        """Update the position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the 3D position after the point has changed.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, point3d=str(list(point.as_float)))
 
     @property
     @_check_types.do
     def position3d(self) -> _point.Point:
         """
-        This is relitive to the housing location
+        The 3D position of the cavity, relative to the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         if self._stored_position3d is DefaultStoredValue:
             if self._position3d_id is None:
                 self._position3d_id = uuid.uuid4().bytes + b'3d'
@@ -341,21 +363,27 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
 
     @_check_types.do
     def __update_position2d(self, point: _point.Point) -> None:
-        """Update the position 2D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the 2D position after the point has changed.
+
+        :param point: The changed point; only x and y are stored.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, point2d=str(list(point.as_float[:-1])))
 
     @property
     @_check_types.do
     def position2d(self) -> _point.Point:
         """
-        This is relitive to the housing location
+        The 2D position of the cavity, relative to the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         if self._stored_position2d is DefaultStoredValue:
             if self._position2d_id is None:
                 self._position2d_id = uuid.uuid4().bytes + b'2d'
@@ -374,13 +402,15 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
 
     @_check_types.do
     def _update_angle3d(self, angle: _angle.Angle) -> None:
-        """Update the angle 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Save the 3D angle after it has changed.
+
+        Nothing is written when the angle holds a NaN.
+
+        :param angle: The changed angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         euler = str(list(angle.as_euler_float))
         quat = str(list(angle.as_quat_float))
 
@@ -393,8 +423,14 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @_check_types.do
     def angle3d(self) -> _angle.Angle:
         """
-        This is relitive to the housing angle
+        The 3D angle of the cavity, relative to the housing angle.
+
+        Changing the returned angle saves it.
+
+        :returns: The angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
         """
+
         if self._stored_angle3d is DefaultStoredValue:
             if self._angle3d_id is None:
                 self._angle3d_id = uuid.uuid4().bytes
@@ -414,13 +450,15 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
 
     @_check_types.do
     def _update_angle2d(self, angle: _angle.Angle) -> None:
-        """Update the angle 2D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Save the 2D angle after it has changed.
+
+        Nothing is written when the angle holds a NaN.
+
+        :param angle: The changed angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         euler = str(list(angle.as_euler_float))
         quat = str(list(angle.as_quat_float))
 
@@ -433,8 +471,14 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @_check_types.do
     def angle2d(self) -> _angle.Angle:
         """
-        This is relitive to the housing angle
+        The 2D angle of the cavity, relative to the housing angle.
+
+        Changing the returned angle saves it.
+
+        :returns: The angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
         """
+
         if self._stored_angle2d is DefaultStoredValue:
             if self._angle2d_id is None:
                 self._angle2d_id = uuid.uuid4().bytes
@@ -454,6 +498,16 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def aabb(self) -> np.ndarray | None:
+        """
+        The axis-aligned bounding box of the cavity.
+
+        A row with no stored box (one made before the column existed) gets one
+        computed from the position and size, and it is saved.
+
+        :returns: A new float32 array holding the minimum and maximum corners.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self._stored_aabb is DefaultStoredValue:
             value = self._table.select('aabb', id=self._db_id)[0][0]
 
@@ -480,6 +534,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @aabb.setter
     @_check_types.do
     def aabb(self, value: np.ndarray) -> None:
+        """
+        Set the axis-aligned bounding box and save it.
+
+        :param value: The minimum and maximum corners.
+        :type value: :class:`numpy.ndarray`
+        """
+
         value_list = [[float(str(item)) for item in items]
                  for items in value.tolist()]
 
@@ -491,6 +552,16 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def obb(self) -> np.ndarray | None:
+        """
+        The oriented bounding box of the cavity.
+
+        A row with no stored box gets one computed from :attr:`aabb`, and it is
+        saved.
+
+        :returns: A new float32 array holding the box corners.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self._stored_obb is DefaultStoredValue:
             value = self._table.select('obb', id=self._db_id)[0][0]
 
@@ -515,6 +586,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @obb.setter
     @_check_types.do
     def obb(self, value: np.ndarray) -> None:
+        """
+        Set the oriented bounding box and save it.
+
+        :param value: The box corners.
+        :type value: :class:`numpy.ndarray`
+        """
+
         value_list = [[float(str(item)) for item in items]
                  for items in value.tolist()]
 
@@ -526,13 +604,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def round_terminal(self) -> bool:
-        """Return the round terminal.
+        """
+        Whether the cavity takes a round terminal.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``True`` for a round terminal.
         :rtype: bool
         """
+
         if self._stored_round_terminal is DefaultStoredValue:
             self._stored_round_terminal = bool(self._table.select('round_terminal', id=self._db_id)[0][0])
 
@@ -541,13 +619,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @round_terminal.setter
     @_check_types.do
     def round_terminal(self, value: bool) -> None:
-        """Set the round terminal.
+        """
+        Set whether the cavity takes a round terminal and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: ``True`` for a round terminal.
         :type value: bool
         """
+
         self._stored_round_terminal = bool(value)
         self._table.update(self._db_id, round_terminal=int(value))
         self._populate('round_terminal')
@@ -557,15 +635,19 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def render_terminal_marker(self) -> bool:
-        """Return whether a synthetic terminal-plane marker should be rendered.
+        """
+        Whether a synthetic terminal-plane marker should be rendered.
 
         Housings with a single continuous terminal-side plane (no distinct
-        recessed mesh surface per cavity) have no way to distinguish cavities
-        by mesh geometry alone. When this flag is set, the OBB (already
-        stored per cavity) and ``round_terminal`` are used to render and
-        click-test a synthetic circle/rectangle marker in place of real mesh
-        geometry.
+        recessed mesh surface per cavity) have no way to distinguish cavities by
+        mesh geometry alone. When this flag is set, the OBB (already stored per
+        cavity) and :attr:`round_terminal` are used to render and click-test a
+        synthetic circle/rectangle marker in place of real mesh geometry.
+
+        :returns: ``True`` when the marker is to be drawn.
+        :rtype: bool
         """
+
         if self._stored_render_terminal_marker is DefaultStoredValue:
             self._stored_render_terminal_marker = bool(
                 self._table.select('render_terminal_marker', id=self._db_id)[0][0])
@@ -575,7 +657,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @render_terminal_marker.setter
     @_check_types.do
     def render_terminal_marker(self, value: bool) -> None:
-        """Set whether a synthetic terminal-plane marker should be rendered."""
+        """
+        Set whether a synthetic terminal-plane marker should be rendered.
+
+        :param value: ``True`` to draw the marker.
+        :type value: bool
+        """
+
         self._stored_render_terminal_marker = bool(value)
         self._table.update(self._db_id, render_terminal_marker=(1 if value else None))
         self._populate('render_terminal_marker')
@@ -585,17 +673,21 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def render_wire_marker(self) -> bool:
-        """Return whether a synthetic wire-plane marker should be rendered.
-
-        Set when this cavity's wire-side mesh surface is shared with one or
-        more other cavities (no distinguishable per-cavity wire-side
-        geometry in the source CAD). When set, the OBB (already stored per
-        cavity, computed from the terminal-side footprint extruded to the
-        cavity's back) and ``round_terminal`` are used to render and
-        click-test a synthetic circle/rectangle marker for the wire side in
-        place of the shared real mesh surface. The terminal side is
-        unaffected by this flag.
         """
+        Whether a synthetic wire-plane marker should be rendered.
+
+        Set when this cavity's wire-side mesh surface is shared with one or more
+        other cavities (no distinguishable per-cavity wire-side geometry in the
+        source CAD). When set, the OBB (already stored per cavity, computed from
+        the terminal-side footprint extruded to the cavity's back) and
+        :attr:`round_terminal` are used to render and click-test a synthetic
+        circle/rectangle marker for the wire side in place of the shared real
+        mesh surface. The terminal side is unaffected by this flag.
+
+        :returns: ``True`` when the marker is to be drawn.
+        :rtype: bool
+        """
+
         if self._stored_render_wire_marker is DefaultStoredValue:
             self._stored_render_wire_marker = bool(
                 self._table.select('render_wire_marker', id=self._db_id)[0][0])
@@ -605,7 +697,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @render_wire_marker.setter
     @_check_types.do
     def render_wire_marker(self, value: bool) -> None:
-        """Set whether a synthetic wire-plane marker should be rendered."""
+        """
+        Set whether a synthetic wire-plane marker should be rendered.
+
+        :param value: ``True`` to draw the marker.
+        :type value: bool
+        """
+
         self._stored_render_wire_marker = bool(value)
         self._table.update(self._db_id, render_wire_marker=(1 if value else None))
         self._populate('render_wire_marker')
@@ -615,13 +713,18 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def terminal_surf_indices(self) -> list[int]:
-        """Return the mesh-surface indices selected as this cavity's terminal
-        face in the housing editor, or ``[]`` if never assigned.
+        """
+        The mesh surfaces selected as this cavity's terminal face.
 
         Indices are into ``MeshSurfacePicker.surfaces`` for this part's mesh
-        (see ``objects_3d/housing.py`` ``match_cavity_surfaces``) — stable as
+        (see ``objects_3d/housing.py`` ``match_cavity_surfaces``) -- stable as
         long as the underlying model isn't re-simplified/re-imported.
+
+        :returns: A copy of the surface indices chosen in the housing editor, or ``[]`` if
+                  never assigned.
+        :rtype: list[int]
         """
+
         if self._stored_terminal_surf_indices is DefaultStoredValue:
             value = self._table.select('terminal_surf_indices', id=self._db_id)[0][0]
 
@@ -635,7 +738,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @terminal_surf_indices.setter
     @_check_types.do
     def terminal_surf_indices(self, value: list[int]) -> None:
-        """Set the terminal-face mesh-surface indices."""
+        """
+        Set the terminal-face mesh-surface indices and save them.
+
+        :param value: The surface indices.
+        :type value: list[int]
+        """
+
         self._stored_terminal_surf_indices = list(value)
         self._table.update(self._db_id, terminal_surf_indices=str(list(value)))
         self._populate('terminal_surf_indices')
@@ -645,11 +754,16 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def wire_surf_indices(self) -> list[int]:
-        """Return the mesh-surface indices selected as this cavity's wire
-        face in the housing editor, or ``[]`` if never assigned.
-
-        See ``terminal_surf_indices`` for details.
         """
+        The mesh surfaces selected as this cavity's wire face.
+
+        See :attr:`terminal_surf_indices` for details.
+
+        :returns: A copy of the surface indices chosen in the housing editor, or ``[]`` if
+                  never assigned.
+        :rtype: list[int]
+        """
+
         if self._stored_wire_surf_indices is DefaultStoredValue:
             value = self._table.select('wire_surf_indices', id=self._db_id)[0][0]
 
@@ -663,7 +777,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @wire_surf_indices.setter
     @_check_types.do
     def wire_surf_indices(self, value: list[int]) -> None:
-        """Set the wire-face mesh-surface indices."""
+        """
+        Set the wire-face mesh-surface indices and save them.
+
+        :param value: The surface indices.
+        :type value: list[int]
+        """
+
         self._stored_wire_surf_indices = list(value)
         self._table.update(self._db_id, wire_surf_indices=str(list(value)))
         self._populate('wire_surf_indices')
@@ -673,13 +793,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def length(self) -> float:
-        """Return the length.
+        """
+        Length of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The length.
         :rtype: float
         """
+
         if self._stored_length is DefaultStoredValue:
             self._stored_length = self._table.select('length', id=self._db_id)[0][0]
 
@@ -688,13 +808,13 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @length.setter
     @_check_types.do
     def length(self, value: float) -> None:
-        """Set the length.
+        """
+        Set the length and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new length.
         :type value: float
         """
+
         self._stored_length = value
         self._table.update(self._db_id, length=value)
         self._populate('length')
@@ -704,13 +824,16 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def width(self) -> float:
-        """Return the width.
+        """
+        Width of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A round cavity has equal width and height; if the stored values differ
+        the smaller one is used for both and saved.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The width.
         :rtype: float
         """
+
         if self._stored_width is DefaultStoredValue:
             if self.round_terminal:
                 width, height = self._table.select('width', 'height', id=self._db_id)[0]
@@ -728,13 +851,15 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @width.setter
     @_check_types.do
     def width(self, value: float) -> None:
-        """Set the width.
+        """
+        Set the width and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        For a round cavity the height is set to the same value.
 
-        :param value: Value to store or process.
+        :param value: The new width.
         :type value: float
         """
+
         if self.round_terminal:
             self._stored_width = value
             self._stored_height = value
@@ -750,13 +875,16 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def height(self) -> float:
-        """Return the height.
+        """
+        Height of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A round cavity has equal width and height; if the stored values differ
+        the smaller one is used for both and saved.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The height.
         :rtype: float
         """
+
         if self._stored_height is DefaultStoredValue:
             if self.round_terminal:
                 width, height = self._table.select('width', 'height', id=self._db_id)[0]
@@ -774,13 +902,15 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @height.setter
     @_check_types.do
     def height(self, value: float) -> None:
-        """Set the height.
+        """
+        Set the height and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        For a round cavity the width is set to the same value.
 
-        :param value: Value to store or process.
+        :param value: The new height.
         :type value: float
         """
+
         if self.round_terminal:
             self._stored_width = value
             self._stored_height = value
@@ -796,13 +926,15 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """Update the scale.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
         """
+        Save the width, height and length after the scale point has changed.
+
+        A round cavity takes the smaller of width and height for both.
+
+        :param scale: The changed scale: x is width, y is height, z is length.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         width, height, length = scale.as_float
 
         if self.round_terminal and width != height:
@@ -817,13 +949,17 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def scale(self) -> _point.Point:
-        """Return the scale.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The cavity size as a point: width, height and length.
+
+        Dimensions of zero or less are replaced and saved: a round cavity takes the
+        other cross dimension if that one is set, anything else becomes 1.0. Changing
+        the returned point saves the new size.
+
+        :returns: The size.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_scale is DefaultStoredValue:
             if self._scale_id is None:
                 self._scale_id = uuid.uuid4().bytes + b'3d'
@@ -878,13 +1014,17 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
     @property
     @_check_types.do
     def compat_terminals(self) -> list["_terminal.Terminal"]:
-        """Return the compat terminals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_terminal.Terminal']
         """
+        The terminals that fit this cavity.
+
+        Taken from the housing's compatible terminals: the round or flat shape
+        has to match, and, when the cavity lists terminal sizes, the blade size
+        has to be one of them.
+
+        :returns: The terminals.
+        :rtype: list[:class:`~harness_designer.database.global_db.terminal.Terminal`]
+        """
+
         terminal_sizes = self.terminal_sizes
         round_terminal = self.round_terminal
 
@@ -903,50 +1043,73 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
 
 
 class CavityControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a cavity control in :mod:`harness_designer.database.global_db.cavity`.
+    """
+    Tabbed property editor for a catalog cavity.
 
     A housing loads all of its cavities as tabs in a notebook (see
-    ``HousingControl``), so this is itself a notebook — like every other
-    per-part-type control (``PJTTerminalControl`` is the reference) — rather
-    than a ``Category`` page wrapping a second, nested notebook.
+    ``HousingControl``), so this is itself a notebook -- like every other
+    per-part-type control (``PJTTerminalControl`` is the reference) -- rather than
+    a ``Category`` page wrapping a second, nested notebook.
     """
 
     _label = 'Cavity'
 
     @_check_types.do
     def GetLabel(self) -> str:
-        """Return the tab label a parent notebook should use for this control."""
+        """
+        Return the tab label a parent notebook should use for this editor.
+
+        :returns: The label.
+        :rtype: str
+        """
+
         return self._label
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
-        """Set the tab label a parent notebook should use for this control."""
+        """
+        Set the tab label a parent notebook should use for this editor.
+
+        :param value: The new label.
+        :type value: str
+        """
+
         self._label = value
 
     @_check_types.do
     def SetIndex(self, index: int) -> None:
-        """Execute the set index operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
         """
+        Label the editor ``Cavity <index>``.
+
+        :param index: Number to show in the label.
+        :type index: int
+        """
+
         self.SetLabel(f'Cavity {index}')
 
     @_check_types.do
     def set_obj(self, db_obj: Cavity | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Cavity`
         """
+        Show a cavity in the editor.
+
+        Only the visible tab is filled now; each other tab is filled when it is first
+        shown.
+
+        :param db_obj: The cavity to edit, or ``None`` to clear the editor.
+        :type db_obj: :class:`Cavity` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one tab from the current database object.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         db_obj = self.db_obj
 
@@ -979,49 +1142,49 @@ class CavityControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_round_terminal(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the round terminal event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited round terminal flag to the cavity.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.round_terminal = value
 
     @_check_types.do
     def _on_terminal_sizes(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the terminal sizes event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save edited terminal sizes to the cavity.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.terminal_sizes = value
 
     @_check_types.do
     def _on_index(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the index event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited index to the cavity.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.idx = value
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`CavityControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tabs and controls of the editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Cavity | None = None
         self._label = 'Cavity'
 

@@ -73,14 +73,16 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _write_profile_report() -> None:
-    """Dump whatever :mod:`debug` captured during one drag gesture to a
-    timestamped file under the appdata log directory (same convention
-    as :mod:`crash_dump`'s own dumps), in addition to the normal
-    :func:`debug.end_capture` print. Guarded like every diagnostic in
-    this codebase -- a broken profile dump must never break the drag's
-    own teardown (see :mod:`crash_dump.entrypoints`'s identical
-    reasoning).
     """
+    Write the profile captured during one drag gesture to a file.
+
+    Ends :mod:`debug` capture (:func:`debug.end_capture` also prints it) and writes
+    the text to a timestamped ``rope_pull_profile_*.txt`` file in the appdata
+    ``log`` directory, the same convention as :mod:`crash_dump`'s own dumps. Every
+    failure is swallowed: a broken profile dump must never break the drag's own
+    teardown (see :mod:`crash_dump.entrypoints` for the same reasoning).
+    """
+
     try:
         text = _debug.end_capture()
     except Exception:  # NOQA -- a broken diagnostic must never mask the real teardown
@@ -98,10 +100,42 @@ def _write_profile_report() -> None:
 
 
 class Generic(_editor_pegboard.DragHandlerPegboard):
-    """Generic locked-X/Z drag -- see the module docstring."""
+    """
+    Locked-X/Z drag of an object that is positioned by a single peg-board point.
+
+    Used for transitions, housings, wire layouts, bundle layouts and free
+    terminals. Movement is gated by the rope-pull solver; see the module docstring.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase"):
+        """
+        Arm the drag and cache where every affected point starts.
+
+        Every real peg-board point this drag could ever move is cached at its OWN
+        position when the drag begins, and is never re-derived from a "current" position
+        on a later frame:
+
+        * the object's own point;
+        * each branch point, for a transition;
+        * the attach point, for a terminal (the wires and bundles plug in there, off the
+          terminal's center);
+        * the attach point of every seated terminal, for a housing. Nothing is attached
+          to a housing's own point, so without these the solver sees no chains and does
+          not constrain the move at all. The housing's own cascade moves these points;
+          they are listed only so the solver can clamp the move.
+
+        Starts :mod:`debug` capture when duration logging is enabled, then opens the
+        project's move gesture, which :meth:`delete` closes. Opening the gesture is the
+        last statement on purpose.
+
+        :param canvas: The peg-board canvas window the drag happens on.
+        :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas_window.CanvasWindow`
+
+        :param target: The object being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         _base.DragHandlerBase.__init__(self, canvas, target)
 
         # Every real peg-board point this drag could ever move, each at ITS
@@ -185,6 +219,23 @@ class Generic(_editor_pegboard.DragHandlerPegboard):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- delta unused, the locked ortho camera gives an absolute world position directly
+        """
+        Move the dragged object to the cursor, as far as the attached chains allow.
+
+        The cursor is turned into a world X/Z position and the move is measured from the
+        drag's fixed starting point. With the rope pull enabled the solver gives the
+        reachable fraction of that move; otherwise its local (non-cascading) form gives
+        the allowed displacement. A terminal's attach point is moved by the same amount
+        as the terminal.
+
+        :param delta: Unused; the locked orthographic camera gives an absolute world
+                      position directly.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: The current screen-space cursor position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         objpegboard = self.target.objpegboard
 
         world_pos = self.canvas.camera.screen_to_world(mouse_pos)
@@ -226,6 +277,14 @@ class Generic(_editor_pegboard.DragHandlerPegboard):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the drag and close the move gesture.
+
+        The gesture is closed even if the base teardown raises, because a gesture left
+        open would defer every later write app-wide. Also writes the profile report when
+        duration logging is enabled.
+        """
+
         try:
             super().delete()
         finally:

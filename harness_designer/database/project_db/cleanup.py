@@ -1,47 +1,47 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-project_db/cleanup.py
-=====================
-Deferred orphan-point cleanup for the project database.
+Deferred orphan point cleanup for the project database.
 
-WHY DEFERRED?
--------------
-During editing, drag-and-drop operations repoint objects from one Point to
-another.  A point that appears temporarily unreferenced between two related
-operations should not be deleted prematurely.  Running an orphan check after
+**Why deferred**
+
+During editing, drag-and-drop operations repoint objects from one point to
+another. A point that appears temporarily unreferenced between two related
+operations should not be deleted prematurely. Running an orphan check after
 every single operation is also expensive at precisely the moment the user is
 actively interacting with the UI.
 
-Cleanup runs at three moments:
+Cleanup is meant to run at three moments:
 
-1. **Idle time** — ``ProjectCleanup.process_chunk()`` called from EVT_IDLE
-   in small batches while the user is not interacting.
-2. **Application exit** — full pass in ``MainFrame.on_close``.
-3. **On user request** — full pass from a Tools menu action.
+1. Idle time: :meth:`ProjectCleanup.process_chunk` called from an idle timer in
+   small batches while the user is not interacting.
+2. Application exit: a full pass when the main window closes.
+3. On user request: a full pass from a Tools menu action.
 
-HOW THE CANDIDATE REDUCTION WORKS
------------------------------------
-A batch of candidate point IDs is passed through each project table in turn
-using ``PJTTableBase.find_unreferenced_ids(candidate_ids, suffix)``.
+:meth:`ProjectCleanup.process_chunk` is the only entry point in this module,
+and nothing calls it at present.
 
-That method builds a single query for its table that returns only the IDs
-NOT found in any of the table's point reference columns.  The surviving set
-is passed to the next table.  Each table call can only shrink the set.
+**How the candidate reduction works**
 
-If the set empties before all tables have been checked the loop exits early.
-IDs that survive all table checks are confirmed orphans and are deleted.
+A batch of candidate point ids is passed through each project table in turn
+using ``PJTTableBase.find_unreferenced_point3d_ids`` or
+``find_unreferenced_point2d_ids``.
 
-No hardcoded column lists are needed — ``find_unreferenced_ids`` discovers
-relevant columns at runtime from the cached ``field_names`` on each table,
-filtered by the naming convention suffix (``'point3d_id'`` /
-``'point2d_id'``).  New tables added to the schema are covered automatically.
+Such a method returns only the ids that are not found in any of the table's
+point reference columns. The surviving set is passed to the next table, so each
+table call can only shrink the set. If the set empties before all tables have
+been checked the loop exits early. Ids that survive all table checks are
+confirmed orphans and are deleted.
 
-CURSOR DESIGN (chunked idle pass)
-----------------------------------
-The cursor is the highest point ID processed in the previous batch, not a
-row offset.  ``SELECT id FROM pjt_points3d WHERE id > ? ORDER BY id LIMIT ?``
-is safe against deletions mid-scan.
+No hardcoded column lists are needed here: each table finds its own point
+columns by their names (``point3d_id`` / ``point2d_id``), so new tables added to
+the schema are covered automatically.
+
+**Cursor design (chunked idle pass)**
+
+The cursor is the highest point id processed in the previous batch, not a row
+offset. ``SELECT id FROM pjt_points3d WHERE id > ? ORDER BY id LIMIT ?`` is
+safe against deletions mid-scan.
 """
 
 from typing import TYPE_CHECKING
@@ -70,16 +70,14 @@ _CURSOR_START = b'\x00' * 16
 
 class ProjectCleanup:
     """
-    Per-project orphan-point cleanup manager.
+    Per project orphan point cleanup manager.
 
-    Created in ``Project.__init__`` immediately after ``ptables.load()``.
-    Discarded automatically when the project closes.
+    It is created in ``Project.__init__`` after the project tables are loaded and
+    discarded when the project closes.
 
-    The idle handler calls ``process_chunk()`` which processes BATCH_SIZE
-    point IDs per call.  Returns True while work remains, False when the
-    full pass is complete.
-
-    Example usage with a zero-interval QTimer::
+    An idle handler is meant to call :meth:`process_chunk`, which handles one batch
+    of ``Config.database.maintenance.point_batch_size`` point ids per call. For
+    example, with a zero interval ``QTimer``::
 
         self._idle_timer = QTimer(self)
         self._idle_timer.setInterval(0)
@@ -91,17 +89,22 @@ class ProjectCleanup:
                 return
             if not self.project.cleanup.process_chunk():
                 self._idle_timer.stop()
+
+    * project: The project being cleaned.
     """
 
     @_check_types.do
     def __init__(self, project: "_project.Project"):
-        """Initialise the :class:`ProjectCleanup` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param project: Value for ``project``.
-        :type project: :class:`_project.Project`
         """
+        Start a cleanup pass at the beginning of the 3D points.
+
+        The tables that hold 3D point references and those that hold 2D point
+        references are collected once here.
+
+        :param project: Open project whose points are to be cleaned.
+        :type project: :class:`~harness_designer.objects.project.Project`
+        """
+
         self.project = project
         self._cursor_3d = _CURSOR_START
         self._cursor_2d = _CURSOR_START
@@ -113,10 +116,13 @@ class ProjectCleanup:
     @_check_types.do
     def process_chunk(self) -> bool:
         """
-        Process one batch of BATCH_SIZE point IDs.
+        Process one batch of point ids.
 
-        Returns True if more work remains, False when the full pass is
-        complete and cursors have been reset for the next idle cycle.
+        The 3D points are gone through first, then the 2D points.
+
+        :returns: ``True`` after a 3D batch. ``False`` after a 2D batch; the phase goes
+                  back to 3D once the 2D table has been finished.
+        :rtype: bool
         """
 
         if self._phase == '3d':
@@ -141,9 +147,24 @@ class ProjectCleanup:
     def _process_batch(self, table_name: str, tables: list["_pjt_bases.PJTTableBase"],
                        cursor: int) -> bool:
         """
-        Fetch the next BATCH_SIZE IDs after the cursor, find orphans,
-        delete them.  Returns True when the end of the table is reached.
+        Delete the orphans among the next batch of point ids of one table.
+
+        Only ids of the current project are looked at.
+
+        :param table_name: Point table to scan, ``pjt_points3d`` or ``pjt_points2d``.
+        :type table_name: str
+
+        :param tables: Project tables whose point references are checked.
+        :type tables: list[:class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`]
+
+        :param cursor: Id after which the batch starts.
+        :type cursor: bytes
+
+        :returns: The new cursor: the last id of the batch, or the nil id when the end
+                  of the table has been reached.
+        :rtype: bytes
         """
+
         con = self.project.connector
         project_id_low, project_id_high = _project_id_bounds(self.project.project_id)
 
@@ -203,12 +224,18 @@ class ProjectCleanup:
     @_check_types.do
     def _delete_batch(self, table_name: str, orphan_ids: list[int]) -> None:
         """
-        Delete a set of orphaned point IDs from *table_name* in one query.
+        Delete a set of orphaned points with one query and commit.
 
-        The project_id filter ensures we only delete points belonging to the
-        currently open project, protecting other projects' points in a shared
-        database.
+        The project id range in the query makes sure only points of the open project
+        are deleted, which protects other projects' points in a shared database.
+
+        :param table_name: Point table to delete from.
+        :type table_name: str
+
+        :param orphan_ids: Ids of the orphaned points.
+        :type orphan_ids: list[bytes]
         """
+
         con = self.project.connector
         project_id_low, project_id_high = _project_id_bounds(self.project.project_id)
 

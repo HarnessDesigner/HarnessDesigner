@@ -1,6 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""SQLite-backed configuration database helpers for :mod:`harness_designer.database`."""
+"""
+SQLite-backed table wrappers for a configuration database.
+
+The application's settings are handled by :mod:`harness_designer.config`,
+which has its own wrappers; nothing in the package imports this module.
+"""
 
 from typing import Any
 from typing import TYPE_CHECKING
@@ -17,34 +22,44 @@ if TYPE_CHECKING:
 
 class ConfigTable:
     """
-    This class represents a table in the sqlite database.
+    One settings table of the SQLite database.
 
-    This class mimicks some of the features of a dictionary so the saved
-    entries are able to be accessed by using the attaribute name as a key.
+    It mimics part of a dictionary, so the saved entries can be accessed with the
+    attribute name as the key.
+
+    Public attributes:
+
+    * name: The table name.
     """
 
     @_check_types.do
     def __init__(self, con: "_connector_base.ConnectorBase", name: str):
-        """Initialize the configuration table wrapper.
-
-        :param con: SQLite connection used for all table operations.
-        :type con: UNKNOWN
-        :param name: SQLite table name represented by this wrapper.
-        :type name: UNKNOWN
         """
+        Wrap a table of an open database.
+
+        :param con: SQLite connection used for all table operations (the
+                    :class:`sqlite3.Connection` that :class:`ConfigDB` opens).
+        :type con:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+        :param name: Table name.
+        :type name:  str
+        """
+
         self._con = con
         self.name = name
 
     @_check_types.do
     def __contains__(self, item: str) -> bool:
-        """Return whether a configuration key exists in the table.
+        """
+        Return whether a key exists in the table.
 
-        :param item: Key or table name being queried.
-        :type item: UNKNOWN
+        :param item: Setting name.
+        :type item:  str
 
-        :returns: ``True`` when the requested item exists; otherwise ``False``.
+        :returns: True when the key exists.
         :rtype: bool
         """
+
         with self._con:
             cur = self._con.cursor()
             cur.execute(f'SELECT id FROM {self.name} WHERE key = "{item}";')
@@ -58,14 +73,21 @@ class ConfigTable:
 
     @_check_types.do
     def __getitem__(self, item: str) -> Any:
-        """Return the stored value for a configuration key.
-
-        :param item: Key or table name being queried.
-        :type item: UNKNOWN
-
-        :returns: The value stored for the requested key.
-        :rtype: UNKNOWN
         """
+        Fetch a stored value.
+
+        The stored text is evaluated back into a Python value; text that does not
+        evaluate is returned as the string it is.
+
+        :param item: Setting name.
+        :type item:  str
+
+        :returns: The stored value.
+        :rtype: Any
+
+        :raises IndexError: The key is not in the table.
+        """
+
         with self._con:
             cur = self._con.cursor()
             cur.execute(f'SELECT value FROM {self.name} WHERE key = "{item}";')
@@ -79,16 +101,16 @@ class ConfigTable:
 
     @_check_types.do
     def __setitem__(self, key: str, value: Any) -> None:
-        """Store or update a configuration value in the table.
-
-        :param key: Mapping key to store or remove.
-        :type key: UNKNOWN
-        :param value: Value or state to persist.
-        :type value: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Insert or update a value; it is stored as its ``str``.
+
+        :param key: Setting name.
+        :type key:  str
+
+        :param value: Value to persist.
+        :type value:  Any
+        """
+
         value = str(value)
 
         if key not in self:
@@ -107,14 +129,13 @@ class ConfigTable:
 
     @_check_types.do
     def __delitem__(self, key: str) -> None:
-        """Delete a configuration value from the table.
-
-        :param key: Mapping key to store or remove.
-        :type key: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Delete a key from the table.
+
+        :param key: Setting name.
+        :type key:  str
+        """
+
         with self._con:
             cur = self._con.cursor()
             cur.execute(f'DELETE FROM {self.name} WHERE key = "{key}"')
@@ -124,22 +145,28 @@ class ConfigTable:
 
 class ConfigDB:
     """
-    This class handles the actual connection to the sqlite database.
+    The connection to the SQLite configuration database.
 
-    Handles what table in the database is to be accessed. The tables are
-    not cached because most of the information that is stored only gets loaded
-    when the application starts and data gets saved to the database if a value
-    gets modified and also when the application exits.
+    It hands out the table wrappers and creates tables on demand. Loaded values
+    are not cached here, since settings are mostly read when the application
+    starts and written when one changes and when the application exits.
+
+    Public attributes:
+
+    * lock: A :class:`threading.Lock` for the caller; the methods of this class
+            do not take it.
     """
 
     @_check_types.do
     def __init__(self, app_data: str):
 
-        """Open the SQLite configuration database connection.
+        """
+        Open ``config.db``, creating the file if needed.
 
         :param app_data: Directory where ``config.db`` is stored.
-        :type app_data: UNKNOWN
+        :type app_data:  str
         """
+
         import threading
 
         self.lock = threading.Lock()
@@ -150,14 +177,16 @@ class ConfigDB:
 
     @_check_types.do
     def __contains__(self, item: str) -> bool:
-        """Return whether a table exists in the configuration database.
+        """
+        Return whether a table exists in the database.
 
-        :param item: Key or table name being queried.
-        :type item: UNKNOWN
+        :param item: Table name.
+        :type item:  str
 
-        :returns: ``True`` when the requested item exists; otherwise ``False``.
+        :returns: True when the table exists.
         :rtype: bool
         """
+
         with self._con:
             cur = self._con.cursor()
             cur.execute('SELECT name FROM sqlite_master WHERE type="table";')
@@ -168,14 +197,16 @@ class ConfigDB:
 
     @_check_types.do
     def __getitem__(self, item: str) -> "ConfigTable":
-        """Return a :class:`ConfigTable` for the requested table name.
-
-        :param item: Key or table name being queried.
-        :type item: UNKNOWN
-
-        :returns: The value stored for the requested key.
-        :rtype: UNKNOWN
         """
+        Return the wrapper of a table, creating the table if it is missing.
+
+        :param item: Table name.
+        :type item:  str
+
+        :returns: The table wrapper.
+        :rtype: :class:`ConfigTable`
+        """
+
         if item not in self:
             with self._con:
                 cur = self._con.cursor()
@@ -191,9 +222,8 @@ class ConfigDB:
 
     @_check_types.do
     def close(self) -> None:
-        """Close the configuration database connection.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Close the database connection.
+        """
+
         self._con.close()

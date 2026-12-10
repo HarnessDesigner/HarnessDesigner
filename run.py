@@ -1,5 +1,22 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Source-tree launcher for the application.
+
+Run this file to start the app from a checkout. Before anything else is
+imported it, in order:
+
+* caps the OpenBLAS / OpenMP thread count (it is read when numpy is imported)
+* in the main process only, opens a per-run crash log and enables
+  :mod:`faulthandler` on it
+* installs ``sys.excepthook`` handlers, the last of which also writes an
+  application state dump for an exception that nothing caught
+* selects the ``spawn`` multiprocessing start method
+
+Worker processes started with ``spawn`` run this file again, which is why the
+crash log is guarded by :func:`_is_main_process`.
+"""
+
 import os
 import sys
 
@@ -37,23 +54,27 @@ import multiprocessing.spawn
 
 
 def _is_main_process() -> bool:
-    """Whether this is the application's own process rather than a worker
-    it spawned.
+    """
+    Tell whether this is the application's own process rather than a worker.
 
-    The model and image workers are started with the ``spawn`` method,
-    which re-runs this whole file in every one of them, so anything at the
-    top level here happens once per worker as well. Two checks are needed
-    because they cover different cases:
+    The model and image workers are started with the ``spawn`` method, which
+    re-runs this whole file in every one of them, so anything at the top level
+    here happens once per worker as well. Two checks are needed because they
+    cover different cases:
 
-    - Started from source, a worker's name ("Process-N") is already set
-      before this file is re-run, so it is no longer ``MainProcess``.
-    - Frozen, a worker is a fresh run of the executable that still reports
+    * Started from source: a worker's name ("Process-N") is already set before
+      this file is re-run, so it is no longer ``MainProcess``.
+    * Frozen: a worker is a fresh run of the executable that still reports
       ``MainProcess`` until ``freeze_support()`` runs, but it carries
       ``--multiprocessing-fork`` on its command line.
 
-    ``multiprocessing.parent_process()`` is no use here: it is only set
-    after this file has been re-run.
+    ``multiprocessing.parent_process()`` is no use here: it is only set after
+    this file has been re-run.
+
+    :returns: ``True`` in the application's main process.
+    :rtype: bool
     """
+
     if multiprocessing.current_process().name != 'MainProcess':
         return False
 
@@ -61,13 +82,20 @@ def _is_main_process() -> bool:
 
 
 def _enable_native_crash_log() -> None:
-    """Open this run's crash log and point faulthandler at it. Called for
-    the main process only, so workers never create one: they would leave an
-    empty file behind whenever they are killed instead of exiting normally.
-
-    A worker that dies in native code therefore leaves no traceback of its
-    own; its Python-level errors are still reported to the main process.
     """
+    Open this run's crash log and point :mod:`faulthandler` at it.
+
+    Empty crash logs left behind by earlier runs are deleted first. The new file
+    is named for the start time of this run, since faulthandler needs it open
+    before any crash can happen, and an :mod:`atexit` hook removes it again if
+    nothing was written to it.
+
+    Called for the main process only, so workers never create one: they would
+    leave an empty file behind whenever they are killed instead of exiting
+    normally. A worker that dies in native code therefore leaves no traceback of
+    its own; its Python-level errors are still reported to the main process.
+    """
+
     crash_log_dir = os.path.join(os.path.expanduser('~'), 'appdata', 'roaming', 'HarnessDesigner', 'log')
     os.makedirs(crash_log_dir, exist_ok=True)
 
@@ -99,15 +127,15 @@ def _enable_native_crash_log() -> None:
     faulthandler.enable(file=crash_log_file, all_threads=True)
 
     def remove_crash_log_if_unused() -> None:
-        """Delete THIS run's own crash-log file if nothing was ever
-        written to it -- faulthandler needs the file open and ready
-        before any crash can happen, so one gets created on every launch
-        regardless of whether a crash ever occurs; this removes it again
-        on a normal exit, so only a run that actually crashed leaves one
-        behind. Never runs at all if the process is killed outright
-        rather than exiting normally -- see the startup sweep above for
-        the leftover that leaves behind.
         """
+        Delete this run's crash log if nothing was ever written to it.
+
+        faulthandler needs the file open and ready before any crash can happen, so
+        one is created on every launch; removing it on a normal exit means only a run
+        that actually crashed leaves one behind. This never runs if the process is
+        killed outright, which is what the startup sweep of empty logs cleans up.
+        """
+
         if crash_log_file.closed:
             return
 
@@ -132,6 +160,22 @@ import sys
 _original_excepthook = sys.excepthook
 
 def _patched_excepthook(exc_type, exc_value, exc_tb):
+    """
+    Print an unhandled exception to stdout, then call the previous excepthook.
+
+    Installed as ``sys.excepthook`` and replaced again a few lines later by
+    :func:`excepthook`.
+
+    :param exc_type: Class of the exception.
+    :type exc_type: type[BaseException]
+
+    :param exc_value: The exception instance.
+    :type exc_value: BaseException
+
+    :param exc_tb: Traceback of the exception.
+    :type exc_tb: types.TracebackType | None
+    """
+
     import traceback
     print("UNHANDLED EXCEPTION:")
     traceback.print_exception(exc_type, exc_value, exc_tb)
@@ -140,6 +184,26 @@ def _patched_excepthook(exc_type, exc_value, exc_tb):
 sys.excepthook = _patched_excepthook
 
 def excepthook(exc_type, exc_value, exc_tb):
+    """
+    Report an exception that escaped everything and dump the application state.
+
+    An exception reaching here from a Qt slot or event callback is fatal:
+    PySide6 (this build) aborts the process right after ``sys.excepthook``
+    returns, so this is the last Python code that sees the live state. It prints
+    the traceback and asks :mod:`harness_designer.crash_dump` to write a state
+    dump. A failure while dumping is swallowed so that it cannot mask the real
+    exception.
+
+    :param exc_type: Class of the exception.
+    :type exc_type: type[BaseException]
+
+    :param exc_value: The exception instance.
+    :type exc_value: BaseException
+
+    :param exc_tb: Traceback of the exception.
+    :type exc_tb: types.TracebackType | None
+    """
+
     import traceback
     print("QT UNHANDLED EXCEPTION:", flush=True)
     traceback.print_exception(exc_type, exc_value, exc_tb)
@@ -176,6 +240,10 @@ import harness_designer
 
 
 def main():
+    """
+    Start the application by calling ``harness_designer.__main__``.
+    """
+
     harness_designer.__main__()
 
 

@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Placed terminals (``pjt_terminals``) and their property editor.
+
+A terminal is seated in a housing cavity or stands free at a wire end. Its row
+holds its positions in all three views, the points wires and seals attach to,
+and its electrical settings.
+"""
+
 from typing import Any, TYPE_CHECKING, Iterable as _Iterable
 
 import weakref
@@ -59,10 +67,14 @@ _LOAD_TYPE_LABELS = {
 
 
 class PJTTerminalsTable(PJTTableBase):
-    """Represent a PJT terminals table in :mod:`harness_designer.database.project_db.pjt_terminal`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the project's placed terminals (``pjt_terminals``).
+
+    It also holds the one property-editor control that all terminal rows share
+    (see :meth:`start_control`), and keeps the pooled housing slots in step with
+    the terminals' cavities and point columns.
+    """
+
     __table_name__ = 'pjt_terminals'
 
     _control: "PJTTerminalControl" = None
@@ -70,14 +82,15 @@ class PJTTerminalsTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTTerminalControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTTerminalControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Return the shared terminal property-editor control.
+
+        :returns: The control created by :meth:`start_control`.
+        :rtype: :class:`PJTTerminalControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called yet.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -86,74 +99,77 @@ class PJTTerminalsTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the shared terminal property-editor control, hidden.
+
+        :param mainframe: Main application window, used as the control's parent.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         cls._control = PJTTerminalControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the table is out of step with its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import terminals
 
         return terminals.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_terminals`` table in the database.
+        """
+
         from ..create_database import terminals
 
         terminals.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the existing table's fields up to the current schema.
+        """
+
         from ..create_database import terminals
 
         terminals.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTTerminal"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTTerminal']
         """
+        Iterate over the terminals of the open project.
+
+        :returns: Yields one :class:`PJTTerminal` per row.
+        :rtype: Iterable[PJTTerminal]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTTerminal(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTTerminal":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTTerminal`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the terminal row with the given database id.
+
+        :param item: Row id to look up. A ``str`` is always rejected.
+        :type item: int | bytes | str
+
+        :returns: The matching row.
+        :rtype: :class:`PJTTerminal`
+
+        :raises KeyError: ``item`` is not an ``int`` or ``bytes``.
+
+        :raises IndexError: No row has that id.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTTerminal or item in self:
                 return PJTTerminal(self, item)
@@ -164,15 +180,22 @@ class PJTTerminalsTable(PJTTableBase):
 
     @_check_types.do
     def update(self, db_id: int | bytes, **kwargs: dict[str, Any]) -> None:
-        """Write columns of a terminal row. A change of one of its point-id columns rebinds the
-        matching slot of its housing's pooled storage (see the module docstring of ``pjt_housing.py``,
-        section 6).
+        """
+        Write columns of a terminal row and rebind its pooled slots if needed.
+
+        A change of one of its point-id columns rebinds the matching slot of its
+        housing's pooled storage (see the module docstring of ``pjt_housing.py``,
+        section 6). A terminal that is seated in a cavity (or moves to another one,
+        or is taken out) takes its points to the cavity's slots in every view
+        (sections 6 and 15).
 
         :param db_id: The row id.
         :type db_id: int | bytes
+
         :param kwargs: Column names and their new values.
         :type kwargs: dict[str, Any]
         """
+
         # A terminal that is seated in a cavity (or moves to another one, or is taken out) takes its points
         # to the cavity's slots in every view (pjt_housing.py docstring, sections 6 and 15).
         old_cavity_id = None
@@ -207,26 +230,32 @@ class PJTTerminalsTable(PJTTableBase):
     @_check_types.do
     def insert(self, part_id: bytes, name: str, position2d_id: bytes | None,
                position3d_id: bytes | None, cavity_id: bytes | None) -> "PJTTerminal":
-        """Execute the insert operation.
+        """
+        Add a placed terminal to the project.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The terminal's point and its cavity's terminal point are ONE row (one slot in
+        the housing's pool): the terminal's own row wins, and the cavity's earlier
+        guess is deleted when nothing else uses it. With no 3D point given, the
+        cavity's point is used. A new terminal has no circuit, is marked as a start
+        terminal (``is_start``), has no volts, load or allowed drop, and is visible in
+        every view. Its cavity is then told it gained a terminal.
 
-        :param part_id: Identifier for the part.
+        :param part_id: Catalog terminal id.
         :type part_id: bytes
 
-        :param name: Name for the part.
+        :param name: Name of the placed terminal.
         :type name: str
 
-        :param position2d_id: Identifier for the position 2D.
-        :type position2d_id: bytes
+        :param position2d_id: Schematic point row id, or ``None``.
+        :type position2d_id: bytes | None
 
-        :param position3d_id: Identifier for the position 3D.
-        :type position3d_id: bytes
+        :param position3d_id: 3D point row id, or ``None``.
+        :type position3d_id: bytes | None
 
-        :param cavity_id: Identifier for the cavity.
-        :type cavity_id: bytes
+        :param cavity_id: Cavity the terminal is seated in, or ``None``.
+        :type cavity_id: bytes | None
 
-        :returns: Return value. UNKNOWN details.
+        :returns: The new row.
         :rtype: :class:`PJTTerminal`
         """
 
@@ -292,33 +321,37 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
                   Position2DMixin, PositionPegboardMixin, PartMixin, Visible3DMixin,
                   Visible2DMixin, VisiblePegboardMixin, NameMixin,
                   SmoothMixin, Scale3DMixin, ScalePegboardMixin, OperatingTempMixin):
-    """Represent a PJT terminal in :mod:`harness_designer.database.project_db.pjt_terminal`.
+    """
+    One terminal placed in a project.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A terminal has a load or a voltage, never both: the voltage terminal of a
+    circuit (:attr:`is_start`) carries :attr:`volts`, every other terminal carries
+    :attr:`load` and :attr:`voltage_drop`.
     """
 
     _table: PJTTerminalsTable = None
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this terminal -- cascading first to its own seal (a
-        seal can't meaningfully exist without the terminal it's crimped
-        onto), then clearing its cavity's cached back-reference (see the
-        cavity_id setter/PJTTerminalsTable.insert) so PJTCavity.terminal
-        doesn't keep pointing at a now-deleted row.
+        """
+        Delete this terminal and its seal.
 
-        The seal's own ``delete()`` (plain ``PJTEntryBase.delete()`` --
-        it has no override) never touches the shared point it reuses
-        from this terminal's own ``seal_point3d_id``/
-        ``seal_point_pegboard_id`` columns -- see
-        ``PJTPoint3D.is_referenced()``/``PJTPointPegboard.is_referenced()``'s
-        own Phase 3 entries. Deleted before this row itself for the same
+        Cascades first to its own seal (a seal cannot meaningfully exist without the
+        terminal it is crimped onto), then deletes the row and tells its circuit and
+        its cavity that they changed, so ``PJTCavity.terminal`` listeners do not keep
+        showing a deleted terminal.
+
+        The seal's own ``delete()`` (plain ``PJTEntryBase.delete()``) never touches
+        the shared point it reuses from this terminal's own
+        ``seal_point3d_id``/``seal_point_pegboard_id`` columns -- see
+        ``PJTPoint3D.is_referenced()``/``PJTPointPegboard.is_referenced()``'s own
+        Phase 3 entries. The seal is deleted before this row itself for the same
         FK-ordering reason ``PJTHousing.delete()`` documents.
 
-        Phase 3 of the point-safety-check rollout (2026-09-02, see
-        TODO.md). Does not yet cascade from/to the owning cavity --
-        later phase.
+        Phase 3 of the point-safety-check rollout (2026-09-02, see TODO.md). Does not
+        yet cascade from/to the owning cavity -- later phase.
         """
+
         seal = self.seal
         if seal is not None:
             seal.delete()
@@ -336,13 +369,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def get_object(self) -> "_terminal_obj.Terminal":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_terminal_obj.Terminal`
         """
+        Return the live scene object of this terminal.
+
+        :returns: The scene object, or ``None`` when none is registered.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -350,24 +383,27 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been garbage collected.
+
+        :param _: The dead weak reference (unused).
+        :type _: weakref.ref
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_terminal_obj.Terminal") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_terminal_obj.Terminal`
         """
+        Register the live scene object of this terminal.
+
+        Only a weak reference is kept, and the row's pending callbacks are bound to
+        the object.
+
+        :param obj: Scene object, or ``None`` to clear it.
+        :type obj: :class:`~harness_designer.objects.terminal.Terminal`
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -378,13 +414,16 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=2)
     @_check_types.do
     def is_start(self) -> bool:
-        """Return the is start.
+        """
+        Return whether this is the voltage terminal of its circuit.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A row that is flagged as start but also has a load is invalid: a warning is
+        logged, the flag is cleared and ``False`` is returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: ``True`` for the voltage terminal.
         :rtype: bool
         """
+
         value = bool(self._table.select('is_start', id=self._db_id)[0][0])
         if value:
             # Read the raw column instead of self.load — that property
@@ -401,14 +440,18 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @is_start.setter
     @_check_types.do
     def is_start(self, value: bool) -> None:
-        """Set the is start.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: bool
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Make this terminal its circuit's voltage terminal, or stop it being one.
+
+        Setting it clears the flag on any other start terminal of the same circuit.
+        The circuit is told its members changed.
+
+        :param value: ``True`` to make this the voltage terminal.
+        :type value: bool
+
+        :raises RuntimeError: ``value`` is true while the terminal has a load.
+        """
+
         if value and self.load:
             raise RuntimeError('You cannot have a load for '
                                'the start terminal of a circuit')
@@ -423,10 +466,14 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def __check_for_other_starts(self) -> None:
-        """Execute the check for other starts operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Clear the start flag of every other terminal in this terminal's circuit.
+
+        A circuit cannot have more than one start point. A terminal with no circuit
+        has no other starts to clear: a NULL ``circuit_id`` means "not in a circuit",
+        not "in the same circuit".
+        """
+
         circuit_id = self.circuit_id
 
         # A terminal with no circuit has no other starts to clear: NULL
@@ -445,13 +492,15 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def voltage_drop(self) -> float:
-        """Return the voltage drop.
+        """
+        Return the voltage drop this load terminal allows.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        This is a limit, not an actual drop.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The allowed drop, or ``0.0`` on the voltage terminal.
         :rtype: float
         """
+
         if self.is_start:
             return 0.0
 
@@ -460,14 +509,15 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @voltage_drop.setter
     @_check_types.do
     def voltage_drop(self, value: float) -> None:
-        """Set the voltage drop.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: float
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Store the voltage drop this load terminal allows.
+
+        :param value: The allowed drop.
+        :type value: float
+
+        :raises RuntimeError: This is the voltage terminal.
+        """
+
         if self.is_start:
             raise RuntimeError('voltage from can only be applied '
                                'to the end terminal of a circuit')
@@ -479,22 +529,26 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=1)
     @_check_types.do
     def resistance(self) -> float:
-        """Return the resistance.
+        """
+        Return the terminal's resistance, taken from its catalog part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The resistance.
         :rtype: float
         """
+
         return self.part.resistance
 
     @_check_types.do
     def _rated_amps(self) -> float | None:
-        """The terminal's rated current, in amps, from its catalog part: what a derating factor
-        scales. ``None`` when the part gives none.
+        """
+        Return the terminal's rated current, in amps, from its catalog part.
 
+        This is what a derating factor scales.
+
+        :returns: The rated current, or ``None`` when the part gives none.
         :rtype: float | None
         """
+
         milliamps = self.part.max_current_ma
 
         return milliamps / 1000.0 if milliamps else None
@@ -503,13 +557,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=1)
     @_check_types.do
     def volts(self) -> float:
-        """Return the volts.
+        """
+        Return the voltage supplied at this terminal.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The voltage, or ``0.0`` on any terminal but the voltage terminal.
         :rtype: float
         """
+
         if not self.is_start:
             return 0.0
 
@@ -518,14 +572,15 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @volts.setter
     @_check_types.do
     def volts(self, value: float) -> None:
-        """Set the volts.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: float
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Store the voltage supplied at this (voltage) terminal.
+
+        :param value: The voltage.
+        :type value: float
+
+        :raises RuntimeError: This is not the voltage terminal.
+        """
+
         if not self.is_start:
             raise RuntimeError('volts can only be applied to the start terminal '
                                'not the end terminals of a circuit')
@@ -536,26 +591,32 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def load_type(self) -> _circuit_solver.LoadType:
-        """Return how the device on this terminal reacts to the voltage that
-        reaches it: as a resistor, drawing constant power, or drawing constant
-        current (see :class:`_circuit_solver.LoadType`). Only meaningful for a
-        terminal that has a load.
+        """
+        Return how the device on this terminal reacts to the voltage it receives.
 
-        :rtype: :class:`_circuit_solver.LoadType`
+        As a resistor, drawing constant power, or drawing constant current (see
+        :class:`~harness_designer.database.project_db.circuit_solver.LoadType`). Only
+        meaningful for a terminal that has a load.
+
+        :returns: The load type.
+        :rtype: :class:`~harness_designer.database.project_db.circuit_solver.LoadType`
+
         :raises ValueError: The stored integer is not a load type.
         """
+
         return _circuit_solver.LoadType(
             self._table.select('load_type', id=self._db_id)[0][0])
 
     @load_type.setter
     @_check_types.do
     def load_type(self, value: _circuit_solver.LoadType) -> None:
-        """Set how the device on this terminal reacts to the voltage that
-        reaches it.
+        """
+        Set how the device on this terminal reacts to the voltage that reaches it.
 
         :param value: The load type.
-        :type value: :class:`_circuit_solver.LoadType`
+        :type value: :class:`~harness_designer.database.project_db.circuit_solver.LoadType`
         """
+
         self._table.update(self._db_id, load_type=int(value))
         self._populate('load_type')
 
@@ -563,13 +624,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=1)
     @_check_types.do
     def load(self) -> float:
-        """Return the load.
+        """
+        Return the current, in amps, the device on this terminal is rated to draw.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The load, or ``0.0`` on the voltage terminal.
         :rtype: float
         """
+
         if self.is_start:
             return 0.0
 
@@ -578,14 +639,15 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @load.setter
     @_check_types.do
     def load(self, value: float) -> None:
-        """Set the load.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: float
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Store the load of this (non-voltage) terminal.
+
+        :param value: The current, in amps.
+        :type value: float
+
+        :raises RuntimeError: This is the voltage terminal.
+        """
+
         if self.is_start:
             raise RuntimeError('loads can only be applied to the end terminals '
                                'not the start terminals of a circuit')
@@ -596,13 +658,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def table(self) -> PJTTerminalsTable:
-        """Return the table.
+        """
+        Return the table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The owning table.
         :rtype: :class:`PJTTerminalsTable`
         """
+
         return self._table
 
     _stored_cavity: "_pjt_cavity.PJTCavity" = None
@@ -611,13 +673,17 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=2)
     @_check_types.do
     def cavity(self) -> "_pjt_cavity.PJTCavity":
-        """Return the cavity.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_cavity.PJTCavity`
         """
+        Return the cavity this terminal is seated in.
+
+        The cavity is only looked up once a scene object is registered for this
+        terminal, and is cached until :attr:`cavity_id` is set.
+
+        :returns: The cavity row, or ``None`` for a free terminal or when there is no
+                  scene object yet.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` | None
+        """
+
         if self._stored_cavity is None and self._obj is not None:
             cavity_id = self.cavity_id
 
@@ -632,25 +698,29 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def cavity_id(self) -> bytes:
-        """Return the cavity ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Return the id of the cavity this terminal is seated in.
+
+        :returns: The cavity row id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('cavity_id', id=self._db_id)[0][0]
 
     @cavity_id.setter
     @_check_types.do
     def cavity_id(self, value: bytes) -> None:
-        """Set the cavity ID.
+        """
+        Seat the terminal in another cavity, or take it out.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Both the old and the new cavity are told their terminal changed.
+        ``PJTCavity.terminal`` keeps no local cache (it always reads straight
+        through), so only that notification is needed.
 
-        :param value: Value to store or process.
+        :param value: The cavity row id, or ``None``.
         :type value: bytes
         """
+
         old_cavity_id = self.cavity_id
 
         self._stored_cavity = None
@@ -675,13 +745,17 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=2)
     @_check_types.do
     def circuit(self) -> _pjt_circuit.PJTCircuit | None:
-        """Return the circuit.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_circuit.PJTCircuit`
         """
+        Return the circuit this terminal belongs to.
+
+        The circuit is only looked up once a scene object is registered for this
+        terminal, and is cached until :attr:`circuit_id` is set.
+
+        :returns: The circuit row, or ``None`` when there is no circuit or no scene
+                  object yet.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit` | None
+        """
+
         if self._stored_circuit is None and self._obj is not None:
             circuit_id = self.circuit_id
 
@@ -696,25 +770,29 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def circuit_id(self) -> bytes | None:
-        """Return the circuit ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Return the id of the circuit this terminal belongs to.
+
+        :returns: The circuit row id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('circuit_id', id=self._db_id)[0][0]
 
     @circuit_id.setter
     @_check_types.do
     def circuit_id(self, value: bytes | None) -> None:
-        """Set the circuit ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: bytes
         """
+        Put the terminal in a circuit, or take it out.
+
+        The old and new circuits are told their members changed. A circuit that is
+        added or changes reaches every connected object (see
+        ``PJTCircuitsTable.propagate``).
+
+        :param value: The circuit row id, or ``None``.
+        :type value: bytes | None
+        """
+
         old_circuit_id = self.circuit_id
 
         self._stored_circuit = None
@@ -733,13 +811,15 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=2)
     @_check_types.do
     def seal(self) -> _pjt_seal.PJTSeal | None:
-        """Return the seal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_seal.PJTSeal`
         """
+        Return the seal on this terminal.
+
+        Seal rows that can no longer be loaded are skipped.
+
+        :returns: The first seal naming this terminal, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_seal.PJTSeal` | None
+        """
+
         db_ids = self._table.db.pjt_seals_table.select('id', terminal_id=self.db_id)
 
         for db_id in db_ids:
@@ -753,29 +833,29 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def position2d(self) -> _point.Point | None:
-        """Return this terminal's own 2D name-anchor point, or ``None``
-        if it's never been computed (``point2d_id`` still NULL).
-
-        Overrides ``Position2DMixin.position2d`` -- that mixin's own
-        ``position2d_id`` getter lazily creates a point at the origin
-        the first time it's read (see its own docstring). For every
-        OTHER ``Position2DMixin`` user (a cavity/housing, always given
-        a real point up front -- see
-        ``PJTHousingsTable.insert``/``PJTCavity``) that lazy-create
-        never actually fires in practice. A terminal is different:
-        nothing computes its own ``position2d`` until it's actually
-        seated in a cavity (see ``objects_schematic/terminal.py``'s
-        ``Terminal._rebuild_geometry``), so that same
-        lazy-create-at-origin behavior would silently mask "never
-        computed yet" behind a real (wrong) point instead of exposing
-        it -- this override returns ``None`` honestly in that case, so
-        a caller (:attr:`position2d_id`, or ``Terminal`` itself) knows
-        to compute this terminal's real position from scratch rather
-        than trusting a stale origin point. Once a real point IS set
-        (via :attr:`position2d_id`'s setter, inherited unchanged from
-        ``Position2DMixin``), it's left alone -- this override only
-        changes the "nothing set yet" case.
         """
+        Return this terminal's own 2D name-anchor point.
+
+        Overrides ``Position2DMixin.position2d``. That mixin's own ``position2d_id``
+        getter lazily creates a point at the origin the first time it is read. For
+        every OTHER ``Position2DMixin`` user (a cavity/housing, always given a real
+        point up front -- see ``PJTHousingsTable.insert``/``PJTCavity``) that
+        lazy-create never actually fires in practice. A terminal is different:
+        nothing computes its own ``position2d`` until it is actually seated in a
+        cavity (see ``objects_schematic/terminal.py``'s
+        ``Terminal._rebuild_geometry``), so that same lazy-create-at-origin behavior
+        would silently mask "never computed yet" behind a real (wrong) point instead
+        of exposing it -- this override returns ``None`` honestly in that case, so a
+        caller (:attr:`position2d_id`, or ``Terminal`` itself) knows to compute this
+        terminal's real position from scratch rather than trusting a stale origin
+        point. Once a real point IS set (via :attr:`position2d_id`'s setter), it is
+        left alone -- this override only changes the "nothing set yet" case.
+
+        :returns: The point, or ``None`` if it has never been computed
+                  (``point2d_id`` still NULL).
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_position2d is DefaultStoredValue:
             point_id = self.position2d_id
 
@@ -795,26 +875,34 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def position2d_id(self) -> bytes | None:
-        """Raw ``point2d_id`` column value, ``None`` if this terminal's
-        own name-anchor point has never been computed.
-
-        Overrides ``Position2DMixin.position2d_id`` -- see
-        :attr:`position2d`'s own docstring for why. Never lazily
-        creates a point the way the base mixin's version does; the
-        setter below (identical to the inherited one) is still how a
-        real point gets attached the first time.
         """
+        Return the raw ``point2d_id`` column value.
+
+        Overrides ``Position2DMixin.position2d_id`` -- see :attr:`position2d` for why.
+        Never lazily creates a point the way the base mixin's version does; the setter
+        is still how a real point gets attached the first time.
+
+        :returns: The point row id, or ``None`` if this terminal's own name-anchor
+                  point has never been computed.
+        :rtype: bytes | None
+        """
+
         return self._table.select('point2d_id', id=self._db_id)[0][0]
 
     @position2d_id.setter
     @_check_types.do
     def position2d_id(self, value: bytes) -> None:
-        """Set the position 2D ID -- same as ``Position2DMixin``'s own
-        setter, redefined here only because overriding the getter
-        above (see its own docstring) also requires redefining the
-        setter (a property completely shadows its parent's, setter
-        included).
         """
+        Store the schematic name-anchor point id and drop the cached point.
+
+        The same as ``Position2DMixin``'s own setter, redefined here only because
+        overriding the getter also requires redefining the setter (a property
+        completely shadows its parent's, setter included).
+
+        :param value: The ``pjt_points2d`` row id.
+        :type value: bytes
+        """
+
         self._stored_position2d = DefaultStoredValue
 
         self._table.update(self._db_id, point2d_id=value)
@@ -823,11 +911,17 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position3d_id(self) -> bytes | None:
-        """Return the ``pjt_points3d`` row id for the wire layout point
-        (see :attr:`wire_position3d`), lazily creating and persisting it on
-        first access when the ``wire_point3d_id`` column is NULL.  ``None``
-        only when the terminal's part or 3-D model has no geometry available.
         """
+        Return the ``pjt_points3d`` row id of the wire layout point.
+
+        See :attr:`wire_position3d`. The point is lazily computed and persisted on
+        first access when the ``wire_point3d_id`` column is NULL.
+
+        :returns: The row id, or ``None`` only when the terminal has no geometry
+                  available.
+        :rtype: bytes | None
+        """
+
         if self._stored_wire_position3d is not None:
             return self._stored_wire_position3d.db_id
 
@@ -843,16 +937,21 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position3d(self) -> _point.Point:
-        """Return the wire layout point (center of the terminal's back OBB face).
+        """
+        Return the wire layout point (center of the terminal's back face).
 
-        This is where the terminal's WireLayout point sits, not the crimp
-        point -- see :attr:`attach_position3d` for the 1/3-up attachment
-        point where the wire actually connects.
+        This is where the terminal's WireLayout point sits, not the crimp point --
+        see :attr:`attach_position3d` for the 1/3-up attachment point where the wire
+        actually connects.
 
         Lazily creates and persists the point on first access when the
-        ``wire_point3d_id`` column is NULL.  Returns ``None`` only when the
-        terminal's part or 3-D model has no geometry available.
+        ``wire_point3d_id`` column is NULL.
+
+        :returns: The point, or ``None`` only when the terminal has no geometry
+                  available.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
+
         if self._stored_wire_position3d is None:
             wire_point3d_id = self.wire_position3d_id
             if wire_point3d_id is None:
@@ -865,14 +964,18 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position3d_id_raw(self) -> bytes | None:
-        """The raw ``wire_point3d_id`` column value, ``None`` if this
-        terminal's layout point has never been computed.
-
-        Unlike :attr:`wire_point3d_id`, this never lazily creates and
-        persists a point -- use it for "has a wire ever attached here"
-        checks that must not force a point into existence for every
-        terminal in the project just by asking.
         """
+        Return the ``wire_point3d_id`` column value without creating a point.
+
+        Unlike :attr:`wire_position3d_id`, this never lazily creates and persists a
+        point -- use it for "has a wire ever attached here" checks that must not force
+        a point into existence for every terminal in the project just by asking.
+
+        :returns: The row id, or ``None`` if the layout point has never been
+                  computed.
+        :rtype: bytes | None
+        """
+
         if self._stored_wire_position3d is not None:
             return self._stored_wire_position3d.db_id
 
@@ -883,12 +986,21 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position_pegboard_id(self) -> bytes:
-        """Return the ``pjt_points_pegboard`` row id for the peg-board
-        mirror of :attr:`wire_position3d_id`, lazily creating and
-        persisting it (at the origin -- no equivalent OBB/geometry math on
-        the peg-board side) on first access when the
-        ``wire_point_pegboard_id`` column is NULL.
         """
+        Return the ``pjt_points_pegboard`` row id of the peg-board wire point.
+
+        The peg-board mirror of :attr:`wire_position3d_id`. When the
+        ``wire_point_pegboard_id`` column is NULL a point is lazily created and
+        persisted: the back-face center rotated by this terminal's peg-board angle and
+        offset by its peg-board position (Y comes through that rotation and is not
+        flattened to 0.0, since a wire routed from here needs to leave at this
+        terminal's real height before dropping to the board), or the origin when the
+        terminal has no geometry.
+
+        :returns: The row id.
+        :rtype: bytes
+        """
+
         if self._stored_wire_position_pegboard is not None:
             return self._stored_wire_position_pegboard.db_id
 
@@ -923,11 +1035,16 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position_pegboard(self) -> _point.Point:
-        """Peg-board mirror of :attr:`wire_position3d`.
-
-        Lazily creates and persists the point (at the origin) on first
-        access when the ``wire_point_pegboard_id`` column is NULL.
         """
+        Return the peg-board mirror of :attr:`wire_position3d`.
+
+        The point is lazily created and persisted on first access (see
+        :attr:`wire_position_pegboard_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_wire_position_pegboard is None:
             point_id = self.wire_position_pegboard_id
             self._stored_wire_position_pegboard = self._table.db.pjt_points_pegboard_table[point_id]
@@ -937,12 +1054,16 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position_pegboard_id_raw(self) -> bytes | None:
-        """The raw ``wire_point_pegboard_id`` column value, ``None`` if
-        this terminal's peg-board layout point has never been computed.
-
-        Mirrors :attr:`wire_position3d_id_raw` -- never lazily creates
-        and persists a point.
         """
+        Return ``wire_point_pegboard_id`` without creating a point.
+
+        Mirrors :attr:`wire_position3d_id_raw`.
+
+        :returns: The row id, or ``None`` if the peg-board layout point has never been
+                  computed.
+        :rtype: bytes | None
+        """
+
         if self._stored_wire_position_pegboard is not None:
             return self._stored_wire_position_pegboard.db_id
 
@@ -951,22 +1072,25 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position2d_id(self) -> bytes:
-        """Return the ``pjt_points2d`` row id for this terminal's 2D wire
-        attachment point (see :attr:`wire_position2d`), lazily creating and
-        persisting it (at the origin -- the caller repositions it
-        immediately) on first access when the ``wire_point2d_id`` column
-        is NULL.
-
-        Unlike :attr:`position2d_id` (this terminal's own name anchor,
-        inside the housing body), this is the far end of the wire-stub
-        cylinder drawn past every cavity name in the housing -- see
-        ``objects_schematic/terminal.py``'s ``Terminal._rebuild_geometry``
-        (which computes and persists this point here, using
-        ``objects_schematic/housing.py``'s ``Housing.get_max_cavity_name_width``)
-        and ``Terminal.render`` (which draws the cylinder up to it) --
-        and it's where a wire actually connects in the 2D schematic, not
-        :attr:`position2d`.
         """
+        Return the ``pjt_points2d`` row id of the 2D wire attachment point.
+
+        See :attr:`wire_position2d`. When the ``wire_point2d_id`` column is NULL a
+        point is lazily created at the origin and persisted (the caller repositions it
+        immediately).
+
+        Unlike :attr:`position2d_id` (this terminal's own name anchor, inside the
+        housing body), this is the far end of the wire-stub cylinder drawn past every
+        cavity name in the housing -- see ``objects_schematic/terminal.py``'s
+        ``Terminal._rebuild_geometry`` (which computes and persists this point, using
+        ``objects_schematic/housing.py``'s ``Housing.get_max_cavity_name_width``) and
+        ``Terminal.render`` (which draws the cylinder up to it). It is where a wire
+        actually connects in the 2D schematic, not :attr:`position2d`.
+
+        :returns: The row id.
+        :rtype: bytes
+        """
+
         if self._stored_wire_position2d is not None:
             return self._stored_wire_position2d.db_id
 
@@ -981,10 +1105,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @wire_position2d_id.setter
     @_check_types.do
     def wire_position2d_id(self, value: bytes) -> None:
-        """Persist *value* as the ``wire_point2d_id`` column and
-        invalidate the cache -- same shape as :attr:`position2d_id`'s
-        own setter.
         """
+        Store the ``wire_point2d_id`` column and drop the cached point.
+
+        :param value: The ``pjt_points2d`` row id.
+        :type value: bytes
+        """
+
         self._stored_wire_position2d = None
 
         self._table.update(self._db_id, wire_point2d_id=value)
@@ -995,9 +1122,15 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position2d(self) -> _point.Point:
-        """Return this terminal's 2D wire attachment point -- see
-        :attr:`wire_position2d_id`.
         """
+        Return this terminal's 2D wire attachment point.
+
+        See :attr:`wire_position2d_id`, which creates it when needed.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_wire_position2d is None:
             wire_point2d_id = self.wire_position2d_id
             self._stored_wire_position2d = self._table.db.pjt_points2d_table[wire_point2d_id]
@@ -1007,14 +1140,19 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def wire_position2d_id_raw(self) -> bytes | None:
-        """The raw ``wire_point2d_id`` column value, ``None`` if this
-        terminal's wire-stub attachment point has never been placed.
-
-        Unlike :attr:`wire_position2d_id`, this never lazily creates and
-        persists a point -- use it for "has a wire stub point ever been
-        placed here" checks that must not force a point into existence
-        for every terminal in the project just by asking.
         """
+        Return the ``wire_point2d_id`` column value without creating a point.
+
+        Unlike :attr:`wire_position2d_id`, this never lazily creates and persists a
+        point -- use it for "has a wire stub point ever been placed here" checks that
+        must not force a point into existence for every terminal in the project just
+        by asking.
+
+        :returns: The row id, or ``None`` if the wire-stub attachment point has never
+                  been placed.
+        :rtype: bytes | None
+        """
+
         if self._stored_wire_position2d is not None:
             return self._stored_wire_position2d.db_id
 
@@ -1023,12 +1161,17 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def attach_position3d_id(self) -> bytes | None:
-        """Return the ``pjt_points3d`` row id for the wire attachment/crimp
-        point (see :attr:`attach_position3d`), lazily creating and
-        persisting it on first access when the ``attach_point3d_id`` column
-        is NULL.  ``None`` only when the terminal's part or 3-D model has no
-        geometry available.
         """
+        Return the ``pjt_points3d`` row id of the wire attachment (crimp) point.
+
+        See :attr:`attach_position3d`. The point is lazily computed and persisted on
+        first access when the ``attach_point3d_id`` column is NULL.
+
+        :returns: The row id, or ``None`` only when the terminal has no geometry
+                  available.
+        :rtype: bytes | None
+        """
+
         if self._stored_attach_position3d is not None:
             return self._stored_attach_position3d.db_id
 
@@ -1042,12 +1185,16 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def attach_position3d_id_raw(self) -> bytes | None:
-        """The raw ``attach_point3d_id`` column value, ``None`` if this
-        terminal's crimp point has never been computed.
-
-        Unlike :attr:`attach_point3d_id`, this never lazily creates and
-        persists a point -- see :attr:`wire_point3d_id_raw`.
         """
+        Return the ``attach_point3d_id`` column value without creating a point.
+
+        Unlike :attr:`attach_position3d_id`, this never lazily creates and persists a
+        point -- see :attr:`wire_position3d_id_raw`.
+
+        :returns: The row id, or ``None`` if the crimp point has never been computed.
+        :rtype: bytes | None
+        """
+
         if self._stored_attach_position3d is not None:
             return self._stored_attach_position3d.db_id
 
@@ -1058,13 +1205,18 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def attach_position3d(self) -> _point.Point:
-        """Return the wire attachment/crimp point, 1/3 up from the back of
-        the terminal toward the front.
-
-        Lazily creates and persists the point on first access when the
-        ``attach_point3d_id`` column is NULL.  Returns ``None`` only when
-        the terminal's part or 3-D model has no geometry available.
         """
+        Return the wire attachment (crimp) point.
+
+        It lies 1/3 of the terminal's length up from the back toward the front. The
+        point is lazily created and persisted on first access when the
+        ``attach_point3d_id`` column is NULL.
+
+        :returns: The point, or ``None`` only when the terminal has no geometry
+                  available.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_attach_position3d is None:
             attach_point3d_id = self.attach_position3d_id
             if attach_point3d_id is None:
@@ -1079,12 +1231,22 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def attach_position_pegboard_id(self) -> bytes:
-        """Return the ``pjt_points_pegboard`` row id for the peg-board
-        mirror of :attr:`attach_position3d_id`, lazily creating and
-        persisting it (at the origin -- no equivalent OBB/geometry math on
-        the peg-board side) on first access when the
-        ``attach_point_pegboard_id`` column is NULL.
         """
+        Return the ``pjt_points_pegboard`` row id of the peg-board crimp point.
+
+        The peg-board mirror of :attr:`attach_position3d_id`. When the
+        ``attach_point_pegboard_id`` column is NULL a point is lazily created and
+        persisted: 1/3 up from the back face, rotated by this terminal's peg-board
+        angle and offset by its peg-board position, or the origin when the terminal
+        has no geometry. This is the wire's own true outer endpoint
+        (``Terminal.add_wire`` uses it directly as start/stop position, never as a
+        layout waypoint), so it must land at the terminal's real crimp height, not
+        the board surface.
+
+        :returns: The row id.
+        :rtype: bytes
+        """
+
         if self._stored_attach_position_pegboard is not None:
             return self._stored_attach_position_pegboard.db_id
 
@@ -1118,11 +1280,16 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def attach_position_pegboard(self) -> _point.Point:
-        """Peg-board mirror of :attr:`attach_position3d`.
-
-        Lazily creates and persists the point (at the origin) on first
-        access when the ``attach_point_pegboard_id`` column is NULL.
         """
+        Return the peg-board mirror of :attr:`attach_position3d`.
+
+        The point is lazily created and persisted on first access (see
+        :attr:`attach_position_pegboard_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_attach_position_pegboard is None:
             attach_point_pegboard_id = self.attach_position_pegboard_id
             self._stored_attach_position_pegboard = self._table.db.pjt_points_pegboard_table[attach_point_pegboard_id]
@@ -1132,12 +1299,16 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def attach_position_pegboard_id_raw(self) -> bytes | None:
-        """The raw ``attach_point_pegboard_id`` column value, ``None`` if
-        this terminal's peg-board crimp point has never been computed.
-
-        Mirrors :attr:`attach_position3d_id_raw` -- never lazily creates
-        and persists a point.
         """
+        Return ``attach_point_pegboard_id`` without creating a point.
+
+        Mirrors :attr:`attach_position3d_id_raw`.
+
+        :returns: The row id, or ``None`` if the peg-board crimp point has never been
+                  computed.
+        :rtype: bytes | None
+        """
+
         if self._stored_attach_position_pegboard is not None:
             return self._stored_attach_position_pegboard.db_id
 
@@ -1145,31 +1316,35 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def _wire_side_extent(self) -> tuple[float, float] | None:
-        """Return (front_z, back_z): this terminal's own local Z distance
-        from its origin (position3d) to its front (mating-side, +Z) and
-        back (wire-side, -Z) faces. None only when this terminal has no
-        part assigned.
-
-        Mirrors handlers.terminal_handler._terminal_extent (kept as a
-        separate implementation there since it's needed before a
-        PJTTerminal row exists at all, during initial placement -- this
-        version runs afterward, for the wire attachment point below).
-
-        Prefers the converted 3D model's own measured extents. model3d.obb
-        is the model's raw, un-rotated, un-translated OBB -- Base3D.
-        _set_model() bakes model3d.angle3d/position3d into obb/aabb (and
-        the packed vertex data) before ever using them for anything, so
-        this mirrors that exact step. Once baked, canonical +Z is always
-        forward by definition (what the one-time PartOrientationDialog
-        rotation exists to guarantee), so no per-part axis lookup
-        (forward_up) is needed here at all.
-
-        When no model is available yet (still downloading/unassigned):
-        falls back to a symmetric split of the terminal part's own
-        recorded length (Terminal.effective_size, half the cavity's
-        length when the terminal itself is missing any of its own three
-        measurements) -- the best guess available without real geometry.
         """
+        Return how far the front and back faces are from the terminal's origin.
+
+        Both are local Z values measured from ``position3d``: the front is the
+        mating side (+Z), the back is the wire side (-Z).
+
+        Mirrors ``handlers.terminal_handler._terminal_extent`` (kept as a separate
+        implementation there since it is needed before a ``PJTTerminal`` row exists at
+        all, during initial placement -- this version runs afterward, for the wire
+        attachment point).
+
+        Prefers the converted 3D model's own measured extents. ``model3d.obb`` is the
+        model's raw, un-rotated, un-translated OBB; ``Base3D._set_model()`` bakes
+        ``model3d.angle3d``/``position3d`` into obb/aabb (and the packed vertex data)
+        before ever using them for anything, so this mirrors that exact step. Once
+        baked, canonical +Z is always forward by definition (what the one-time
+        ``PartOrientationDialog`` rotation exists to guarantee), so no per-part axis
+        lookup (``forward_up``) is needed here at all.
+
+        When no model is available yet (still downloading/unassigned) it falls back
+        to a symmetric split of the terminal part's own recorded length
+        (``Terminal.effective_size``, half the cavity's length when the terminal
+        itself is missing any of its own three measurements) -- the best guess
+        available without real geometry.
+
+        :returns: ``(front_z, back_z)``, or ``None`` when this terminal has no part.
+        :rtype: tuple[float, float] | None
+        """
+
         import numpy as np
 
         part = self.part
@@ -1195,15 +1370,18 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def _compute_wire_position3d(self) -> bytes | None:
-        """Compute and persist the wire layout point.
+        """
+        Compute and persist the wire layout point.
 
         The position is this terminal's own back face center (see
-        _wire_side_extent) rotated into world space by the terminal's
-        current angle and offset by its current position.
+        :meth:`_wire_side_extent`) rotated into world space by the terminal's current
+        angle and offset by its current position.
 
-        Returns the new ``pjt_points3d`` row id, or ``None`` when the
-        terminal has no part assigned.
+        :returns: The new ``pjt_points3d`` row id, or ``None`` when the terminal has
+                  no part assigned.
+        :rtype: bytes | None
         """
+
         extent = self._wire_side_extent()
         if extent is None:
             return None
@@ -1223,15 +1401,18 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def _compute_attach_position3d(self) -> bytes | None:
-        """Compute and persist the wire attachment/crimp point.
-
-        The position is 1/3 of the terminal's length up from its back face
-        (see _wire_side_extent), rotated into world space by the terminal's
-        current angle and offset by its current position.
-
-        Returns the new ``pjt_points3d`` row id, or ``None`` when the
-        terminal has no part assigned.
         """
+        Compute and persist the wire attachment (crimp) point.
+
+        The position is 1/3 of the terminal's length up from its back face (see
+        :meth:`_wire_side_extent`), rotated into world space by the terminal's current
+        angle and offset by its current position.
+
+        :returns: The new ``pjt_points3d`` row id, or ``None`` when the terminal has
+                  no part assigned.
+        :rtype: bytes | None
+        """
+
         extent = self._wire_side_extent()
         if extent is None:
             return None
@@ -1252,21 +1433,27 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def sync_free_wire_points(self, view: str) -> None:
-        """Re-place this terminal's own wire points -- the crimp point
-        (``attach_position*``) and the back-face point (``wire_position*``),
-        plus every per-wire ``parent_point_id`` child of either -- from its
-        current position and angle in *view* ('3d' or 'pegboard'), so wires
-        attached to a free-standing terminal ride along when it is moved or
-        rotated.
-
-        Only for a terminal that is not in a cavity: a seated terminal's
-        points are carried by its housing (see ``PJTHousing.
-        _update_position3d``/``_update_angle3d``). Both points are a fixed
-        local offset along the terminal's own Z (see ``_compute_attach_
-        position3d``/``_compute_wire_position3d``), so this recomputes them
-        from the current position/angle instead of tracking deltas. Never
-        creates a point that does not exist yet.
         """
+        Re-place the wire points of a free-standing terminal.
+
+        Moves the crimp point (``attach_position*``) and the back-face point
+        (``wire_position*``), plus every per-wire ``parent_point_id`` child of either,
+        from the terminal's current position and angle in *view*, so wires attached to
+        a free-standing terminal ride along when it is moved or rotated.
+
+        Only for a terminal that is not in a cavity: a seated terminal's points are
+        carried by its housing (see
+        ``PJTHousing._update_position3d``/``_update_angle3d``). Both points are a
+        fixed local offset along the terminal's own Z (see
+        :meth:`_compute_attach_position3d`/:meth:`_compute_wire_position3d`), so this
+        recomputes them from the current position/angle instead of tracking deltas.
+        Never creates a point that does not exist yet.
+
+        :param view: ``'3d'`` for the 3D points; any other value (``'pegboard'``) for
+                     the peg-board points.
+        :type view: str
+        """
+
         # self.cavity is cached once a terminal is seated, so this guard costs
         # nothing on the (hot) seated path.
         if self.cavity is not None:
@@ -1309,15 +1496,19 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @_check_types.do
     def _compute_seal_position3d(self) -> bytes | None:
-        """Compute and persist the wire layout point.
-
-        The position is this terminal's own back face center (see
-        _wire_side_extent) rotated into world space by the terminal's
-        current angle and offset by its current position.
-
-        Returns the new ``pjt_points3d`` row id, or ``None`` when the
-        terminal has no part assigned.
         """
+        Compute and persist the point the terminal's seal sits on.
+
+        The position is on this terminal's own Z axis, forward of the back face (see
+        :meth:`_wire_side_extent`) by 10% of the part's length, or by 3 when the part
+        gives no length, rotated into world space by the terminal's current angle and
+        offset by its current position.
+
+        :returns: The new ``pjt_points3d`` row id, or ``None`` when the terminal has
+                  no part assigned.
+        :rtype: bytes | None
+        """
+
         extent = self._wire_side_extent()
         if extent is None:
             return None
@@ -1346,10 +1537,14 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def seal_position3d(self) -> _point.Point:
-        """Return the per-terminal seal position.
+        """
+        Return the point this terminal's seal sits on.
 
-        Returns ``None`` until the seal is created and ``seal_point3d_id``
-        is set via the :attr:`seal_point3d_id` setter.
+        Computed and persisted on first access when the ``seal_point3d_id`` column is
+        NULL (see :attr:`seal_position3d_id`).
+
+        :returns: The point, or ``None`` when it cannot be computed.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         if self._stored_seal_position3d is None:
@@ -1364,6 +1559,15 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def seal_position3d_id(self) -> bytes | None:
+        """
+        Return the ``pjt_points3d`` row id of the seal point.
+
+        When the ``seal_point3d_id`` column is NULL the point is computed and
+        persisted first.
+
+        :returns: The row id, or ``None`` when the terminal has no part assigned.
+        :rtype: bytes | None
+        """
 
         if self._stored_seal_position3d is not None:
             return self._stored_seal_position3d.db_id
@@ -1378,7 +1582,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @seal_position3d_id.setter
     @_check_types.do
     def seal_position3d_id(self, value: bytes) -> None:
-        """Persist *value* as the seal position point id and invalidate the cache."""
+        """
+        Persist the seal point id and drop the cached point.
+
+        :param value: The ``pjt_points3d`` row id.
+        :type value: bytes
+        """
+
         self._stored_seal_position3d = None
         self._table.update(self._db_id, seal_point3d_id=value)
 
@@ -1387,12 +1597,16 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def seal_position_pegboard(self) -> _point.Point:
-        """Peg-board mirror of :attr:`seal_position3d`.
-
-        Returns ``None`` until the seal is created and
-        ``seal_point_pegboard_id`` is set via the
-        :attr:`seal_position_pegboard_id` setter.
         """
+        Return the peg-board mirror of :attr:`seal_position3d`.
+
+        Unlike the 3D point it is never created here.
+
+        :returns: The point, or ``None`` until ``seal_point_pegboard_id`` is set
+                  through :attr:`seal_position_pegboard_id`.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_seal_position_pegboard is None:
             seal_position_pegboard_id = self.seal_position_pegboard_id
             if seal_position_pegboard_id is None:
@@ -1405,6 +1619,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @property
     @_check_types.do
     def seal_position_pegboard_id(self) -> bytes | None:
+        """
+        Return the ``pjt_points_pegboard`` row id of the seal point.
+
+        :returns: The row id, or ``None`` when none is set.
+        :rtype: bytes | None
+        """
+
         if self._stored_seal_position_pegboard is not None:
             return self._stored_seal_position_pegboard.db_id
 
@@ -1413,7 +1634,13 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @seal_position_pegboard_id.setter
     @_check_types.do
     def seal_position_pegboard_id(self, value: bytes) -> None:
-        """Persist *value* as the peg-board seal position point id and invalidate the cache."""
+        """
+        Persist the peg-board seal point id and drop the cached point.
+
+        :param value: The ``pjt_points_pegboard`` row id.
+        :type value: bytes
+        """
+
         self._stored_seal_position_pegboard = None
         self._table.update(self._db_id, seal_point_pegboard_id=value)
 
@@ -1423,13 +1650,17 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
     @dump_property(severity=2)
     @_check_types.do
     def part(self) -> _terminal.Terminal:
-        """Return the part.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_terminal.Terminal`
         """
+        Return the catalog terminal of this placed terminal.
+
+        The part is only looked up once a scene object is registered for this
+        terminal, and is cached from then on.
+
+        :returns: The catalog part, or ``None`` when the row has no part id or there
+                  is no scene object yet.
+        :rtype: :class:`~harness_designer.database.global_db.terminal.Terminal` | None
+        """
+
         if self._stored_part is None and self._obj is not None:
             part_id = self.part_id
 
@@ -1443,30 +1674,37 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
 
 class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT terminal control in :mod:`harness_designer.database.project_db.pjt_terminal`.
+    """
+    Tabbed property editor for a placed terminal.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The pages are General (name, notes, smooth and the electrical settings),
+    Angle, Position, Visible, Seal, Circuit and Part. A page's controls are only
+    filled when the page is first shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`).
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTTerminal | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTTerminal`
         """
+        Show a terminal in the editor, or clear the editor.
+
+        :param db_obj: The row to edit, or ``None``.
+        :type db_obj: :class:`PJTTerminal` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_electrical(self) -> None:
-        """Show the terminal's electrical settings.
-
-        A terminal has a voltage or a load, never both. The voltage terminal
-        of a circuit (``is_start``) has Volts and nothing else; every other
-        terminal has a Load and an Allowed Voltage Drop and no Volts.
         """
+        Show the terminal's electrical settings.
+
+        A terminal has a voltage or a load, never both. The voltage terminal of a
+        circuit (``is_start``) has Volts and nothing else; every other terminal has a
+        Load, a Load Type and an Allowed Voltage Drop and no Volts. With no terminal
+        every field is cleared and disabled.
+        """
+
         if self.db_obj is None:
             self.is_start_ctrl.SetValue(False)
             self.voltage_drop_ctrl.SetValue(0.0)
@@ -1498,12 +1736,16 @@ class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_is_start(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Make this terminal its circuit's voltage terminal, or stop it
-        being one. Refused while it has a load, as a terminal never has both.
+        """
+        Make this terminal its circuit's voltage terminal, or stop it being one.
+
+        Refused (a warning box is shown) while it has a load, as a terminal never has
+        both.
 
         :param evt: The property event.
-        :type evt: :class:`_prop_events.PropertyEvent`
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         try:
             self.db_obj.is_start = evt.GetValue()
         except RuntimeError as err:
@@ -1513,11 +1755,13 @@ class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_volts(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Store the voltage supplied at this (voltage) terminal.
+        """
+        Store the voltage supplied at this (voltage) terminal.
 
         :param evt: The property event.
-        :type evt: :class:`_prop_events.PropertyEvent`
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         try:
             self.db_obj.volts = evt.GetValue()
         except RuntimeError as err:
@@ -1527,11 +1771,13 @@ class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_voltage_drop(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Store the voltage drop this (load) terminal allows.
+        """
+        Store the voltage drop this (load) terminal allows.
 
         :param evt: The property event.
-        :type evt: :class:`_prop_events.PropertyEvent`
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         try:
             self.db_obj.voltage_drop = evt.GetValue()
         except RuntimeError as err:
@@ -1541,13 +1787,15 @@ class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_load_type(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Store how the device on this terminal reacts to the voltage that
-        reaches it. Anything typed that is not one of the three choices is
-        dropped.
+        """
+        Store how the device on this terminal reacts to the voltage reaching it.
+
+        Anything typed that is not one of the three choices is dropped.
 
         :param evt: The property event.
-        :type evt: :class:`_prop_events.PropertyEvent`
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         label = evt.GetValue()
 
         for load_type, name in _LOAD_TYPE_LABELS.items():
@@ -1559,12 +1807,15 @@ class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_load(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Store the load of this (non-voltage) terminal: the current, in
-        amps, its connected device is rated to draw.
+        """
+        Store the load of this (non-voltage) terminal.
+
+        The load is the current, in amps, its connected device is rated to draw.
 
         :param evt: The property event.
-        :type evt: :class:`_prop_events.PropertyEvent`
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         try:
             self.db_obj.load = evt.GetValue()
         except RuntimeError as err:
@@ -1574,6 +1825,13 @@ class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current row and mark it loaded.
+
+        :param index: Index of the page to fill.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.name_ctrl.set_obj(self.db_obj)
@@ -1601,13 +1859,13 @@ class PJTTerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTTerminalControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: PJTTerminal | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

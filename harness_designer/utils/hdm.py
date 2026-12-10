@@ -58,10 +58,19 @@ _NPZ_MAGIC = b'PK'
 
 def _skip_header(fp: _BinaryIO) -> int:
     """
-    Leave *fp* on the first byte after the text header.
+    Leave a file on the first byte after its text header.
 
-    :returns: The offset of that byte from the start of the file.
-    :raises ValueError: *fp* does not start with an ``.hdm`` header.
+    The header is every leading line that starts with ``#``.
+
+    :param fp: File opened in binary mode, positioned at the start of the header.
+    :type fp: :class:`typing.BinaryIO`
+
+    :returns: Offset of the first byte after the header, from the start of the
+              file.
+    :rtype: int
+
+    :raises ValueError: *fp* does not start with an ``.hdm`` header, or the
+                        header is longer than ``_MAX_HEADER_SIZE`` bytes.
     """
 
     start = fp.tell()
@@ -86,12 +95,21 @@ def _skip_header(fp: _BinaryIO) -> int:
 
 def _write(path: str, write: Callable[[_BinaryIO], None]) -> None:
     """
-    Write the header, then whatever *write* puts in the file, to *path*.
+    Write the header and then a numpy payload to an ``.hdm`` file.
 
-    Goes through a temp file moved into place with ``os.replace`` so an
-    interrupted write never leaves a partial file under the real name. The
-    temp name carries the process and thread, so two writers of the same
-    path never share one.
+    The data goes into a temp file that is moved into place with
+    :func:`os.replace`, so an interrupted write never leaves a partial file
+    under the real name.  The temp name carries the process and thread ids, so
+    two writers of the same path never share one.
+
+    :param path: Destination file; must end in ``.hdm``.
+    :type path: str
+
+    :param write: Called with the open file, just past the header, to write the
+                  payload.
+    :type write: Callable[[:class:`typing.BinaryIO`], None]
+
+    :raises ValueError: *path* does not end in ``.hdm``.
     """
 
     if not path.endswith(EXTENSION):
@@ -114,7 +132,16 @@ def _write(path: str, write: Callable[[_BinaryIO], None]) -> None:
 
 def save(path: str, array: np.ndarray) -> None:
     """
-    Write *array* to the ``.hdm`` file *path* (header, then ``.npy`` data).
+    Write one array to an ``.hdm`` file, as header followed by ``.npy`` data.
+
+    :param path: Destination file; must end in ``.hdm``.
+    :type path: str
+
+    :param array: Array to store.  Object arrays are not allowed.
+    :type array: :class:`numpy.ndarray`
+
+    :raises ValueError: *path* does not end in ``.hdm``, or *array* holds Python
+                        objects.
     """
 
     _write(path, lambda f: np.save(f, array, allow_pickle=False))
@@ -122,7 +149,15 @@ def save(path: str, array: np.ndarray) -> None:
 
 def save_arrays(path: str, arrays: dict[str, np.ndarray]) -> None:
     """
-    Write *arrays* to the ``.hdm`` file *path* (header, then ``.npz`` data).
+    Write named arrays to an ``.hdm`` file, as header followed by ``.npz`` data.
+
+    :param path: Destination file; must end in ``.hdm``.
+    :type path: str
+
+    :param arrays: Arrays to store, keyed by the name each is loaded back as.
+    :type arrays: dict[str, :class:`numpy.ndarray`]
+
+    :raises ValueError: *path* does not end in ``.hdm``.
     """
 
     _write(path, lambda f: np.savez(f, **arrays))
@@ -130,11 +165,30 @@ def save_arrays(path: str, arrays: dict[str, np.ndarray]) -> None:
 
 def load(path: str, mmap_mode: str | None = None) -> np.ndarray:
     """
-    Return the array stored in the ``.hdm`` file *path* by :func:`save`.
+    Return the array stored in an ``.hdm`` file by :func:`save`.
 
-    With *mmap_mode* (``'r'``, ``'r+'`` or ``'c'``, as for ``np.load``) the
-    array is a memory map of the file at the offset where the data starts,
-    so a large model is paged in on demand and never copied.
+    With *mmap_mode* the array is a memory map of the file, starting at the
+    offset where the data begins, so a large model is paged in on demand and
+    never copied.
+
+    :param path: File to read.
+    :type path: str
+
+    :param mmap_mode: How to memory map the file, as for :func:`numpy.load`.
+
+                      * None: Read the whole array into memory.
+                      * 'r': Read-only map.
+                      * 'r+': Read and write map.
+                      * 'c': Copy-on-write map.
+    :type mmap_mode: str | None
+
+    :returns: The stored array, a :class:`numpy.memmap` when *mmap_mode* is
+              given.
+    :rtype: :class:`numpy.ndarray`
+
+    :raises ValueError: *mmap_mode* is not one of the values above, the file has
+                        no ``.hdm`` header, its ``.npy`` version is unsupported,
+                        or it holds Python objects.
     """
 
     if mmap_mode is not None and mmap_mode not in _MMAP_MODES:
@@ -168,9 +222,18 @@ def load(path: str, mmap_mode: str | None = None) -> np.ndarray:
 
 def load_arrays(path: str) -> dict[str, np.ndarray]:
     """
-    Return every array stored in the ``.hdm`` file *path* by
-    :func:`save_arrays`, by name. The arrays are read in full, so nothing
-    stays open once this returns.
+    Return every array stored in an ``.hdm`` file by :func:`save_arrays`.
+
+    The arrays are read in full, so nothing stays open once this returns.
+
+    :param path: File to read.
+    :type path: str
+
+    :returns: The stored arrays keyed by name.
+    :rtype: dict[str, :class:`numpy.ndarray`]
+
+    :raises ValueError: The file has no ``.hdm`` header or does not hold an array
+                        archive.
     """
 
     with open(path, 'rb') as f:
@@ -187,8 +250,21 @@ def load_arrays(path: str) -> dict[str, np.ndarray]:
 
 def _convert(legacy_path: str, path: str) -> None:
     """
-    Rewrite the pre-hdm numpy file *legacy_path* as the ``.hdm`` file
-    *path*, check the result, and only then delete *legacy_path*.
+    Rewrite a pre-hdm numpy file as an ``.hdm`` file and delete the original.
+
+    The new file is checked first; *legacy_path* is only deleted once the check
+    passes.
+
+    :param legacy_path: Existing ``.npy`` or ``.npz`` file.
+    :type legacy_path: str
+
+    :param path: ``.hdm`` file to create.
+    :type path: str
+
+    :raises ValueError: A ``.npy`` file does not start with the ``.npy`` magic
+                        bytes.
+    :raises OSError: The new file does not match the original.  The new file is
+                     removed and the original is kept.
     """
 
     if legacy_path.endswith('.npy'):
@@ -224,14 +300,24 @@ def _convert(legacy_path: str, path: str) -> None:
 
 def migrate(path: str) -> None:
     """
-    Upgrade the numpy file this application used to keep at *path*.
+    Upgrade the numpy file this application used to keep at a path.
 
-    *path* is an ``.hdm`` path. If it does not exist yet but a ``.npy`` or
-    ``.npz`` file of the same name does (written before the ``.hdm`` format),
-    that file is rewritten as *path* and then deleted; otherwise nothing happens.
-    It is a one-time upgrade of data that cannot be rebuilt (a model's source file
-    is deleted once it is converted) -- :func:`load` and :func:`load_arrays` only
-    ever read ``.hdm`` files.
+    If *path* does not exist but a ``.npy`` or ``.npz`` file of the same name
+    does (written before the ``.hdm`` format), that file is rewritten as *path*
+    and then deleted.  Otherwise nothing happens.
+
+    This is a one-time upgrade of data that cannot be rebuilt, because a model's
+    source file is deleted once it is converted.  :func:`load` and
+    :func:`load_arrays` only ever read ``.hdm`` files.
+
+    A lock is held while converting, as Windows cannot replace or delete a file
+    another thread has open.
+
+    :param path: ``.hdm`` path that is about to be used.
+    :type path: str
+
+    :raises ValueError: The old file is not a readable numpy file.
+    :raises OSError: The converted file does not match the old one.
     """
 
     if os.path.exists(path):

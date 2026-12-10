@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The notes column of a project row and its editor control.
+
+Defines :class:`NotesMixin` and :class:`NotesControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin
@@ -13,53 +19,51 @@ if TYPE_CHECKING:
 
 
 class NotesMixin(BaseMixin):
-    """Represent a notes mixin in :mod:`harness_designer.database.project_db.mixins.notes`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    The free text ``notes`` column of a project row.
     """
     
     @property
     @_check_types.do
     def notes(self) -> str:
-        """Return the notes.
+        """
+        The notes of this object.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``notes`` column, ``None`` when the row cannot be found.
         :rtype: str
         """
+
         _rows = self._table.select('notes', id=self._db_id)
         return _rows[0][0] if _rows else None
 
     @notes.setter
     @_check_types.do
     def notes(self, value: str) -> None:
-        """Set the notes.
+        """
+        Set the notes of this object.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new text.
         :type value: str
         """
+
         self._table.update(self._db_id, notes=value)
         self._populate('notes')
 
 
 class NotesControl(_prop_ctrls.LongStringProperty):
-    """Represent a notes control in :mod:`harness_designer.database.project_db.mixins.notes`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    A multi line text editor for :attr:`NotesMixin.notes`.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`NotesControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Notes" editor and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: NotesMixin | None = None
 
         super().__init__(parent, 'Notes')
@@ -68,25 +72,27 @@ class NotesControl(_prop_ctrls.LongStringProperty):
 
     @_check_types.do
     def _on_notes(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the notes event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the text entered in the control on the object.
+
+        :param evt: Property event carrying the new text.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.notes = value
 
     @_check_types.do
     def set_obj(self, db_obj: NotesMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`NotesMixin`
         """
+        Show the notes of an object.
+
+        With no object the control is emptied and disabled.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`NotesMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue('')

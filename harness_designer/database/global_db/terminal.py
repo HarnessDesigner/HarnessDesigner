@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of connector terminals.
+
+The ``terminals`` table, the :class:`Terminal` row wrapper and
+:class:`TerminalControl`, the property editor for a terminal.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -43,11 +50,29 @@ if TYPE_CHECKING:
 @_check_types.do
 def _seal_eff_dia(wire_dia: float | None, wire_size_dia: float | None,
                   wire_size_cross: float | None, wire_size_awg: float | None) -> float | None:
-    """Resolve a seal's effective wire diameter from its raw column values.
-
-    Tries wire_dia → wire_size_dia → cross-section → AWG, in that order.
-    Returns None if every relevant value is NULL.
     """
+    Resolve a seal's effective wire diameter.
+
+    The first value that is not ``None`` wins, in the order the parameters
+    are listed; an area or gauge is converted to a diameter.
+
+    :param wire_dia: Wire diameter in millimeters.
+    :type wire_dia: float | None
+
+    :param wire_size_dia: Wire size as a diameter in millimeters.
+    :type wire_size_dia: float | None
+
+    :param wire_size_cross: Wire size as a cross section in mm².
+    :type wire_size_cross: float | None
+
+    :param wire_size_awg: Wire size as an AWG gauge.
+    :type wire_size_awg: float | None
+
+    :returns: Diameter in millimeters, or ``None`` when every value is
+              ``None``.
+    :rtype: float | None
+    """
+
     if wire_dia is not None:
         return wire_dia
     if wire_size_dia is not None:
@@ -60,10 +85,10 @@ def _seal_eff_dia(wire_dia: float | None, wire_size_dia: float | None,
 
 
 class TerminalsTable(TableBase):
-    """Represent a terminals table in :mod:`harness_designer.database.global_db.terminal`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``terminals`` rows.
+    """
+
     __table_name__: str = 'terminals'
 
     _control: "TerminalControl" = None
@@ -71,13 +96,15 @@ class TerminalsTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "TerminalControl":
-        """Return the control.
+        """
+        Return the property editor of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created, hidden, with the main window as its parent on first access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The one editor shared by all rows of the table.
         :rtype: :class:`TerminalControl`
         """
+
         if self._control is None:
             self._control = TerminalControl(self.db.mainframe)
             self._control.hide()
@@ -85,65 +112,77 @@ class TerminalsTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``terminals`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import terminals
 
         return terminals.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``terminals`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import terminals
 
         terminals.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``terminals`` table is missing.
+        """
+
         from ..create_database import terminals
 
         terminals.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Terminal"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Terminal']
         """
+        Iterate over every row of the table.
+
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`Terminal` per row.
+        :rtype: Iterable[:class:`Terminal`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Terminal(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Terminal":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Terminal`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Terminal` with the given row id or part number.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        The part's whole derating table is read along with the part.
+
+        :param item: Row id, or the value of the ``part_number`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Terminal`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``part_number``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Terminal or item in self:
                 terminal = Terminal(self, item)
@@ -164,16 +203,22 @@ class TerminalsTable(TableBase):
 
     @_check_types.do
     def get_compat(self, seal: str | None = None, housing: str | None = None) -> list[bytes]:
-        """Return the compat.
+        """
+        Return the ids of the terminals compatible with a part number.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Only one of the two arguments is used; *seal* takes precedence. The
+        matching column is first narrowed with ``LIKE`` and the stored list is
+        then split and checked for an exact part number.
 
-        :param seal: Value for ``seal``.
-        :type seal: str
-        :param housing: Value for ``housing``.
-        :type housing: str
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :param seal: Seal part number.
+        :type seal: str | None
+
+        :param housing: Housing part number.
+        :type housing: str | None
+
+        :returns: The matching terminal row ids, empty when neither argument is
+                  given.
+        :rtype: list[bytes]
         """
 
         res = []
@@ -208,67 +253,94 @@ class TerminalsTable(TableBase):
                wire_size_max_awg: int, wire_dia_min: float, wire_dia_max: float,
                min_wire_cross: float, max_wire_cross: float, plating_id: bytes,
                weight: float, length: float, width: float, height: float) -> "Terminal":
-        """Execute the insert operation.
+        """
+        Add a terminal.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Manufacturer row id.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Free text description.
         :type description: str
-        :param gender_id: Identifier for the gender.
+
+        :param gender_id: Gender row id.
         :type gender_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Series row id.
         :type series_id: bytes
-        :param family_id: Identifier for the family.
+
+        :param family_id: Family row id.
         :type family_id: bytes
-        :param sealing: Value for ``sealing``.
+
+        :param sealing: Whether the terminal takes a wire seal.
         :type sealing: bool
-        :param cavity_lock_id: Identifier for the cavity lock.
+
+        :param cavity_lock_id: Cavity lock row id.
         :type cavity_lock_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Image row id.
         :type image_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Datasheet row id.
         :type datasheet_id: bytes
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: CAD file row id.
         :type cad_id: bytes
-        :param material_id: Identifier for the material.
+
+        :param material_id: Material row id.
         :type material_id: bytes
-        :param blade_size: Value for ``blade_size``.
+
+        :param blade_size: Blade size in millimeters.
         :type blade_size: float
-        :param resistance: Value for ``resistance``.
+
+        :param resistance: Contact resistance.
         :type resistance: int
-        :param mating_cycles: Value for ``mating_cycles``.
+
+        :param mating_cycles: Rated mating cycles.
         :type mating_cycles: int
-        :param max_vibration_g: Value for ``max_vibration_g``.
+
+        :param max_vibration_g: Maximum vibration in G.
         :type max_vibration_g: int
-        :param max_current_ma: Value for ``max_current_ma``.
+
+        :param max_current_ma: Maximum current in milliamps.
         :type max_current_ma: int
-        :param wire_size_min_awg: Value for ``wire_size_min_awg``.
+
+        :param wire_size_min_awg: Smallest wire gauge in AWG.
         :type wire_size_min_awg: int
-        :param wire_size_max_awg: Value for ``wire_size_max_awg``.
+
+        :param wire_size_max_awg: Largest wire gauge in AWG.
         :type wire_size_max_awg: int
-        :param wire_dia_min: Value for ``wire_dia_min``.
+
+        :param wire_dia_min: Smallest wire diameter in millimeters.
         :type wire_dia_min: float
-        :param wire_dia_max: Value for ``wire_dia_max``.
+
+        :param wire_dia_max: Largest wire diameter in millimeters.
         :type wire_dia_max: float
-        :param min_wire_cross: Value for ``min_wire_cross``.
+
+        :param min_wire_cross: Smallest wire cross section in mm².
         :type min_wire_cross: float
-        :param max_wire_cross: Value for ``max_wire_cross``.
+
+        :param max_wire_cross: Largest wire cross section in mm².
         :type max_wire_cross: float
-        :param plating_id: Identifier for the plating.
+
+        :param plating_id: Plating row id.
         :type plating_id: bytes
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight in grams.
         :type weight: float
-        :param length: Value for ``length``.
+
+        :param length: Length in millimeters.
         :type length: float
-        :param width: Value for ``width``.
-        :type width: UNKNOWN
-        :param height: Value for ``height``.
+
+        :param width: Width in millimeters.
+        :type width: float
+
+        :param height: Height in millimeters.
         :type height: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Terminal`
         """
 
@@ -289,13 +361,15 @@ class TerminalsTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Return the column description used by the part search.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index to a dict with the label, value type and database
+                  fields of that column, in the form taken by
+                  ``TableBase.search``.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -411,9 +485,12 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
                GenderMixin, SeriesMixin, FamilyMixin, ResourceMixin, TemperatureMixin,
                WeightMixin, CavityLockMixin, PlatingMixin, Model3DMixin, DimensionMixin,
                CompatHousingsMixin, CompatSealsMixin, ColorMixin, WireSizeMixin, DeratingMixin):
-    """Represent a terminal in :mod:`harness_designer.database.global_db.terminal`.
+    """
+    One row of the ``terminals`` table.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Most properties come from the mixins. This class adds the electrical and
+    mechanical ratings, the outer dimensions and the editable scale used by
+    the 3D view. A round terminal keeps its width and height equal.
     """
 
     _table: TerminalsTable = None
@@ -421,13 +498,19 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def compat_seals(self) -> list["_seal.Seal"]:
-        """Return the compat seals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_seal.Seal']
         """
+        Return the single wire seals that fit this terminal.
+
+        Computed on every access from the seals of type SWS (single wire seal).
+        A seal size with no diameter is worked out from its cross section or
+        gauge, and a seal with no size at all is left out.
+
+        :returns: The seals whose wire diameter range covers that of the
+                  terminal; empty when the terminal is not sealing or has no
+                  wire diameter range.
+        :rtype: list[:class:`~harness_designer.database.global_db.seal.Seal`]
+        """
+
         if not self.sealing:
             return []
 
@@ -476,13 +559,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def sealing(self) -> bool:
-        """Return the sealing.
+        """
+        Return whether the terminal takes a wire seal.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``sealing`` column.
         :rtype: bool
         """
+
         if self._stored_sealing is DefaultStoredValue:
             self._stored_sealing = bool(self._table.select('sealing', id=self._db_id)[0][0])
 
@@ -491,13 +576,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @sealing.setter
     @_check_types.do
     def sealing(self, value: bool) -> None:
-        """Set the sealing.
+        """
+        Set whether the terminal takes a wire seal.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'sealing'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: bool
         """
+
         self._stored_sealing = bool(value)
         self._table.update(self._db_id, sealing=int(value))
         self._populate('sealing')
@@ -507,13 +595,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def blade_size(self) -> float:
-        """Return the blade size.
+        """
+        Return the blade size.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_blade_size is DefaultStoredValue:
             self._stored_blade_size = self._table.select('blade_size', id=self._db_id)[0][0]
 
@@ -522,13 +612,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @blade_size.setter
     @_check_types.do
     def blade_size(self, value: float) -> None:
-        """Set the blade size.
+        """
+        Set the blade size.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'blade_size'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_blade_size = value
         self._table.update(self._db_id, blade_size=value)
         self._populate('blade_size')
@@ -538,13 +631,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def resistance(self) -> float:
-        """Return the resistance.
+        """
+        Return the contact resistance.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``resistance`` column.
         :rtype: float
         """
+
         if self._stored_resistance is DefaultStoredValue:
             self._stored_resistance = self._table.select('resistance', id=self._db_id)[0][0]
 
@@ -553,13 +648,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @resistance.setter
     @_check_types.do
     def resistance(self, value: float) -> None:
-        """Set the resistance.
+        """
+        Set the contact resistance.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'resistance'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_resistance = value
         self._table.update(self._db_id, resistance=value)
         self._populate('resistance')
@@ -569,13 +667,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def mating_cycles(self) -> int:
-        """Return the mating cycles.
+        """
+        Return the rated mating cycles.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Number of cycles.
         :rtype: int
         """
+
         if self._stored_mating_cycles is DefaultStoredValue:
             self._stored_mating_cycles = self._table.select('mating_cycles', id=self._db_id)[0][0]
 
@@ -584,13 +684,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @mating_cycles.setter
     @_check_types.do
     def mating_cycles(self, value: int) -> None:
-        """Set the mating cycles.
+        """
+        Set the rated mating cycles.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'mating_cycles'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: int
         """
+
         self._stored_mating_cycles = value
         self._table.update(self._db_id, mating_cycles=value)
         self._populate('mating_cycles')
@@ -600,13 +703,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def max_vibration_g(self) -> int:
-        """Return the max vibration g.
+        """
+        Return the maximum vibration.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Vibration in G.
         :rtype: int
         """
+
         if self._stored_max_vibration_g is DefaultStoredValue:
             self._stored_max_vibration_g = self._table.select('max_vibration_g', id=self._db_id)[0][0]
 
@@ -615,13 +720,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @max_vibration_g.setter
     @_check_types.do
     def max_vibration_g(self, value: int) -> None:
-        """Set the max vibration g.
+        """
+        Set the maximum vibration.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'max_vibration_g'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: int
         """
+
         self._stored_max_vibration_g = value
         self._table.update(self._db_id, max_vibration_g=value)
         self._populate('max_vibration_g')
@@ -631,13 +739,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def max_current_ma(self) -> int:
-        """Return the max current ma.
+        """
+        Return the maximum current.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Current in milliamps.
         :rtype: int
         """
+
         if self._stored_max_current_ma is DefaultStoredValue:
             self._stored_max_current_ma = self._table.select('max_current_ma', id=self._db_id)[0][0]
 
@@ -646,13 +756,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @max_current_ma.setter
     @_check_types.do
     def max_current_ma(self, value: int) -> None:
-        """Set the max current ma.
+        """
+        Set the maximum current.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'max_current_ma'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: int
         """
+
         self._stored_max_current_ma = value
         self._table.update(self._db_id, max_current_ma=value)
         self._populate('max_current_ma')
@@ -662,13 +775,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def round_terminal(self) -> bool:
-        """Return the round terminal.
+        """
+        Return whether the terminal is round.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``round_terminal`` column.
         :rtype: bool
         """
+
         if self._stored_round_terminal is DefaultStoredValue:
             self._stored_round_terminal = bool(self._table.select('round_terminal', id=self._db_id)[0][0])
 
@@ -677,13 +792,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @round_terminal.setter
     @_check_types.do
     def round_terminal(self, value: bool) -> None:
-        """Set the round terminal.
+        """
+        Set whether the terminal is round.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'round_terminal'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: bool
         """
+
         self._stored_round_terminal = bool(value)
         self._table.update(self._db_id, round_terminal=int(value))
         self._populate('round_terminal')
@@ -693,13 +811,15 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def length(self) -> float:
-        """Return the length.
+        """
+        Return the length.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_length is DefaultStoredValue:
             self._stored_length = self._table.select('length', id=self._db_id)[0][0]
 
@@ -708,13 +828,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @length.setter
     @_check_types.do
     def length(self, value: float) -> None:
-        """Set the length.
+        """
+        Set the length.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Rounds to 6 places, writes the column and runs the callbacks bound to
+        ``'length'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         value = round(value, 6)
         self._stored_length = value
         self._table.update(self._db_id, length=value)
@@ -725,13 +848,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def width(self) -> float:
-        """Return the width.
+        """
+        Return the width.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Cached after the first read. For a round terminal whose stored width and
+        height differ, the smaller one is written to both.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_width is DefaultStoredValue:
             if self.round_terminal:
                 width, height = self._table.select('width', 'height', id=self._db_id)[0]
@@ -749,13 +875,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @width.setter
     @_check_types.do
     def width(self, value: float) -> None:
-        """Set the width.
+        """
+        Set the width.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The value is rounded to 6 places. For a round terminal the height is set
+        to the same value. Runs the callbacks bound to ``'width'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         value = round(value, 6)
 
         if self.round_terminal:
@@ -773,13 +902,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def height(self) -> float:
-        """Return the height.
+        """
+        Return the height.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Cached after the first read. For a round terminal whose stored width and
+        height differ, the smaller one is written to both.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_height is DefaultStoredValue:
             if self.round_terminal:
                 width, height = self._table.select('width', 'height', id=self._db_id)[0]
@@ -797,13 +929,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @height.setter
     @_check_types.do
     def height(self, value: float) -> None:
-        """Set the height.
+        """
+        Set the height.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The value is rounded to 6 places. For a round terminal the width is set
+        to the same value. Runs the callbacks bound to ``'height'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         value = round(value, 6)
 
         if self.round_terminal:
@@ -819,18 +954,23 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @_check_types.do
     def effective_size(self, cavity: "_cavity.Cavity") -> tuple[float, float, float]:
         """
-        Return (width, height, length) to use for this terminal's
-        placeholder/analog geometry -- the primitive box/cylinder shown
-        while the part's 3D model is downloading or unassigned, and any
-        other calculation that needs an approximate pin size before then.
+        Return the size to use for placeholder geometry.
 
-        Falls back to *cavity*'s own dimensions (with length halved, since
-        a terminal only occupies about half the cavity's depth) whenever
+        This is for the primitive box or cylinder shown while the 3D model of
+        the part is downloading or unassigned, and any other calculation that
+        needs an approximate pin size before then.
+
+        Falls back to the dimensions of *cavity* (with the length halved, since
+        a terminal only occupies about half the depth of the cavity) whenever
         this part is missing any one of its own three measurements.
 
-        :param cavity: The global cavity part the terminal is being placed
-                        into.
+        :param cavity: Catalog cavity the terminal is being placed into.
+        :type cavity: :class:`~harness_designer.database.global_db.cavity.Cavity`
+
+        :returns: ``(width, height, length)`` in millimeters.
+        :rtype: tuple[float, float, float]
         """
+
         width, height, length = self.width, self.height, self.length
         if (
             width not in (None, 0.0) and
@@ -846,13 +986,16 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """Update the scale.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
         """
+        Save the dimensions after the scale was changed.
+
+        Bound to the point returned by :attr:`scale`. A round terminal gets the
+        smaller of width and height for both.
+
+        :param scale: The changed scale point.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         width, height, length = scale.as_float
 
         if self.round_terminal and width != height:
@@ -867,13 +1010,17 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
     @property
     @_check_types.do
     def scale(self) -> _point.Point:
-        """Return the scale.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the dimensions as a scale point.
+
+        A dimension of zero or less is replaced (a round terminal borrows its
+        other cross dimension, otherwise 1.0 is used) and written to the row.
+        The point is cached, and changes made to it are saved back.
+
+        :returns: x is the width, y the height and z the length.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_scale is DefaultStoredValue:
             if self._scale_id is None:
                 self._scale_id = uuid.uuid4().bytes + b'3d'
@@ -927,20 +1074,30 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
 
 
 class TerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a terminal control in :mod:`harness_designer.database.global_db.terminal`.
+    """
+    Property editor for a :class:`Terminal`.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A tab widget with one page per group of terminal properties. A page is
+    filled in the first time it is shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`),
+    so only the visible tab queries the database.
+
+    Unlike the other part editors every page is filled as soon as the part
+    is set.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: Terminal | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Terminal`
         """
+        Show a terminal in the control.
+
+        All pages are loaded at once. With ``None`` the fields owned by this
+        class are cleared and disabled.
+
+        :param db_obj: The terminal to edit.
+        :type db_obj: :class:`Terminal` | None
+        """
+
         self.db_obj = db_obj
 
         self.mfg_page.set_obj(db_obj)
@@ -991,85 +1148,85 @@ class TerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_sealing(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the sealing event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the sealing flag entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.sealing = value
 
     @_check_types.do
     def _on_blade_size(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the blade size event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the blade size entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.blade_size = value
 
     @_check_types.do
     def _on_resistance(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the resistance event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the resistance entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.resistance = value
 
     @_check_types.do
     def _on_mating_cycles(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the mating cycles event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the mating cycles entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.mating_cycles = value
 
     @_check_types.do
     def _on_vibration(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the vibration event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the maximum vibration entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.max_vibration_g = value
 
     @_check_types.do
     def _on_current(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the current event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the maximum current entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.max_current_ma = value
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`TerminalControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tab pages and connect their signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Terminal | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

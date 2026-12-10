@@ -16,6 +16,18 @@ _MAX_PREVIEW_ITEMS = 20
 
 @_check_types.do
 def render(value):
+    """
+    Summarize a numpy array.
+
+    :param value: The array.
+    :type value:  :class:`numpy.ndarray`
+
+    :returns: ``('value', summary)`` with ``shape``, ``dtype``, the first
+              ``_MAX_PREVIEW_ITEMS`` flattened items as ``preview`` and a
+              ``truncated`` flag.
+    :rtype: tuple[str, dict]
+    """
+
     flat = value.ravel()
     preview = [item.item() for item in flat[:_MAX_PREVIEW_ITEMS]]
     summary = {

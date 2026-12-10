@@ -23,12 +23,32 @@ if TYPE_CHECKING:
 
 
 class CPALock(_base.AddHandlerBase):
-    """Housing-snapping CPA lock placement -- see the module docstring."""
+    """
+    Placement session of a CPA lock that snaps onto a housing.
+
+    See the module docstring.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase",
                  housing: _Union["_housing.Housing", None],
                  project_housings: list["_housing.Housing"]):
+        """
+        Set up the session.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The CPA lock being placed.
+        :type target: :class:`~harness_designer.objects.ObjectBase`
+
+        :param housing: Housing the CPA lock was started from, or ``None`` to pick one
+                        with the mouse.
+        :type housing: :class:`~harness_designer.objects.housing.Housing` | None
+
+        :param project_housings: Housings that can be snapped to.
+        :type project_housings: list[:class:`~harness_designer.objects.housing.Housing`]
+        """
 
         super().__init__(canvas, target)
 
@@ -43,12 +63,43 @@ class CPALock(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: ``True`` once finished.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event.
+
+        Movement hovers, a left click without a drag places the part and a cancel
+        removes it.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse was dragged during this gesture.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` if the event was consumed.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -74,6 +125,13 @@ class CPALock(_base.AddHandlerBase):
     @property
     @_check_types.do
     def snap_pool(self) -> _utils.SnapPool:
+        """
+        Snap points of the housings shown in the 3D view.
+
+        :returns: A new pool of each such housing's CPA lock position.
+        :rtype: :class:`~harness_designer.utils.SnapPool`
+        """
+
         housings = []
         positions = []
 
@@ -88,6 +146,16 @@ class CPALock(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Move the CPA lock with the mouse, snapping to a nearby housing.
+
+        On snapping the CPA lock takes the housing's angle, on leaving its angle is
+        reset. Nothing moves when the housing was given.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._housing is not None:
             return
 
@@ -117,6 +185,13 @@ class CPALock(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self) -> None:
+        """
+        Register the CPA lock with the project.
+
+        With no housing given nothing happens until the CPA lock is snapped to one; it
+        is then attached to that housing and takes its angle.
+        """
+
         if self._housing is None:
             if self._snapped is None:
                 return
@@ -137,6 +212,11 @@ class CPALock(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the CPA lock being placed, clearing the housing highlights first when no
+        housing was given.
+        """
+
         if self._housing is None:
             for housing in self.mainframe.project.housings:
                 housing.identify(None)
@@ -147,6 +227,10 @@ class CPALock(_base.AddHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the session, cancelling it if it had not finished.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

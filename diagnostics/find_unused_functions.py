@@ -62,12 +62,32 @@ TARGET = REPO_ROOT / 'harness_designer'
 
 @dataclass
 class FunctionDef:
+    """
+    One module level function definition.
+
+    * name: function name
+    * file: file path relative to the repo root
+    * lineno: line of the definition
+    """
+
     name: str
     file: str
     lineno: int
 
 
 def _is_module_level(node: ast.AST) -> bool:
+    """
+    Tell whether a node is outside every class and function.
+
+    ``if`` and ``try`` blocks at module level still count as module level.
+
+    :param node: Node with parents attached.
+    :type node: ast.AST
+
+    :returns: ``True`` at module level.
+    :rtype: bool
+    """
+
     current = getattr(node, 'parent', None)
     while current is not None and not isinstance(current, ast.Module):
         if isinstance(current, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -77,6 +97,16 @@ def _is_module_level(node: ast.AST) -> bool:
 
 
 def collect_module_level_functions(paths: list[Path]) -> list[FunctionDef]:
+    """
+    Collect the module level functions of a set of files.
+
+    :param paths: Files under the repo root.
+    :type paths: list[~pathlib.Path]
+
+    :returns: The functions, async ones included.
+    :rtype: list[FunctionDef]
+    """
+
     results: list[FunctionDef] = []
     for path in paths:
         tree = _dep_trace._parse_file(path)
@@ -92,6 +122,22 @@ def collect_module_level_functions(paths: list[Path]) -> list[FunctionDef]:
 
 
 def count_call_like_references(paths: list[Path], names: set[str]) -> dict[str, int]:
+    """
+    Count the places each name is followed by ``(``.
+
+    This is a plain text search, so ``name(`` and ``obj.name(`` both count, as do
+    the ``def`` lines themselves and mentions in comments or strings.
+
+    :param paths: Files to search.
+    :type paths: list[~pathlib.Path]
+
+    :param names: Function names to count.
+    :type names: set[str]
+
+    :returns: Name to number of matches.
+    :rtype: dict[str, int]
+    """
+
     counts: dict[str, int] = {name: 0 for name in names}
     if not names:
         return counts
@@ -112,6 +158,16 @@ def count_call_like_references(paths: list[Path], names: set[str]) -> dict[str, 
 
 
 def count_getattr_setattr_files(paths: list[Path]) -> int:
+    """
+    Count the files that call ``getattr`` or ``setattr``.
+
+    :param paths: Files to check.
+    :type paths: list[~pathlib.Path]
+
+    :returns: Number of such files.
+    :rtype: int
+    """
+
     flagged = 0
 
     for path in paths:
@@ -126,6 +182,17 @@ def count_getattr_setattr_files(paths: list[Path]) -> int:
 
 @dataclass
 class Finding:
+    """
+    Usage count of one module level function.
+
+    * name: function name
+    * file: file path
+    * lineno: line of the definition
+    * count: ``name(`` matches, definition lines subtracted
+    * ambiguous: another module level function has the same name, so the count is
+                 shared
+    """
+
     name: str
     file: str
     lineno: int
@@ -134,6 +201,16 @@ class Finding:
 
 
 def build_findings(paths: list[Path]) -> list[Finding]:
+    """
+    Count the usages of every module level function.
+
+    :param paths: Files to scan.
+    :type paths: list[~pathlib.Path]
+
+    :returns: One entry per definition.
+    :rtype: list[Finding]
+    """
+
     functions = collect_module_level_functions(paths)
 
     names_seen: dict[str, int] = {}
@@ -154,6 +231,17 @@ def build_findings(paths: list[Path]) -> list[Finding]:
 
 
 def print_report(findings: list[Finding], getattr_setattr_files: int) -> None:
+    """
+    Print the findings, least used first.
+
+    :param findings: Findings from :func:`build_findings`.
+    :type findings: list[Finding]
+
+    :param getattr_setattr_files: Number of files that use ``getattr`` or
+                                  ``setattr``; a note is printed if not zero.
+    :type getattr_setattr_files: int
+    """
+
     if not findings:
         print('no module-level functions found')
         return
@@ -170,6 +258,10 @@ def print_report(findings: list[Finding], getattr_setattr_files: int) -> None:
 
 
 def main() -> None:
+    """
+    Report the usage counts for the whole ``harness_designer`` package.
+    """
+
     paths = sorted(TARGET.rglob('*.py'))
     findings = build_findings(paths)
     print_report(findings, count_getattr_setattr_files(paths))

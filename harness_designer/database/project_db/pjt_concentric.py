@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database layer for the concentric-twist groups of a project.
+
+:class:`PJTConcentricsTable` wraps ``pjt_concentrics`` and
+:class:`PJTConcentric` is one concentric group, attached to a bundle, a
+transition branch, or both.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 from ...ui import prop_ctrls as _prop_ctrls
@@ -18,70 +26,72 @@ if TYPE_CHECKING:
 
 
 class PJTConcentricsTable(PJTTableBase):
-    """Represent a PJT concentrics table in :mod:`harness_designer.database.project_db.pjt_concentric`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_concentrics`` table: the concentric groups of the open project.
+    """
+
     __table_name__ = 'pjt_concentrics'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``pjt_concentrics`` table lacks any field of its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
+
         from ..create_database import concentrics
 
         return concentrics.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_concentrics`` table.
+        """
+
         from ..create_database import concentrics
 
         concentrics.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the missing fields to the ``pjt_concentrics`` table.
+        """
+
         from ..create_database import concentrics
 
         concentrics.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTConcentric"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTConcentric']
         """
+        Iterate over the project's concentric groups.
+
+        :returns: A generator that yields one :class:`PJTConcentric` per row.
+        :rtype: Iterable[PJTConcentric]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTConcentric(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTConcentric":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTConcentric`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the concentric group with a given row id.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row.
+        :rtype: :class:`PJTConcentric`
+
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTConcentric or item in self:
                 return PJTConcentric(self, item)
@@ -92,15 +102,17 @@ class PJTConcentricsTable(PJTTableBase):
 
     @_check_types.do
     def insert(self, bundle_id: bytes | None, transition_branch_id: bytes | None) -> "PJTConcentric":
-        """Execute the insert operation.
+        """
+        Add a concentric group with empty notes.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param bundle_id: Identifier for the bundle.
+        :param bundle_id: Bundle the group belongs to, or ``None``.
         :type bundle_id: bytes | None
-        :param transition_branch_id: Identifier for the transition branch.
+
+        :param transition_branch_id: Transition branch the group belongs to, or
+                                     ``None``.
         :type transition_branch_id: bytes | None
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`PJTConcentric`
         """
 
@@ -112,10 +124,12 @@ class PJTConcentricsTable(PJTTableBase):
 
 @capturable()
 class PJTConcentric(PJTEntryBase, NotesMixin):
-    """Represent a PJT concentric in :mod:`harness_designer.database.project_db.pjt_concentric`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One concentric-twist group: a set of layers of wires.
+
+    A connected bundle and transition branch share one row.
+    """
+
     _table: PJTConcentricsTable = None
 
     # def get_object(self) -> "_boot_obj.Boot":
@@ -137,13 +151,13 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def layers(self) -> list["_pjt_concentric_layer.PJTConcentricLayer"]:
-        """Return the layers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_pjt_concentric_layer.PJTConcentricLayer']
         """
+        The layers of this group, ordered by their ``idx``.
+
+        :returns: The layer rows.
+        :rtype: list[PJTConcentricLayer]
+        """
+
         layers = []
 
         db_ids = self.table.db.pjt_concentric_layers_table.select("id", concentric_id=self.db_id)
@@ -155,40 +169,46 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @property
     @_check_types.do
     def table(self) -> PJTConcentricsTable:
-        """Return the table.
+        """
+        The table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The table.
         :rtype: :class:`PJTConcentricsTable`
         """
+
         return self._table
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def pegboard_section(self) -> _Union["_pjt_pegboard_section.PJTPegboardSection", None]:
-        """Return this concentric's peg-board widget row (its position and
-        size). There is at most ONE per concentric -- a connected bundle and
-        transition branch share the concentric, so they share the widget --
-        and ``None`` until the widget has been placed.
+        """
+        This concentric's peg-board widget row (its position and size).
+
+        There is at most ONE per concentric (a connected bundle and transition branch
+        share the concentric, so they share the widget), and ``None`` until the widget
+        has been placed.
 
         :returns: The widget row, or ``None``.
-        :rtype: :class:`_pjt_pegboard_section.PJTPegboardSection` | None
+        :rtype: :class:`~harness_designer.database.project_db.pjt_pegboard_section.PJTPegboardSection` | None
         """
+
         return self.table.db.pjt_pegboard_sections_table.for_concentric(self.db_id)
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this concentric's peg-board widget first (the widget is
-        meaningless without its concentric), then the concentric itself.
-
-        Goes through the live facade when one exists
-        (``PegboardSection.delete()`` also frees its GL textures and its hidden
-        host, and deletes the row), and only deletes the bare row when no view
-        was ever built for it this session -- the same shape as
-        ``TablePositionPegMixin.delete_table_overlay``.
         """
+        Delete this concentric's peg-board widget first, then the concentric itself.
+
+        The widget is meaningless without its concentric. The delete goes through the
+        live facade when one exists (``PegboardSection.delete()`` also frees its GL
+        textures and its hidden host, and deletes the row), and only deletes the bare
+        row when no view was ever built for it this session, the same shape as
+        ``TablePositionPegMixin.delete_table_overlay``.
+
+        The layers and their wires are not deleted.
+        """
+
         section = self.pegboard_section
         if section is not None:
             section_obj = section.get_object()
@@ -203,13 +223,13 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def bundle(self) -> "_pjt_bundle.PJTBundle":
-        """Return the bundle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_bundle.PJTBundle`
         """
+        The bundle this group belongs to.
+
+        :returns: The bundle row, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | None
+        """
+
         bundle_id = self.bundle_id
         if bundle_id is not None:
             return self._table.db.pjt_bundles_table[bundle_id]
@@ -217,25 +237,25 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @property
     @_check_types.do
     def bundle_id(self) -> bytes:
-        """Return the bundle ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the bundle this group belongs to.
+
+        :returns: The id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('bundle_id', id=self._db_id)[0][0]
 
     @bundle_id.setter
     @_check_types.do
     def bundle_id(self, value: bytes) -> None:
-        """Set the bundle ID.
+        """
+        Attach the group to a bundle.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id of the bundle.
         :type value: bytes
         """
+
         self._table.update(self._db_id, bundle_id=value)
         self._populate('bundle_id')
 
@@ -243,13 +263,13 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def transition_branch(self) -> "_pjt_transition_branches.PJTTransitionBranch":
-        """Return the transition branch.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_transition_branches.PJTTransitionBranch`
         """
+        The transition branch this group belongs to.
+
+        :returns: The branch row, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch` | None
+        """
+
         transition_branch_id = self.transition_branch_id
         if transition_branch_id is not None:
             return self._table.db.pjt_transition_branches_table[transition_branch_id]
@@ -257,38 +277,41 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @property
     @_check_types.do
     def transition_branch_id(self) -> bytes:
-        """Return the transition branch ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the transition branch this group belongs to.
+
+        :returns: The id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('transition_branch_id', id=self._db_id)[0][0]
 
     @transition_branch_id.setter
     @_check_types.do
     def transition_branch_id(self, value: bytes) -> None:
-        """Set the transition branch ID.
+        """
+        Attach the group to a transition branch.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id of the transition branch.
         :type value: bytes
         """
+
         self._table.update(self._db_id, transition_branch_id=value)
         self._populate('transition_branch_id')
 
     @property
     @_check_types.do
     def propgrid(self) -> _prop_ctrls.Category:
-        """Return the propgrid.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_prop_ctrls.Category`
         """
+        Build a property-grid group describing this concentric.
+
+        It is meant to hold the notes, every layer, and the properties of the
+        transition branch and the bundle the group is attached to.
+
+        :returns: The group.
+        :rtype: :class:`~harness_designer.ui.prop_ctrls.category.Category`
+        """
+
         group = _prop_ctrls.Category('Concentric')
 
         notes_prop = self._notes_propgrid

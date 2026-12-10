@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema for ``pjt_wire_layouts``.
+
+One row per wire waypoint placement. A row has exactly one of a schematic, 3D or
+peg-board point, since a waypoint belongs to the view it was placed in.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import projects as _projects
@@ -25,27 +32,28 @@ def add_pjt_wire_layout(con: "_connector_base.ConnectorBase", project_id: int,
                         is_visible2d: int = 0, is_visible3d: int = 0) -> None:
 
     """
-    Add a PJT wire layout.
+    Insert a wire waypoint into ``pjt_wire_layouts`` and commit.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param project_id: Identifier for the project.
+    :param project_id: Id of the project the row belongs to; it is packed into
+                       the new row id.
     :type project_id: int
 
-    :param point2d_id: Identifier for the point 2D.
+    :param point2d_id: Row id of the schematic point.
     :type point2d_id: bytes | None
 
-    :param point3d_id: Identifier for the point 3D.
+    :param point3d_id: Row id of the 3D point.
     :type point3d_id: bytes | None
 
-    :param notes: Value for ``notes``.
+    :param notes: Free text notes.
     :type notes: str
 
-    :param is_visible2d: Boolean flag for whether visible 2D.
+    :param is_visible2d: ``1`` to show it in the schematic, ``0`` to hide it.
     :type is_visible2d: int
 
-    :param is_visible3d: Boolean flag for whether visible 3D.
+    :param is_visible3d: ``1`` to show it in the 3D view, ``0`` to hide it.
     :type is_visible3d: int
     """
 

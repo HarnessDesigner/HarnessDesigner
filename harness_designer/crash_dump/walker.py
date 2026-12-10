@@ -39,8 +39,20 @@ _MAX_CONTAINER_ITEMS = 50
 @_check_types.do
 def walk(roots, *, trigger_severity: int):
     """
-    Yield one node dict per captured object reachable from ``roots``,
-    in breadth-first discovery order.
+    Yield one node per captured object reachable from the roots.
+
+    Nodes come in breadth-first discovery order and each object appears once.
+
+    :param roots: Objects to start from.
+    :type roots:  list
+
+    :param trigger_severity: Severity of the dump; only groups and attributes
+                             whose severity is at least this are read.
+    :type trigger_severity:  int
+
+    :returns: Generator of node dictionaries with ``id``, ``type``, ``label``
+              and ``children``.
+    :rtype: Iterator[dict]
     """
 
     to_visit = deque()
@@ -66,6 +78,27 @@ def dump_to_html(
     path: str,
     exception: dict | None = None,
 ) -> None:
+    """
+    Walk the roots and write the HTML dump file.
+
+    The meta record is written first, then each node as the walk produces it.
+
+    :param roots: Objects to start from.
+    :type roots:  list
+
+    :param trigger_severity: Severity of the dump.
+    :type trigger_severity:  int
+
+    :param dump_kind: ``'fatal'``, ``'render_failure'`` or ``'manual'``.
+    :type dump_kind:  str
+
+    :param path: Output file.
+    :type path:  str
+
+    :param exception: ``type``, ``message`` and ``traceback`` of the triggering
+                      exception, if any.
+    :type exception:  dict | None
+    """
 
     with HtmlDumpWriter(path) as writer:
         meta = {'dump_kind': dump_kind,
@@ -84,6 +117,26 @@ def dump_to_html(
 @_check_types.do
 def _build_node(obj, trigger_severity: int,
                 to_visit: deque, seen_ids: set[int]) -> dict:
+    """
+    Build the node of one object, queueing the objects it refers to.
+
+    Reading an attribute that raises produces an error child instead.
+
+    :param obj: The object; a root without a registered schema still gets a node,
+                just without children.
+
+    :param trigger_severity: Severity of the dump.
+    :type trigger_severity:  int
+
+    :param to_visit: Queue of objects still to be walked.
+    :type to_visit:  :class:`collections.deque`
+
+    :param seen_ids: Ids already queued; updated.
+    :type seen_ids:  set[int]
+
+    :returns: The node.
+    :rtype: dict
+    """
 
     # Every object reaching here was either an explicitly-requested root
     # (which may have no schema at all, e.g. during schema rollout) or a
@@ -119,11 +172,36 @@ def _build_node(obj, trigger_severity: int,
 
 @_check_types.do
 def _label_for(obj) -> str:
+    """
+    Short label of an object for the viewer.
+
+    :param obj: The object.
+
+    :returns: ``<qualname> #<id>``.
+    :rtype: str
+    """
+
     return f'{type(obj).__qualname__} #{id(obj)}'
 
 
 @_check_types.do
 def _error_child(name: str, severity: int, exc: Exception) -> dict:
+    """
+    Build the child that records an attribute that could not be read.
+
+    :param name: Attribute name.
+    :type name:  str
+
+    :param severity: Severity of the attribute.
+    :type severity:  int
+
+    :param exc: What reading it raised.
+    :type exc:  Exception
+
+    :returns: Child dictionary with the exception type, message and traceback.
+    :rtype: dict
+    """
+
     formatted = ''.join(
         traceback.format_exception(type(exc), exc, exc.__traceback__))
 
@@ -138,6 +216,31 @@ def _error_child(name: str, severity: int, exc: Exception) -> dict:
 @_check_types.do
 def _classify_value(name: str, value,
                     to_visit: deque, seen_ids: set[int], depth: int):
+    """
+    Turn one value into a child entry.
+
+    Plain scalars and bytes (as hex) become values, an object with a capture
+    schema becomes a ``ref`` and is queued, and anything else is rendered,
+    containers recursively down to ``_MAX_CONTAINER_DEPTH``.
+
+    :param name: Name of the child.
+    :type name:  str
+
+    :param value: The value.
+
+    :param to_visit: Queue of objects still to be walked.
+    :type to_visit:  :class:`collections.deque`
+
+    :param seen_ids: Ids already queued; updated.
+    :type seen_ids:  set[int]
+
+    :param depth: Container nesting depth.
+    :type depth:  int
+
+    :returns: The child entry, or None when the value is not covered or is too
+              deeply nested.
+    :rtype: dict | None
+    """
 
     if value is None or isinstance(value, (bool, int, float, str)):
         return {'name': name, 'kind': 'value', 'value': value}
@@ -177,6 +280,33 @@ def _classify_children(
     seen_ids: set[int],
     depth: int,
 ) -> dict:
+    """
+    Build the child entry of a container.
+
+    Only the first ``_MAX_CONTAINER_ITEMS`` items are kept, with a note when
+    more were cut off.
+
+    :param name: Name of the child.
+    :type name:  str
+
+    :param container_type: Type name of the container.
+    :type container_type:  str
+
+    :param pairs: ``(name, value)`` pairs of the contents.
+    :type pairs:  list
+
+    :param to_visit: Queue of objects still to be walked.
+    :type to_visit:  :class:`collections.deque`
+
+    :param seen_ids: Ids already queued; updated.
+    :type seen_ids:  set[int]
+
+    :param depth: Container nesting depth.
+    :type depth:  int
+
+    :returns: A ``container`` child dictionary.
+    :rtype: dict
+    """
 
     items = []
     item_count = 0

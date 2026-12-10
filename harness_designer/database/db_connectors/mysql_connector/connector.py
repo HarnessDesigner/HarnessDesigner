@@ -43,15 +43,27 @@ _RowType = tuple[_ToPythonOutputTypes, ...]
 
 
 class LoginDialog(QtWidgets.QDialog):
-    """Collect MySQL login credentials from the user.
     """
+    Dialog that asks the user for the MySQL user name and password.
+
+    It also has a Settings button that opens the connection settings dialog.
+
+    Public attributes:
+
+    * username_ctrl: Auto completing user name field offering the recently used
+                     names.
+    * password_ctrl: Masked password field.
+    """
+
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Build the MySQL login dialog widgets.
-
-        :param parent: Parent Qt widget for the login dialog.
-        :type parent: UNKNOWN
         """
+        Build the login dialog widgets.
+
+        :param parent: Parent widget of the dialog.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         QtWidgets.QDialog.__init__(self, parent, QtCore.Qt.WindowType.Dialog | QtCore.Qt.WindowType.WindowStaysOnTopHint)
         self.setWindowTitle('LOGIN')
         self.resize(400, 250)
@@ -96,11 +108,13 @@ class LoginDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_settings_button(self) -> None:
-        """Open the MySQL settings dialog and persist accepted changes.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Open the MySQL settings dialog and save the changes if accepted.
+
+        Each value returned by the settings dialog is assigned to the
+        ``database.mysql`` configuration.
+        """
+
         try:
             from . import settings_dialog
         except ImportError:
@@ -114,11 +128,13 @@ class LoginDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def GetValue(self) -> tuple[str, str]:
-        """Return the username and password entered in the dialog.
-
-        :returns: The current values collected by the dialog.
-        :rtype: UNKNOWN
         """
+        Return the user name and password entered in the dialog.
+
+        :returns: The user name and the password.
+        :rtype: tuple[str, str]
+        """
+
         return (
             self.username_ctrl.GetValue(),
             self.password_ctrl.text()
@@ -139,10 +155,10 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialize the MySQL connector state.
+        Set up the connector without connecting yet.
 
         :param mainframe: Main application frame that owns the connector.
-        :type mainframe: :class:`_ui.Mainframe`
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__(mainframe, Config.database_name)
@@ -152,7 +168,13 @@ class SQLConnector(_base.ConnectorBase):
 
     @property
     def _cursor(self) -> _MySQLCursor | None:
-        """The cursor of the calling thread (made on first use), or ``None`` while there is no connection."""
+        """
+        Cursor of the calling thread, made on first use.
+
+        :returns: The cursor, or ``None`` while there is no connection.
+        :rtype: :class:`pymysql.cursors.Cursor` | None
+        """
+
         if self._connection is None:
             return None
 
@@ -167,11 +189,19 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def connect(self) -> bool:
         """
-        Prompt for credentials and connect to the configured MySQL database.
+        Ask for the login and connect to the configured MySQL database.
 
-        :returns: ``True`` when the connection succeeds; otherwise ``False``.
+        Failures are logged. On success the user name is moved to the front of
+        the recent users (at most five are kept), the server side row id
+        functions are created and the process manager is started with the
+        connection details, since the download threads open connections of their
+        own.
+
+        :returns: ``True`` when the connection succeeds, ``False`` when the
+                  dialog is cancelled or the connection fails.
         :rtype: bool
-        :raises RuntimeError: Raised when the connector or worker enters an unexpected state.
+
+        :raises RuntimeError: If showing the login dialog or reading it fails.
         """
 
         dlg = LoginDialog(self.mainframe)
@@ -224,16 +254,16 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def _ensure_row_id_functions(self) -> None:
         """
-        Create/replace the server-side row-id generation functions and their
-        supporting state table if they don't already match.
+        Create or replace the server side row id functions.
 
-        Runs on every connect -- cheap (a handful of DDL statements) and
-        keeps every seat's schema in sync with the current function bodies,
-        the same way table field updates already happen on every startup.
-
-        :returns: ``None``.
-        :rtype: None
+        Runs
+        :data:`~harness_designer.database.db_connectors.mysql_connector.row_id_functions.ROW_ID_STATEMENTS`,
+        which make the functions and their state table, and commits. It runs on
+        every connect -- cheap (a handful of DDL statements) and keeps every
+        seat's schema in sync with the current function bodies, the same way
+        table field updates already happen on every startup.
         """
+
         with self._lock:
             for statement in _row_id_functions.ROW_ID_STATEMENTS:
                 self._cursor.execute(statement)
@@ -243,7 +273,7 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def get_tables(self) -> list[str]:
         """
-        Return the tables present in the configured MySQL schema.
+        Return the tables of the configured MySQL schema.
 
         :returns: A list of table names.
         :rtype: list[str]
@@ -260,18 +290,22 @@ class SQLConnector(_base.ConnectorBase):
                 multi: bool = False) -> None:
 
         """
-        Execute a MySQL operation using the calling thread's cursor.
+        Execute a statement with the calling thread's cursor.
 
-        :param operation: SQL statement to execute, with ``?`` placeholders for
-            a sequence of parameters (``%(name)s`` for a dict).
+        The statement is run while holding the connection lock. With a list or
+        tuple of parameters the ``?`` placeholders are first rewritten with
+        :func:`~harness_designer.database.db_connectors.mysql_connector.pymysql_setup.to_format_style`.
+
+        :param operation: SQL statement, with ``?`` placeholders for a sequence
+                          of parameters (``%(name)s`` for a dict).
         :type operation: str
-        :param params: Parameters supplied for the SQL operation.
-        :type params: _ParamsSequenceOrDictType | None
+
+        :param params: Parameters for the statement.
+        :type params: dict | list | tuple | None
+
         :param multi: Not supported; run the statements one at a time.
         :type multi: bool
 
-        :returns: ``None``.
-        :rtype: None
         :raises NotImplementedError: If ``multi`` is set.
         """
 
@@ -288,16 +322,18 @@ class SQLConnector(_base.ConnectorBase):
     def executemany(self, operation: str, seq_params: list | tuple) -> None:
 
         """
-        Execute a MySQL operation for multiple parameter sets.
+        Execute a statement once for each of several parameter sets.
 
-        :param operation: SQL statement to execute, with ``?`` placeholders for
-            sequences of parameters (``%(name)s`` for dicts).
+        Runs under the connection lock. When the parameter sets are lists or
+        tuples the ``?`` placeholders are rewritten to PyMySQL's format style
+        first.
+
+        :param operation: SQL statement, with ``?`` placeholders for sequences
+                          of parameters (``%(name)s`` for dicts).
         :type operation: str
-        :param seq_params: Sequence of parameter sets to execute.
-        :type seq_params: list | tuple
 
-        :returns: ``None``.
-        :rtype: None
+        :param seq_params: Sequence of parameter sets.
+        :type seq_params: list | tuple
         """
 
         if seq_params and isinstance(seq_params[0], (list, tuple)):
@@ -311,9 +347,9 @@ class SQLConnector(_base.ConnectorBase):
     def lastrowid(self) -> int | None:
 
         """
-        Return the last inserted MySQL row identifier.
+        Return the row id generated by the last insert of this thread's cursor.
 
-        :returns: The row identifier reported by the active cursor.
+        :returns: The row id reported by the cursor.
         :rtype: int | None
         """
 
@@ -322,10 +358,10 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def fetchone(self) -> _RowType | None:
         """
-        Fetch a single row from the MySQL cursor.
+        Fetch the next row from this thread's cursor.
 
-        :returns: The next row from the cursor, if available.
-        :rtype: _RowType | None
+        :returns: The next row, or ``None`` when there is none.
+        :rtype: :class:`tuple` | None
         """
 
         return self._cursor.fetchone()
@@ -333,13 +369,13 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def fetchmany(self, size: int | None = None) -> list[_RowType]:
         """
-        Fetch multiple rows from the MySQL cursor.
+        Fetch several rows from this thread's cursor.
 
-        :param size: Maximum number of rows to fetch.
+        :param size: Largest number of rows; ``None`` uses the cursor's default.
         :type size: int | None
 
-        :returns: A list of fetched rows.
-        :rtype: list[_RowType]
+        :returns: The fetched rows.
+        :rtype: list[tuple]
         """
 
         return list(self._cursor.fetchmany(size))
@@ -347,10 +383,10 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def fetchall(self) -> list[_RowType]:
         """
-        Fetch all remaining rows from the MySQL cursor.
+        Fetch all remaining rows from this thread's cursor.
 
-        :returns: All remaining rows from the cursor.
-        :rtype: list[_RowType]
+        :returns: The remaining rows.
+        :rtype: list[tuple]
         """
 
         return list(self._cursor.fetchall())
@@ -358,10 +394,7 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def commit(self) -> None:
         """
-        Commit the active MySQL transaction.
-
-        :returns: ``None``.
-        :rtype: None
+        Commit the current transaction, under the connection lock.
         """
 
         with self._lock:
@@ -370,10 +403,7 @@ class SQLConnector(_base.ConnectorBase):
     @_check_types.do
     def close(self) -> None:
         """
-        Close the MySQL connector and stop related monitors.
-
-        :returns: ``None``.
-        :rtype: None
+        Commit, close the connection and forget the cursors.
         """
 
         with self._lock:

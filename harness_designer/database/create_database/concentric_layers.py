@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_concentric_layers``.
+
+One row per layer of a concentric-twist cable. The lay ratio, length and
+direction are written by the layer solver and stay at 0 / empty until a layout
+has been solved.
+"""
+
 from . import projects as _projects
 from . import concentrics as _concentrics
 from .. import db_connectors as _con

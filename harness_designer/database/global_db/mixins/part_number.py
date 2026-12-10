@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for the ``part_number`` column.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -12,9 +16,8 @@ if TYPE_CHECKING:
 
 
 class PartNumberMixin(BaseMixin):
-    """Represent a part number mixin in :mod:`harness_designer.database.global_db.mixins.part_number`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``part_number`` column of a part.
     """
 
     _stored_part_number: DefaultStoredValueType | str = DefaultStoredValue
@@ -22,13 +25,13 @@ class PartNumberMixin(BaseMixin):
     @property
     @_check_types.do
     def part_number(self) -> str:
-        """Return the part number.
+        """
+        The part number of the part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The part number.
         :rtype: str
         """
+
         if self._stored_part_number is DefaultStoredValue:
             self._stored_part_number = self._table.select('part_number', id=self._db_id)[0][0]
 
@@ -37,33 +40,32 @@ class PartNumberMixin(BaseMixin):
     @part_number.setter
     @_check_types.do
     def part_number(self, value: str) -> None:
-        """Set the part number.
+        """
+        Set the part number, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: New part number.
         :type value: str
         """
+
         self._stored_part_number = value
         self._table.update(self._db_id, part_number=value)
         self._populate('part_number')
 
 
 class PartNumberControl(_prop_ctrls.StringProperty):
-    """Represent a part number control in :mod:`harness_designer.database.global_db.mixins.part_number`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    String property editor for a part's part number.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`PartNumberControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Part Number" property and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: PartNumberMixin | None = None
 
         super().__init__(parent, 'Part Number')
@@ -72,13 +74,15 @@ class PartNumberControl(_prop_ctrls.StringProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: PartNumberMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PartNumberMixin`
         """
+        Show the part number of a row.
+
+        With no row the control is emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`PartNumberMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -90,12 +94,12 @@ class PartNumberControl(_prop_ctrls.StringProperty):
 
     @_check_types.do
     def _on_part_number(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the part number event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited part number on the row.
+
+        :param evt: Property change event carrying the part number.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         part_number = evt.GetValue()
         self.db_obj.part_number = part_number

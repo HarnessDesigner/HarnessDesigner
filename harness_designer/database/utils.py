@@ -28,14 +28,19 @@ get_appdata = _utils.get_appdata
 
 @_check_types.do
 def _sep_cavity_id(id_: str) -> str:
-    """Split a cavity identifier into its alphabetic and numeric segments.
+    """
+    Split a cavity identifier into its two parts.
 
-    :param id_: Cavity identifier to split or expand.
-    :type id_: UNKNOWN
+    An identifier starting with a digit is split into ``(number, letters)``,
+    otherwise into ``(letters, number)``. It must contain both.
 
-    :returns: The separated identifier components.
+    :param id_: Cavity identifier such as ``'12A'`` or ``'A12'``.
+    :type id_:  str
+
+    :returns: The two parts, in the order they appear.
     :rtype: tuple[str, str]
     """
+
     res = ''
 
     if id_[0].isdigit():
@@ -54,16 +59,19 @@ def _sep_cavity_id(id_: str) -> str:
 
 @_check_types.do
 def enumerate_alpha(start: str, stop: str) -> list[str]:
-    """Enumerate inclusive alphabetical identifiers between two characters.
+    """
+    List the characters from one to another, inclusive.
 
-    :param start: Inclusive start value for the range.
-    :type start: UNKNOWN
-    :param stop: Inclusive stop value for the range.
-    :type stop: UNKNOWN
+    :param start: First character.
+    :type start:  str
 
-    :returns: A list of inclusive alphabetical identifiers.
+    :param stop: Last character.
+    :type stop:  str
+
+    :returns: The characters in between, both ends included.
     :rtype: list[str]
     """
+
     res = []
 
     for i in range(ord(start), ord(stop) + 1):
@@ -75,16 +83,19 @@ def enumerate_alpha(start: str, stop: str) -> list[str]:
 @_check_types.do
 def _enumerate_int(start: int | str, stop: int | str) -> list[str]:
 
-    """Enumerate inclusive numeric identifiers between two values.
+    """
+    List the numbers from one to another, inclusive, as strings.
 
-    :param start: Inclusive start value for the range.
-    :type start: UNKNOWN
-    :param stop: Inclusive stop value for the range.
-    :type stop: UNKNOWN
+    :param start: First number.
+    :type start:  int | str
 
-    :returns: A list of inclusive numeric identifiers as strings.
+    :param stop: Last number.
+    :type stop:  int | str
+
+    :returns: The numbers as strings.
     :rtype: list[str]
     """
+
     res = []
 
     for i in range(int(start), int(stop) + 1):
@@ -96,16 +107,23 @@ def _enumerate_int(start: int | str, stop: int | str) -> list[str]:
 @_check_types.do
 def _enumerate_ids(start: str, stop: str) -> list[str]:
 
-    """Expand a mixed cavity identifier range into individual identifiers.
+    """
+    Expand a cavity identifier range.
 
-    :param start: Inclusive start value for the range.
-    :type start: UNKNOWN
-    :param stop: Inclusive stop value for the range.
-    :type stop: UNKNOWN
+    Plain numbers and single letters count up. A mixed identifier such as ``A1``
+    or ``1A`` gives every combination of the two parts' ranges, the first part
+    changing slowest.
 
-    :returns: Expanded identifiers for the requested range.
+    :param start: First identifier; it decides which kind of range this is.
+    :type start:  str
+
+    :param stop: Last identifier.
+    :type stop:  str
+
+    :returns: The identifiers.
     :rtype: list[str]
     """
+
     for char in '1234567890':
         if char in start:
             has_numbers = True
@@ -139,14 +157,16 @@ def _enumerate_ids(start: str, stop: str) -> list[str]:
 
 @_check_types.do
 def get_cavity_ids(str_cav: str) -> list[str]:
-    """Expand a comma-separated cavity identifier specification.
+    """
+    Expand a cavity identifier specification such as ``'1-4, A1-B2, X'``.
 
-    :param str_cav: Comma-separated cavity identifier specification.
-    :type str_cav: UNKNOWN
+    :param str_cav: Comma separated identifiers and ``start-stop`` ranges.
+    :type str_cav:  str
 
-    :returns: Expanded cavity identifiers.
+    :returns: Every identifier, in the order given.
     :rtype: list[str]
     """
+
     in_ids = [item.strip() for item in str_cav.split(',')]
     out_ids = []
 
@@ -162,28 +182,33 @@ def get_cavity_ids(str_cav: str) -> list[str]:
 
 @_check_types.do
 def purge_stale_files(db: "_global_db.GLBTables") -> None:
-    """Remove resource files that are no longer referenced by the database.
-
-    :param db: Database table collection used to locate configured resource paths.
-    :type db: '_global_db.GLBTables'
-
-    :returns: ``None``.
-    :rtype: None
     """
+    Delete resource files that no database row refers to.
+
+    This covers the images, datasheets, cads and 3D models; the folders come from
+    the settings table. Files that cannot be deleted are logged.
+
+    :param db: The global tables, used for the connector and the settings.
+    :type db:  :class:`~harness_designer.database.global_db.GLBTables`
+    """
+
     con = db.connector
 
     @_check_types.do
     def _get_files_to_prune(table: str, path: str) -> list[str]:
-        """Return files present on disk that are missing from the database records.
+        """
+        Return file names on disk that no row of a table refers to.
 
-        :param table: Database table name containing file references.
-        :type table: UNKNOWN
-        :param path: Directory that should contain the referenced files.
-        :type path: UNKNOWN
+        :param table: Resource table name.
+        :type table:  str
 
-        :returns: File names present on disk but not referenced in the database.
+        :param path: Folder of the table's files.
+        :type path:  str
+
+        :returns: The unreferenced names.
         :rtype: list[str]
         """
+
         alias = table[:-1]
         con.execute(f'SELECT {alias}.uuid, ft.extension FROM {table} {alias} JOIN file_types ft ON {alias}.file_type_id=ft.id;')
         rows = con.fetchall()
@@ -193,16 +218,16 @@ def purge_stale_files(db: "_global_db.GLBTables") -> None:
 
     @_check_types.do
     def _remove_files(files: list[str], path: str) -> None:
-        """Delete the supplied files from disk, logging any failures.
-
-        :param files: File names to remove from ``path``.
-        :type files: UNKNOWN
-        :param path: Directory containing the files to remove.
-        :type path: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Delete files, logging any failure.
+
+        :param files: File names inside *path*.
+        :type files:  list[str]
+
+        :param path: Folder holding the files.
+        :type path:  str
+        """
+
         for file in files:
             file = os.path.join(path, file)
             try:

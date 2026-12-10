@@ -127,44 +127,38 @@ _STRAIGHTEN_TOLERANCE_FRACTION = 0.2
 
 
 class WireSegmentDragPlan:
-    """What a click on a Wire's rendered strand should drag -- computed
-    once at drag-start by :func:`plan_wire_segment_drag` (also reused,
-    per arbitrary segment index rather than a click, by
-    :func:`_pushable_segment_plan` when deciding whether some OTHER
-    wire's segment can be shoved out of the way -- see
+    """
+    What a click on a wire's rendered strand should drag.
+
+    Computed once at drag start by :func:`plan_wire_segment_drag`, and also built for
+    an arbitrary segment index by :func:`_pushable_segment_plan` when deciding
+    whether another wire's segment can be shoved out of the way (see
     :func:`_segment_plan_at`).
 
-    :ivar p_before: Live Point immediately before the dragged segment --
-        fixed; may be the wire's own true start.
-    :ivar p_near: Live Point at the dragged segment's own start -- moves.
-    :ivar p_far: Live Point at the dragged segment's own end -- moves.
-    :ivar p_after: Live Point immediately after the dragged segment --
-        fixed; may be the wire's own true stop.
-    :ivar horizontal: Whether the dragged segment itself is horizontal
-        (True) or vertical (False) -- the drag moves it perpendicular
-        to this, i.e. in Z when horizontal, X when vertical.
-    :ivar layout_near: The real WireLayout facade at ``p_near`` --
-        hidden/shown as the near-side connecting segment
-        collapses/uncollapses.
-    :ivar layout_far: Same, for ``p_far``/the far side.
-    :ivar waypoint_near: The ``pjt_points2d`` row backing ``p_near`` --
-        the actual row deleted on release if that side ends up
-        collapsed (``layout_near`` only owns the marker, not the point
-        row itself -- see ``wire_routing.reroute.reroute_wire``'s
-        own delete-layout-then-delete-point pattern, mirrored exactly on
-        commit here).
-    :ivar waypoint_far: Same, for ``p_far``/the far side.
-    :ivar waypoint_before: The ``pjt_points2d`` row backing ``p_before``,
-        or None when ``p_before`` is the wire's own true start. When the
-        near side collapses, ``p_near`` sits on ``p_before`` and the
-        segment beyond ``p_before`` is parallel to the dragged one, so it
-        is now one section with it and this waypoint is redundant too --
-        removed alongside ``waypoint_near`` on release.
-    :ivar waypoint_after: Same, for ``p_after``/the far side (None when
-        ``p_after`` is the wire's own true stop).
-    :ivar layout_before: The real WireLayout facade at ``p_before`` (None
-        when there is no such waypoint, or no facade was found).
-    :ivar layout_after: Same, for ``p_after``.
+    * p_before: Live point just before the dragged segment. Fixed; may be the wire's
+                own true start.
+    * p_near: Live point at the dragged segment's start. Moves.
+    * p_far: Live point at the dragged segment's end. Moves.
+    * p_after: Live point just after the dragged segment. Fixed; may be the wire's
+               own true stop.
+    * horizontal: ``True`` when the dragged segment is horizontal. The drag moves it
+                  perpendicular to itself: in Z when horizontal, in X when vertical.
+    * layout_near: The ``WireLayout`` facade at ``p_near``, hidden and shown as the
+                   near side's connecting segment collapses and uncollapses.
+    * layout_far: The same for ``p_far``.
+    * waypoint_near: The ``pjt_points2d`` row behind ``p_near``. It is the row that
+                     is deleted on release if that side ends up collapsed
+                     (``layout_near`` only owns the marker, not the point row).
+    * waypoint_far: The same for ``p_far``.
+    * waypoint_before: The row behind ``p_before``, or ``None`` when ``p_before`` is
+                       the wire's true start. When the near side collapses, the
+                       segment beyond ``p_before`` becomes one section with the
+                       dragged one, so this waypoint is redundant too and is removed
+                       along with ``waypoint_near``.
+    * waypoint_after: The same for ``p_after``.
+    * layout_before: The ``WireLayout`` facade at ``p_before``, or ``None`` when
+                     there is no such waypoint or no facade was found.
+    * layout_after: The same for ``p_after``.
     """
 
     __slots__ = (
@@ -180,6 +174,51 @@ class WireSegmentDragPlan:
                 waypoint_before: _Union["_pjt_point2d.PJTPoint2D", None] = None,
                 waypoint_after: _Union["_pjt_point2d.PJTPoint2D", None] = None,
                 layout_before: _Union["_wire_layout_obj.WireLayout", None] = None, layout_after: _Union["_wire_layout_obj.WireLayout", None] = None):
+        """
+        Store the points, waypoints and layouts of a segment drag.
+
+        :param p_before: Fixed point just before the dragged segment.
+        :type p_before: :class:`~harness_designer.geometry.point.Point`
+
+        :param p_near: Moving point at the segment's start.
+        :type p_near: :class:`~harness_designer.geometry.point.Point`
+
+        :param p_far: Moving point at the segment's end.
+        :type p_far: :class:`~harness_designer.geometry.point.Point`
+
+        :param p_after: Fixed point just after the dragged segment.
+        :type p_after: :class:`~harness_designer.geometry.point.Point`
+
+        :param horizontal: Whether the dragged segment is horizontal.
+        :type horizontal: bool
+
+        :param layout_near: Layout at ``p_near``.
+        :type layout_near: :class:`~harness_designer.objects.wire_layout.WireLayout` | None
+
+        :param layout_far: Layout at ``p_far``.
+        :type layout_far: :class:`~harness_designer.objects.wire_layout.WireLayout` | None
+
+        :param waypoint_near: Point row behind ``p_near``.
+        :type waypoint_near: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`
+
+        :param waypoint_far: Point row behind ``p_far``.
+        :type waypoint_far: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`
+
+        :param waypoint_before: Point row behind ``p_before``, ``None`` when that is the
+                                wire's true start.
+        :type waypoint_before: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D` | None
+
+        :param waypoint_after: Point row behind ``p_after``, ``None`` when that is the
+                               wire's true stop.
+        :type waypoint_after: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D` | None
+
+        :param layout_before: Layout at ``p_before``.
+        :type layout_before: :class:`~harness_designer.objects.wire_layout.WireLayout` | None
+
+        :param layout_after: Layout at ``p_after``.
+        :type layout_after: :class:`~harness_designer.objects.wire_layout.WireLayout` | None
+        """
+
         self.p_before = p_before
         self.p_near = p_near
         self.p_far = p_far
@@ -197,11 +236,22 @@ class WireSegmentDragPlan:
 
 @_check_types.do
 def _find_layout(project: "_project.Project", point: _point.Point) -> _Union["_wire_layout_obj.WireLayout", None]:
-    """Return the real WireLayout facade anchored at *point* (a live 2D
-    Point), or None. One-time lookup at drag-arm -- see
-    objects.wire.Wire.layouts for the exact same scan, done there for a
-    whole wire's worth of points instead of just one.
     """
+    Find the wire layout anchored at a 2D point.
+
+    A one-time lookup at drag start; ``objects.wire.Wire.layouts`` does the same scan
+    for a whole wire's points.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param point: The live 2D point.
+    :type point: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: The layout at the point, or ``None``.
+    :rtype: :class:`~harness_designer.objects.wire_layout.WireLayout` | None
+    """
+
     for layout in project.wire_layouts:
         if layout.db_obj.position2d_id == point.db_id:
             return layout
@@ -211,15 +261,22 @@ def _find_layout(project: "_project.Project", point: _point.Point) -> _Union["_w
 
 @_check_types.do
 def _chain_points(wire: "_wire_obj.Wire") -> tuple[list[_point.Point], list["_pjt_point2d.PJTPoint2D"]]:
-    """*wire*'s own live 2D path, start to stop, as ``(points, waypoints)``
-    -- ``points`` is every live Point along it (true start, each interior
-    waypoint's own Point in order, true stop), ``waypoints`` the backing
-    ``pjt_points2d`` rows for the interior ones only (``points[1:-1]``,
-    one-to-one). Shared by :func:`plan_wire_segment_drag` (planning a
-    click) and :func:`_pushable_segment_plan` (planning a push, given a
-    segment index instead of a click position) so both build the exact
-    same chain the exact same way.
     """
+    Return a wire's live 2D path from start to stop.
+
+    Shared by :func:`plan_wire_segment_drag` and :func:`_pushable_segment_plan` so
+    that both build exactly the same chain.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: ``(points, waypoints)``. ``points`` holds every live point along the
+              wire (true start, each interior waypoint's point in order, true stop)
+              and ``waypoints`` the ``pjt_points2d`` rows of the interior ones only,
+              matching ``points[1:-1]`` one to one.
+    :rtype: tuple[list[:class:`~harness_designer.geometry.point.Point`], list[:class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`]]
+    """
+
     objschematic = wire.objschematic
     waypoints = list(wire.db_obj.waypoints2d)
     points = [objschematic._p1] + [wp.point for wp in waypoints] + [objschematic._p2]  # NOQA
@@ -229,14 +286,31 @@ def _chain_points(wire: "_wire_obj.Wire") -> tuple[list[_point.Point], list["_pj
 @_check_types.do
 def _segment_plan_at(wire: "_wire_obj.Wire", points: list[_point.Point],
                       waypoints: list["_pjt_point2d.PJTPoint2D"], i: int) -> WireSegmentDragPlan | None:
-    """Build the :class:`WireSegmentDragPlan` for *wire*'s segment
-    ``points[i] -> points[i + 1]`` -- None unless that segment is fully
-    bounded by two real waypoints (``1 <= i <= len(points) - 3``, i.e.
-    neither ``points[i]`` nor ``points[i + 1]`` is the wire's own true
-    start/stop). The shared tail of both :func:`plan_wire_segment_drag`
-    (which finds *i* from a click) and :func:`_pushable_segment_plan`
-    (which already knows *i* -- it came from :func:`_find_blocking_wire`).
     """
+    Build the drag plan for one segment of a wire, given its index.
+
+    Only a segment fully bounded by two real waypoints qualifies, that is
+    ``1 <= i <= len(points) - 3``. This is the shared tail of
+    :func:`plan_wire_segment_drag` (which finds the index from a click) and
+    :func:`_pushable_segment_plan` (which already has it, from
+    :func:`_find_blocking_wire`).
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param points: The wire's live points, from :func:`_chain_points`.
+    :type points: list[:class:`~harness_designer.geometry.point.Point`]
+
+    :param waypoints: The wire's interior point rows, from :func:`_chain_points`.
+    :type waypoints: list[:class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`]
+
+    :param i: Index of the segment ``points[i] -> points[i + 1]``.
+    :type i: int
+
+    :returns: The plan, or ``None`` when the segment touches a true end.
+    :rtype: :class:`WireSegmentDragPlan` | None
+    """
+
     if i < 1 or i > len(points) - 3:
         return None
 
@@ -279,13 +353,32 @@ _END_TOL = 1e-6
 @_check_types.do
 def _end_jog_points(wire: "_wire_obj.Wire", end: str, p_end: tuple[float, float],
                     p_next: tuple[float, float]) -> tuple[list[tuple[float, float]], float] | None:
-    """The new waypoints (all at the same spot) that give the run leaving
-    *end* ('start'/'stop') toward *p_next* a perpendicular jog to drag,
-    plus how far along that run (from *p_end*) they sit -- see the module
-    docstring's "segment touching a true end". None when that run has no
-    room for one: it's only the terminal's own exit stub, or it isn't a
-    straight horizontal/vertical run past the stub at all.
     """
+    Work out the waypoints that give an end run a draggable jog.
+
+    The new waypoints, all at the same spot, give the run leaving one end of the wire
+    a perpendicular jog to drag. See the module docstring's "segment touching a true
+    end".
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param end: Which end, ``'start'`` or ``'stop'``.
+    :type end: str
+
+    :param p_end: ``(x, z)`` of that end.
+    :type p_end: tuple[float, float]
+
+    :param p_next: ``(x, z)`` of the next point along the run.
+    :type p_next: tuple[float, float]
+
+    :returns: ``(points, along)``: the waypoint positions to insert and how far
+              along the run from ``p_end`` they sit. ``None`` when the run has no
+              room for a jog: it is only the terminal's own exit stub, or it is not
+              a straight horizontal or vertical run past the stub.
+    :rtype: tuple[list[tuple[float, float]], float] | None
+    """
+
     dx = p_next[0] - p_end[0]
     dz = p_next[1] - p_end[1]
     run_length = math.hypot(dx, dz)
@@ -315,15 +408,28 @@ def _end_jog_points(wire: "_wire_obj.Wire", end: str, p_end: tuple[float, float]
 @_check_types.do
 def _plan_end_segment_drag(wire: "_wire_obj.Wire", points: list[_point.Point],
                            seg_index: int) -> WireSegmentDragPlan | None:
-    """Make the segment ``points[seg_index] -> points[seg_index + 1]`` --
-    one touching the wire's own true start and/or stop, so not draggable
-    as it stands -- draggable, by inserting the waypoints it's missing
-    (:func:`_end_jog_points`) and planning the drag on the run they
-    leave. None (nothing changed) if that isn't possible.
-
-    A wire with no interior waypoints has one segment touching both ends,
-    so both get a jog.
     """
+    Make a segment that touches a true end draggable and plan the drag.
+
+    The waypoints the segment is missing are inserted (:func:`_end_jog_points`) and
+    the drag is planned on the run they leave. A wire with no interior waypoints has
+    one segment touching both ends, so both get a jog.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param points: The wire's live points, from :func:`_chain_points`.
+    :type points: list[:class:`~harness_designer.geometry.point.Point`]
+
+    :param seg_index: Index of the clicked segment, which touches the true start,
+                      the true stop or both.
+    :type seg_index: int
+
+    :returns: The plan, or ``None`` when there is no room for the jog, in which case
+              nothing was changed.
+    :rtype: :class:`WireSegmentDragPlan` | None
+    """
+
     project = wire.mainframe.project
     positions = [(float(p.x), float(p.z)) for p in points]
     count = len(positions)
@@ -377,13 +483,23 @@ def _plan_end_segment_drag(wire: "_wire_obj.Wire", points: list[_point.Point],
 
 @_check_types.do
 def plan_wire_segment_drag(wire: "_wire_obj.Wire", world_click: tuple[float, float]) -> WireSegmentDragPlan | None:
-    """Work out what a click on *wire*'s rendered strand at *world_click*
-    (an ``(x, z)`` world position) should drag -- see the module
-    docstring for the full rule. A click nearest a segment touching the
-    wire's own true start/stop puts the waypoints that segment needs in
-    first (:func:`_plan_end_segment_drag`); None only if there's no room
-    for them.
     """
+    Work out what a click on a wire's strand should drag.
+
+    The segment nearest the click is picked. A segment touching the wire's true start
+    or stop first gets the waypoints it needs (:func:`_plan_end_segment_drag`). See
+    the module docstring for the full rule.
+
+    :param wire: The wire that was clicked.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param world_click: ``(x, z)`` world position of the click.
+    :type world_click: tuple[float, float]
+
+    :returns: The plan, or ``None`` when nothing can be dragged.
+    :rtype: :class:`WireSegmentDragPlan` | None
+    """
+
     points, waypoints = _chain_points(wire)
 
     positions = [(float(p.x), float(p.z)) for p in points]
@@ -425,16 +541,25 @@ def plan_wire_segment_drag(wire: "_wire_obj.Wire", world_click: tuple[float, flo
 
 @_check_types.do
 def _pushable_segment_plan(wire: "_wire_obj.Wire", seg_index: int) -> WireSegmentDragPlan | None:
-    """The push-eligible plan for *wire*'s segment #*seg_index* (0-based,
-    the edge from its chain's point *seg_index* to point *seg_index + 1*)
-    -- None unless that segment is fully bounded by two real waypoints,
-    the same "fully bounded" rule interactive dragging itself is limited
-    to (see :func:`_segment_plan_at`) -- a segment touching a wire's own
-    true end can't be shifted this way at all, since a true end never
-    moves. This is exactly what makes a wire "not able to be pushed" (see
-    the module docstring) when the blocking segment turns out to be one
-    of these.
     """
+    Return the plan for pushing one of another wire's segments.
+
+    A segment can only be pushed when it is bounded by two real waypoints, the same
+    rule that limits interactive dragging (see :func:`_segment_plan_at`). A segment
+    touching a true end cannot be shifted, because a true end never moves; this is
+    what makes a wire impossible to push.
+
+    :param wire: The wire to be pushed.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param seg_index: Index of the segment, the edge from chain point ``seg_index``
+                      to ``seg_index + 1``.
+    :type seg_index: int
+
+    :returns: The plan, or ``None`` when the segment cannot be moved.
+    :rtype: :class:`WireSegmentDragPlan` | None
+    """
+
     points, waypoints = _chain_points(wire)
     return _segment_plan_at(wire, points, waypoints, seg_index)
 
@@ -443,20 +568,34 @@ def _pushable_segment_plan(wire: "_wire_obj.Wire", seg_index: int) -> WireSegmen
 def _find_blocking_wire(project: "_project.Project", exclude_wires: frozenset["_wire_obj.Wire"],
                          edge_p1: tuple[float, float], edge_p2: tuple[float, float]
                          ) -> tuple["_wire_obj.Wire", int, tuple[float, float], tuple[float, float]] | None:
-    """The first OTHER wire whose own segment runs parallel to, and
-    within one lane spacing of, the axis-aligned edge *edge_p1* ->
-    *edge_p2* over a real overlapping stretch -- mirrors
-    ``routing._edge_too_close_to_wire``'s own rule exactly, but (unlike
-    that pooled/numpy check, built for A*'s hot loop) resolves back to
-    the actual ``Wire`` facade and its segment's own chain index, so the
-    blocker can be inspected and -- via :func:`_pushable_segment_plan` --
-    potentially shoved. A plain per-wire Python loop, not the segment
-    pool: this only ever runs once or twice per interactive mouse move,
-    never per A* neighbour.
-
-    Returns ``(wire, seg_index, seg_p1, seg_p2)``, or ``None`` if nothing
-    is close enough to matter.
     """
+    Find another wire whose segment runs too close to an edge.
+
+    A segment blocks when it runs parallel to the axis-aligned edge, within one lane
+    spacing of it, over a real overlapping stretch. This mirrors
+    ``routing._edge_too_close_to_wire``, but resolves back to the ``Wire`` facade and
+    the segment's chain index so that the blocker can be inspected and possibly
+    shoved. It is a plain per-wire loop rather than the segment pool because it only
+    runs once or twice per mouse move, never per A* neighbour. Wires that are not
+    connected are ignored.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param exclude_wires: Wires to ignore.
+    :type exclude_wires: frozenset[:class:`~harness_designer.objects.wire.Wire`]
+
+    :param edge_p1: ``(x, z)`` of one end of the edge.
+    :type edge_p1: tuple[float, float]
+
+    :param edge_p2: ``(x, z)`` of the other end of the edge.
+    :type edge_p2: tuple[float, float]
+
+    :returns: ``(wire, seg_index, seg_p1, seg_p2)`` for the first blocker found, or
+              ``None`` when nothing is close enough to matter.
+    :rtype: tuple | None
+    """
+
     x1, z1 = edge_p1
     x2, z2 = edge_p2
     horizontal = abs(z1 - z2) < _wire_routing._EPS  # NOQA
@@ -500,29 +639,52 @@ def _attempt_push(project: "_project.Project", wire: "_wire_obj.Wire", seg_index
                   candidate_lane: float, sign: float, horizontal: bool,
                   exclude_wires: frozenset["_wire_obj.Wire"],
                   updates: list[tuple[_point.Point, float, float]], depth: int = 0) -> bool:
-    """Try to shove *wire*'s segment #*seg_index* far enough past
-    *candidate_lane* (one full lane spacing beyond it, in the *sign*
-    direction along the perpendicular axis) to make legal room for
-    whatever is pushing it there -- cascading into whatever THAT segment
-    then turns out to be too close to in turn, up to
-    :data:`_MAX_PUSH_DEPTH` links deep.
-
-    On success, appends every ``(Point, x, z)`` update the whole chain
-    needs to *updates* (for a single batched
-    ``wire_routing.reroute.apply_shifts`` call) and returns True.
-    Returns False -- leaving *updates* exactly as it was on entry, since
-    nothing partial from a failed link is ever appended -- the moment
-    any link in the chain can't be pushed at all: a segment touching a
-    true wire end (see :func:`_pushable_segment_plan`), a target
-    position that cuts through a housing or a terminal's own stub, or
-    the depth limit.
-
-    A target position merely too close to yet ANOTHER wire is not a
-    failure by itself -- that's the cascade case, handled by recursing
-    into THAT wire next, still under the same *sign*/*horizontal*, with
-    *wire* added to *exclude_wires* so the chain can't double back on
-    itself.
     """
+    Try to shove a wire's segment out of the way of another.
+
+    The segment is moved one full lane spacing beyond ``candidate_lane`` in the
+    ``sign`` direction. If that brings it too close to yet another wire, that wire is
+    pushed in turn, with the current wire added to the excluded set so the chain
+    cannot double back, up to :data:`_MAX_PUSH_DEPTH` links deep. The push fails
+    when any link in the chain is a segment touching a true end, would cut through a
+    housing or a terminal's stub, or exceeds the depth limit.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire to push.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param seg_index: Index of the segment of that wire to push.
+    :type seg_index: int
+
+    :param candidate_lane: Perpendicular coordinate of whatever is doing the
+                           pushing.
+    :type candidate_lane: float
+
+    :param sign: Direction of the push along the perpendicular axis, ``1.0`` or
+                 ``-1.0``.
+    :type sign: float
+
+    :param horizontal: Whether the segments involved are horizontal.
+    :type horizontal: bool
+
+    :param exclude_wires: Wires already part of the chain.
+    :type exclude_wires: frozenset[:class:`~harness_designer.objects.wire.Wire`]
+
+    :param updates: Output list. On success the ``(point, x, z)`` moves of the whole
+                    chain are appended, for one batched
+                    ``wire_routing.reroute.apply_shifts`` call. It is left unchanged
+                    on failure.
+    :type updates: list[tuple[:class:`~harness_designer.geometry.point.Point`, float, float]]
+
+    :param depth: How many pushes deep this call is.
+    :type depth: int
+
+    :returns: ``True`` when the whole chain can move.
+    :rtype: bool
+    """
+
     if depth >= _MAX_PUSH_DEPTH or wire in exclude_wires:
         return False
 
@@ -576,11 +738,32 @@ def _attempt_push(project: "_project.Project", wire: "_wire_obj.Wire", seg_index
 
 
 class Wire(_editor_schematic.DragHandlerSchematic):
-    """Interior-segment drag for a Wire -- see the module docstring."""
+    """
+    Interior-segment drag of a wire in the schematic.
+
+    See the module docstring for what happens on every move.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase",
                 plan: WireSegmentDragPlan):
+        """
+        Arm a segment drag and open the project's move gesture.
+
+        Records the perpendicular coordinate the segment started at, which the push
+        direction is judged against. The gesture makes the drag's writes defer into the
+        table caches until :meth:`delete`; opening it is the last statement on purpose.
+
+        :param canvas: The schematic canvas the drag happens on.
+        :type canvas: :class:`~harness_designer.gl.canvas_schematic.canvas.Canvas`
+
+        :param target: The wire being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param plan: The segment to drag, from :func:`plan_wire_segment_drag`.
+        :type plan: :class:`WireSegmentDragPlan`
+        """
+
         super().__init__(canvas, target)
 
         self._plan = plan
@@ -614,6 +797,24 @@ class Wire(_editor_schematic.DragHandlerSchematic):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- delta unused, locked ortho camera gives an absolute world position directly
+        """
+        Move the dragged segment toward the cursor.
+
+        The target position snaps straight when it is close to a fixed neighbor. A move
+        is refused when either connecting run would be blocked. A blocked dragged segment
+        first tries to push the other wire, then to split the drag with a jog, and
+        otherwise holds the last legal position (rerouting the wire if the cursor is well
+        past it). Handles of collapsed jogs are hidden or shown to match. Does nothing
+        once the wire has been rerouted.
+
+        :param delta: Unused; the locked orthographic camera gives an absolute world
+                      position directly.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: The current screen-space cursor position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._rerouted:
             return
 
@@ -652,6 +853,16 @@ class Wire(_editor_schematic.DragHandlerSchematic):
         @_check_types.do
         def _candidate_edges(value: float) -> tuple[tuple[float, float], tuple[float, float],
                                                      tuple[float, float], tuple[float, float]]:
+            """
+            Return the points of the segment as they would be at a lane.
+
+            :param value: Candidate perpendicular coordinate of the dragged segment.
+            :type value: float
+
+            :returns: ``(before, near, far, after)`` as ``(x, z)`` tuples.
+            :rtype: tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]
+            """
+
             if plan.horizontal:
                 near = (float(plan.p_near.x), value)
                 far = (float(plan.p_far.x), value)
@@ -735,21 +946,23 @@ class Wire(_editor_schematic.DragHandlerSchematic):
 
     @_check_types.do
     def _maybe_reroute_past(self, project: "_project.Project", candidate: float) -> None:
-        """Once a push has failed outright, give up on this interactive
-        segment-drag and ask the auto-router for a whole fresh path
-        instead -- but only once the mouse has clearly carried on well
-        past whatever stopped it (see the module docstring's push/shove
-        section), not on the very first frame that fails.
-
-        "Clearly past" is approximated as more than one and a half lane
-        spacings beyond the last position this drag actually reached
-        legally -- there's no cheap exact "far edge of the whole stuck
-        stack" available here short of walking the entire failed push
-        chain's own footprints, and this reads close enough live to be
-        worth tuning from there rather than getting exactly right up
-        front (confirmed 2026-09-22, Kevin: build this the easy way
-        first).
         """
+        Give up on the segment drag and reroute the whole wire.
+
+        Used once a push has failed outright, but only when the mouse has clearly carried
+        on past whatever stopped it, taken as more than one and a half lane spacings
+        beyond the last legal position. There is no cheap exact "far edge of the whole
+        stuck stack" short of walking the failed push chain, and this was chosen as the
+        easy first version (2026-09-22), to be tuned from use. After rerouting, this
+        handler is inert for the rest of the gesture.
+
+        :param project: The project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
+        :param candidate: Perpendicular coordinate the mouse is asking for.
+        :type candidate: float
+        """
+
         if self._rerouted:
             return
 
@@ -762,26 +975,37 @@ class Wire(_editor_schematic.DragHandlerSchematic):
     def _maybe_partial_jog(self, project: "_project.Project", candidate: float, along: float,
                             blocker: tuple["_wire_obj.Wire", int, tuple[float, float], tuple[float, float]]
                             ) -> bool:
-        """See the module docstring's "partial move" section: when the
-        blocking segment only covers PART of the dragged segment's own
-        length, and the mouse's own position along the segment (*along*
-        -- X for a horizontal segment, Z for a vertical one) sits
-        outside that blocked stretch, split the drag in two instead of
-        clamping the whole thing at the last legal lane: pin whichever
-        side is still blocked exactly where it last legally was, let the
-        side the mouse is actually over keep following it to *candidate*,
-        and splice in the 2 new waypoints the resulting step needs.
-
-        Returns True -- having already applied everything (the DB
-        writes, and re-planning this drag onto the newly freed segment
-        for the rest of the gesture) -- on success. Returns False, having
-        changed nothing, when this doesn't apply: the blocked stretch
-        touches neither end of the segment alone (a strict interior
-        island -- both sides would be simultaneously free, which isn't
-        the single clean two-way split this handles) or covers the
-        whole segment, or the mouse isn't actually over the side that's
-        clear.
         """
+        Split the drag so that the unblocked part of the segment keeps moving.
+
+        Applies when the blocking segment covers only part of the dragged segment's
+        length and the mouse is over the clear part. The blocked side is pinned at the
+        last legal lane, the other side follows the mouse, and the two new waypoints of
+        the step are spliced in. The drag is then re-planned onto the freed segment. The
+        step stands one full lane spacing off the blocker's edge: placed flush it would
+        line up with whatever the blocking wire does at that edge, typically its own
+        corner.
+
+        :param project: The project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
+        :param candidate: Perpendicular coordinate the free side should move to.
+        :type candidate: float
+
+        :param along: Mouse position along the segment: X for a horizontal segment, Z for
+                      a vertical one.
+        :type along: float
+
+        :param blocker: The blocking segment, from :func:`_find_blocking_wire`.
+        :type blocker: tuple[:class:`~harness_designer.objects.wire.Wire`, int, tuple[float, float], tuple[float, float]]
+
+        :returns: ``True`` when the jog was made and this frame is fully applied.
+                  ``False``, with nothing changed, when the blocked stretch covers the
+                  whole segment or is an island inside it, the mouse is not over the
+                  clear side, or the new geometry would itself be blocked.
+        :rtype: bool
+        """
+
         plan = self._plan
         _wire, _idx, seg_p1, seg_p2 = blocker
 
@@ -910,17 +1134,26 @@ class Wire(_editor_schematic.DragHandlerSchematic):
     @_check_types.do
     def _remove_waypoint(self, project: "_project.Project", layout: _Union["_wire_layout_obj.WireLayout", None],
                          waypoint: "_pjt_point2d.PJTPoint2D") -> None:
-        """Delete one redundant waypoint for real: its WireLayout marker
-        (proper facade teardown when one was found at drag-arm, a raw
-        ``delete_layouts_at()`` sweep otherwise) and then its
-        ``pjt_points2d`` row.
-
-        The point has to come out of its wire's route first -- a route row
-        counts as a reference on its own, and ``PJTPoint2D.delete()``
-        silently refuses while the point is referenced, which left the
-        waypoint (and so a bend in the wire's own path) in place after its
-        handle was gone.
         """
+        Delete one redundant waypoint for real.
+
+        Removes its layout marker (through the facade when one was found at drag start,
+        otherwise by sweeping the layouts at that point), then takes the point out of
+        every wire route that uses it and deletes the point row. The route rows have to
+        go first: they count as references, and ``PJTPoint2D.delete()`` silently refuses
+        while a point is referenced, which would leave the bend in the wire after its
+        handle was gone.
+
+        :param project: The project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
+        :param layout: The waypoint's layout facade, if it was found.
+        :type layout: :class:`~harness_designer.objects.wire_layout.WireLayout` | None
+
+        :param waypoint: The waypoint's point row.
+        :type waypoint: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`
+        """
+
         if layout is not None:
             layout.delete()
         else:
@@ -935,23 +1168,18 @@ class Wire(_editor_schematic.DragHandlerSchematic):
 
     @_check_types.do
     def delete(self) -> None:
-        """Commit whatever's currently live: for each side whose
-        connecting run is zero length (the dragged segment lies on the
-        same line as the segment beyond its fixed neighbor), the dragged
-        waypoint AND that neighbor -- if it's a real waypoint, not the
-        wire's own true end -- are deleted for real (they were only ever
-        hidden during the drag), joining the two sections into one. Judged
-        from the live points rather than the drag's own collapsed flags,
-        so a jog that was inserted for this drag and never moved (a plain
-        click) is taken back out too. Anything not collapsed keeps its own
-        already-live position -- no full reroute() call needed, the drag
-        already left every point exactly where it should be.
-
-        If this drag ended in a mid-gesture reroute instead (see
-        :meth:`_maybe_reroute_past`), there's nothing left to commit --
-        ``reroute_wire`` already replaced the whole path, waypoints and
-        all, the moment it ran.
         """
+        Commit the drag's result and close the move gesture.
+
+        For each side whose connecting run has zero length, the dragged waypoint and the
+        fixed neighbor (if it is a real waypoint and not a true end) are deleted, joining
+        the two sections into one; during the drag they were only hidden. This is judged
+        from the live points rather than the drag's collapsed flags, so a jog inserted for
+        a drag that never moved (a plain click) is taken out again. No reroute is needed
+        otherwise, as every point is already where it should be. After a mid-drag reroute
+        (:meth:`_maybe_reroute_past`) there is nothing to commit.
+        """
+
         project = self.canvas.mainframe.project
 
         try:

@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of splices and solder sleeves.
+
+The ``splices`` table, the :class:`Splice` row wrapper and
+:class:`SpliceControl`, the property editor for a splice. Solder sleeves,
+the shield terminators of shielded cables, are splices too (see
+``SHIELD_SLEEVE_DESIGN.md``).
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 from PySide6 import QtWidgets
@@ -34,10 +43,10 @@ if TYPE_CHECKING:
 
 
 class SplicesTable(TableBase):
-    """Represent a splices table in :mod:`harness_designer.database.global_db.splice`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``splices`` rows.
+    """
+
     __table_name__ = 'splices'
 
     _control: "SpliceControl" = None
@@ -45,13 +54,15 @@ class SplicesTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "SpliceControl":
-        """Return the control.
+        """
+        Return the property editor of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created, hidden, with the main window as its parent on first access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The one editor shared by all rows of the table.
         :rtype: :class:`SpliceControl`
         """
+
         if self._control is None:
             self._control = SpliceControl(self.db.mainframe)
             self._control.hide()
@@ -59,65 +70,77 @@ class SplicesTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``splices`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import splices
 
         return splices.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``splices`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import splices
 
         splices.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``splices`` table is missing.
+        """
+
         from ..create_database import splices
 
         splices.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Splice"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Splice']
         """
+        Iterate over every row of the table.
+
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`Splice` per row.
+        :rtype: Iterable[:class:`Splice`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Splice(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Splice":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Splice`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Splice` with the given row id or name.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        The part's whole derating table is read along with the part.
+
+        :param item: Row id, or the value of the ``name`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Splice`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``name``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Splice or item in self:
                 splice = Splice(self, item)
@@ -141,39 +164,52 @@ class SplicesTable(TableBase):
                series_id: bytes, material_id: bytes, color_id: bytes, plating_id: bytes,
                type_id: bytes, min_dia: float, max_dia: float, resistance: float,
                length: float, weight: float) -> "Splice":
-        """Execute the insert operation.
+        """
+        Add a splice.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param description: Value for ``description``.
+
+        :param description: Free text description.
         :type description: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Manufacturer row id.
         :type mfg_id: bytes
-        :param family_id: Identifier for the family.
+
+        :param family_id: Family row id.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Series row id.
         :type series_id: bytes
-        :param material_id: Identifier for the material.
+
+        :param material_id: Material row id.
         :type material_id: bytes
-        :param color_id: Identifier for the color.
+
+        :param color_id: Color row id.
         :type color_id: bytes
-        :param plating_id: Identifier for the plating.
+
+        :param plating_id: Plating row id.
         :type plating_id: bytes
-        :param type_id: Identifier for the type.
+
+        :param type_id: Splice type row id.
         :type type_id: bytes
-        :param min_dia: Value for ``min_dia``.
+
+        :param min_dia: Smallest diameter in millimeters.
         :type min_dia: float
-        :param max_dia: Value for ``max_dia``.
+
+        :param max_dia: Largest diameter in millimeters.
         :type max_dia: float
-        :param resistance: Value for ``resistance``.
+
+        :param resistance: Resistance in ohms.
         :type resistance: float
-        :param length: Value for ``length``.
+
+        :param length: Length in millimeters.
         :type length: float
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight in grams.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Splice`
         """
 
@@ -188,13 +224,15 @@ class SplicesTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Return the column description used by the part search.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index to a dict with the label, value type and database
+                  fields of that column, in the form taken by
+                  ``TableBase.search``.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -275,9 +313,16 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
              FamilyMixin, SeriesMixin, MaterialMixin, ColorMixin, PlatingMixin,
              ResourceMixin, Model3DMixin, WeightMixin, TemperatureMixin,
              DimensionMixin, WireSizeMixin, DeratingMixin):
-    """Represent a splice in :mod:`harness_designer.database.global_db.splice`.
+    """
+    One row of the ``splices`` table.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Most properties come from the mixins. This class adds the splice type,
+    resistance and diameters, and the tests used for solder sleeves, which
+    are told apart by their type name:
+
+    * ``SLEEVE_TYPE``: ``Solder Sleeve``.
+    * ``SLEEVE_PIGTAIL_TYPE``: ``Solder Sleeve w/Pigtail``.
+    * ``SLEEVE_SHIELDING_TYPE``: ``Shielding Solder Sleeve``.
     """
 
     _table: SplicesTable = None
@@ -287,13 +332,15 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @property
     @_check_types.do
     def type(self) -> "_splice_types.SpliceType":
-        """Return the type.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_splice_types.SpliceType`
         """
+        Return the splice type.
+
+        Cached after the first read.
+
+        :returns: The splice type row.
+        :rtype: :class:`~harness_designer.database.global_db.splice_types.SpliceType`
+        """
+
         if self._stored_type is DefaultStoredValue:
             db_id = self.type_id
             self._stored_type = self._table.db.splice_types_table[db_id]
@@ -305,13 +352,15 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @property
     @_check_types.do
     def type_id(self) -> bytes:
-        """Return the type ID.
+        """
+        Return the splice type id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Row id in the ``splice_types`` table.
         :rtype: bytes
         """
+
         if self._stored_type_id is DefaultStoredValue:
             self._stored_type_id = self._table.select('type_id', id=self._db_id)[0][0]
 
@@ -320,13 +369,16 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @type_id.setter
     @_check_types.do
     def type_id(self, value: bytes) -> None:
-        """Set the type ID.
+        """
+        Set the splice type id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Writes the column, drops the cached type and runs the callbacks bound to
+        ``'type_id'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: bytes
         """
+
         self._stored_type_id = value
         self._stored_type = DefaultStoredValue
 
@@ -338,13 +390,15 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @property
     @_check_types.do
     def resistance(self) -> float:
-        """Return the resistance.
+        """
+        Return the resistance.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Resistance in ohms.
         :rtype: float
         """
+
         if self._stored_resistance is DefaultStoredValue:
             self._stored_resistance = self._table.select('resistance', id=self._db_id)[0][0]
 
@@ -353,13 +407,16 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @resistance.setter
     @_check_types.do
     def resistance(self, value: float) -> None:
-        """Set the resistance.
+        """
+        Set the resistance.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'resistance'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_resistance = value
         self._table.update(self._db_id, resistance=value)
         self._populate('resistance')
@@ -369,13 +426,15 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @property
     @_check_types.do
     def min_dia(self) -> float:
-        """Return the min dia.
+        """
+        Return the smallest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Diameter in millimeters.
         :rtype: float
         """
+
         if self._stored_min_dia is DefaultStoredValue:
             self._stored_min_dia = self._table.select('min_dia', id=self._db_id)[0][0]
 
@@ -384,13 +443,16 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @min_dia.setter
     @_check_types.do
     def min_dia(self, value: float) -> None:
-        """Set the min dia.
+        """
+        Set the smallest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'min_dia'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_min_dia = value
         self._table.update(self._db_id, min_dia=value)
         self._populate('min_dia')
@@ -400,13 +462,15 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @property
     @_check_types.do
     def max_dia(self) -> float:
-        """Return the max dia.
+        """
+        Return the largest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Diameter in millimeters.
         :rtype: float
         """
+
         if self._stored_max_dia is DefaultStoredValue:
             self._stored_max_dia = self._table.select('max_dia', id=self._db_id)[0][0]
 
@@ -415,13 +479,16 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @max_dia.setter
     @_check_types.do
     def max_dia(self, value: float) -> None:
-        """Set the max dia.
+        """
+        Set the largest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'max_dia'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_max_dia = value
         self._table.update(self._db_id, max_dia=value)
         self._populate('max_dia')
@@ -436,32 +503,47 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @property
     @_check_types.do
     def is_solder_sleeve(self) -> bool:
-        """Whether this splice is a solder sleeve (a shield terminator) of any kind, with or without a pigtail.
+        """
+        Report whether this splice is a solder sleeve.
 
+        :returns: ``True`` for a solder sleeve (a shield terminator) of any kind,
+                  with or without a pigtail.
         :rtype: bool
         """
+
         return self.type.name in (self.SLEEVE_TYPE, self.SLEEVE_PIGTAIL_TYPE, self.SLEEVE_SHIELDING_TYPE)
 
     @property
     @_check_types.do
     def is_shielding_sleeve(self) -> bool:
-        """Whether this solder sleeve can be put on the end of a shielded cable: a plain, round sleeve (type ``Shielding Solder Sleeve``,
-        checked against TE's drawings). The other sleeves of the catalog have ends of different diameters, an odd shape or are made for
-        a terminal, and are not drawn as a tube.
+        """
+        Report whether this sleeve can go on the end of a shielded cable.
 
+        The types were checked against TE's drawings. The other sleeves of the
+        catalog have ends of different diameters, an odd shape or are made for a
+        terminal, and are not drawn as a tube.
+
+        :returns: ``True`` for a plain, round sleeve (type
+                  ``Shielding Solder Sleeve``).
         :rtype: bool
         """
+
         return self.type.name == self.SLEEVE_SHIELDING_TYPE
 
     @property
     @_check_types.do
     def has_pigtail(self) -> bool:
-        """Whether a solder sleeve comes with its pigtail (a wire lead) already fitted. The builder gives such a part the type
-        ``Solder Sleeve w/Pigtail``; a catalog built before that has them as ``Solder Sleeve`` with "Pre-Installed Lead" in the
-        description, which is read as well.
+        """
+        Report whether a solder sleeve comes with its pigtail fitted.
 
+        The builder gives such a part the type ``Solder Sleeve w/Pigtail``; a
+        catalog built before that has them as ``Solder Sleeve`` with
+        "Pre-Installed Lead" in the description, which is read as well.
+
+        :returns: ``True`` when the sleeve already has a wire lead.
         :rtype: bool
         """
+
         name = self.type.name
 
         if name == self.SLEEVE_PIGTAIL_TYPE:
@@ -473,30 +555,46 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
     @property
     @_check_types.do
     def recovered_dia(self) -> float:
-        """The inside diameter a solder sleeve shrinks to, mm (``min_dia``); 0.0 when the catalog gives none.
+        """
+        Return the inside diameter a solder sleeve shrinks to.
 
+        :returns: Millimeters (the ``min_dia`` column); 0.0 when the catalog
+                  gives none.
         :rtype: float
         """
+
         return self.min_dia
 
     @property
     @_check_types.do
     def expanded_dia(self) -> float:
-        """The inside diameter a solder sleeve slides over, mm (``max_dia``); 0.0 when the catalog gives none.
+        """
+        Return the inside diameter a solder sleeve slides over.
 
+        :returns: Millimeters (the ``max_dia`` column); 0.0 when the catalog
+                  gives none.
         :rtype: float
         """
+
         return self.max_dia
 
     @_check_types.do
     def fits_cable(self, diameter: float) -> bool:
-        """Whether a cable of *diameter* (mm) fits this solder sleeve: it slides over at the expanded diameter and shrinks down onto
-        it, so it must be between the recovered and the expanded diameter. A part with no sizes in the catalog (0.0) fits anything.
+        """
+        Report whether a cable fits this solder sleeve.
 
-        :param diameter: The cable's outside diameter, mm.
+        The sleeve slides over the cable at the expanded diameter and shrinks
+        down onto it, so the cable must be between the recovered and the
+        expanded diameter. A part with no sizes in the catalog (0.0) fits
+        anything.
+
+        :param diameter: The cable's outside diameter in millimeters.
         :type diameter: float
+
+        :returns: ``True`` when the cable fits.
         :rtype: bool
         """
+
         low, high = self.recovered_dia, self.expanded_dia
 
         if high <= 0.0:
@@ -506,16 +604,26 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
 
     @_check_types.do
     def fits_pigtail(self, cable_diameter: float, pigtail_diameter: float) -> bool:
-        """Whether a cable and a pigtail the USER adds to a sleeve both fit in it: the two lie side by side, and the smallest tube that
-        holds two round wires is as wide as the two diameters together, so the sleeve must slide over that at its expanded diameter (a
-        cable alone has to fit too). A sleeve that comes with its pigtail has it from the catalog and is not asked.
+        """
+        Report whether a cable and a user added pigtail both fit the sleeve.
 
-        :param cable_diameter: The cable's outside diameter, mm.
+        For a pigtail the USER adds to a sleeve. The two lie side by side, and
+        the smallest tube that holds two round wires is as wide as the two
+        diameters together, so the sleeve must slide over that at its expanded
+        diameter (the cable alone has to fit too). A sleeve that comes with its
+        pigtail has it from the catalog and is not asked.
+
+        :param cable_diameter: The cable's outside diameter in millimeters.
         :type cable_diameter: float
-        :param pigtail_diameter: The pigtail's outside diameter, mm (0 or less when not known).
+
+        :param pigtail_diameter: The pigtail's outside diameter in millimeters
+                                 (0 or less when not known).
         :type pigtail_diameter: float
+
+        :returns: ``True`` when both fit.
         :rtype: bool
         """
+
         if not self.fits_cable(cable_diameter):
             return False
 
@@ -523,26 +631,40 @@ class Splice(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
 
 
 class SpliceControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a splice control in :mod:`harness_designer.database.global_db.splice`.
+    """
+    Property editor for a :class:`Splice`.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A tab widget with one page per group of splice properties. A page is
+    filled in the first time it is shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`),
+    so only the visible tab queries the database.
     """
 
     # TODO: Add splice types
 
     @_check_types.do
     def set_obj(self, db_obj: Splice | None) -> None:
-        """Set the obj.
+        """
+        Show a splice in the control.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Only the current tab is loaded now; the others are loaded when they are
+        first selected.
 
-        :param db_obj: Database-backed object.
+        :param db_obj: The splice to edit.
         :type db_obj: :class:`Splice`
         """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill one tab page with the current part.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.part_number_ctrl.set_obj(self.db_obj)
@@ -600,49 +722,52 @@ class SpliceControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_resistance(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the resistance event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the resistance entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.resistance = value
 
     @_check_types.do
     def _on_max_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the max dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the largest diameter entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.max_dia = value
 
     @_check_types.do
     def _on_min_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the min dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the smallest diameter entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.min_dia = value
 
     @_check_types.do
     def _on_splice_type(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the splice type event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the splice type entered in the editor.
+
+        A name that is not in the ``splice_types`` table yet is added to it and
+        to the drop down list.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute(f'SELECT id FROM splice_types WHERE name="{name}";')
@@ -664,13 +789,13 @@ class SpliceControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`SpliceControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tab pages and connect their signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Splice | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

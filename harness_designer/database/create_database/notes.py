@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_notes``.
+
+One row per free floating note. A note belongs to exactly one view, given by
+which of its three point ids is set; size, alignment and style are shared, while
+visibility has one column per view.
+"""
+
 from . import projects as _projects
 from . import points3d as _points3d
 from . import points2d as _points2d

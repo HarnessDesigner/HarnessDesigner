@@ -82,14 +82,31 @@ if TYPE_CHECKING:
 
 class Transition(_base.AddHandlerBase):
     """
-    Free or bundle-end-snapping transition placement -- see the module
-    docstring.
+    Free or bundle-end-snapping transition placement, see the module docstring.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase",
                  part_id: bytes, part: "_glb_transition.Transition",
                  highlight_material: "_materials.GLMaterial"):
+        """
+        Set up the session.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The preview transition.
+        :type target: :class:`~harness_designer.objects.ObjectBase`
+
+        :param part_id: Database id of the transition part.
+        :type part_id: bytes
+
+        :param part: The transition part.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+
+        :param highlight_material: Material for the bundle that is snapped to.
+        :type highlight_material: :class:`~harness_designer.gl.materials.GLMaterial`
+        """
 
         super().__init__(canvas, target)
 
@@ -107,12 +124,43 @@ class Transition(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: ``True`` once finished.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event.
+
+        Movement hovers, a left click without a drag commits and a cancel removes the
+        preview.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse was dragged during this gesture.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` if the event was consumed.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -139,6 +187,16 @@ class Transition(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Follow the mouse, or sit on a bundle's free end under it.
+
+        On a bundle end the bundle is highlighted and the branch under the mouse ray
+        is highlighted by whether the bundle's diameter fits it.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         bundle_end = _transition_handler._find_free_bundle_end(  # NOQA
             mouse_pos, self.camera, self.mainframe.project)
 
@@ -195,11 +253,22 @@ class Transition(_base.AddHandlerBase):
 
     @_check_types.do
     def _move_target_to(self, position: _point.Point) -> None:
+        """
+        Move the preview transition in place.
+
+        :param position: New position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         pos = self.target.obj3d.position
         pos += position - pos
 
     @_check_types.do
     def _clear_bundle_hover(self) -> None:
+        """
+        Remove the bundle and branch highlights and forget the snapped bundle.
+        """
+
         if self._snapped_bundle is not None:
             self._snapped_bundle.identify(None)
             self._snapped_bundle = None
@@ -209,6 +278,10 @@ class Transition(_base.AddHandlerBase):
 
     @_check_types.do
     def _clear_branch_hover(self) -> None:
+        """
+        Remove the highlight of the hovered branch, if any.
+        """
+
         if self._hovered_branch is not None:
             self.target.obj3d.clear_branch_highlight(self._hovered_branch)
             self._hovered_branch = None
@@ -217,6 +290,17 @@ class Transition(_base.AddHandlerBase):
 
     @_check_types.do
     def _on_click(self, _mouse_pos: _point.Point) -> None:
+        """
+        Commit the placement where the click allows it.
+
+        With no bundle snapped the transition is placed free. Snapped to a bundle end
+        it is attached through the hovered branch; with no branch hovered, or one that
+        does not fit, the session stays active.
+
+        :param _mouse_pos: Not used.
+        :type _mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._snapped_bundle is None:
             self._commit_free()
 
@@ -242,11 +326,13 @@ class Transition(_base.AddHandlerBase):
     @_check_types.do
     def _commit_free(self) -> None:
         """
-        Place with nothing attached -- section 4's "DECIDED -- free
-        placement." Every branch is free; peg-board position is seeded
-        automatically from the 3D one by ``objects_pegboard.transition.
-        Transition.__init__``'s own existing x/z-projection seed, the
-        same as it already does for every fresh transition.
+        Place the transition with nothing attached.
+
+        Every branch is left free (section 4 of ``BUNDLE_PLACEMENT.md``, "DECIDED --
+        free placement"). The preview is deleted and the real transition and its
+        branches are created. The peg board position is seeded from the 3D one by
+        ``objects_pegboard.transition.Transition.__init__``, as for every new
+        transition.
         """
 
         from ...objects import transition as _transition
@@ -301,12 +387,22 @@ class Transition(_base.AddHandlerBase):
                          branch: "_transition_3d.Branch") -> None:
 
         """
-        Place with the chosen branch attached to *bundle*'s free end
-        (*end_position*, the actual ``Point`` -- not a 'start'/'stop'
-        label) -- section 4's "DECIDED -- placement at the end of a
-        bundle" and section 5's "the bundle's start/stop point and the
-        branch's position point are the same row." Every OTHER branch is
-        left free, same as the free-placement case.
+        Place the transition with one branch on a bundle's free end.
+
+        The branch's position is the same point row as the bundle's end (section 5 of
+        ``BUNDLE_PLACEMENT.md``), the transition is turned so that the branch points
+        back along the bundle, and every other branch is left free (section 4,
+        "DECIDED -- placement at the end of a bundle").
+
+        :param bundle: Bundle to attach to.
+        :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
+
+        :param end_position: The bundle's end point itself, not a "start"/"stop"
+                             label.
+        :type end_position: :class:`~harness_designer.geometry.point.Point`
+
+        :param branch: The chosen branch of the preview transition.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
         """
 
         from ...objects import transition as _transition
@@ -376,6 +472,10 @@ class Transition(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Remove the highlights and delete the preview.
+        """
+
         self._clear_bundle_hover()
 
         if self.target is not None:
@@ -384,6 +484,10 @@ class Transition(_base.AddHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the session, cancelling it if it had not finished.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

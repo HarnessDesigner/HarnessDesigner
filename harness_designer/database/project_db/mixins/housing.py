@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The owning housing column of a project row.
+
+Defines :class:`HousingMixin`.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin
@@ -11,21 +17,20 @@ if TYPE_CHECKING:
 
 
 class HousingMixin(BaseMixin):
-    """Represent a housing mixin in :mod:`harness_designer.database.project_db.mixins.housing`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    The link from a housing accessory row to its housing (``housing_id``).
     """
 
     @property
     @_check_types.do
     def housing(self) -> "_pjt_housing.PJTHousing":
-        """Return the housing.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_housing.PJTHousing`
         """
+        The housing this object belongs to.
+
+        :returns: The housing row, or ``None`` when no housing is set.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing` | None
+        """
+
         db_id = self.housing_id
         if db_id is not None:
             return self._table.db.pjt_housings_table[db_id]
@@ -33,25 +38,25 @@ class HousingMixin(BaseMixin):
     @property
     @_check_types.do
     def housing_id(self) -> bytes:
-        """Return the housing ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the housing this object belongs to.
+
+        :returns: The ``housing_id`` column, ``None`` when unset.
+        :rtype: bytes | None
+        """
+
         _rows = self._table.select('housing_id', id=self._db_id)
         return _rows[0][0] if _rows else None
 
     @housing_id.setter
     @_check_types.do
     def housing_id(self, value: bytes) -> None:
-        """Set the housing ID.
+        """
+        Move this object to another housing.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Housing row id.
         :type value: bytes
         """
+
         self._table.update(self._db_id, housing_id=value)
         self._populate('housing_id')

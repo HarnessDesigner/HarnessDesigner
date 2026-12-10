@@ -25,10 +25,28 @@ if TYPE_CHECKING:
 
 
 class WireMarker(_editor_schematic.DragHandlerSchematic):
-    """Wire-marker drag -- see the module docstring."""
+    """
+    Drag of a wire marker along its wire in the schematic.
+
+    The marker's own view object projects every position change back onto the wire,
+    so this handler just moves it toward the cursor.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase"):
+        """
+        Arm the drag and open the project's move gesture.
+
+        Without the gesture every position write of the drag goes to the database at once
+        on every frame.
+
+        :param canvas: The schematic canvas the drag happens on.
+        :type canvas: :class:`~harness_designer.gl.canvas_schematic.canvas.Canvas`
+
+        :param target: The wire marker being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas, target)
 
         # Open the move gesture for this drag's whole lifetime -- see
@@ -43,6 +61,13 @@ class WireMarker(_editor_schematic.DragHandlerSchematic):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the drag and close the move gesture.
+
+        The gesture is closed even if the base teardown raises, because a gesture left
+        open would defer every later write app-wide.
+        """
+
         try:
             super().delete()
         finally:
@@ -55,6 +80,17 @@ class WireMarker(_editor_schematic.DragHandlerSchematic):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- delta unused, the locked ortho camera gives an absolute world position directly
+        """
+        Move the marker by the offset between it and the cursor.
+
+        :param delta: Unused; the locked orthographic camera gives an absolute world
+                      position directly.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: The current screen-space cursor position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         position = self.target.objschematic.position
 
         world_pos = self._world_xz(mouse_pos)

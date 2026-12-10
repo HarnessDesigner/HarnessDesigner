@@ -1,4 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
+
+"""
+Catalog table of 3D models.
+
+The ``models3d`` table: where each model came from, where its packed
+geometry is, how it is oriented, placed, scaled and simplified. A model
+is downloaded and converted once, in the background, the first time it
+is asked for.
+"""
+
 from collections.abc import Callable
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
@@ -25,7 +35,7 @@ if TYPE_CHECKING:
 
 class Models3DTable(TableBase):
     """
-    Represent a models 3dtable in :mod:`harness_designer.database.global_db.model3d.__init__`.
+    Table of the ``models3d`` rows.
     """
 
     __table_name__ = 'models3d'
@@ -33,9 +43,10 @@ class Models3DTable(TableBase):
     @_check_types.do
     def _table_needs_update(self) -> bool:
         """
-        Execute the table needs update operation.
+        Report whether the ``models3d`` table is missing columns.
 
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
 
@@ -44,10 +55,10 @@ class Models3DTable(TableBase):
     @_check_types.do
     def _add_table_to_db(self, _: "_splash_screen.Splash") -> None:
         """
-        Add a table to database.
+        Create the ``models3d`` table from its schema definition.
 
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
+        :param _: Start-up splash screen; not used.
+        :type _: :class:`~harness_designer.splash_screen.Splash`
         """
 
         _models3d.table.add_to_db(self)
@@ -55,7 +66,7 @@ class Models3DTable(TableBase):
     @_check_types.do
     def _update_table_in_db(self) -> None:
         """
-        Update the table in database.
+        Add the columns the existing ``models3d`` table is missing.
         """
 
         _models3d.table.update_fields(self)
@@ -63,10 +74,13 @@ class Models3DTable(TableBase):
     @_check_types.do
     def __iter__(self) -> _Iterable["Model3D"]:
         """
-        Iterate over the available items.
+        Iterate over every row of the table.
 
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Model3D']
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`Model3D` per row.
+        :rtype: Iterable[:class:`Model3D`]
         """
 
         for db_id in TableBase.__iter__(self):
@@ -75,14 +89,20 @@ class Models3DTable(TableBase):
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Model3D":
         """
-        Return the requested item.
+        Return the :class:`Model3D` with the given row id.
 
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
         :rtype: :class:`Model3D`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is not a row id (``int`` or ``bytes``).
         """
 
         if isinstance(item, (int, bytes)):
@@ -96,27 +116,26 @@ class Models3DTable(TableBase):
     @_check_types.do
     def insert(self, path: str) -> "Model3D":  # NOQA
         """
-        Get-or-create a ``models3d`` row for *path*, without touching the
-        filesystem.
+        Return the model row for a path, adding it without touching the file.
 
-        Unlike ``database.create_database.models3d.get_model3d_id`` (used
-        only by the database BUILD process to bulk-import a directory of
-        source models into managed storage, moving each file into
-        ``model_path`` as it goes -- that behavior must stay exactly as
-        it is there), this runtime insert leaves *path* exactly as given:
-        no move, no copy, no rename. The file itself is only ever read,
-        never relocated, later and on demand by
-        :func:`harness_designer.resources.collect_resource` when the
-        model actually gets processed/converted -- see
-        ``objects.objects_3d.terminal.Terminal.__init__``'s generic-model
-        fallback, the caller this exists for, which needs to be able to
-        point many different parts at the very same shared source file
-        without that file disappearing out from under it on first use.
+        Unlike ``database.create_database.models3d.get_model3d_id`` (used only by
+        the database BUILD process to bulk-import a directory of source models
+        into managed storage, moving each file into ``model_path`` as it goes --
+        that behavior must stay exactly as it is there), this runtime insert
+        leaves *path* exactly as given: no move, no copy, no rename. The file
+        itself is only ever read, never relocated, later and on demand by
+        :func:`~harness_designer.resources.collect_resource` when the model
+        actually gets processed/converted -- see
+        ``objects.objects_3d.terminal.Terminal``'s generic-model fallback, the
+        caller this exists for, which needs to be able to point many different
+        parts at the very same shared source file without that file disappearing
+        out from under it on first use.
 
-        :param path: Filesystem path or URL to the model file.
+        :param path: File path or URL of the model.
         :type path: str
-        :returns: The existing or newly-created row, or ``None`` when
-            *path* is falsy.
+
+        :returns: The existing or newly created row, or ``None`` when *path* is
+                  empty.
         :rtype: :class:`Model3D` | None
         """
 
@@ -142,7 +161,10 @@ class Models3DTable(TableBase):
 
 class Model3D(EntryBase):
     """
-    Represent a model 3D in :mod:`harness_designer.database.global_db.model3d.__init__`.
+    One row of the ``models3d`` table.
+
+    Besides the column properties it owns the download of the model file.
+    Callbacks waiting for a download are kept on the class, keyed by row id.
     """
 
     _table: Models3DTable = None
@@ -155,9 +177,15 @@ class Model3D(EntryBase):
     @_check_types.do
     def data_path(self) -> str | None:
         """
-        Return the data path.
+        Return the path of the packed geometry file.
 
-        :returns: Property value. UNKNOWN details.
+        A model saved before the ``.hdm`` format is upgraded in place the first
+        time it is asked for. When there is still no ``.hdm`` file but the file
+        with the extension of :attr:`file_type` exists, that path is written to
+        the ``path`` column.
+
+        :returns: Path of ``<model_path>/<uuid[:2]>/<uuid>.hdm``, or ``None`` when
+                  the row has no ``uuid`` or the file does not exist.
         :rtype: str | None
         """
 
@@ -193,9 +221,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def path(self) -> str:
         """
-        Return the path.
+        Return the source path or URL of the model.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``path`` column.
         :rtype: str
         """
 
@@ -210,9 +240,12 @@ class Model3D(EntryBase):
     @_check_types.do
     def uuid(self) -> str | None:
         """
-        Return the uuid.
+        Return the uuid the model files are stored under.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``uuid`` column, ``None`` until the model has been
+                  collected.
         :rtype: str | None
         """
 
@@ -227,10 +260,12 @@ class Model3D(EntryBase):
     @_check_types.do
     def vertex_count(self) -> int | None:
         """
-        Return the cached mesh vertex count (triangle-soup vertices).
+        Return the mesh vertex count (triangle soup vertices).
 
-        :returns: Property value or ``None`` when the model has not been
-                  converted yet.
+        Cached after the first read.
+
+        :returns: The count, or ``None`` when the model has not been converted
+                  yet.
         :rtype: int | None
         """
 
@@ -243,9 +278,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def vertex_count(self, value: int) -> None:
         """
-        Set the cached mesh vertex count.
+        Set the mesh vertex count.
 
-        :param value: Value to store or process.
+        Updates the cached value and writes the column.
+
+        :param value: Number of vertices.
         :type value: int
         """
 
@@ -256,13 +293,13 @@ class Model3D(EntryBase):
     @_check_types.do
     def aabb(self) -> np.ndarray | None:
         """
-        Return the mesh axis-aligned bounding box.
+        Return the axis aligned bounding box of the mesh.
 
-        Read fresh from the database on every access -- the background
-        conversion process writes this value on a separate DB connection
-        that this instance has no way to observe, so it cannot be cached.
+        Read from the table on every access: the background conversion writes
+        this value on a separate database connection that this instance cannot
+        observe, so it is not cached here.
 
-        :returns: (2, 3) float32 array (min, max) or ``None`` when the
+        :returns: (2, 3) float32 array (minimum, maximum), or ``None`` when the
                   model has not been converted yet.
         :rtype: numpy.ndarray | None
         """
@@ -278,10 +315,10 @@ class Model3D(EntryBase):
     @_check_types.do
     def aabb(self, value: np.ndarray | list[list[float]]) -> None:
         """
-        Set the mesh axis-aligned bounding box.
+        Set the axis aligned bounding box of the mesh.
 
-        :param value: (2, 3) array-like of floats.
-        :type value: numpy.ndarray | list
+        :param value: (2, 3) array of floats.
+        :type value: numpy.ndarray | list[list[float]]
         """
 
         value = [[float(str(item)) for item in row] for row in np.asarray(value).tolist()]
@@ -292,14 +329,14 @@ class Model3D(EntryBase):
     @_check_types.do
     def obb(self) -> np.ndarray | None:
         """
-        Return the mesh bounding-box corner coordinates.
+        Return the corners of the oriented bounding box.
 
-        Read fresh from the database on every access -- the background
-        conversion process writes this value on a separate DB connection
-        that this instance has no way to observe, so it cannot be cached.
+        Read from the table on every access: the background conversion writes
+        this value on a separate database connection that this instance cannot
+        observe, so it is not cached here.
 
-        :returns: (8, 3) float32 array or ``None`` when the model has not
-                  been converted yet.
+        :returns: (8, 3) float32 array, or ``None`` when the model has not been
+                  converted yet.
         :rtype: numpy.ndarray | None
         """
 
@@ -314,10 +351,12 @@ class Model3D(EntryBase):
     @_check_types.do
     def obb(self, value: np.ndarray | list[list[float]]) -> None:
         """
-        Set the mesh bounding-box corner coordinates.
+        Set the corners of the oriented bounding box.
 
-        :param value: (8, 3) array-like of floats.
-        :type value: numpy.ndarray | list
+        Also drops the cached :attr:`size`.
+
+        :param value: (8, 3) array of floats.
+        :type value: numpy.ndarray | list[list[float]]
         """
 
         value = [[float(str(item)) for item in row] for row in np.asarray(value).tolist()]
@@ -331,11 +370,15 @@ class Model3D(EntryBase):
     @_check_types.do
     def file_type(self) -> "_file_types.FileType":
         """
-        Return the file type.
+        Return the file type of the source model.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_file_types.FileType`
+        Cached after the first read.
+
+        :returns: The file type row, or ``None`` when no file type is set.
+        :rtype: :class:`~harness_designer.database.global_db.file_types.FileType`
+                | None
         """
+
         if self._stored_file_type is DefaultStoredValue:
             db_id = self.file_type_id
 
@@ -352,9 +395,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def file_type_id(self) -> bytes | None:
         """
-        Return the file type ID.
+        Return the file type id of the source model.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``file_type_id`` column.
         :rtype: bytes | None
         """
 
@@ -367,9 +412,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def file_type_id(self, value: bytes) -> None:
         """
-        Set the file type ID.
+        Set the file type id of the source model.
 
-        :param value: Value to store or process.
+        Writes the column and drops the cached file type.
+
+        :param value: Row id in the ``file_types`` table.
         :type value: bytes
         """
 
@@ -381,10 +428,14 @@ class Model3D(EntryBase):
     @_check_types.do
     def __update_angle3d(self, angle: _angle.Angle) -> None:
         """
-        Update the angle 3D.
+        Save a rotation after it was changed.
 
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
+        Bound to the :class:`~harness_designer.geometry.angle.Angle` handed out
+        by :attr:`angle3d`. Writes both the euler and quaternion columns, and
+        nothing when either holds ``nan``.
+
+        :param angle: The changed angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         quat = str(list(angle.as_quat_float))
@@ -399,16 +450,16 @@ class Model3D(EntryBase):
     @_check_types.do
     def angle3d(self) -> _angle.Angle:
         """
-        Return the angle 3D.
+        Return the rotation applied to the model.
 
-        Read fresh from the database on every access -- the background
-        conversion process writes this value on a separate DB connection
-        that this instance has no way to observe, so it cannot be cached.
-        NULL columns mean the identity rotation. A new :class:`_angle.Angle`
-        is constructed on every access.
+        Read from the table on every access, because the background conversion
+        writes this value on a separate database connection. NULL columns mean
+        the identity rotation. Changes made to the returned angle are saved back
+        to the row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_angle.Angle`
+        :returns: A new :class:`~harness_designer.geometry.angle.Angle` on every
+                  access.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         if self._angle3d_id is None:
@@ -430,6 +481,17 @@ class Model3D(EntryBase):
     @angle3d.setter
     @_check_types.do
     def angle3d(self, value: list[float, float, float] | None) -> None:
+        """
+        Set the rotation applied to the model.
+
+        Nothing is written when the angles or the quaternion hold ``nan``.
+
+        :param value: Euler angles ``[x, y, z]``, or ``None`` to clear both
+                      rotation columns (the model then counts as never
+                      oriented).
+        :type value: list[float, float, float] | None
+        """
+
         if value is None:
             quat = None
             euler = None
@@ -447,10 +509,14 @@ class Model3D(EntryBase):
     @_check_types.do
     def __update_position3d(self, offset: _point.Point) -> None:
         """
-        Update the position 3D.
+        Save a position after it was changed.
 
-        :param offset: Value for ``offset``.
-        :type offset: :class:`_point.Point`
+        Bound to the points handed out by :attr:`position3d`. Only the row is
+        written; the cached list of this instance is deliberately left as it is,
+        so that changes stay isolated to the consumer of that point.
+
+        :param offset: The changed point.
+        :type offset: :class:`~harness_designer.geometry.point.Point`
         """
 
         self._table.update(self._db_id, point3d=str(list(offset.as_float)))
@@ -461,16 +527,16 @@ class Model3D(EntryBase):
     @_check_types.do
     def position3d(self) -> _point.Point:
         """
-        Return the position 3D.
+        Return the position offset of the model.
 
-        The cache holds a plain list of floats and is never ``None`` - a
-        NULL column means the world origin. A new :class:`_point.Point` is
-        constructed on every access (PointMeta returns the shared live
-        instance for ``db_id`` when one exists, and ``bind`` tolerates
-        duplicate registrations).
+        The cache holds a plain list of floats and is never ``None``: a NULL
+        column means the world origin. A
+        :class:`~harness_designer.geometry.point.Point` is constructed on every
+        access (the shared live instance for the id of this model is returned
+        when one exists, and ``bind`` tolerates duplicate registrations).
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: A point built from the cached coordinates.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_position3d is DefaultStoredValue:
@@ -494,6 +560,15 @@ class Model3D(EntryBase):
     @position3d.setter
     @_check_types.do
     def position3d(self, value: list[float, float, float] | None) -> None:
+        """
+        Set the position offset of the model.
+
+        Writes the column and drops the cached coordinates.
+
+        :param value: ``[x, y, z]``, or ``None`` to clear the column.
+        :type value: list[float, float, float] | None
+        """
+
         real_value: str | None = None
 
         if value is not None:
@@ -506,10 +581,10 @@ class Model3D(EntryBase):
     @_check_types.do
     def __update_scale(self, scale: _point.Point) -> None:
         """
-        Update the scale.
+        Save the scale after it was changed.
 
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
+        :param scale: The changed scale point.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
         """
 
         self._table.update(self._db_id, scale=str(list(scale.as_float)))
@@ -520,10 +595,14 @@ class Model3D(EntryBase):
     @_check_types.do
     def scale(self) -> _point.Point:
         """
-        Return the scale.
+        Return the scale of the model.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        Cached after the first read. Changes made to the returned point are
+        saved back to the row.
+
+        :returns: The scale factors per axis, or ``None`` when no scale is
+                  stored.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         if self._stored_scale3d is DefaultStoredValue:
@@ -542,6 +621,16 @@ class Model3D(EntryBase):
     @scale.setter
     @_check_types.do
     def scale(self, value: list[float, float, float] | None) -> None:
+        """
+        Set the scale of the model.
+
+        Writes the column and drops the cached point.
+
+        :param value: ``[x, y, z]`` scale factors, or ``None`` to clear the
+                      column.
+        :type value: list[float, float, float] | None
+        """
+
         real_value: str | None = None
 
         if value is not None:
@@ -559,9 +648,12 @@ class Model3D(EntryBase):
         """
         Return the forward and up side indexes.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: A new ``[forward, up]`` list.
         :rtype: list[int, int]
         """
+
         if self._stored_forward_up is DefaultStoredValue:
             value = self._table.select('forward_up', id=self._db_id)[0][0]
             self._stored_forward_up = eval(f'[{value}]')
@@ -574,9 +666,12 @@ class Model3D(EntryBase):
         """
         Set the forward and up side indexes.
 
-        :param value: Value to store or process.
+        Updates the cached value and writes the column as ``"forward, up"``.
+
+        :param value: ``[forward, up]``.
         :type value: list[int, int]
         """
+
         self._stored_forward_up = value
         real_value = str(value)[1:-1]
         self._table.update(self._db_id, forward_up=real_value)
@@ -587,9 +682,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def target_count(self) -> int:
         """
-        Return the target count.
+        Return the triangle reduction target count.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``target_count`` column.
         :rtype: int
         """
 
@@ -602,9 +699,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def target_count(self, value: int) -> None:
         """
-        Set the target count.
+        Set the triangle reduction target count.
 
-        :param value: Value to store or process.
+        Updates the cached value and writes the column.
+
+        :param value: New value for the column.
         :type value: int
         """
 
@@ -617,9 +716,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def aggressiveness(self) -> float:
         """
-        Return the aggressiveness.
+        Return the triangle reduction aggressiveness.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``aggressiveness`` column.
         :rtype: float
         """
 
@@ -632,9 +733,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def aggressiveness(self, value: float) -> None:
         """
-        Set the aggressiveness.
+        Set the triangle reduction aggressiveness.
 
-        :param value: Value to store or process.
+        Updates the cached value and writes the column.
+
+        :param value: New value for the column.
         :type value: float
         """
 
@@ -647,9 +750,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def update_rate(self) -> int:
         """
-        Return the update rate.
+        Return the triangle reduction update rate.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``update_rate`` column.
         :rtype: int
         """
 
@@ -662,9 +767,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def update_rate(self, value: int) -> None:
         """
-        Set the update rate.
+        Set the triangle reduction update rate.
 
-        :param value: Value to store or process.
+        Updates the cached value and writes the column.
+
+        :param value: New value for the column.
         :type value: int
         """
 
@@ -677,9 +784,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def simplify(self) -> bool:
         """
-        Return the simplify.
+        Return the flag that turns triangle reduction on.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``simplify`` column.
         :rtype: bool
         """
 
@@ -692,9 +801,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def simplify(self, value: bool) -> None:
         """
-        Set the simplify.
+        Set the flag that turns triangle reduction on.
 
-        :param value: Value to store or process.
+        Updates the cached value and writes the column.
+
+        :param value: New value for the column.
         :type value: bool
         """
 
@@ -707,9 +818,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def iterations(self) -> int:
         """
-        Return the iterations.
+        Return the number of triangle reduction iterations.
 
-        :returns: Property value. UNKNOWN details.
+        Cached after the first read.
+
+        :returns: The ``iterations`` column.
         :rtype: int
         """
 
@@ -722,9 +835,11 @@ class Model3D(EntryBase):
     @_check_types.do
     def iterations(self, value: int) -> None:
         """
-        Set the iterations.
+        Set the number of triangle reduction iterations.
 
-        :param value: Value to store or process.
+        Updates the cached value and writes the column.
+
+        :param value: New value for the column.
         :type value: int
         """
 
@@ -737,9 +852,16 @@ class Model3D(EntryBase):
     @_check_types.do
     def size(self) -> tuple[float, float, float]:
         """
-        Collects the length, width and height of a model from the obb after
-        applying a user set rotation to the obb
+        Return the size of the model as it is oriented.
+
+        Measured on :attr:`obb` after :attr:`angle3d` has been applied, then
+        cached.
+
+        :returns: ``(width, height, length)``, the lengths of the box edges along
+                  X, Y and Z, or ``(0, 0, 0)`` when there is no bounding box yet.
+        :rtype: tuple[float, float, float]
         """
+
         if self._stored_size is DefaultStoredValue:
 
             obb = self.obb
@@ -760,6 +882,15 @@ class Model3D(EntryBase):
 
     @_check_types.do
     def download_complete(self) -> None:
+        """
+        Hand over a model that finished converting.
+
+        Does nothing when nobody is waiting on this model. The conversion ran on
+        a separate database connection, so the row cache and the cached columns
+        are reloaded first; when the geometry file is there the waiting
+        callbacks are removed and delivered.
+        """
+
         if self.db_id not in self._download_callbacks:
             return
 
@@ -782,7 +913,19 @@ class Model3D(EntryBase):
 
     @_check_types.do
     def _deliver(self, callbacks: list) -> None:
-        """Hand this model, whose file is there, to *callbacks* (``WeakMethod``), after asking for its orientation if it has none."""
+        """
+        Pass this model to the callbacks waiting for it.
+
+        A model that has never been oriented (the raw ``angle3d`` column is NULL,
+        which the property cannot tell apart from identity) first gets a zero
+        angle and position, and the orientation dialog is scheduled on the main
+        thread. The packed geometry is not opened here.
+
+        :param callbacks: Weak references to the bound methods to call with this
+                          model; dead ones are skipped.
+        :type callbacks: list[weakref.WeakMethod]
+        """
+
         # The packed geometry is opened as a memory mapped array and handed to the callback as-is; the VBO streams it straight
         # from the mapping into the GPU vertex buffer.
 
@@ -804,7 +947,12 @@ class Model3D(EntryBase):
 
     @_check_types.do
     def _ask_orientation(self) -> None:
-        """Main thread: the one-time orientation dialog of a model."""
+        """
+        Show the one time orientation dialog of this model.
+
+        Must run on the main thread.
+        """
+
         from ...ui.dialogs import part_orientation as _part_orientation
         from ... import app as _app
 
@@ -815,37 +963,31 @@ class Model3D(EntryBase):
     @_check_types.do
     def load(self, mfg: str, part_number: str, callback: Callable[..., None]) -> None:
         """
-        Load a 3d model.
+        Load the 3D model, converting it first if needed.
 
-        This function schedules the loading to take place using a child process.
-        The reason why this is done is because a model can be quite large in size
-        and they come in many different formats. The subprocess loads the model
-        and then converts it into a format that streamlines the loading process
-        from then on. This only occurs a single time per model. The use of the
-        child process to do this is to keep the UI free and it allows the user
-        to continue working on other things while the model is being loaded and
-        converted instead of having to sit there and wait. The new format of the
-        data can be larger than the original but not always. The new format
-        packages both the smooth normals as well as face normals with it and
-        both of these get uploaded to the GPU. This allows for realtime quick
-        changing of smooth shading and and this is now able to be done on a
-        per object basis. I have found that some models regardless of type will
-        look better with smooth shading while others will not and this is not
-        specific to a type. It's mostly about user preferance.
+        A model can be large and comes in many formats, so it is loaded and
+        converted in the background into a format that makes every later load
+        fast. That happens once per model and keeps the UI free so the user can
+        carry on working. The new format can be larger than the original; it
+        packs both the smooth and the face normals, which are both uploaded to
+        the GPU, so smooth shading can be switched per object in real time. Some
+        models look better smoothed and others do not, which is a matter of
+        preference and not specific to a type.
+
+        When the file is already there *callback* is delivered immediately.
+        Otherwise, if the ``resource_state`` row allows a retry, the callback is
+        queued and a conversion is started unless one is already in flight for
+        this row.
 
         :param mfg: Manufacturer of the part.
         :type mfg: str
 
-        :param part_number: Part number of part that uses this model.
+        :param part_number: Part number of the part that uses this model.
         :type part_number: str
 
-        :param callback: callback that takes the :class:`Model3D` instance
-                         and the memory mapped packed geometry array
-                         (:class:`numpy.memmap`) as parameters.
-        :type callback: callable
-
-        :returns: ``None``.
-        :rtype: None
+        :param callback: Bound method called with this :class:`Model3D` once the
+                         geometry file is there.
+        :type callback: Callable[..., None]
         """
 
         file = self.data_path

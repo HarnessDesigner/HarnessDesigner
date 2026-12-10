@@ -34,13 +34,18 @@ from .. import check_types as _check_types
 @_check_types.do
 def compose(base: np.ndarray, other: np.ndarray) -> np.ndarray:
     """
-    ``other ⊗ base`` for quaternions of shape ``(..., 4)`` (they broadcast),
-    normalised: the array form of ``base + other`` on ``Quaternion``.
+    Compose quaternions: the array form of ``base + other`` on ``Quaternion``.
 
-    :param base: The quaternion(s) ``a`` of ``a + b``.
+    Computes ``other ⊗ base`` and normalises it. The two arrays broadcast against
+    each other.
+
+    :param base: The quaternion(s) ``a`` of ``a + b``, shape ``(..., 4)`` as
+                 ``(w, x, y, z)``.
     :type base: :class:`numpy.ndarray`
-    :param other: The quaternion(s) ``b`` of ``a + b``.
+
+    :param other: The quaternion(s) ``b`` of ``a + b``, same layout.
     :type other: :class:`numpy.ndarray`
+
     :returns: The normalised product, float64.
     :rtype: :class:`numpy.ndarray`
     """
@@ -59,11 +64,13 @@ def compose(base: np.ndarray, other: np.ndarray) -> np.ndarray:
 @_check_types.do
 def to_matrices(q: np.ndarray) -> np.ndarray:
     """
-    Column-vector rotation matrices of quaternions of shape ``(..., 4)``
-    (unit length), the array form of ``Quaternion.as_matrix``.
+    Convert unit quaternions to column-vector rotation matrices.
 
-    :param q: Unit quaternions.
+    The array form of ``Quaternion.as_matrix``.
+
+    :param q: Unit quaternions ``(w, x, y, z)``, shape ``(..., 4)``.
     :type q: :class:`numpy.ndarray`
+
     :returns: Matrices of shape ``(..., 3, 3)``, float64.
     :rtype: :class:`numpy.ndarray`
     """
@@ -94,15 +101,19 @@ def to_matrices(q: np.ndarray) -> np.ndarray:
 @_check_types.do
 def euler_from_matrices(matrices: np.ndarray, previous: np.ndarray) -> np.ndarray:
     """
-    YXZ Euler angles in degrees of ``(n, 3, 3)`` matrices, each wrapped to
-    stay within +-180 of the matching row of ``previous``: the array form of
-    ``pjt_housing._euler_from_matrix_continuous``.
+    Return the YXZ Euler angles of many matrices, continuous with earlier ones.
 
-    :param matrices: Rotation matrices (columns are right, up, forward).
+    The array form of ``pjt_housing._euler_from_matrix_continuous``: each angle is
+    wrapped to stay within +-180 degrees of the matching value in ``previous``.
+
+    :param matrices: Rotation matrices of shape ``(n, 3, 3)`` (the columns are
+                     right, up and forward).
     :type matrices: :class:`numpy.ndarray`
-    :param previous: Previous Euler angles in degrees, ``(n, 3)``.
+
+    :param previous: Previous Euler angles in degrees, shape ``(n, 3)``.
     :type previous: :class:`numpy.ndarray`
-    :returns: ``(n, 3)`` array of pitch, yaw, roll, float64.
+
+    :returns: ``(n, 3)`` array of pitch, yaw and roll in degrees, float64.
     :rtype: :class:`numpy.ndarray`
     """
 
@@ -118,15 +129,19 @@ def euler_from_matrices(matrices: np.ndarray, previous: np.ndarray) -> np.ndarra
 @_check_types.do
 def rotate_points(points: np.ndarray, center: np.ndarray, delta: np.ndarray) -> np.ndarray:
     """
-    Rotate ``(n, 3)`` points about ``center`` by the unit quaternion ``delta``,
-    the array form of what ``PJTHousing._update_angle3d`` does to its points.
+    Rotate points about a center by one unit quaternion.
 
-    :param points: The points.
+    The array form of what ``PJTHousing._update_angle3d`` does to its points.
+
+    :param points: The points, shape ``(n, 3)``.
     :type points: :class:`numpy.ndarray`
-    :param center: The point to rotate about, ``(3,)``.
+
+    :param center: The point to rotate about, shape ``(3,)``.
     :type center: :class:`numpy.ndarray`
-    :param delta: The rotation ``(w, x, y, z)``, ``(4,)``.
+
+    :param delta: The rotation ``(w, x, y, z)``, shape ``(4,)``.
     :type delta: :class:`numpy.ndarray`
+
     :returns: The rotated points, float64.
     :rtype: :class:`numpy.ndarray`
     """
@@ -141,14 +156,17 @@ def rotate_points(points: np.ndarray, center: np.ndarray, delta: np.ndarray) -> 
 @_check_types.do
 def rotate_vectors(q: np.ndarray, vectors: np.ndarray) -> np.ndarray:
     """
-    Rotate each row of *vectors* by the matching unit quaternion of *q*: the
-    array form of ``Point @ Angle`` (``R @ v`` with the column-vector matrix).
+    Rotate each vector by its matching unit quaternion.
 
-    :param q: Unit quaternions ``(w, x, y, z)``, ``(n, 4)`` (or ``(4,)`` for
-        one rotation applied to every row).
+    The array form of ``Point @ Angle`` (``R @ v`` with the column-vector matrix).
+
+    :param q: Unit quaternions ``(w, x, y, z)`` of shape ``(n, 4)``, or ``(4,)`` to
+              apply one rotation to every row.
     :type q: :class:`numpy.ndarray`
-    :param vectors: The vectors, ``(n, 3)``.
+
+    :param vectors: The vectors, shape ``(n, 3)``.
     :type vectors: :class:`numpy.ndarray`
+
     :returns: The rotated vectors, float64.
     :rtype: :class:`numpy.ndarray`
     """
@@ -165,14 +183,17 @@ def rotate_vectors(q: np.ndarray, vectors: np.ndarray) -> np.ndarray:
 @_check_types.do
 def quaternions_from_directions(directions: np.ndarray) -> np.ndarray:
     """
-    The shortest-arc rotation that takes +Z to each unit vector of
-    *directions*: the array form of ``Angle.from_direction`` (``w = 1 + dot``,
-    ``xyz = cross(z, d)``, normalised; exactly antiparallel is the half turn
-    about X, the same fixed choice ``from_direction`` makes).
+    Return the shortest-arc rotations that take +Z to each unit vector.
 
-    :param directions: Unit vectors, ``(n, 3)``.
+    The array form of ``Angle.from_direction``: ``w = 1 + dot``,
+    ``xyz = cross(z, d)``, normalised. A vector pointing (all but exactly) the
+    opposite way to +Z gets the half turn about X, the same fixed choice
+    ``from_direction`` makes.
+
+    :param directions: Unit vectors, shape ``(n, 3)``.
     :type directions: :class:`numpy.ndarray`
-    :returns: Unit quaternions ``(w, x, y, z)``, ``(n, 4)``, float64.
+
+    :returns: Unit quaternions ``(w, x, y, z)``, shape ``(n, 4)``, float64.
     :rtype: :class:`numpy.ndarray`
     """
 
@@ -195,15 +216,17 @@ def quaternions_from_directions(directions: np.ndarray) -> np.ndarray:
 @_check_types.do
 def quaternions_from_matrices(matrices: np.ndarray) -> np.ndarray:
     """
-    Unit quaternions of ``(n, 3, 3)`` column-vector rotation matrices (the
-    inverse of :func:`to_matrices`), by the largest-diagonal-term method so
-    no case divides by something near zero. The sign of a quaternion is
-    arbitrary (``q`` and ``-q`` are the same rotation); ``w`` is not forced
-    positive here.
+    Convert column-vector rotation matrices to unit quaternions.
 
-    :param matrices: Rotation matrices, ``(n, 3, 3)``.
+    The inverse of :func:`to_matrices`, using the largest-diagonal-term method so
+    that no case divides by something near zero. The sign of a quaternion is
+    arbitrary (``q`` and ``-q`` are the same rotation) and ``w`` is not forced to be
+    positive.
+
+    :param matrices: Rotation matrices, shape ``(n, 3, 3)``.
     :type matrices: :class:`numpy.ndarray`
-    :returns: Unit quaternions ``(w, x, y, z)``, ``(n, 4)``, float64.
+
+    :returns: Unit quaternions ``(w, x, y, z)``, shape ``(n, 4)``, float64.
     :rtype: :class:`numpy.ndarray`
     """
 

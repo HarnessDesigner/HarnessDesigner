@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's gender.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,9 +17,8 @@ if TYPE_CHECKING:
 
 
 class GenderMixin(BaseMixin):
-    """Represent a gender mixin in :mod:`harness_designer.database.global_db.mixins.gender`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``gender_id`` column and the gender it refers to.
     """
 
     _stored_gender: _Union[DefaultStoredValueType, "_gender.Gender"] = DefaultStoredValue
@@ -23,13 +26,14 @@ class GenderMixin(BaseMixin):
     @property
     @_check_types.do
     def gender(self) -> _Union["_gender.Gender", None]:
-        """Return the gender.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_gender.Gender`
         """
+        The gender of the part.
+
+        :returns: The ``genders`` row, or ``None`` when the column holds the nil id,
+                  meaning no gender is set.
+        :rtype: :class:`~harness_designer.database.global_db.gender.Gender` | None
+        """
+
         if self._stored_gender is DefaultStoredValue:
             from .. import gender as _gender  # NOQA
 
@@ -47,13 +51,13 @@ class GenderMixin(BaseMixin):
     @property
     @_check_types.do
     def gender_id(self) -> bytes:
-        """Return the gender ID.
+        """
+        Row id of the part's gender.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_gender_id is DefaultStoredValue:
             self._stored_gender_id = self._table.select('gender_id', id=self._db_id)[0][0]
 
@@ -62,13 +66,13 @@ class GenderMixin(BaseMixin):
     @gender_id.setter
     @_check_types.do
     def gender_id(self, value: bytes) -> None:
-        """Set the gender ID.
+        """
+        Set the gender id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``genders``.
         :type value: bytes
         """
+
         self._stored_gender_id = value
         self._stored_gender = DefaultStoredValue
 
@@ -77,19 +81,17 @@ class GenderMixin(BaseMixin):
 
 
 class GenderControl(_prop_ctrls.ComboBoxProperty):
-    """Represent a gender control in :mod:`harness_designer.database.global_db.mixins.gender`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Combo box property that picks a part's gender.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`GenderControl` instance.
+        """
+        Create the "Gender" combo box and connect its change signal.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
         """
 
         self.choices: list[str] = []
@@ -100,13 +102,16 @@ class GenderControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: GenderMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`GenderMixin`
         """
+        Show the gender of a row.
+
+        The choices are read from the ``genders`` table. With no row the control is
+        emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`GenderMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -131,13 +136,15 @@ class GenderControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def _on_gender(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the gender event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Assign the chosen gender to the row.
+
+        A name that no gender has yet is added to the table and to the choices.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute('SELECT id FROM genders WHERE name=?;', (name,))

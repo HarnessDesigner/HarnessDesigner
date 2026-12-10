@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Bounding-box math for vertex data.
+
+Builds axis-aligned bounding boxes (AABB) and the eight corners of a box,
+as used by :mod:`~harness_designer.bounds` and the OpenGL culling code.
+"""
+
 import numpy as np
 
 from ..geometry import point as _point
@@ -9,12 +16,14 @@ from .. import check_types as _check_types
 @_check_types.do
 def compute_aabb(verts: np.ndarray) -> tuple[_point.Point, _point.Point]:
     """
-    Compute an axis-aligned bounding box from vertex positions.
+    Compute the axis-aligned bounding box of a set of vertices.
 
-    :param verts: Vertex positions.
-    :type verts: np.ndarray
-    :returns: Minimum and maximum corner points.
-    :rtype: tuple[_point.Point, _point.Point]
+    :param verts: Vertex positions, one ``(x, y, z)`` row per vertex.
+    :type verts: :class:`numpy.ndarray`
+
+    :returns: The minimum corner followed by the maximum corner.
+    :rtype: tuple[:class:`~harness_designer.geometry.point.Point`,
+            :class:`~harness_designer.geometry.point.Point`]
     """
 
     p1 = _point.Point(*verts.min(axis=0))
@@ -25,14 +34,20 @@ def compute_aabb(verts: np.ndarray) -> tuple[_point.Point, _point.Point]:
 @_check_types.do
 def compute_obb(p1: _point.Point, p2: _point.Point) -> np.ndarray:
     """
-    Construct bounding-box corner coordinates from two opposite points.
+    Build the eight corners of a box from two opposite corner points.
 
-    :param p1: Minimum corner.
-    :type p1: _point.Point
-    :param p2: Maximum corner.
-    :type p2: _point.Point
-    :returns: Eight corner coordinates.
-    :rtype: numpy.ndarray
+    The corners are ordered front face first (``z`` of *p1*), then back face
+    (``z`` of *p2*), each face running bottom-left, bottom-right, top-right,
+    top-left.
+
+    :param p1: Minimum corner of the box.
+    :type p1: :class:`~harness_designer.geometry.point.Point`
+
+    :param p2: Maximum corner of the box.
+    :type p2: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: ``(8, 3)`` ``float32`` array of corner coordinates.
+    :rtype: :class:`numpy.ndarray`
     """
 
     x1, y1, z1 = p1.as_float
@@ -54,12 +69,14 @@ def compute_obb(p1: _point.Point, p2: _point.Point) -> np.ndarray:
 @_check_types.do
 def adjust_aabb(aabb: np.ndarray) -> np.ndarray:
     """
-    Normalise an AABB array to explicit min/max rows.
+    Reduce a set of box coordinates to its minimum and maximum rows.
 
-    :param aabb: Bounding-box coordinates.
-    :type aabb: numpy.ndarray
-    :returns: Two-row array containing min and max coordinates.
-    :rtype: numpy.ndarray
+    :param aabb: Coordinates to enclose, one ``(x, y, z)`` row per point.
+    :type aabb: :class:`numpy.ndarray`
+
+    :returns: ``(2, 3)`` ``float32`` array holding the minimum row followed by
+              the maximum row.
+    :rtype: :class:`numpy.ndarray`
     """
 
     return np.array([aabb.min(axis=0), aabb.max(axis=0)], dtype=np.float32)

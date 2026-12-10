@@ -77,7 +77,22 @@ _SNAP_THRESHOLD = 5.0
 
 class Wire(_base.AddHandlerBase):
     """
-    Two-click wire placement session -- see the module docstring.
+    Interactive two-click wire placement session in the 3D editor.
+
+    An instance is built by
+    :meth:`~harness_designer.objects.objects_3d.wire.Wire.start_add` (see the
+    module docstring) and then driven one mouse event at a time through
+    :meth:`__call__`. Phase 0 places the start point (free-space start only);
+    phase 1 grows the stop point, committing one waypoint per click until the
+    wire is attached to something or is ended with a right click. In extension
+    mode the session instead drags the dangling end of an existing wire.
+
+    Public attributes:
+
+    * mainframe: The application main frame.
+    * camera: Camera of the 3D canvas the session runs on.
+    * ptables: Project database tables of the open project.
+    * part_id: Database id of the global wire part being placed.
     """
 
     @_check_types.do
@@ -86,6 +101,48 @@ class Wire(_base.AddHandlerBase):
                  preexisting_wire: bool = False, start_circuit_id: bytes | None = None,
                  extension_mode: bool = False, source_wire: _wire.Wire | None = None,
                  source_point: _point.Point | None = None):
+        """
+        Set up the placement session state, highlight materials and overlay.
+
+        :param canvas: 3D canvas wrapper the session runs on.
+        :type canvas:  :class:`~harness_designer.gl.canvas_3d.canvas_window.CanvasWindow`
+
+        :param target: The wire being placed. This is the new preview wire for a
+                       terminal, splice or free-space start, and the existing wire
+                       in extension and add-to-wire mode.
+        :type target:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param part_id: Database id of the global wire part.
+        :type part_id:  bytes
+
+        :param phase: 0 while the start point is still to be placed, 1 once only the
+                      far end is being grown.
+        :type phase:  int
+
+        :param growing_point: Live point that follows the cursor. When None the
+                              stop position of *target* is used.
+        :type growing_point:  :class:`~harness_designer.geometry.point.Point` | None
+
+        :param preexisting_wire: True when *target* is already a placed wire that is
+                                 part of the project, so it is neither added to the
+                                 project at the end nor deleted on cancel.
+        :type preexisting_wire:  bool
+
+        :param start_circuit_id: Circuit id taken from whatever the start of the
+                                 wire is attached to, or None.
+        :type start_circuit_id:  bytes | None
+
+        :param extension_mode: True to drag the dangling end of an existing wire
+                               instead of growing a new one.
+        :type extension_mode:  bool
+
+        :param source_wire: Extension mode only: the wire whose end is dragged.
+        :type source_wire:  :class:`~harness_designer.objects.wire.Wire` | None
+
+        :param source_point: Extension mode only: the live end point of
+                             *source_wire* that is dragged.
+        :type source_point:  :class:`~harness_designer.geometry.point.Point` | None
+        """
 
         super().__init__(canvas, target)
 
@@ -163,12 +220,29 @@ class Wire(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: True once the session no longer accepts events.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @property
     @_check_types.do
     def _paths_table(self) -> "_pjt_wire_path.PJTWirePathsTable":
-        """The table the target's route is kept in: the wires' (a cable's session answers with its own)."""
+        """
+        The database table the route of the target is kept in.
+
+        This is the wire paths table here. The cable session
+        (:class:`~harness_designer.add_handlers.editor_3d.cable.Cable`) overrides it
+        to answer with its own.
+
+        :returns: Table holding the waypoints of the wire being placed.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+        """
+
         return self.ptables.pjt_wire_paths_table
 
     # ------------------------------------------------------------------
@@ -179,6 +253,33 @@ class Wire(_base.AddHandlerBase):
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event of the placement session.
+
+        A move updates the preview, a left click without drag places the start
+        (phase 0) or commits the end (phase 1), a right click without drag ends the
+        wire at the last committed waypoint and a cancel event aborts the session.
+
+        :param last_pos: Previous mouse position; not used.
+        :type last_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position on the canvas.
+        :type current_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True if the mouse was dragged since the button went down;
+                           such a release is left to the camera controls.
+        :type had_motion:  bool
+
+        :param interaction_type: The kind of mouse event.
+        :type interaction_type:  :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse as picked by the canvas; not
+                               used, the session does its own picking.
+        :type clicked_object:  :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the session consumed the event.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -214,10 +315,27 @@ class Wire(_base.AddHandlerBase):
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_3d.Base3D":
+        """
+        Return the 3D view object of a wrapper object.
+
+        :param obj: Wrapper object.
+        :type obj:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :returns: The 3D view object of *obj*.
+        :rtype: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+        """
+
         return obj.obj3d
 
     @_check_types.do
     def _get_wire_part(self) -> _Union["_glb_wire.Wire", None]:
+        """
+        Look up the global wire part the session is placing.
+
+        :returns: The part row, or None when there is no part id or no such part.
+        :rtype: :class:`~harness_designer.database.global_db.wire.Wire` | None
+        """
+
         if self.part_id is None:
             return None
 
@@ -228,6 +346,16 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _ensure_snap_probes(self) -> None:
+        """
+        Build the snap probes for the current wire part if needed.
+
+        Does nothing when the probes that exist were already built for this part.
+        Otherwise the old probes are closed, a new
+        :class:`~harness_designer.drag_handlers.editor_3d.wire_snap.SnapProbeSet` is
+        built (excluding the wire being worked on) and the ambient highlights are
+        applied to its targets.
+        """
+
         wire_part = self._get_wire_part()
         if wire_part is None:
             return
@@ -256,14 +384,17 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _apply_ambient_highlights(self) -> None:
-        """Flag every current snap target as snappable -- the ambient
-        tier shown for the whole session, distinct from
-        self._terminal_highlight/self._splice_highlight, which additionally
-        mark whichever single target is closest to the cursor right now
-        (see _set_hover_obj/_clear_hover). Cleared by
-        _clear_ambient_highlights, called from _cleanup and from here
-        itself whenever the probe set is rebuilt for a new part.
         """
+        Highlight every terminal and splice the wire can snap to.
+
+        This is the ambient tier shown for the whole session. It is distinct from
+        the terminal and splice highlights, which additionally mark the single
+        target closest to the cursor right now (see :meth:`_set_hover_obj` and
+        :meth:`_clear_hover`). It is cleared by
+        :meth:`_clear_ambient_highlights`, which is called from :meth:`_cleanup` and
+        whenever the probe set is rebuilt for a new part.
+        """
+
         self._ambient_terminals = list(self._snap_probes.snap_terminals)
         self._ambient_splices = list(self._snap_probes.snap_splices)
 
@@ -275,6 +406,10 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _clear_ambient_highlights(self) -> None:
+        """
+        Remove the ambient highlight from every snap target of the session.
+        """
+
         for terminal in self._ambient_terminals:
             terminal.obj3d.set_snap_highlight(None)
 
@@ -288,13 +423,21 @@ class Wire(_base.AddHandlerBase):
     def _apply_highlight(
         self, obj: "_objects.ObjectBase", material: _materials.GLMaterial
     ) -> None:
-        """Highlight *obj* as the one current snap target (the "snap
-        actually engaged here" tier) -- a Terminal goes through
-        ``set_snap_highlight`` (the only thing that reaches a cavity-seated
-        terminal's own wire-side surface instead of its own, possibly
-        invisible, mesh); everything else (Splice, WireLayout) is a real
-        visible mesh in this view, so a plain ``identify()`` is enough.
         """
+        Highlight an object as the one snap target currently engaged.
+
+        A terminal goes through ``set_snap_highlight``, the only thing that reaches
+        the wire side surface of a cavity-seated terminal instead of its own,
+        possibly invisible, mesh. Everything else (splice, wire layout) is a real
+        visible mesh in this view, so a plain ``identify()`` is enough.
+
+        :param obj: The snap target.
+        :type obj:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param material: Highlight material to show.
+        :type material:  :class:`~harness_designer.gl.materials.GLMaterial`
+        """
+
         if isinstance(obj, _terminal.Terminal):
             obj.obj3d.set_snap_highlight(material)
         else:
@@ -302,11 +445,18 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _revert_highlight(self, obj: "_objects.ObjectBase") -> None:
-        """Un-highlight *obj* -- back to the ambient "still a valid snap
-        target for this session" tier if it's one of this session's
-        ``_ambient_terminals``/``_ambient_splices``, otherwise fully off
-        (a WireLayout probe/marker, which never carries an ambient tier).
         """
+        Take the engaged highlight off an object.
+
+        A terminal or splice that is one of this session's snap targets goes back to
+        the ambient "still a valid target" highlight. Anything else, including a
+        wire layout (which never carries an ambient highlight), is switched fully
+        off.
+
+        :param obj: The object that is no longer the engaged target.
+        :type obj:  :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         if isinstance(obj, _terminal.Terminal):
             if obj in self._ambient_terminals:
                 obj.obj3d.set_snap_highlight(self._capable_highlight)
@@ -324,6 +474,19 @@ class Wire(_base.AddHandlerBase):
     def _set_hover_obj(
         self, obj: _Union["_objects.ObjectBase", None], material: _materials.GLMaterial
     ) -> None:
+        """
+        Make an object the engaged snap target.
+
+        When the object differs from the current one, the old one is reverted and
+        the new one highlighted.
+
+        :param obj: The new target, or None for no target.
+        :type obj:  :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :param material: Highlight material for the new target.
+        :type material:  :class:`~harness_designer.gl.materials.GLMaterial`
+        """
+
         if obj is not self._hover_obj:
             if self._hover_obj is not None:
                 self._revert_highlight(self._hover_obj)
@@ -335,6 +498,10 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _clear_hover(self) -> None:
+        """
+        Revert the engaged highlight, if any, and forget the hovered object.
+        """
+
         if self._hover_obj is not None:
             self._revert_highlight(self._hover_obj)
             self._hover_obj = None
@@ -356,6 +523,15 @@ class Wire(_base.AddHandlerBase):
     @_check_types.do
     def _set_growing_position3d_id(self, is_start: bool,
                                    point_id: bytes) -> None:
+        """
+        Point one end of the target's 3D geometry at a database point row.
+
+        :param is_start: True to set the start column, False for the stop column.
+        :type is_start:  bool
+
+        :param point_id: Id of the 3D point row.
+        :type point_id:  bytes
+        """
 
         if is_start:
             self.target.db_obj.start_position3d_id = point_id
@@ -365,6 +541,15 @@ class Wire(_base.AddHandlerBase):
     @_check_types.do
     def _set_growing_position2d_id(self, is_start: bool,
                                    point_id: bytes) -> None:
+        """
+        Point one end of the target's schematic geometry at a database point row.
+
+        :param is_start: True to set the start column, False for the stop column.
+        :type is_start:  bool
+
+        :param point_id: Id of the 2D point row.
+        :type point_id:  bytes
+        """
 
         if is_start:
             self.target.db_obj.start_position2d_id = point_id
@@ -374,6 +559,17 @@ class Wire(_base.AddHandlerBase):
     @_check_types.do
     def _set_growing_obj3d_position(self, is_start: bool,
                                     point: _point.Point) -> None:
+        """
+        Give one end of the 3D view object a new live point.
+
+        The point also becomes the growing point that follows the cursor.
+
+        :param is_start: True to set the start end, False for the stop end.
+        :type is_start:  bool
+
+        :param point: Live point for that end.
+        :type point:  :class:`~harness_designer.geometry.point.Point`
+        """
 
         if is_start:
             self.target.obj3d.set_start_position(point)
@@ -385,6 +581,15 @@ class Wire(_base.AddHandlerBase):
     @_check_types.do
     def _set_growing_objschematic_position(self, is_start: bool,
                                            point: _point.Point) -> None:
+        """
+        Give one end of the schematic view object a new live point.
+
+        :param is_start: True to set the start end, False for the stop end.
+        :type is_start:  bool
+
+        :param point: Live point for that end.
+        :type point:  :class:`~harness_designer.geometry.point.Point`
+        """
 
         if is_start:
             self.target.objschematic.set_start_position(point)
@@ -393,6 +598,18 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _update_preview_stop(self, world_pos: _point.Point) -> None:
+        """
+        Move the growing point to a world position and repaint.
+
+        The existing point is moved in place, so everything bound to it follows.
+        Despite the name this is the start point during phase 0.
+
+        :param world_pos: Where to put the growing point. Anything that is not a
+                          :class:`~harness_designer.geometry.point.Point` is unpacked
+                          into one.
+        :type world_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         if not isinstance(world_pos, _point.Point):
             world_pos = _point.Point(*world_pos)
 
@@ -403,12 +620,34 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _project_extension(self, world_np: np.ndarray) -> np.ndarray:
+        """
+        Constrain a position to the ray an extended wire end may move along.
+
+        The ray starts at the original end point and continues in the direction of
+        the wire; positions behind the origin are clamped to it.
+
+        :param world_np: World position as an x, y, z array.
+        :type world_np:  :class:`numpy.ndarray`
+
+        :returns: The closest allowed position on the ray.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         t = float(np.dot(world_np - self._extension_origin, self._extension_dir))
 
         return self._extension_origin + max(0.0, t) * self._extension_dir
 
     @_check_types.do
     def _update_source_endpoint(self, world_np: np.ndarray) -> None:
+        """
+        Extension mode: move the dragged wire end towards a world position.
+
+        The position is first projected onto the extension ray.
+
+        :param world_np: World position under the mouse as an x, y, z array.
+        :type world_np:  :class:`numpy.ndarray`
+        """
+
         proj = self._project_extension(world_np)
         proj_pt = _point.Point(*proj)
 
@@ -423,6 +662,17 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Update the preview and highlights for the mouse position.
+
+        Makes sure the snap probes exist, runs the hover logic for the current mode
+        or phase and, once past phase 0, un-hides a preview wire that was hidden
+        while its stop point was still at the origin.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._ensure_snap_probes()
 
         with self.mainframe.editor3d.context:
@@ -442,6 +692,17 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _hover_extension(self, mouse_pos: _point.Point) -> None:
+        """
+        Hover logic for extension mode.
+
+        Over a snap probe the dragged end is moved onto the target and any
+        compatibility message is shown; otherwise the end follows the mouse along
+        the extension ray. The snap kind and target are remembered for the click.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         world_pos_pt = self.camera.get_position_on_focal_plane(mouse_pos)
 
         picked = _object_picker.find_object(
@@ -491,10 +752,19 @@ class Wire(_base.AddHandlerBase):
     @_check_types.do
     def _hover_phase0(self, mouse_pos: _point.Point) -> None:
         """
-        Free-space start only (every other entry point skips phase 0
-        entirely) -- mirrors _hover_phase1's own shape (highlight a
-        valid attach target with a compat warning, else live-preview the
-        growing point at the cursor), growing 'start' instead of 'stop'.
+        Hover logic for phase 0, placing the start point.
+
+        Only a free-space start has a phase 0. It mirrors :meth:`_hover_phase1`:
+        a valid attach target under the cursor is highlighted (with a compatibility
+        warning if there is one) and the start point jumps onto it, otherwise the
+        start point follows the cursor on the focal plane.
+
+        A terminal whose size range the wire does not fit is still used, only the
+        message is shown. An incompatible splice shows a blocking message and is not
+        highlighted.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
         """
 
         wire_part = self._get_wire_part()
@@ -564,6 +834,17 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _hover_phase1(self, mouse_pos: _point.Point) -> None:
+        """
+        Hover logic for phase 1, placing the far end of the wire.
+
+        The growing point snaps to a terminal, splice or wire layout under the
+        cursor and otherwise follows the cursor on the focal plane. A wire layout is
+        only highlighted when it is the end of a wire of the same part.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         project = self.mainframe.project
         wire_part = self._get_wire_part()
 
@@ -647,9 +928,15 @@ class Wire(_base.AddHandlerBase):
     @_check_types.do
     def _handle_first_click(self, mouse_pos: _point.Point) -> None:  # NOQA
         """
-        Lock the start point at wherever hover last left it (or
-        whatever it's attached to) and move on to phase 1 -- free-space
-        start only, see the module docstring.
+        Lock in the start point and move on to phase 1.
+
+        The start is attached to whatever hover last engaged (terminal, splice or
+        wire layout), or left where it is in free space. An incompatible terminal or
+        splice asks the user to confirm first; answering no leaves the session in
+        phase 0. Only a free-space start gets here, see the module docstring.
+
+        :param mouse_pos: Mouse position of the click; not used.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
         """
 
         wire_part = self._get_wire_part()
@@ -728,6 +1015,29 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _handle_second_click(self, mouse_pos: _point.Point) -> None:
+        """
+        Act on a click made while the far end of the wire is being grown.
+
+        What happens depends on what is under the cursor:
+
+        * Terminal: the wire is attached to it and the session ends.
+        * Splice: the wire is attached to its branch point, a wire layout is added
+                  there if none exists, and the session ends.
+        * Wire layout at the end of a wire of the same part: the two wires are
+          merged and the session ends.
+        * Other wire layout: the session ends with the end where it is.
+        * Wire, near one of its ends: it is merged with the preview, or a message is
+          shown when the parts differ.
+        * Wire, elsewhere, or nothing: the point is committed as a waypoint and the
+          session goes on.
+
+        In extension mode the click commits any engaged snap and ends the session.
+        An incompatible terminal or splice asks the user to confirm first.
+
+        :param mouse_pos: Mouse position of the click.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         project = self.mainframe.project
         wire_part = self._get_wire_part()
 
@@ -919,14 +1229,27 @@ class Wire(_base.AddHandlerBase):
     @property
     @_check_types.do
     def _waypoints_get_layouts(self) -> bool:
-        """Whether a committed waypoint gets a wire layout (the marker a bundle or another wire attaches to).
+        """
+        Whether a committed waypoint gets a wire layout.
 
+        A wire layout is the marker a bundle or another wire attaches to.
+
+        :returns: Always True for a plain wire; the cable session overrides it.
         :rtype: bool
         """
+
         return True
 
     @_check_types.do
     def _commit_growing_point_as_waypoint(self) -> None:
+        """
+        Turn the growing point into a waypoint and grow from a new point.
+
+        The current point is stored in the path table (first when the start end is
+        growing, last otherwise), optionally gets a wire layout, and a new point at
+        the same position takes over as the growing end.
+        """
+
         project = self.mainframe.project
 
         self._has_committed_waypoint = True
@@ -960,6 +1283,12 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _commit_waypoint(self) -> None:
+        """
+        Commit a waypoint for a click that did not attach to anything.
+
+        A separate method so that a subclass can refuse or alter the waypoint.
+        """
+
         self._commit_growing_point_as_waypoint()
 
     # ------------------------------------------------------------------
@@ -968,6 +1297,16 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def finalize_at_last_point(self) -> None:
+        """
+        End the placement at the last committed waypoint.
+
+        Does nothing before the start point is placed. In extension mode the end
+        simply stays where it is. A session without any committed waypoint is
+        cancelled instead. Otherwise the last waypoint becomes the end of the wire,
+        the wire is added to the project if it is new and its circuit is
+        reconciled.
+        """
+
         if self._finalized or self._phase == 0:
             return
 
@@ -995,6 +1334,14 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _promote_last_committed(self) -> None:
+        """
+        Make the last waypoint the end of the wire again.
+
+        The waypoint is removed from the path table and its point takes over from
+        the growing point, whose row is deleted. The last wire layout of the
+        session is deleted too when fewer than two wires are attached to it.
+        """
+
         is_start = self._growing_point is self.target.obj3d.start_position
         stale_id = self._growing_point.db_id[:-2]
 
@@ -1025,6 +1372,15 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Undo what the session has done and release its resources.
+
+        * Extension mode: the dragged end goes back to its original position.
+        * Add-to-wire mode: the waypoints added by this session are removed one by
+          one, restoring the existing wire.
+        * New wire: the session's wire layouts and the preview wire are deleted.
+        """
+
         if self._extension_mode and self._extension_original_pos is not None:
             orig_pt = _point.Point(*self._extension_original_pos)
 
@@ -1055,6 +1411,10 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _cleanup(self) -> None:
+        """
+        Clear the highlights and message and close the snap probes.
+        """
+
         self._clear_hover()
         if self._overlay is not None:
             self._overlay.hide_message()
@@ -1068,12 +1428,20 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _destroy_overlay(self) -> None:
+        """
+        Schedule the compatibility message label for deletion.
+        """
+
         if self._overlay is not None:
             self._overlay.deleteLater()
             self._overlay = None
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Tear down the session, cancelling it first if it is still running.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

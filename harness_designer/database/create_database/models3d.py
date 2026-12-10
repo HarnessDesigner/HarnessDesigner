@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``models3d`` resource table.
+
+A row holds a 3D model's source path together with its file type, mesh reduction
+settings, placement (position, orientation, scale) and bounding boxes. A
+``NULL`` orientation is meaningful: it makes the part orientation dialog appear
+on the first download.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -22,15 +31,21 @@ def get_model3d_id(con: "_connector_base.ConnectorBase",  # NOQA
                    path: str) -> bytes | None:  # NOQA
 
     """
-    Return the model 3D ID.
+    Return the row id of a 3D model, adding the row when the path is new.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    A URL (a path starting with ``http``) is stored as it is. A local file is
+    moved into the folder named by the ``model_path`` setting and the row stores
+    its new location; if that location is already registered, its row id is
+    returned and the file is not moved. A new row is committed.
 
-    :param path: Filesystem path.
-    :type path: str
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :returns: Return value. UNKNOWN details.
+    :param path: URL or file path of the model.
+    :type path: str | None
+
+    :returns: The 16 byte id of the model row, or ``None`` when ``path`` is
+              empty.
     :rtype: bytes | None
     """
 

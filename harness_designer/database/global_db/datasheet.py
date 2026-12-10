@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``datasheets`` file table and its row class.
+"""
+
 from collections.abc import Callable
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
@@ -20,67 +24,70 @@ if TYPE_CHECKING:
 
 
 class DatasheetsTable(TableBase):
-    """Represent a datasheets table in :mod:`harness_designer.database.global_db.datasheet`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The table of datasheets that parts refer to.
+    """
+
     __table_name__ = 'datasheets'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``datasheets`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         return _datasheets.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, _: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Create the ``datasheets`` table.
+
+        :param _: Splash screen. Not used.
+        :type _: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         _datasheets.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``datasheets`` table.
+        """
+
         _datasheets.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Datasheet"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Datasheet']
         """
+        Iterate over every datasheet in the table.
+
+        :returns: A generator that yields each datasheet.
+        :rtype: Iterable[:class:`Datasheet`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Datasheet(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Datasheet":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Datasheet`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the datasheet with the given row id.
+
+        :param item: The row id. A str cannot be looked up in this table.
+        :type item: int | bytes | str
+
+        :returns: The datasheet.
+        :rtype: :class:`Datasheet`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When *item* is a str.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Datasheet or item in self:
                 return Datasheet(self, item)
@@ -91,15 +98,16 @@ class DatasheetsTable(TableBase):
 
     @_check_types.do
     def insert(self, path: str) -> "Datasheet":  # NOQA
-        """Execute the insert operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param path: Filesystem path.
-        :type path: str
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Datasheet`
         """
+        Return the datasheet entry for a path, creating the row if there is none.
+
+        :param path: Path or address the datasheet comes from.
+        :type path: str
+
+        :returns: The entry, or ``None`` when no row could be made for the path.
+        :rtype: :class:`Datasheet` | None
+        """
+
         self._con.execute(f'SELECT id FROM datasheets WHERE path="{path}";')
         rows = self._con.fetchall()
         if rows:
@@ -113,36 +121,44 @@ class DatasheetsTable(TableBase):
 
 
 class Datasheet(EntryBase):
-    """Represent a datasheet in :mod:`harness_designer.database.global_db.datasheet`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One datasheet resource.
+
+    The file itself is kept under the ``datasheet_path`` folder, named by the row's
+    ``uuid`` and the extension of its file type.
+    """
+
     _table: DatasheetsTable = None
 
     @_check_types.do
     def load(self, mfg: str, part_number: str, callback: Callable[..., None]) -> QtGui.QPixmap:
         """
-        Load a datacheet.
+        Load the datasheet and hand it to a callback.
 
-        This function schedules the loading to take place using a child process.
-        The reason why this is done is for multi seat environments and not
-        duplicating image downloads and also to provide a way to audit failed
-        downloads so a system administrator can fix what is wrong.
+        When the file is already on disk it is opened and *callback* is called right
+        away, along with any callbacks still waiting for it. Otherwise the download is
+        queued with the process manager, if the resource state still allows a try, and
+        the callback is held weakly until the file arrives. Downloading in the
+        background is done for multi-seat environments, so that downloads are not
+        duplicated, and so that failed downloads can be audited and a system
+        administrator can fix what is wrong.
+
+        The object passed to the callback depends on the file extension.
+
+        * ``.pdf``: :class:`PySide6.QtPdf.QPdfDocument`
+        * anything else: :class:`PySide6.QtGui.QPixmap`
 
         :param mfg: Manufacturer of the part.
         :type mfg: str
 
-        :param part_number: Part number of part that uses this model.
+        :param part_number: Part number of the part that uses this datasheet.
         :type part_number: str
 
-        :param callback: callback that takes :class:`Image` and
-                         :class:`QtPdf.QPdfDocument` |
-                         :class:`QtGui.QPixmap`
-                         instances as parameters.
+        :param callback: Bound method called as ``callback(entry, document)``, where *entry* is this :class:`Datasheet`.
+        :type callback: :class:`~collections.abc.Callable`
 
-        :type callback: callable
-
-        :returns: ``None``.
+        :returns: Nothing; the loaded document is only passed to *callback*, whatever the
+                  return annotation says.
         :rtype: None
         """
 
@@ -161,6 +177,10 @@ class Datasheet(EntryBase):
 
                 @_check_types.do
                 def _do() -> None:
+                    """
+                    Open the downloaded file and call every waiting callback once.
+                    """
+
                     # ensures the callbacks only get called a simgle time
                     if self.db_id not in self._callbacks:
                         return
@@ -217,11 +237,10 @@ class Datasheet(EntryBase):
     @property
     @_check_types.do
     def data_path(self) -> str | None:
-        """Return the data path.
+        """
+        Path of the datasheet on disk.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The path, or ``None`` when the file has not been downloaded.
         :rtype: str | None
         """
 
@@ -242,13 +261,13 @@ class Datasheet(EntryBase):
     @property
     @_check_types.do
     def path(self) -> str:
-        """Return the path.
+        """
+        The source path recorded for the datasheet.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The value of the ``path`` column.
         :rtype: str
         """
+
         if self._stored_path is DefaultStoredValue:
             self._stored_path = self._table.select('path', id=self._db_id)[0][0]
 
@@ -259,13 +278,13 @@ class Datasheet(EntryBase):
     @property
     @_check_types.do
     def uuid(self) -> str | None:
-        """Return the uuid.
+        """
+        The name the downloaded file is stored under.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The uuid, or ``None`` when there is none yet.
         :rtype: str | None
         """
+
         if self._stored_uuid is DefaultStoredValue:
             self._stored_uuid = self._table.select('uuid', id=self._db_id)[0][0]
 
@@ -276,13 +295,13 @@ class Datasheet(EntryBase):
     @property
     @_check_types.do
     def file_type(self) -> "_file_types.FileType":
-        """Return the file type.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_file_types.FileType`
         """
+        The file type of the downloaded file.
+
+        :returns: The file type, or ``None`` when none is set.
+        :rtype: :class:`~harness_designer.database.global_db.file_types.FileType` | None
+        """
+
         if self._stored_file_type is DefaultStoredValue:
             db_id = self.file_type_id
             if db_id is None:
@@ -297,13 +316,13 @@ class Datasheet(EntryBase):
     @property
     @_check_types.do
     def file_type_id(self) -> bytes | None:
-        """Return the file type ID.
+        """
+        The id of the file type.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The row id, or ``None`` when none is set.
         :rtype: bytes | None
         """
+
         if self._stored_file_type_id is DefaultStoredValue:
             self._stored_file_type_id = self._table.select('file_type_id', id=self._db_id)[0][0]
 
@@ -312,13 +331,13 @@ class Datasheet(EntryBase):
     @file_type_id.setter
     @_check_types.do
     def file_type_id(self, value: bytes) -> None:
-        """Set the file type ID.
+        """
+        Set the file type id and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in the ``file_types`` table.
         :type value: bytes
         """
+
         self._stored_file_type_id = value
         self._stored_file_type = DefaultStoredValue
 

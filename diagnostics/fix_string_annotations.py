@@ -77,6 +77,16 @@ BUILTIN_NAMES = set(dir(_builtins)) | {'None', 'True', 'False'}
 
 
 def _flatten_bitor(node: ast.AST, parts: list[ast.AST]) -> None:
+    """
+    Collect the members of a ``X | Y | Z`` chain.
+
+    :param node: Expression.
+    :type node: ast.AST
+
+    :param parts: List the members are appended to.
+    :type parts: list[ast.AST]
+    """
+
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
         _flatten_bitor(node.left, parts)
         _flatten_bitor(node.right, parts)
@@ -85,6 +95,16 @@ def _flatten_bitor(node: ast.AST, parts: list[ast.AST]) -> None:
 
 
 def _base_name_of(node: ast.AST) -> str | None:
+    """
+    Return the first name of a dotted expression.
+
+    :param node: Expression such as ``module.Class``.
+    :type node: ast.AST
+
+    :returns: ``module``, or ``None`` if it does not start with a name.
+    :rtype: str | None
+    """
+
     while isinstance(node, ast.Attribute):
         node = node.value
     if isinstance(node, ast.Name):
@@ -93,6 +113,16 @@ def _base_name_of(node: ast.AST) -> str | None:
 
 
 def _line_starts(source: str) -> list[int]:
+    """
+    Return the string offset at which each line starts.
+
+    :param source: Source text.
+    :type source: str
+
+    :returns: One offset per line, plus the length of the text.
+    :rtype: list[int]
+    """
+
     starts = [0]
     for line in source.splitlines(keepends=True):
         starts.append(starts[-1] + len(line))
@@ -100,13 +130,39 @@ def _line_starts(source: str) -> list[int]:
 
 
 def _abs_offset(starts: list[int], lineno: int, col: int) -> int:
+    """
+    Turn a line and column into an offset in the source text.
+
+    :param starts: Result of :func:`_line_starts`.
+    :type starts: list[int]
+
+    :param lineno: Line number, from 1.
+    :type lineno: int
+
+    :param col: Column on that line.
+    :type col: int
+
+    :returns: The offset.
+    :rtype: int
+    """
+
     return starts[lineno - 1] + col
 
 
 def _module_level_defs(tree: ast.Module) -> dict[str, int]:
-    """name -> the line its defining statement starts on, for every
-    class/function/plain-assignment/annotated-assignment sitting directly at
-    module level (not nested in a class/function/if/try)."""
+    """
+    Index the names defined directly at module level.
+
+    Classes, functions and assignments are included; anything nested in a class,
+    function, ``if`` or ``try`` is not.
+
+    :param tree: Parsed module.
+    :type tree: ast.Module
+
+    :returns: Name to the line its first definition starts on.
+    :rtype: dict[str, int]
+    """
+
     defs: dict[str, int] = {}
     for node in tree.body:
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -121,6 +177,16 @@ def _module_level_defs(tree: ast.Module) -> dict[str, int]:
 
 
 def _enclosing_class(node: ast.AST) -> ast.ClassDef | None:
+    """
+    Return the nearest class around a node.
+
+    :param node: Node with parents attached.
+    :type node: ast.AST
+
+    :returns: The class node, or ``None``.
+    :rtype: ast.ClassDef | None
+    """
+
     current = getattr(node, 'parent', None)
     while current is not None:
         if isinstance(current, ast.ClassDef):
@@ -130,13 +196,33 @@ def _enclosing_class(node: ast.AST) -> ast.ClassDef | None:
 
 
 def _has_string_constant(annotation: ast.AST) -> bool:
+    """
+    Tell whether an annotation contains a string literal.
+
+    :param annotation: Annotation expression.
+    :type annotation: ast.AST
+
+    :returns: ``True`` if it does.
+    :rtype: bool
+    """
+
     return any(isinstance(n, ast.Constant) and isinstance(n.value, str) for n in ast.walk(annotation))
 
 
 def _is_union_value(value_node: ast.AST, bindings: dict[str, dt.ImportBinding]) -> bool:
-    """True if `value_node` (the `X` in a `X[...]` subscript) is bound to
-    `typing.Union` in this file -- i.e. the subscript is an existing
-    `Union[...]`/`_Union[...]` we may need to collapse back to a bare `|`."""
+    """
+    Tell whether a subscripted name is :class:`typing.Union` in this file.
+
+    :param value_node: The ``X`` of an ``X[...]`` subscript.
+    :type value_node: ast.AST
+
+    :param bindings: Import bindings of the file.
+    :type bindings: dict[str, dep_trace.ImportBinding]
+
+    :returns: ``True`` if ``X`` was imported as ``Union`` from :mod:`typing`.
+    :rtype: bool
+    """
+
     base = _base_name_of(value_node)
     if base is None:
         return False
@@ -145,10 +231,22 @@ def _is_union_value(value_node: ast.AST, bindings: dict[str, dt.ImportBinding]) 
 
 
 def _needs_rewrite_check(annotation: ast.AST, bindings: dict[str, dt.ImportBinding]) -> bool:
-    """True if this annotation contains either a quoted forward reference to
-    resolve, or an existing Union[...]/_Union[...] subscript that might need
-    collapsing back to a bare `X | Y` (e.g. a previous, overly-eager pass
-    wrapped a union in Union[] even though nothing in it needed quoting)."""
+    """
+    Tell whether an annotation is worth rewriting.
+
+    That is one with a quoted forward reference, or with a ``Union[...]`` that
+    might collapse back to ``X | Y`` because nothing in it needs quoting.
+
+    :param annotation: Annotation expression.
+    :type annotation: ast.AST
+
+    :param bindings: Import bindings of the file.
+    :type bindings: dict[str, dep_trace.ImportBinding]
+
+    :returns: ``True`` if either is present.
+    :rtype: bool
+    """
+
     for node in ast.walk(annotation):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             return True
@@ -158,13 +256,35 @@ def _needs_rewrite_check(annotation: ast.AST, bindings: dict[str, dt.ImportBindi
 
 
 class RewriteContext:
-    """Per-annotation-site state needed to decide, for one identifier, whether
-    it must stay a quoted forward reference."""
+    """
+    What is needed at one annotation to decide which names stay quoted.
+
+    ``used_union`` is set when the rewrite of the annotation needs ``Union``.
+    """
 
     def __init__(
         self, bindings: dict[str, dt.ImportBinding], mod_defs: dict[str, int],
         union_name: str, enclosing_class_name: str | None, usage_line: int,
     ) -> None:
+        """
+        Store the file's name information and the annotation's position.
+
+        :param bindings: Import bindings of the file.
+        :type bindings: dict[str, dep_trace.ImportBinding]
+
+        :param mod_defs: Result of :func:`_module_level_defs`.
+        :type mod_defs: dict[str, int]
+
+        :param union_name: Name ``Union`` is imported as in the file.
+        :type union_name: str
+
+        :param enclosing_class_name: Class the annotation is in, or ``None``.
+        :type enclosing_class_name: str | None
+
+        :param usage_line: Line the annotation is evaluated at.
+        :type usage_line: int
+        """
+
         self.bindings = bindings
         self.mod_defs = mod_defs
         self.union_name = union_name
@@ -174,6 +294,23 @@ class RewriteContext:
 
 
 def _needs_quote_leaf(node: ast.AST, ctx: RewriteContext) -> bool:
+    """
+    Decide whether a name or dotted chain must stay a quoted forward reference.
+
+    Builtins and runtime imports are not quoted. The enclosing class, a name
+    only imported under ``TYPE_CHECKING``, one defined later in the module and one
+    found nowhere in the file stay quoted.
+
+    :param node: Name or attribute expression.
+    :type node: ast.AST
+
+    :param ctx: Context of the annotation.
+    :type ctx: RewriteContext
+
+    :returns: ``True`` if it must be quoted.
+    :rtype: bool
+    """
+
     base = _base_name_of(node)
     if base is None:
         return False
@@ -195,10 +332,20 @@ def _needs_quote_leaf(node: ast.AST, ctx: RewriteContext) -> bool:
 
 
 def _render_union_members(members: list[ast.AST], ctx: RewriteContext) -> str:
-    """Render a flattened list of union members (from a `|` chain or from an
-    existing Union[...]/_Union[...] subscript's slice) to minimum-quoting
-    text: bare `X | Y` if nothing needs quoting, `Union[...]` -- quoting only
-    the members that need it -- otherwise."""
+    """
+    Write a union with as little quoting as possible.
+
+    :param members: Members of the union.
+    :type members: list[ast.AST]
+
+    :param ctx: Context of the annotation; ``used_union`` may be set.
+    :type ctx: RewriteContext
+
+    :returns: ``X | Y`` if nothing needs quoting, otherwise ``Union[...]`` with
+              only those members quoted.
+    :rtype: str
+    """
+
     rendered = []
     any_quoted = False
     for member in members:
@@ -212,8 +359,19 @@ def _render_union_members(members: list[ast.AST], ctx: RewriteContext) -> str:
 
 
 def _render_leaf(node: ast.AST, ctx: RewriteContext) -> tuple[str, bool]:
-    """Render one 'slot' (a union member, or one subscript argument):
-    returns (text, was_quoted_here)."""
+    """
+    Write one union member or subscript argument.
+
+    :param node: Expression.
+    :type node: ast.AST
+
+    :param ctx: Context of the annotation.
+    :type ctx: RewriteContext
+
+    :returns: The text, and whether it was quoted at this level.
+    :rtype: tuple[str, bool]
+    """
+
     if isinstance(node, ast.Constant):
         if isinstance(node.value, str):
             try:
@@ -241,8 +399,19 @@ def _render_leaf(node: ast.AST, ctx: RewriteContext) -> tuple[str, bool]:
 
 
 def _render_slot(node: ast.AST, ctx: RewriteContext) -> str:
-    """Render a full annotation (or a nested slot that is itself a union or
-    subscript) to its minimum-quoting text form."""
+    """
+    Write a whole annotation, or a nested union or subscript.
+
+    :param node: Expression.
+    :type node: ast.AST
+
+    :param ctx: Context of the annotation.
+    :type ctx: RewriteContext
+
+    :returns: The text with minimum quoting.
+    :rtype: str
+    """
+
     if isinstance(node, ast.Constant):
         if isinstance(node.value, str):
             try:
@@ -286,10 +455,19 @@ def _render_slot(node: ast.AST, ctx: RewriteContext) -> str:
 
 
 def _find_runtime_typing_import(tree: ast.Module) -> ast.ImportFrom | None:
-    """The first module-level `from typing import ...` statement that is NOT
-    guarded by `if TYPE_CHECKING:` (a Union import must be real at runtime,
-    since annotations in this codebase are evaluated eagerly -- no file here
-    uses `from __future__ import annotations`)."""
+    """
+    Find a ``from typing import ...`` that runs at run time.
+
+    A ``Union`` import has to be real, because annotations are evaluated eagerly
+    in this codebase; one under ``if TYPE_CHECKING:`` does not count.
+
+    :param tree: Parsed module.
+    :type tree: ast.Module
+
+    :returns: The first such statement, or ``None``.
+    :rtype: ast.ImportFrom | None
+    """
+
     for node, is_type_checking in dt._iter_module_level_imports(tree):
         if is_type_checking:
             continue
@@ -301,11 +479,19 @@ def _find_runtime_typing_import(tree: ast.Module) -> ast.ImportFrom | None:
 def annotation_sites(
     tree: ast.Module, bindings: dict[str, dt.ImportBinding],
 ) -> list[tuple[ast.AST, int, str | None]]:
-    """Every (annotation_node, usage_line, enclosing_class_name) worth
-    checking: one containing a string constant (a possible forward reference
-    to resolve), or an existing Union[...]/_Union[...] subscript (which may
-    need collapsing back to a bare `X | Y` if nothing in it actually needs
-    quoting -- see _needs_rewrite_check)."""
+    """
+    Find the annotations of a file that may need rewriting.
+
+    :param tree: Parsed module with parents attached.
+    :type tree: ast.Module
+
+    :param bindings: Import bindings of the file.
+    :type bindings: dict[str, dep_trace.ImportBinding]
+
+    :returns: ``(annotation_node, usage_line, enclosing_class_name)`` tuples.
+    :rtype: list[tuple[ast.AST, int, str | None]]
+    """
+
     sites: list[tuple[ast.AST, int, str | None]] = []
 
     for node in ast.walk(tree):
@@ -333,10 +519,17 @@ def annotation_sites(
 
 
 def build_reference(paths: list[Path]) -> dict[str, dict]:
-    """Per-file {imports, module_level_defs} used to decide quoting -- the
-    same data dep_trace.py's default mode already reports, plus the
-    module-level-definition index this tool additionally needs. Returned in a
-    JSON-serializable shape so --json-report can dump it directly."""
+    """
+    Collect the per file data used to decide quoting, for ``--json-report``.
+
+    :param paths: Files to read.
+    :type paths: list[~pathlib.Path]
+
+    :returns: File path to its ``imports``, ``star_imports`` and
+              ``module_level_defs``, all JSON serializable.
+    :rtype: dict[str, dict]
+    """
+
     reference: dict[str, dict] = {}
 
     for path in paths:
@@ -367,9 +560,27 @@ def build_reference(paths: list[Path]) -> dict[str, dict]:
 
 
 def _strip_unused_union_import(new_source: str, union_name: str, path: Path, log: list[str]) -> str:
-    """Remove `union_name` from its `from typing import ...` line if nothing
-    in the rewritten source still references it -- dropping the whole line
-    if that was the only name it imported."""
+    """
+    Drop the ``Union`` import if the rewritten source no longer uses it.
+
+    The whole line is removed if ``Union`` was the only name it imported.
+
+    :param new_source: Source after the annotation edits.
+    :type new_source: str
+
+    :param union_name: Name ``Union`` is imported as.
+    :type union_name: str
+
+    :param path: File, named in the log.
+    :type path: ~pathlib.Path
+
+    :param log: Messages are appended here.
+    :type log: list[str]
+
+    :returns: The source, unchanged if the import is still needed.
+    :rtype: str
+    """
+
     new_tree = ast.parse(new_source)
     dt._attach_parents(new_tree)
 
@@ -414,6 +625,25 @@ def _strip_unused_union_import(new_source: str, union_name: str, path: Path, log
 
 
 def process_file(path: Path, log: list[str], apply: bool) -> bool:
+    """
+    Rewrite the annotations of one file.
+
+    A ``Union`` import is added or dropped as needed. A rewrite that would not
+    parse is logged and not written.
+
+    :param path: File to process.
+    :type path: ~pathlib.Path
+
+    :param log: Messages are appended here.
+    :type log: list[str]
+
+    :param apply: Write the file; otherwise only report.
+    :type apply: bool
+
+    :returns: ``True`` if the file was, or would be, changed.
+    :rtype: bool
+    """
+
     source = path.read_text(encoding='utf-8')
     tree = dt._parse_file(path)
     if tree is None:
@@ -516,6 +746,12 @@ def process_file(path: Path, log: list[str], apply: bool) -> bool:
 
 
 def main() -> None:
+    """
+    Parse the command line and process the target file or folder.
+
+    Without ``--apply`` this is a dry run.
+    """
+
     parser = argparse.ArgumentParser(
         description='Rewrite over-quoted string type annotations to minimum-necessary quoting, '
                     'converting quoted `|` unions to typing.Union.',

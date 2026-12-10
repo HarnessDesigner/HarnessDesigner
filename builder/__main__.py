@@ -9,8 +9,27 @@
 # Usage:
 #   python -m builder
 
+"""
+Entry point for ``python -m builder``.
+
+Builds the PyInstaller application bundle and the dependency installer from
+the ``harness_designer`` wheel installed by ``pip install .``. Packaging the
+platform installer is a separate later step, see :mod:`builder.installer`.
+"""
 
 def main():
+    """
+    Freeze the installed application and build the dependency installer.
+
+    Every ``sys.path`` entry pointing at the repo root is removed first, so that
+    PyInstaller bundles the installed (compiled) ``harness_designer`` and not the
+    uncompiled source folder. The working directory is changed to the repo root
+    before building.
+
+    :raises RuntimeError: ``harness_designer`` still resolves to the copy inside
+                          the repo.
+    """
+
     import os
     import sys
 
@@ -25,6 +44,17 @@ def main():
     # so it's safe to strip every repo-root-referring entry from sys.path
     # now, before importing harness_designer.
     def _norm(p):
+        """
+        Normalize a path so that two spellings of it compare equal.
+
+        :param p: Path from ``sys.path``; an empty string means the current working
+                  directory.
+        :type p: str
+
+        :returns: The path with case and separators normalized.
+        :rtype: str
+        """
+
         return os.path.normcase(os.path.normpath(p or os.getcwd()))
 
     _base_norm = _norm(base_path)

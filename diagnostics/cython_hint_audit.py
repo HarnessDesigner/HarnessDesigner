@@ -74,7 +74,18 @@ FLOAT_TO_INT = False
 # ---------------------------------------------------------------- hints
 
 def flatten_union(node: ast.AST) -> list[ast.AST]:
-    """Members of ``A | B | None`` / ``Union[A, B, None]`` (quoted forms too)."""
+    """
+    Split a union annotation into its members.
+
+    ``A | B | None`` and ``Union[A, B, None]`` are handled, quoted forms too.
+
+    :param node: Annotation expression.
+    :type node: ast.AST
+
+    :returns: The member expressions; ``[node]`` if it is not a union.
+    :rtype: list[ast.AST]
+    """
+
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
         return flatten_union(node.left) + flatten_union(node.right)
 
@@ -101,7 +112,21 @@ def flatten_union(node: ast.AST) -> list[ast.AST]:
 
 
 def ann_info(ann: ast.AST | None) -> HintInfo | None:
-    """What Cython enforces for this annotation, or ``None`` when nothing."""
+    """
+    Work out what the compiled build enforces for an annotation.
+
+    Only a single builtin container type or a single ``int`` / ``float``, with or
+    without ``None``, is checked.
+
+    :param ann: Annotation expression, or ``None`` if there is none.
+    :type ann: ast.AST | None
+
+    :returns: ``(kind, type_names, none_ok)``, where kind is ``'container'``
+              (exact type check) or ``'num'`` (number conversion), or ``None``
+              when nothing is enforced.
+    :rtype: HintInfo | None
+    """
+
     if ann is None:
         return None
 
@@ -133,7 +158,20 @@ def ann_info(ann: ast.AST | None) -> HintInfo | None:
 
 
 def accepts(info: HintInfo, label: str) -> bool:
-    """Would the compiled check accept an argument of inferred type *label*?"""
+    """
+    Tell whether the compiled check would accept an inferred argument type.
+
+    :param info: Result of :func:`ann_info` for the parameter.
+    :type info: HintInfo
+
+    :param label: Inferred type name of the argument.
+    :type label: str
+
+    :returns: ``False`` if the argument is rejected, or, with
+              ``--float-to-int``, silently truncated.
+    :rtype: bool
+    """
+
     kind, types, none_ok = info
 
     if label == 'None':
@@ -149,6 +187,16 @@ def accepts(info: HintInfo, label: str) -> bool:
 
 
 def hint_text(info: HintInfo) -> str:
+    """
+    Format an enforced hint for the report, for example ``list|None``.
+
+    :param info: Result of :func:`ann_info`.
+    :type info: HintInfo
+
+    :returns: The text.
+    :rtype: str
+    """
+
     text = '/'.join(sorted(info[1]))
     if info[2]:
         text += '|None'
@@ -159,9 +207,31 @@ def hint_text(info: HintInfo) -> str:
 # ---------------------------------------------------------------- index
 
 class Definition:
-    """One function/method whose enforced parameters are indexed."""
+    """
+    One function or method with the checks of its parameters.
+
+    * qual: ``Class.name``, or the bare name for a function
+    * params: ``(name, hint_info)`` pairs, positional ones first, without
+              ``self`` / ``cls``
+    * params_pos: how many of them can be passed positionally
+    * has_var: it takes ``*args``
+    * setter: it is a property setter
+    """
 
     def __init__(self, file: str, node: ast.FunctionDef | ast.AsyncFunctionDef, cls: str | None) -> None:
+        """
+        Index the parameters of one function definition.
+
+        :param file: File the definition is in, as shown in the report.
+        :type file: str
+
+        :param node: Syntax tree of the function.
+        :type node: ast.FunctionDef | ast.AsyncFunctionDef
+
+        :param cls: Name of the enclosing class, or ``None``.
+        :type cls: str | None
+        """
+
         self.file = file
         self.line = node.lineno
         self.cls = cls
@@ -201,6 +271,22 @@ FINDINGS: list[dict] = []
 
 
 def _register_defs(body: list[ast.stmt], cls: str | None, rel: str) -> None:
+    """
+    Add every function in a block of statements to the index.
+
+    Nested functions and classes are followed, as are ``if``, ``try``, ``with``,
+    ``for`` and ``while`` blocks.
+
+    :param body: Statements to walk.
+    :type body: list[ast.stmt]
+
+    :param cls: Name of the enclosing class, or ``None``.
+    :type cls: str | None
+
+    :param rel: Path of the file, relative to the current directory.
+    :type rel: str
+    """
+
     for node in body:
         if isinstance(node, ast.ClassDef):
             _register_defs(node.body, node.name, rel)
@@ -220,7 +306,19 @@ def _register_defs(body: list[ast.stmt], cls: str | None, rel: str) -> None:
 
 
 def build_index(root: str) -> int:
-    """Parse every ``.py`` under *root*; return how many files were skipped."""
+    """
+    Parse every ``.py`` file under a folder and index what it defines.
+
+    Fills the module level tables of trees, definitions, classes, base classes
+    and named tuple names.
+
+    :param root: Folder to scan.
+    :type root: str
+
+    :returns: Number of files that could not be read or parsed.
+    :rtype: int
+    """
+
     skipped = 0
 
     for dirpath, _, filenames in os.walk(root):
@@ -260,11 +358,18 @@ def build_index(root: str) -> int:
 
 
 def collect_external_names() -> set[str]:
-    """Method names that exist on builtin / stdlib / numpy / pandas / Qt types.
-
-    A call to one of these cannot be told apart from a call to a project
-    method of the same name, so such calls are not resolved by name.
     """
+    Collect method names of builtin, stdlib, numpy, pandas, PIL and Qt types.
+
+    A call to one of these cannot be told apart from a call to a project method
+    of the same name, so such calls are not resolved by name. The libraries are
+    imported to list their attributes; a missing one is skipped, with a warning
+    for PySide6.
+
+    :returns: The names.
+    :rtype: set[str]
+    """
+
     import builtins  # NOQA
     import collections as _collections
     import datetime
@@ -354,9 +459,29 @@ Labels = set[str]
 
 
 class Ctx:
-    """Local-variable knowledge for one function (or a class body)."""
+    """
+    What is known about the local variables of one function or class body.
+
+    * assign: variable name to the ``(kind, value)`` entries it is bound by
+    * unknown: names whose type cannot be inferred
+    * memo: types already worked out per name
+    * guard: names being inferred, which stops recursion
+    """
 
     def __init__(self, fn: ast.FunctionDef | ast.AsyncFunctionDef | None, cls: str | None) -> None:
+        """
+        Collect the local bindings of a function.
+
+        A parameter counts as known only if its hint is an enforced container type
+        that does not allow ``None``.
+
+        :param fn: Function to analyse, or ``None`` for a module or class body.
+        :type fn: ast.FunctionDef | ast.AsyncFunctionDef | None
+
+        :param cls: Name of the enclosing class, or ``None``.
+        :type cls: str | None
+        """
+
         self.fn = fn
         self.cls = cls
         self.assign: dict[str, list[tuple]] = collections.defaultdict(list)
@@ -384,11 +509,25 @@ class Ctx:
         self._collect(fn.body)
 
     def _mark_names_unknown(self, node: ast.AST) -> None:
+        """
+        Mark every name that appears in a node as unknown.
+
+        :param node: Node to walk, usually an assignment target.
+        :type node: ast.AST
+        """
+
         for n in ast.walk(node):
             if isinstance(n, ast.Name):
                 self.unknown.add(n.id)
 
     def _collect(self, body: list[ast.stmt]) -> None:
+        """
+        Record the bindings made by a function's statements.
+
+        :param body: Statements of the function.
+        :type body: list[ast.stmt]
+        """
+
         for node in body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 self.unknown.add(node.name)
@@ -418,7 +557,13 @@ class Ctx:
                 self._collect_nested(node)
 
     def _collect_nested(self, node: ast.stmt) -> None:
-        """Bindings inside if/for/with/try bodies of a statement."""
+        """
+        Record the bindings inside the blocks of one compound statement.
+
+        :param node: Statement to walk.
+        :type node: ast.stmt
+        """
+
         for n in ast.walk(node):
             if isinstance(n, (ast.For, ast.AsyncFor)):
                 self._mark_names_unknown(n.target)
@@ -451,6 +596,16 @@ class Ctx:
 
 
 def label_union(parts: list[Labels | None]) -> Labels | None:
+    """
+    Combine the possible types of several expressions.
+
+    :param parts: Type sets, ``None`` for an unknown one.
+    :type parts: list[Labels | None]
+
+    :returns: The union, or ``None`` if any part is unknown.
+    :rtype: Labels | None
+    """
+
     out = set()
     for part in parts:
         if part is None:
@@ -462,6 +617,16 @@ def label_union(parts: list[Labels | None]) -> Labels | None:
 
 
 def _single(labels: Labels | None) -> str | None:
+    """
+    Return the only type of a set.
+
+    :param labels: Possible types, or ``None``.
+    :type labels: Labels | None
+
+    :returns: The type name, or ``None`` unless there is exactly one.
+    :rtype: str | None
+    """
+
     if labels and len(labels) == 1:
         return next(iter(labels))
 
@@ -469,7 +634,22 @@ def _single(labels: Labels | None) -> str | None:
 
 
 def infer(e: ast.AST | None, ctx: Ctx, depth: int = 0) -> Labels | None:
-    """Possible concrete types of expression *e*, or ``None`` when unknown."""
+    """
+    Work out the possible concrete types of an expression.
+
+    :param e: Expression.
+    :type e: ast.AST | None
+
+    :param ctx: Local variable knowledge of the surrounding scope.
+    :type ctx: Ctx
+
+    :param depth: Recursion depth; inference gives up above 6.
+    :type depth: int
+
+    :returns: Type names, or ``None`` when unknown.
+    :rtype: Labels | None
+    """
+
     if depth > 6 or e is None:
         return None
 
@@ -542,6 +722,22 @@ def infer(e: ast.AST | None, ctx: Ctx, depth: int = 0) -> Labels | None:
 
 
 def _infer_name(e: ast.Name, ctx: Ctx, depth: int) -> Labels | None:
+    """
+    Infer the type of a local variable from everything bound to it.
+
+    :param e: Name expression.
+    :type e: ast.Name
+
+    :param ctx: Local variable knowledge of the scope.
+    :type ctx: Ctx
+
+    :param depth: Recursion depth.
+    :type depth: int
+
+    :returns: Type names, or ``None`` when unknown.
+    :rtype: Labels | None
+    """
+
     if e.id in ctx.unknown:
         return None
 
@@ -574,6 +770,25 @@ def _infer_name(e: ast.Name, ctx: Ctx, depth: int) -> Labels | None:
 
 
 def _infer_call(e: ast.Call, ctx: Ctx, depth: int) -> Labels | None:
+    """
+    Infer the type returned by a call from its name.
+
+    Recognised are builtins, named tuples, a few :mod:`collections` and numpy
+    constructors and common string, dict and list methods.
+
+    :param e: Call expression.
+    :type e: ast.Call
+
+    :param ctx: Local variable knowledge of the scope.
+    :type ctx: Ctx
+
+    :param depth: Recursion depth.
+    :type depth: int
+
+    :returns: Type names, or ``None`` when unknown.
+    :rtype: Labels | None
+    """
+
     f = e.func
 
     if isinstance(f, ast.Name):
@@ -627,7 +842,28 @@ def _infer_call(e: ast.Call, ctx: Ctx, depth: int) -> Labels | None:
 
 
 def infer_unpack(call: ast.Call, idx: int, ctx: Ctx, depth: int) -> Labels | None:
-    """``a, b = self.method()`` -> labels of element *idx* of every ``return x, y``."""
+    """
+    Infer one element of an unpacked ``a, b = self.method()`` assignment.
+
+    The types of that element in every ``return x, y`` of the method are
+    combined. The call has to resolve to exactly one definition.
+
+    :param call: The call being unpacked.
+    :type call: ast.Call
+
+    :param idx: Position of the element.
+    :type idx: int
+
+    :param ctx: Local variable knowledge of the calling scope.
+    :type ctx: Ctx
+
+    :param depth: Recursion depth; inference gives up above 6.
+    :type depth: int
+
+    :returns: Type names, or ``None`` when unknown.
+    :rtype: Labels | None
+    """
+
     if depth > 6:
         return None
 
@@ -654,7 +890,22 @@ def infer_unpack(call: ast.Call, idx: int, ctx: Ctx, depth: int) -> Labels | Non
 
 
 def attr_labels(cls: str, attr: str) -> Labels | None:
-    """Union of everything ever assigned to ``self.<attr>`` inside class *cls*."""
+    """
+    Combine the types of everything assigned to ``self.<attr>`` in a class.
+
+    Class level assignments count too. The result is cached.
+
+    :param cls: Class name.
+    :type cls: str
+
+    :param attr: Attribute name.
+    :type attr: str
+
+    :returns: Type names, or ``None`` if there is no assignment or any of them is
+              unknown.
+    :rtype: Labels | None
+    """
+
     key = (cls, attr)
     if key in ATTR_CACHE:
         return ATTR_CACHE[key]
@@ -723,7 +974,21 @@ CONNECTOR_CLASS_PATTERN = re.compile(r'Connector|Broker')
 
 
 def class_chain(cls: str, seen: set[str] | None = None) -> list[str]:
-    """*cls* followed by its bases (by simple name), nearest first."""
+    """
+    Return a class followed by its bases, nearest first.
+
+    Classes are matched by simple name only.
+
+    :param cls: Class name.
+    :type cls: str
+
+    :param seen: Names already visited, used by the recursion.
+    :type seen: set[str] | None
+
+    :returns: The class names.
+    :rtype: list[str]
+    """
+
     if seen is None:
         seen = set()
 
@@ -739,7 +1004,21 @@ def class_chain(cls: str, seen: set[str] | None = None) -> list[str]:
 
 
 def candidates(call: ast.Call, cur_cls: str | None) -> tuple[list[Definition], str | None]:
-    """The definitions *call* could reach, and how it was matched."""
+    """
+    Find the definitions a call could reach.
+
+    :param call: Call expression.
+    :type call: ast.Call
+
+    :param cur_cls: Class the call is made in, or ``None``.
+    :type cur_cls: str | None
+
+    :returns: The definitions and how they were matched: ``'func'``,
+              ``'resolved'`` (``self`` or ``super()``), ``'table'`` (database
+              wrapper receiver), ``'method'`` (name only) or ``None``.
+    :rtype: tuple[list[Definition], str | None]
+    """
+
     f = call.func
 
     if isinstance(f, ast.Name):
@@ -785,7 +1064,22 @@ def candidates(call: ast.Call, cur_cls: str | None) -> tuple[list[Definition], s
 
 
 def check_args(call: ast.Call, cands: list[Definition]) -> list[tuple]:
-    """``(arg_expr, param_name, hint_info, definition)``; hint None = accepts anything."""
+    """
+    Pair every argument of a call with the parameter it would fill.
+
+    A call that uses ``*`` or ``**`` is not checked.
+
+    :param call: Call expression.
+    :type call: ast.Call
+
+    :param cands: Definitions the call could reach.
+    :type cands: list[Definition]
+
+    :returns: ``(arg_expr, param_name, hint_info, definition)`` tuples; a
+              ``None`` hint accepts anything.
+    :rtype: list[tuple]
+    """
+
     out = []
 
     if any(isinstance(a, ast.Starred) for a in call.args) or any(k.arg is None for k in call.keywords):
@@ -813,9 +1107,35 @@ def check_args(call: ast.Call, cands: list[Definition]) -> list[tuple]:
 
 def scan_scope(body: list[ast.stmt], fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
                cls: str | None, rel: str) -> None:
+    """
+    Check the calls and property assignments of one scope.
+
+    Findings are appended to ``FINDINGS``. Nested functions and classes are
+    scanned as scopes of their own.
+
+    :param body: Statements of the scope.
+    :type body: list[ast.stmt]
+
+    :param fn: Function that owns the scope, or ``None``.
+    :type fn: ast.FunctionDef | ast.AsyncFunctionDef | None
+
+    :param cls: Name of the enclosing class, or ``None``.
+    :type cls: str | None
+
+    :param rel: Path of the file, shown in findings.
+    :type rel: str
+    """
+
     ctx = Ctx(fn, cls)
 
     def handle_call(call: ast.Call) -> None:
+        """
+        Add a finding for each argument that every candidate rejects.
+
+        :param call: Call expression.
+        :type call: ast.Call
+        """
+
         cands, mode = candidates(call, cls)
         if not cands:
             return
@@ -864,6 +1184,13 @@ def scan_scope(body: list[ast.stmt], fn: ast.FunctionDef | ast.AsyncFunctionDef 
                 'candidates': len(rejected)})
 
     def handle_setter(assign: ast.Assign) -> None:
+        """
+        Add a finding if ``self.x = value`` is rejected by the property setter.
+
+        :param assign: Assignment statement.
+        :type assign: ast.Assign
+        """
+
         for target in assign.targets:
             # only `self.x = ...` can be tied to a class; anything else is a guess
             if not (isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and
@@ -930,6 +1257,13 @@ def scan_scope(body: list[ast.stmt], fn: ast.FunctionDef | ast.AsyncFunctionDef 
 
 
 def run_scan() -> list[dict]:
+    """
+    Scan every indexed file.
+
+    :returns: The findings without duplicates, sorted by file, line and argument.
+    :rtype: list[dict]
+    """
+
     for path, tree in TREES.items():
         scan_scope(tree.body, None, None, os.path.relpath(path))
 
@@ -958,11 +1292,33 @@ TIER_HELP = [
 
 
 def print_finding(f: dict) -> None:
+    """
+    Print one finding as two lines.
+
+    :param f: Finding made by :func:`scan_scope`.
+    :type f: dict
+    """
+
     print(f"  {f['tier']}  {f['file']}:{f['line']}  {f['call']}(.. {f['arg']} ..)")
     print(f"       passes {'/'.join(f['inferred'])} -> {f['callee']}({f['param']}: {f['hint']})")
 
 
 def print_report(findings: list[dict], enforced: int, files: int) -> None:
+    """
+    Print the findings, split into definite and possible ones.
+
+    A finding whose argument may also be ``None`` is listed as possible.
+
+    :param findings: Findings from :func:`run_scan`.
+    :type findings: list[dict]
+
+    :param enforced: Number of parameters that get a check in the compiled build.
+    :type enforced: int
+
+    :param files: Number of files indexed.
+    :type files: int
+    """
+
     definite = [f for f in findings if 'None' not in f['inferred']]
     possible = [f for f in findings if 'None' in f['inferred']]
 
@@ -990,6 +1346,17 @@ def print_report(findings: list[dict], enforced: int, files: int) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """
+    Parse the command line, run the audit and print the result.
+
+    :param argv: Arguments without the program name; ``None`` uses
+                 :data:`sys.argv`.
+    :type argv: list[str] | None
+
+    :returns: 2 if the target is not a folder, otherwise 0.
+    :rtype: int
+    """
+
     global FLOAT_TO_INT
 
     parser = argparse.ArgumentParser(

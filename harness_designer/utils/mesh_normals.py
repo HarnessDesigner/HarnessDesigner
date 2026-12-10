@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Vertex and face normal calculation for triangle and quad meshes.
+
+Produces the flat, expanded (one entry per face corner) vertex and normal
+layout that the OpenGL vertex buffers in
+:mod:`~harness_designer.gl.vbo` expect.
+"""
+
 import numpy as np
 
 from .. import check_types as _check_types
@@ -10,6 +18,22 @@ def _process_verts_for_normals(
     vertices: np.ndarray,
     faces: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Expand faces into corner positions and compute one unit normal per face.
+
+    For quads the two diagonals are crossed, which is more accurate for faces
+    that are not planar.  Degenerate faces get a zero normal.
+
+    :param vertices: ``(V, 3)`` array of unique vertex positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param faces: ``(F, 3)`` or ``(F, 4)`` array of indices into *vertices*.
+    :type faces: :class:`numpy.ndarray`
+
+    :returns: The corner positions, shaped ``(F, 3, 3)`` or ``(F, 4, 3)``,
+              followed by the ``(F, 3)`` face normals.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+    """
 
     triangles = vertices[faces]  # (F, 3, 3) for triangles, (F, 4, 3) for quads
 
@@ -51,18 +75,22 @@ def compute_smooth_normals(
     faces: np.ndarray
 ) -> list[np.ndarray, np.ndarray, int]:
     """
-    Compute smoothed vertex normals by averaging face normals at each vertex.
+    Compute smoothed vertex normals by averaging the face normals at each vertex.
 
-    Args:
-        vertices: numpy array of shape (V, 3) - unique vertex positions
-        faces: numpy array of shape (F, 3) - triangle indices into vertices array
+    :param vertices: ``(V, 3)`` array of unique vertex positions.
+    :type vertices: :class:`numpy.ndarray`
 
-    Returns:
-        tuple: (vertices_array, normals_array, length_of_arrays)
-            - vertices_array: flattened array of vertex positions (F*9,)
-            - normals_array: flattened array of vertex normals (F*9,)
-            - length_of_arrays: length of the arrays as an integer
+    :param faces: ``(F, 3)`` or ``(F, 4)`` array of indices into *vertices*.
+    :type faces: :class:`numpy.ndarray`
+
+    :returns: A three item list.
+
+              * 0: Flat ``float32`` array of corner positions.
+              * 1: Flat ``float32`` array of smoothed normals, one per corner.
+              * 2: Number of corners.
+    :rtype: list[:class:`numpy.ndarray`, :class:`numpy.ndarray`, int]
     """
+
     triangles, face_normals = _process_verts_for_normals(vertices, faces)
 
     verts_per_face = faces.shape[1]  # 3 for triangles, 4 for quads
@@ -100,18 +128,22 @@ def compute_face_normals(
     vertices: np.ndarray, faces: np.ndarray
 ) -> list[np.ndarray, np.ndarray, int]:
     """
-    Compute flat-shaded vertex normals (face normals replicated per vertex).
-    For flat shading, each triangle gets its own vertices (no sharing).
+    Compute flat-shading normals, repeating each face normal on its corners.
 
-    Args:
-        vertices: numpy array of shape (V, 3) - original vertex positions
-        faces: numpy array of shape (F, 3) - triangle indices into vertices array
+    No vertices are shared between faces, so every face shades as a flat surface.
 
-    Returns:
-        tuple: (vertices_array, normals_array, length_of_arrays)
-            - vertices_array: flattened array of vertex positions (F*9,)
-            - normals_array: flattened array of face normals (F*9,)
-            - length_of_arrays: length of the arrays as an integer
+    :param vertices: ``(V, 3)`` array of vertex positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param faces: ``(F, 3)`` or ``(F, 4)`` array of indices into *vertices*.
+    :type faces: :class:`numpy.ndarray`
+
+    :returns: A three item list.
+
+              * 0: Flat ``float32`` array of corner positions.
+              * 1: Flat ``float32`` array of face normals, one per corner.
+              * 2: Number of corners.
+    :rtype: list[:class:`numpy.ndarray`, :class:`numpy.ndarray`, int]
     """
 
     triangles, face_normals = _process_verts_for_normals(vertices, faces)
@@ -137,22 +169,24 @@ def compute_normals(
 ) -> tuple[np.ndarray, int]:
 
     """
-    Compute both smooth and face normals.
+    Compute smooth and face normals and pack them with the positions.
 
-    Args:
-        vertices: numpy array of shape (V, 3) - original vertex positions
-        faces: numpy array of shape (F, 3) - triangle indices into vertices array
+    Triangle meshes only.  The result is a single flat ``float32`` array made of
+    three blocks of ``n * 3`` floats each, where ``n`` is the number of corners
+    (``F * 3``):
 
-    Returns:
-        tuple: (packed_array, vertex_count)
-            - packed_array: single flat float32 array holding the expanded
-              vertex positions, smooth normals and face normals packed end
-              to end; every block is vertex_count*3 floats:
-                  [0   : n*3)  positions
-                  [n*3 : n*6)  smooth normals
-                  [n*6 : n*9)  face normals
-            - vertex_count: number of triangle-soup vertices (F*3), pass
-              to glDrawArrays
+    * ``[0 : n*3]``: Corner positions.
+    * ``[n*3 : n*6]``: Smooth normals.
+    * ``[n*6 : n*9]``: Face normals.
+
+    :param vertices: ``(V, 3)`` array of vertex positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param faces: ``(F, 3)`` array of indices into *vertices*.
+    :type faces: :class:`numpy.ndarray`
+
+    :returns: The packed array and the corner count to pass to ``glDrawArrays``.
+    :rtype: tuple[:class:`numpy.ndarray`, int]
     """
 
     triangles, face_normals = _process_verts_for_normals(vertices, faces)
@@ -197,6 +231,16 @@ def compute_normals(
 
 @_check_types.do
 def compute_face_indexes(vertices: np.ndarray) -> np.ndarray:
+    """
+    Return a sequential index for every vertex.
+
+    :param vertices: Vertex array; only its length is used.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: ``uint32`` array counting from 0 to ``len(vertices) - 1``.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     indices_array = np.arange(len(vertices), dtype=np.uint32)
 
     return indices_array

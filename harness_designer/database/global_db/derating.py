@@ -27,9 +27,17 @@ if TYPE_CHECKING:
 
 
 def _schema() -> "_deratings":
-    """The schema module, imported when it is first needed: it brings in the schema of the terminals, wires and
-    splices, which the database package cannot do while its own modules are still being imported (the schema modules
-    of the other global tables are imported the same late way)."""
+    """
+    Return the schema module, imported when it is first needed.
+
+    It brings in the schema of the terminals, wires and splices, which the database
+    package cannot do while its own modules are still being imported (the schema
+    modules of the other global tables are imported the same late way).
+
+    :returns: The module :mod:`harness_designer.database.create_database.deratings`.
+    :rtype: module
+    """
+
     from ..create_database import deratings
 
     return deratings
@@ -48,8 +56,27 @@ _COLUMNS = ('id', 'idx', 'terminal_id', 'wire_id', 'splice_id', 'ambient_temp_c'
 
 
 class Derating(_NamedTuple):
-    """One row of a part's derating table. A plain value: the table is the
-    manufacturer's, so it is never edited through this."""
+    """
+    One row of a part's derating table.
+
+    A plain value: the table is the manufacturer's, so it is never edited through
+    this.
+
+    * id: Row id.
+    * idx: The row's position within its part's table.
+    * terminal_id: The terminal the table belongs to, if it is a terminal's.
+    * wire_id: The wire the table belongs to, if it is a wire's.
+    * splice_id: The splice the table belongs to, if it is a splice's. Exactly
+                 one of these three ids is set.
+    * ambient_temp_c: The ambient temperature, in degrees Celsius, the row applies
+                      at; ``None`` when the table does not use one.
+    * conductor_count: The number of bundled current-carrying conductors the row
+                       applies at; ``None`` for an ambient row.
+    * max_amps: The most current, in amps, the part may carry under the row's
+                conditions; ``None`` when the row gives a factor.
+    * derating_factor: The fraction of the part's rated current it may carry under
+                       the row's conditions; ``None`` when the row gives amps.
+    """
 
     id: bytes
 
@@ -75,24 +102,33 @@ class Derating(_NamedTuple):
 
 
 class DeratingsTable(TableBase):
-    """Manage the ``deratings`` table, and hold the table of every part that has been loaded."""
+    """
+    Manage the ``deratings`` table, and hold the table of every part that has been
+    loaded.
+    """
 
     __table_name__ = 'deratings'
 
     @_check_types.do
     def __init__(self, db: "_glb_bases.GLBTables", table_names: list[str], splash: "_splash_screen.Splash",
                  load_database: bool):
-        """Create the table if it is missing and make sure a part's rows can be found without reading every row.
+        """
+        Create the table if it is missing and make sure a part's rows can be found
+        without reading every row.
 
-        :param db: Database accessor.
-        :type db: :class:`GLBTables`
-        :param table_names: The tables the database already has.
+        :param db: Owner of the table, which supplies the database connector.
+        :type db: :class:`~harness_designer.database.global_db.bases.GLBTables`
+
+        :param table_names: Names of the tables the database already has.
         :type table_names: list[str]
-        :param splash: The splash screen.
-        :type splash: :class:`_splash_screen.Splash`
-        :param load_database: Whether to load the database.
+
+        :param splash: Splash screen that shows the progress messages.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+        :param load_database: Whether to load data into an existing table.
         :type load_database: bool
         """
+
         # part id -> that part's whole derating table (empty when it has none), filled by for_part
         self._by_part: dict[bytes, tuple[Derating, ...]] = {}
 
@@ -103,18 +139,43 @@ class DeratingsTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
+        """
+        Return whether the ``deratings`` table is missing any fields.
+
+        :returns: ``True`` when fields have to be added.
+        :rtype: bool
+        """
+
         return _schema().table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, _: "_splash_screen.Splash") -> None:
+        """
+        Create the ``deratings`` table.
+
+        :param _: Splash screen. Not used.
+        :type _: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         _schema().table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
+        """
+        Add any missing fields to the ``deratings`` table.
+        """
+
         _schema().table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable[Derating]:
+        """
+        Iterate over every row, read straight from the database.
+
+        :returns: A generator that yields each row.
+        :rtype: Iterable[:class:`Derating`]
+        """
+
         self._con.execute(f'SELECT {", ".join(_COLUMNS)} FROM {self.__table_name__};')
 
         for row in self._con.fetchall():
@@ -122,6 +183,18 @@ class DeratingsTable(TableBase):
 
     @_check_types.do
     def __getitem__(self, item: bytes) -> Derating:
+        """
+        Return the row with the given id.
+
+        :param item: The row id.
+        :type item: bytes
+
+        :returns: The row.
+        :rtype: :class:`Derating`
+
+        :raises KeyError: When there is no row with that id.
+        """
+
         rows = self.select(*_COLUMNS, id=item)
 
         if not rows:
@@ -131,20 +204,25 @@ class DeratingsTable(TableBase):
 
     @_check_types.do
     def for_part(self, part_table_name: str, part_id: bytes) -> tuple[Derating, ...]:
-        """Return a part's whole derating table, first row first.
+        """
+        Return a part's whole derating table, first row first.
 
-        Read from the database in one query the first time a part is asked
-        about (a part with no table is remembered as having none, so it is not
-        asked about again), then served from memory.
+        Read from the database in one query the first time a part is asked about (a
+        part with no table is remembered as having none, so it is not asked about
+        again), then served from memory.
 
         :param part_table_name: The part's own table: ``'terminals'``, ``'wires'`` or ``'splices'``.
         :type part_table_name: str
+
         :param part_id: The part's row id.
         :type part_id: bytes
+
         :returns: The part's rows by ``idx``; empty when the manufacturer gave no table.
-        :rtype: tuple[Derating, ...]
-        :raises KeyError: *part_table_name* is not a table that has derating rows.
+        :rtype: tuple[:class:`Derating`, ...]
+
+        :raises KeyError: When *part_table_name* is not a table that has derating rows.
         """
+
         column = _PART_COLUMNS[part_table_name]
 
         rows = self._by_part.get(part_id)
@@ -161,11 +239,13 @@ class DeratingsTable(TableBase):
 
     @_check_types.do
     def forget(self, part_id: bytes) -> None:
-        """Drop a part's table from memory, so the next :meth:`for_part` reads it again.
+        """
+        Drop a part's table from memory, so the next :meth:`for_part` reads it again.
 
         :param part_id: The part's row id.
         :type part_id: bytes
         """
+
         self._by_part.pop(part_id, None)
 
     @_check_types.do
@@ -173,30 +253,43 @@ class DeratingsTable(TableBase):
                splice_id: bytes | None = None, ambient_temp_c: float | None = None,
                conductor_count: int | None = None, max_amps: float | None = None,
                derating_factor: float | None = None) -> Derating:
-        """Add one row of a part's derating table. The part's table in memory, if it has one, is dropped and
-        read again the next time it is asked for.
+        """
+        Add one row of a part's derating table.
+
+        The part's table in memory, if it has one, is dropped and read again the
+        next time it is asked for.
 
         :param idx: The row's position within its part's table.
         :type idx: int
+
         :param terminal_id: The terminal the table belongs to.
         :type terminal_id: bytes | None
+
         :param wire_id: The wire the table belongs to.
         :type wire_id: bytes | None
+
         :param splice_id: The splice the table belongs to.
         :type splice_id: bytes | None
+
         :param ambient_temp_c: The ambient temperature the row applies at, in degrees Celsius.
         :type ambient_temp_c: float | None
+
         :param conductor_count: The number of bundled current-carrying conductors the row applies at.
         :type conductor_count: int | None
+
         :param max_amps: The most current the part may carry, in amps.
         :type max_amps: float | None
+
         :param derating_factor: The fraction of the part's rated current it may carry.
         :type derating_factor: float | None
+
         :returns: The new row.
-        :rtype: Derating
-        :raises ValueError: Not exactly one of the three part ids is given, or neither
-            ``max_amps`` nor ``derating_factor`` is.
+        :rtype: :class:`Derating`
+
+        :raises ValueError: When not exactly one of the three part ids is given, or
+                            neither ``max_amps`` nor ``derating_factor`` is.
         """
+
         part_ids = [part_id for part_id in (terminal_id, wire_id, splice_id) if part_id is not None]
 
         if len(part_ids) != 1:

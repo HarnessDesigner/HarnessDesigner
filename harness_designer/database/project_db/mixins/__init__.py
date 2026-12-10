@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Column mixins and editor controls for the project database row classes.
+
+Each submodule defines one group of columns (position, angle, scale,
+visibility, name, notes and so on) as a mixin, most of them with a matching
+property editor control. The classes are re-exported here so the row modules
+can import them from the package.
+"""
+
 from . import angle3d as _angle3d
 from . import angle3d_lock as _angle3d_lock
 from . import angle2d as _angle2d

@@ -14,37 +14,36 @@ _ALLOWED_TYPES = _Union[np.intc, np.float32, _Decimal, "Decimal", int, float]
 
 class Decimal(_Decimal):
     """
-    Wrapper class around decimal.Decimal
+    :class:`decimal.Decimal` that rounds every input through ``float``.
 
-    This class converts any input value to a string so proper calculations
-    are able to be done. How it works by default doesn't allow for proper
-    calculations when the input is either an integer or a float.
+    ``decimal.Decimal(0.1)`` gives
+    ``Decimal('0.1000000000000000055511151231257827021181583404541015625')``.
+    This subclass converts a value to ``str(float(str(value)))`` first, so 0.1
+    becomes ``Decimal('0.1')``. A consequence is that no value keeps more precision
+    than a float has.
 
-    >>> import decimal
-    >>> print(repr(decimal.Decimal(0.1))
-
-    has the output of
-    `Decimal('0.1000000000000000055511151231257827021181583404541015625')`
-
-    This wrapper fixes that issue.
+    The arithmetic operators are overridden to wrap their result in this class, so a
+    calculation does not fall back to plain :class:`decimal.Decimal`.
     """
 
     @_check_types.do
     def __new__(cls, value: _Union[_ALLOWED_TYPES, str], *args: tuple[Any], **kwargs: dict[str, Any]) -> "Decimal":
         """
-        Create a :class:`Decimal` from a value coerced through ``float``.
+        Create a value from anything that can be read as a float.
 
-        :param value: Source value to convert.
-        :type value: int | float | str | :class:`Decimal`
+        :param value: Source value; it is converted with ``str(float(str(value)))``.
+        :type value: str | int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :param args: Additional positional arguments forwarded to :class:`decimal.Decimal`.
-        :type args: tuple
+        :param args: Further positional arguments for :class:`decimal.Decimal`.
+        :type args: tuple[Any]
 
-        :param kwargs: Additional keyword arguments forwarded to :class:`decimal.Decimal`.
-        :type kwargs: dict
+        :param kwargs: Further keyword arguments for :class:`decimal.Decimal`.
+        :type kwargs: dict[str, Any]
 
-        :returns: New wrapped decimal value.
+        :returns: The new value.
         :rtype: :class:`Decimal`
+
+        :raises ValueError: ``value`` cannot be read as a float.
         """
 
         value = str(float(str(value)))
@@ -54,15 +53,15 @@ class Decimal(_Decimal):
     @_check_types.do
     def __ipow__(self, power: _ALLOWED_TYPES, modulo: _ALLOWED_TYPES | None = None) -> "Decimal":
         """
-        Return ``self`` raised to ``power`` as :class:`Decimal`.
+        Raise ``self`` to a power for ``**=``; the result is a new object.
 
-        :param power: Exponent value.
-        :type power: int | float | :class:`Decimal`
+        :param power: Exponent.
+        :type power: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :param modulo: Optional modulo passed to :meth:`decimal.Decimal.__pow__`.
-        :type modulo: object | None
+        :param modulo: Optional modulus, passed to ``decimal.Decimal.__pow__``.
+        :type modulo: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32` | None
 
-        :returns: Wrapped power result.
+        :returns: The power.
         :rtype: :class:`Decimal`
         """
 
@@ -72,15 +71,15 @@ class Decimal(_Decimal):
     @_check_types.do
     def __pow__(self, power: _ALLOWED_TYPES, modulo: _ALLOWED_TYPES | None = None) -> "Decimal":
         """
-        Return ``self`` raised to ``power``.
+        Raise ``self`` to a power.
 
-        :param power: Exponent value.
-        :type power: int | float | :class:`Decimal`
+        :param power: Exponent.
+        :type power: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :param modulo: Optional modulo passed to :meth:`decimal.Decimal.__pow__`.
-        :type modulo: object | None
+        :param modulo: Optional modulus, passed to ``decimal.Decimal.__pow__``.
+        :type modulo: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32` | None
 
-        :returns: Wrapped power result.
+        :returns: The power.
         :rtype: :class:`Decimal`
         """
 
@@ -91,15 +90,16 @@ class Decimal(_Decimal):
     def __rpow__(self, __value:
                  _ALLOWED_TYPES, __mod: _Context | None = None) -> "Decimal":
         """
-        Return ``other`` raised to ``self``.
+        Raise another value to the power of ``self``.
 
-        :param __value: Base value.
-        :type __value: int | float | :class:`Decimal`
-        
-        :param __mod: UNKNOWN
-        :type __mod: :class:`_Context` | None
-        
-        :returns: Wrapped power result.
+        :param __value: The base.
+        :type __value: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
+
+        :param __mod: Optional third argument, passed on to
+                      ``decimal.Decimal.__rpow__``.
+        :type __mod: :class:`decimal.Context` | None
+
+        :returns: The power.
         :rtype: :class:`Decimal`
         """
 
@@ -109,9 +109,9 @@ class Decimal(_Decimal):
     @_check_types.do
     def __neg__(self) -> "Decimal":
         """
-        Return the negation of ``self``.
+        Negate the value.
 
-        :returns: Wrapped negation.
+        :returns: The negation.
         :rtype: :class:`Decimal`
         """
 
@@ -120,9 +120,9 @@ class Decimal(_Decimal):
     @_check_types.do
     def __pos__(self) -> "Decimal":
         """
-        Return ``self`` unary-plussed (normalized per :class:`decimal.Decimal` rules).
+        Apply unary plus, which rounds to the current decimal context.
 
-        :returns: Wrapped result.
+        :returns: The result.
         :rtype: :class:`Decimal`
         """
 
@@ -131,9 +131,9 @@ class Decimal(_Decimal):
     @_check_types.do
     def __abs__(self) -> "Decimal":
         """
-        Return the absolute value of ``self``.
+        Return the absolute value.
 
-        :returns: Wrapped absolute value.
+        :returns: The absolute value.
         :rtype: :class:`Decimal`
         """
 
@@ -142,12 +142,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __iadd__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the sum of ``self`` and ``other``.
+        Add for ``+=``; the result is a new object.
 
         :param other: Value to add.
-        :type other: int | float | :class:`Decimal`
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped sum.
+        :returns: The sum.
         :rtype: :class:`Decimal`
         """
 
@@ -157,12 +157,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __add__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the sum of ``self`` and ``other``.
+        Add another value to ``self``.
 
         :param other: Value to add.
-        :type other: int | float | :class:`Decimal`
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped sum.
+        :returns: The sum.
         :rtype: :class:`Decimal`
         """
 
@@ -172,12 +172,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __radd__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the sum of ``other`` and ``self``.
+        Add ``self`` to another value.
 
-        :param other: Value to add.
-        :type other: int | float | :class:`Decimal`
+        :param other: Left-hand value.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped sum.
+        :returns: The sum.
         :rtype: :class:`Decimal`
         """
 
@@ -187,12 +187,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __isub__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the difference of ``self`` and ``other``.
+        Subtract for ``-=``; the result is a new object.
 
         :param other: Value to subtract.
-        :type other: int | float | :class:`Decimal`
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped difference.
+        :returns: The difference.
         :rtype: :class:`Decimal`
         """
 
@@ -202,12 +202,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __sub__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the difference of ``self`` and ``other``.
+        Subtract another value from ``self``.
 
         :param other: Value to subtract.
-        :type other: int | float | :class:`Decimal`
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped difference.
+        :returns: The difference.
         :rtype: :class:`Decimal`
         """
 
@@ -217,12 +217,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __rsub__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the difference of ``other`` and ``self``.
+        Subtract ``self`` from another value.
 
         :param other: Value to subtract from.
-        :type other: int | float | :class:`Decimal`
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped difference.
+        :returns: ``other - self``.
         :rtype: :class:`Decimal`
         """
 
@@ -232,12 +232,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __imul__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the product of ``self`` and ``other``.
+        Multiply for ``*=``; the result is a new object.
 
-        :param other: Value to multiply by.
-        :type other: int | float | :class:`Decimal`
+        :param other: Multiplier.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped product.
+        :returns: The product.
         :rtype: :class:`Decimal`
         """
 
@@ -247,12 +247,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __mul__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the product of ``self`` and ``other``.
+        Multiply ``self`` by another value.
 
-        :param other: Value to multiply by.
-        :type other: int | float | :class:`Decimal`
+        :param other: Multiplier.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped product.
+        :returns: The product.
         :rtype: :class:`Decimal`
         """
 
@@ -262,12 +262,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __rmul__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the product of ``other`` and ``self``.
+        Multiply another value by ``self``.
 
-        :param other: Value to multiply by.
-        :type other: int | float | :class:`Decimal`
+        :param other: Left-hand value.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped product.
+        :returns: The product.
         :rtype: :class:`Decimal`
         """
 
@@ -277,12 +277,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __itruediv__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the quotient of ``self`` and ``other``.
+        Divide for ``/=``; the result is a new object.
 
-        :param other: Divisor value.
-        :type other: int | float | :class:`Decimal`
+        :param other: Divisor.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped quotient.
+        :returns: The quotient.
         :rtype: :class:`Decimal`
         """
 
@@ -292,12 +292,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __truediv__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the quotient of ``self`` and ``other``.
+        Divide ``self`` by another value.
 
-        :param other: Divisor value.
-        :type other: int | float | :class:`Decimal`
+        :param other: Divisor.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped quotient.
+        :returns: The quotient.
         :rtype: :class:`Decimal`
         """
 
@@ -307,12 +307,12 @@ class Decimal(_Decimal):
     @_check_types.do
     def __rtruediv__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the quotient of ``other`` and ``self``.
+        Divide another value by ``self``.
 
-        :param other: Dividend value.
-        :type other: int | float | :class:`Decimal`
+        :param other: Dividend.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
 
-        :returns: Wrapped quotient.
+        :returns: ``other / self``.
         :rtype: :class:`Decimal`
         """
 
@@ -322,12 +322,14 @@ class Decimal(_Decimal):
     @_check_types.do
     def __ifloordiv__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the floor-division result of ``self`` and ``other``.
+        Integer-divide for ``//=``; the result is a new object.
 
-        :param other: Divisor value.
-        :type other: int | float | :class:`Decimal`
+        As in :mod:`decimal`, the quotient is truncated toward zero, not floored.
 
-        :returns: Wrapped floor-division result.
+        :param other: Divisor.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
+
+        :returns: The integer quotient.
         :rtype: :class:`Decimal`
         """
 
@@ -337,12 +339,14 @@ class Decimal(_Decimal):
     @_check_types.do
     def __floordiv__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        eturn the floor-division result of ``self`` and ``other``.
+        Integer-divide ``self`` by another value.
 
-        :param other: Divisor value.
-        :type other: int | float | :class:`Decimal`
+        As in :mod:`decimal`, the quotient is truncated toward zero, not floored.
 
-        :returns: Wrapped floor-division result.
+        :param other: Divisor.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
+
+        :returns: The integer quotient.
         :rtype: :class:`Decimal`
         """
 
@@ -352,12 +356,14 @@ class Decimal(_Decimal):
     @_check_types.do
     def __rfloordiv__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return the floor-division result of ``other`` and ``self``.
+        Integer-divide another value by ``self``.
 
-        :param other: Dividend value.
-        :type other: int | float | :class:`Decimal`
+        As in :mod:`decimal`, the quotient is truncated toward zero, not floored.
 
-        :returns: Wrapped floor-division result.
+        :param other: Dividend.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
+
+        :returns: The integer quotient.
         :rtype: :class:`Decimal`
         """
 
@@ -367,12 +373,14 @@ class Decimal(_Decimal):
     @_check_types.do
     def __imod__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return ``self`` modulo ``other``.
+        Take the remainder for ``%=``; the result is a new object.
 
-        :param other: Divisor value.
-        :type other: int | float | :class:`Decimal`
+        As in :mod:`decimal`, the result takes the sign of the dividend.
 
-        :returns: Wrapped modulo result.
+        :param other: Divisor.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
+
+        :returns: The remainder.
         :rtype: :class:`Decimal`
         """
 
@@ -382,12 +390,14 @@ class Decimal(_Decimal):
     @_check_types.do
     def __mod__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return ``self`` modulo ``other``.
+        Return the remainder of ``self`` divided by another value.
 
-        :param other: Divisor value.
-        :type other: int | float | :class:`Decimal`
+        As in :mod:`decimal`, the result takes the sign of the dividend.
 
-        :returns: Wrapped modulo result.
+        :param other: Divisor.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
+
+        :returns: The remainder.
         :rtype: :class:`Decimal`
         """
 
@@ -397,12 +407,14 @@ class Decimal(_Decimal):
     @_check_types.do
     def __rmod__(self, other: _ALLOWED_TYPES) -> "Decimal":
         """
-        Return ``other`` modulo ``self``.
+        Return the remainder of another value divided by ``self``.
 
-        :param other: Dividend value.
-        :type other: int | float | :class:`Decimal`
+        As in :mod:`decimal`, the result takes the sign of the dividend.
 
-        :returns: Wrapped modulo result.
+        :param other: Dividend.
+        :type other: int | float | :class:`~decimal.Decimal` | :class:`Decimal` | :class:`numpy.intc` | :class:`numpy.float32`
+
+        :returns: The remainder.
         :rtype: :class:`Decimal`
         """
 

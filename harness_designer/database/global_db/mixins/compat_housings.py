@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's list of compatible housings.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -13,9 +17,11 @@ if TYPE_CHECKING:
 
 
 class CompatHousingsMixin(BaseMixin):
-    """Represent a compat housings mixin in :mod:`harness_designer.database.global_db.mixins.compat_housings`.
+    """
+    Add the ``compat_housings`` column: the part numbers of compatible housings.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The column holds the part numbers separated by ``", "``; a value wrapped in
+    square brackets is also accepted.
     """
 
     _stored_compat_housings: list["_housing.Housing"] | DefaultStoredValueType = DefaultStoredValue
@@ -23,13 +29,16 @@ class CompatHousingsMixin(BaseMixin):
     @property
     @_check_types.do
     def compat_housings(self) -> list["_housing.Housing"]:
-        """Return the compat housings.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_housing.Housing']
         """
+        The compatible housings that exist in the catalog.
+
+        All part numbers are looked up with one query; a number with no housing is left
+        out. The result is cached.
+
+        :returns: The housing rows, in the order of the part numbers.
+        :rtype: list[:class:`~harness_designer.database.global_db.housing.Housing`]
+        """
+
         if self._stored_compat_housings is DefaultStoredValue:
             part_numbers = [pn for pn in self.compat_housings_array if pn]
 
@@ -58,13 +67,13 @@ class CompatHousingsMixin(BaseMixin):
     @property
     @_check_types.do
     def compat_housings_array(self) -> list[str]:
-        """Return the compat housings array.
+        """
+        The part numbers of the compatible housings, as stored.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The part numbers; ``['']`` when the column is empty.
         :rtype: list[str]
         """
+
         if self._stored_compat_housings_array is DefaultStoredValue:
             value = self._table.select('compat_housings', id=self._db_id)[0][0]
 
@@ -78,13 +87,13 @@ class CompatHousingsMixin(BaseMixin):
     @compat_housings_array.setter
     @_check_types.do
     def compat_housings_array(self, value: list[str]) -> None:
-        """Set the compat housings array.
+        """
+        Set the compatible part numbers, write them and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Part numbers of the compatible housings.
         :type value: list[str]
         """
+
         self._stored_compat_housings_array = value
         self._stored_compat_housings = DefaultStoredValue
         real_value = ", ".join(value)
@@ -94,20 +103,19 @@ class CompatHousingsMixin(BaseMixin):
 
 
 class CompatHousingsControl(_prop_ctrls.ArrayStringProperty):
-    """Represent a compat housings control in :mod:`harness_designer.database.global_db.mixins.compat_housings`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Array property editor for the compatible housing part numbers.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`CompatHousingsControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Compatible Housings" property and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: CompatHousingsMixin | None = None
         super().__init__(parent, 'Compatible Housings')
 
@@ -115,13 +123,15 @@ class CompatHousingsControl(_prop_ctrls.ArrayStringProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: CompatHousingsMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`CompatHousingsMixin`
         """
+        Show the compatible housing part numbers of a row.
+
+        With no row the list is empty and the control is disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`CompatHousingsMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue([])
@@ -132,12 +142,12 @@ class CompatHousingsControl(_prop_ctrls.ArrayStringProperty):
 
     @_check_types.do
     def _on_compat_housings(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the compat housings event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited part number list on the row.
+
+        :param evt: Property change event carrying the new list.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         compat_housings = evt.GetValue()
         self.db_obj.compat_housings_array = compat_housings

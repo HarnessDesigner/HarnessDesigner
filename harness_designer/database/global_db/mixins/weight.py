@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for the ``weight`` column.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -12,9 +16,8 @@ if TYPE_CHECKING:
 
 
 class WeightMixin(BaseMixin):
-    """Represent a weight mixin in :mod:`harness_designer.database.global_db.mixins.weight`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``weight`` column of a part, in grams.
     """
 
     _stored_weight: float | DefaultStoredValueType = DefaultStoredValue
@@ -22,13 +25,13 @@ class WeightMixin(BaseMixin):
     @property
     @_check_types.do
     def weight(self) -> float:
-        """Return the weight.
+        """
+        The weight of the part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Weight in grams.
         :rtype: float
         """
+
         if self._stored_weight is DefaultStoredValue:
             self._stored_weight = self._table.select('weight', id=self._db_id)[0][0]
 
@@ -37,33 +40,32 @@ class WeightMixin(BaseMixin):
     @weight.setter
     @_check_types.do
     def weight(self, value: float) -> None:
-        """Set the weight.
+        """
+        Set the weight, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Weight in grams.
         :type value: float
         """
+
         self._stored_weight = value
         self._table.update(self._db_id, weight=value)
         self._populate('weight')
 
 
 class WeightControl(_prop_ctrls.FloatProperty):
-    """Represent a weight control in :mod:`harness_designer.database.global_db.mixins.weight`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Float property editor for a part's weight.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`WeightControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Weight" property and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: WeightMixin | None = None
 
         super().__init__(parent, 'Weight', min_value=0.01, max_value=999.99, increment=0.01, units='g')
@@ -72,13 +74,15 @@ class WeightControl(_prop_ctrls.FloatProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: WeightMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`WeightMixin`
         """
+        Show the weight of a row.
+
+        With no row the control shows zero and is disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`WeightMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(0.0)
@@ -89,12 +93,12 @@ class WeightControl(_prop_ctrls.FloatProperty):
 
     @_check_types.do
     def _on_weight(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the weight event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited weight on the row.
+
+        :param evt: Property change event carrying the weight.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         weight = evt.GetValue()
         self.db_obj.weight = weight

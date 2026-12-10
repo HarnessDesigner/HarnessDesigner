@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a wire's wire type.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,14 +17,22 @@ if TYPE_CHECKING:
 
 
 class WireTypeMixin(BaseMixin):
-    """Adds the ``wire_type`` / ``wire_type_id`` columns of a wire to a database entry."""
+    """
+    Add the ``wire_type_id`` column and the wire type it refers to.
+    """
 
     _stored_wire_type: _Union[DefaultStoredValueType, "_wire_type.WireType"] = DefaultStoredValue
 
     @property
     @_check_types.do
     def wire_type(self) -> "_wire_type.WireType":
-        """The wire type row this entry points at."""
+        """
+        The wire type of the part, read once and cached.
+
+        :returns: The ``wire_types`` row.
+        :rtype: :class:`~harness_designer.database.global_db.wire_type.WireType`
+        """
+
         if self._stored_wire_type is DefaultStoredValue:
             wire_type_id = self._table.select('wire_type_id', id=self._db_id)
             self._stored_wire_type = self._table.db.wire_types_table[wire_type_id[0][0]]
@@ -32,7 +44,13 @@ class WireTypeMixin(BaseMixin):
     @property
     @_check_types.do
     def wire_type_id(self) -> bytes:
-        """The id of the wire type row this entry points at."""
+        """
+        Row id of the part's wire type.
+
+        :returns: The stored id.
+        :rtype: bytes
+        """
+
         if self._stored_wire_type_id is DefaultStoredValue:
             self._stored_wire_type_id = self._table.select('wire_type_id', id=self._db_id)[0][0]
 
@@ -41,10 +59,13 @@ class WireTypeMixin(BaseMixin):
     @wire_type_id.setter
     @_check_types.do
     def wire_type_id(self, value: bytes) -> None:
-        """Point this entry at another wire type row.
-
-        :param value: Row id of the wire type.
         """
+        Set the wire type id, write it to the database and notify the callbacks.
+
+        :param value: Row id in ``wire_types``.
+        :type value: bytes
+        """
+
         self._stored_wire_type_id = value
         self._stored_wire_type = DefaultStoredValue
 
@@ -53,14 +74,19 @@ class WireTypeMixin(BaseMixin):
 
 
 class WireTypeControl(_prop_ctrls.ComboBoxProperty):
-    """Combo box that picks a wire's type; typing a new name adds it to the wire types table."""
+    """
+    Combo box property that picks a wire's type.
+    """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Create the control.
+        """
+        Create the "Wire Type" combo box and connect its change signal.
 
         :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
         """
+
         self.db_obj: WireTypeMixin | None = None
         self.choices: list[str] = []
 
@@ -69,10 +95,16 @@ class WireTypeControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: WireTypeMixin | None) -> None:
-        """Show the wire type of ``db_obj``; ``None`` clears and disables the control.
-
-        :param db_obj: Database-backed object, or ``None``.
         """
+        Show the wire type of a row.
+
+        The choices are read from the ``wire_types`` table. With no row the control is
+        emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`WireTypeMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -91,10 +123,15 @@ class WireTypeControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def _on_wire_type(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Store the chosen wire type, adding a row for a name that is new.
-
-        :param evt: Event carrying the chosen name.
         """
+        Assign the chosen wire type to the row.
+
+        A name that no wire type has yet is added to the table and to the choices.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute('SELECT id FROM wire_types WHERE name=?;', (name,))

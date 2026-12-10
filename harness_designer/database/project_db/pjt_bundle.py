@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database layer for the bundles placed in a project.
+
+:class:`PJTBundlesTable` wraps ``pjt_bundles``, :class:`PJTBundle` is one placed
+bundle (a covered run of wires between two points) and
+:class:`PJTBundleControl` is its property editor.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 import weakref
@@ -40,10 +48,10 @@ if TYPE_CHECKING:
 
 
 class PJTBundlesTable(PJTTableBase):
-    """Represent a PJT bundles table in :mod:`harness_designer.database.project_db.pjt_bundle`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_bundles`` table: the placed bundles of the open project.
+    """
+
     __table_name__ = 'pjt_bundles'
 
     _control: "PJTBundleControl" = None
@@ -51,14 +59,15 @@ class PJTBundlesTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTBundleControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTBundleControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        The property editor shared by every bundle row.
+
+        :returns: The editor made by :meth:`start_control`.
+        :rtype: :class:`PJTBundleControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -67,74 +76,76 @@ class PJTBundlesTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the hidden property editor for bundle rows.
+
+        :param mainframe: The main window, used as the editor's parent.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         cls._control = PJTBundleControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``pjt_bundles`` table lacks any field of its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
+
         from ..create_database import bundle_covers
 
         return bundle_covers.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_bundles`` table.
+        """
+
         from ..create_database import bundle_covers
 
         bundle_covers.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the missing fields to the ``pjt_bundles`` table.
+        """
+
         from ..create_database import bundle_covers
 
         bundle_covers.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTBundle"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTBundle']
         """
+        Iterate over the project's bundles.
+
+        :returns: A generator that yields one :class:`PJTBundle` per row.
+        :rtype: Iterable[PJTBundle]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTBundle(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTBundle":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTBundle`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the bundle with a given row id.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row.
+        :rtype: :class:`PJTBundle`
+
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTBundle or item in self:
                 return PJTBundle(self, item)
@@ -147,28 +158,33 @@ class PJTBundlesTable(PJTTableBase):
     def insert(
         self, part_id: bytes, name: str, start_point3d_id: bytes, stop_point3d_id: bytes
     ) -> "PJTBundle":
-        """Execute the insert operation.
+        """
+        Add a bundle between two 3D points, with its peg-board data table.
 
-        :param part_id: Identifier for the part.
+        The peg-board points are created for the new row, and a floating wire table is
+        added for it midway between them.
+
+        :param part_id: Bundle cover part.
         :type part_id: bytes
 
-        :param name: Name for the project part.
+        :param name: Name of the bundle.
         :type name: str
 
-        :param start_point3d_id: The bundle's own start point (``pjt_points3d``
-            row id) -- ``pjt_bundles.start_point3d_id`` is ``NOT NULL`` with no
-            default, so this must be supplied at insert time (a fresh
-            placeholder point works fine; callers reassign it later via
-            ``start_position3d_id`` as placement/merge progresses).
+        :param start_point3d_id: The bundle's own start point (``pjt_points3d`` row id).
+                                 ``pjt_bundles.start_point3d_id`` is ``NOT NULL`` with
+                                 no default, so it must be supplied at insert time (a
+                                 fresh placeholder point works fine; callers reassign
+                                 it later via ``start_position3d_id`` as placement or
+                                 merge progresses).
         :type start_point3d_id: bytes
 
-        :param stop_point3d_id: Same as *start_point3d_id*, for the bundle's
-            own stop point.
+        :param stop_point3d_id: The same for the bundle's own stop point.
         :type stop_point3d_id: bytes
 
-        :returns: Return value. UNKNOWN details.
+        :returns: The new row.
         :rtype: :class:`PJTBundle`
         """
+
         db_id = PJTTableBase.insert(
             self, part_id=part_id, name=name,
             start_point3d_id=start_point3d_id, stop_point3d_id=stop_point3d_id,
@@ -205,51 +221,57 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
                 StartStopPositionPegboardMixin,
                 Visible3DMixin, VisiblePegboardMixin, NameMixin, NotesMixin, SmoothMixin,
                 TablePositionPegMixin, TableHiddenMixin):
-    """Represent a PJT bundle in :mod:`harness_designer.database.project_db.pjt_bundle`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One bundle placed in a project.
+
+    It has a start and a stop point in the 3D view and on the peg board, interior
+    waypoints kept in ``pjt_bundle_paths``, a bundle cover part and an optional
+    floating peg-board wire table. Bundles are not shown in the schematic.
+    """
+
     _table: PJTBundlesTable = None
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def diameter(self) -> float:
-        """This bundle's own effective diameter, computed fresh on every
-        access -- never a stored column, and never cached (there is no
-        single moment that could invalidate a cache: a wire added or
-        removed, a concentric repack, or an attached transition branch's
-        own catalog part changing could all move this number, and none
-        of them notify this row).
-
-        Was a stub before 2026-10-01 (the getter actually returned a
-        ``pjt_concentrics`` row id, mislabeled as a diameter, and the
-        setter was an unfinished TODO that wrote nothing at all -- see
-        ``BUNDLE_PLACEMENT.md`` section 8/4c and ``objects.bom.
-        build_bundle_cut_sheet``'s own workaround, now stale). Delegates
-        to ``handlers.bundle_diameter.effective_diameter`` -- see that
-        module's own docstring for the real rule (the larger of what
-        this bundle's own wires need and any attached transition
-        branch's own catalog minimum, growing that branch's own
-        ``diameter`` to match when the wires need more room than its
-        minimum allows). Read-only: the old setter never did anything
-        real, and there is no longer a single stored value here to set --
-        change the bundle's own wires or attached branch instead, and
-        this follows automatically.
         """
+        This bundle's own effective diameter, computed fresh on every access.
+
+        It is never a stored column, and never cached: there is no single moment that
+        could invalidate a cache (a wire added or removed, a concentric repack, or an
+        attached transition branch's own catalog part changing could all move this
+        number, and none of them notify this row).
+
+        It was a stub before 2026-10-01 (the getter actually returned a
+        ``pjt_concentrics`` row id, mislabeled as a diameter, and the setter was an
+        unfinished TODO that wrote nothing at all; see ``BUNDLE_PLACEMENT.md`` section
+        8/4c and ``objects.bom.build_bundle_cut_sheet``'s own workaround, now stale).
+        It delegates to ``handlers.bundle_diameter.effective_diameter``; see that
+        module's docstring for the real rule (the larger of what this bundle's own
+        wires need and any attached transition branch's own catalog minimum, growing
+        that branch's own ``diameter`` to match when the wires need more room than its
+        minimum allows). Read-only: the old setter never did anything real, and there
+        is no longer a single stored value here to set. Change the bundle's own wires
+        or attached branch instead, and this follows automatically.
+
+        :returns: The diameter in millimetres.
+        :rtype: float
+        """
+
         from ...handlers import bundle_diameter as _bundle_diameter
 
         return _bundle_diameter.effective_diameter(self)
 
     @_check_types.do
     def get_object(self) -> "_bundle_obj.Bundle":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_bundle_obj.Bundle`
         """
+        Return the live scene object of this bundle.
+
+        :returns: The object, or ``None`` when none is bound.
+        :rtype: :class:`~harness_designer.objects.bundle.Bundle` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -257,24 +279,27 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been collected.
+
+        :param _: The dead weak reference. Unused.
+        :type _: weakref.ref
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_bundle_obj.Bundle") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_bundle_obj.Bundle`
         """
+        Bind the live scene object, keeping only a weak reference to it.
+
+        Binding an object also runs the callbacks waiting on
+        :meth:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase.bind_object`.
+
+        :param obj: The scene object, or ``None`` to unbind.
+        :type obj: :class:`~harness_designer.objects.bundle.Bundle` | None
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -283,26 +308,26 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this bundle row and any BundleLayout marking one of its
-        interior waypoints. The waypoint point rows themselves are left
-        alone -- deliberately, not an oversight; see PJTWire.delete's own
-        docstring for why (a waypoint point isn't necessarily owned
-        exclusively by this bundle -- the same shared-anchor-point-reused-
-        as-a-waypoint hazard applies here too).
-
-        This bundle's own waypoint list rows (``pjt_bundle_paths``) are
-        deleted here too, in every view -- the shared point rows they
-        referenced are left alone, same as above. There is no cascade
-        delete to rely on for the BundleLayout markers either; those ARE
-        still cleaned up here explicitly. Start/stop themselves are never
-        touched -- they're owned by whatever transition/other bundle the
-        endpoint is attached to, not by this bundle.
-
-        Also cascades to this bundle's own peg-board data-table overlay
-        row, if it has one (Phase 4 of the point-safety-check rollout,
-        2026-09-02, see TODO.md and ``TablePositionPegMixin.
-        delete_table_overlay``'s own docstring).
         """
+        Delete this bundle row and the layouts on its interior waypoints.
+
+        The waypoint point rows themselves are left alone, deliberately, not an
+        oversight; see ``PJTWire.delete``'s own docstring for why (a waypoint point
+        isn't necessarily owned exclusively by this bundle, so the same
+        shared-anchor-point-reused-as-a-waypoint hazard applies here).
+
+        This bundle's own waypoint list rows (``pjt_bundle_paths``) are deleted too, in
+        every view. There is no cascade delete to rely on for the bundle layout
+        markers, so those are cleaned up here explicitly (through the live object when
+        there is one). Start and stop themselves are never touched: they're owned by
+        whatever transition or other bundle the endpoint is attached to, not by this
+        bundle.
+
+        Also cascades to this bundle's own peg-board data-table overlay row, if it has
+        one (Phase 4 of the point-safety-check rollout, 2026-09-02, see TODO.md and
+        ``TablePositionPegMixin.delete_table_overlay``'s own docstring).
+        """
+
         layouts_table = self._table.db.pjt_bundle_layouts_table
 
         for point in self.waypoints3d:
@@ -332,9 +357,16 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def waypoints3d(self) -> list["_pjt_point3d.PJTPoint3D"]:
-        """Every interior 3D waypoint on this bundle, in chain order
-        (start and stop themselves are not included -- see
-        start_position3d/stop_position3d)."""
+        """
+        Every interior 3D waypoint on this bundle, in chain order.
+
+        Start and stop themselves are not included, see ``start_position3d`` and
+        ``stop_position3d``.
+
+        :returns: The 3D point rows.
+        :rtype: list[PJTPoint3D]
+        """
+
         points_table = self._table.db.pjt_points3d_table
         point_ids = self._table.db.pjt_bundle_paths_table.point_ids(self.db_id, '3d')
 
@@ -343,11 +375,17 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def waypoints_pegboard(self) -> list["_pjt_point_pegboard.PJTPointPegboard"]:
-        """Every interior peg-board waypoint on this bundle, in chain
-        order (start and stop themselves are not included -- see
-        start_position_pegboard/stop_position_pegboard). No schematic
-        equivalent exists -- bundles are never shown in the schematic
-        view."""
+        """
+        Every interior peg-board waypoint on this bundle, in chain order.
+
+        Start and stop themselves are not included, see ``start_position_pegboard`` and
+        ``stop_position_pegboard``. No schematic equivalent exists: bundles are never
+        shown in the schematic view.
+
+        :returns: The peg-board point rows.
+        :rtype: list[PJTPointPegboard]
+        """
+
         points_table = self._table.db.pjt_points_pegboard_table
         point_ids = self._table.db.pjt_bundle_paths_table.point_ids(self.db_id, 'pegboard')
 
@@ -356,23 +394,26 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def position_pegboard(self) -> "_point.Point":
-        """A single peg-board position for generic anchor-position readers
-        that only know about single-position anchors (currently only
-        ``objects_pegboard.table.Table.__init__``, for its
-        connector line to this bundle's own floating wire table) -- a
-        bundle has no single peg-board position of its own
-        (``StartStopPositionPegboardMixin`` runs between two points, not
-        one, unlike ``PositionPegboardMixin``).
-
-        The first interior waypoint if this bundle has one, else the stop
-        end -- NOT a midpoint of start/stop (a bundle with waypoints can
-        bend arbitrarily far from that straight-line midpoint, which would
-        leave the connector line pointing at empty space next to the
-        bundle rather than at a real point on its own path). Always the
-        real, live point row -- never a cached/derived copy -- so it needs
-        no rebinding when an endpoint's own point row is swapped for a
-        different one (e.g. attaching to a transition branch).
         """
+        A single peg-board position for readers that only know single-position anchors.
+
+        Currently that is only ``objects_pegboard.table.Table.__init__``, for its
+        connector line to this bundle's own floating wire table. A bundle has no single
+        peg-board position of its own (``StartStopPositionPegboardMixin`` runs between
+        two points, not one, unlike ``PositionPegboardMixin``).
+
+        It is the first interior waypoint if this bundle has one, else the stop end,
+        NOT a midpoint of start and stop (a bundle with waypoints can bend arbitrarily
+        far from that straight-line midpoint, which would leave the connector line
+        pointing at empty space next to the bundle rather than at a real point on its
+        own path). It is always the real, live point of a point row, never a cached or
+        derived copy, so it needs no rebinding when an endpoint's own point row is
+        swapped for a different one (e.g. attaching to a transition branch).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         waypoints = self.waypoints_pegboard
         if waypoints:
             return waypoints[0].point
@@ -382,24 +423,31 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def table(self) -> PJTBundlesTable:
-        """Return the table.
+        """
+        The table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The table.
         :rtype: :class:`PJTBundlesTable`
         """
+
         return self._table
 
     @property
     @dump_property(severity=1)
     @_check_types.do
     def length_mm(self) -> float:
-        """Total physical length: the sum of every sub-segment from
-        start, through each interior waypoint in order, to stop -- not
-        the straight-line distance between the two endpoints, since a
-        bundle can have any number of bends between them (see PJTWire.
-        length_mm, the same fix for the same reason)."""
+        """
+        Total routed length of the bundle in millimetres.
+
+        The sum of every sub-segment from start, through each interior 3D waypoint in
+        order, to stop. This is not the straight-line distance between the two
+        endpoints, since a bundle can have any number of bends between them (see
+        ``PJTWire.length_mm``, the same fix for the same reason).
+
+        :returns: The length in millimetres.
+        :rtype: float
+        """
+
         points = [self.start_position3d, *(p.point for p in self.waypoints3d), self.stop_position3d]
 
         total = 0.0
@@ -411,33 +459,39 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def length_m(self) -> float:
-        """Straight-line length between this segment's start and stop points, in meters."""
+        """
+        Total routed length of the bundle in metres, see :attr:`length_mm`.
+
+        :returns: The length in metres.
+        :rtype: float
+        """
+
         return self.length_mm / 1000.0
 
     @property
     @_check_types.do
     def wires(self) -> list["_pjt_wire.PJTWire"]:
-        """Every real wire inside this bundle's own span, de-duplicated.
-
-        Prefers the general ``pjt_wire_paths`` tag (``bundle_id`` -- see
-        BUNDLE_DESIGN.md section 2.6, "membership must not depend on
-        concentric packing"), falling back to this bundle's own
-        concentric layers (unwrapping each row's own ``.wire`` -- a
-        layer's own ``wires`` are ``PJTConcentricWire`` join rows, not
-        ``PJTWire`` itself; the previous version of this returned those
-        join rows directly, contradicting its own declared return type
-        and ``objects_3d.bundle.Bundle._delete``'s own
-        ``concentric_wire.wire.get_object()`` unwrap of exactly the same
-        list) for as long as routing a wire through a bundle without
-        concentric-twisting it has no UI entry point of its own yet (see
-        BUNDLE_DESIGN.md section 2.6's own "Written, but never run"
-        audit). Mirrors ``PJTBundleLayout.attached_bundles``'s/
-        ``PJTWireLayout.attached_wires``'s own "general tag, concentric
-        fallback" shape.
-
-        :returns: Property value.
-        :rtype: list['_pjt_wire.PJTWire']
         """
+        Every real wire inside this bundle's own span, de-duplicated.
+
+        Prefers the general ``pjt_wire_paths`` tag (``bundle_id``, see BUNDLE_DESIGN.md
+        section 2.6, "membership must not depend on concentric packing"), falling back
+        to this bundle's own concentric layers for as long as routing a wire through a
+        bundle without concentric-twisting it has no UI entry point of its own (see
+        BUNDLE_DESIGN.md section 2.6's own "Written, but never run" audit).
+
+        In the fallback each row's own ``.wire`` is unwrapped: a layer's ``wires`` are
+        ``PJTConcentricWire`` join rows, not ``PJTWire`` itself (a previous version
+        returned those join rows directly, contradicting its declared return type and
+        ``objects_3d.bundle.Bundle._delete``'s own ``concentric_wire.wire`` unwrap of
+        exactly the same list). This mirrors the "general tag, concentric fallback"
+        shape of ``PJTBundleLayout.attached_bundles`` and
+        ``PJTWireLayout.attached_wires``.
+
+        :returns: The wire rows.
+        :rtype: list[PJTWire]
+        """
+
         wire_ids = self._table.db.pjt_wire_paths_table.wire_ids_for_bundle(self.db_id)
         if wire_ids:
             return [self._table.db.pjt_wires_table[wire_id] for wire_id in wire_ids]
@@ -461,15 +515,19 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @dump_property(severity=2)
     @_check_types.do
     def concentric(self) -> _Union["_pjt_concentric.PJTConcentric", None]:
-        """Return this bundle's own concentric-twisting row, or ``None``.
-
-        A skeleton bundle no longer gets an empty placeholder concentric
-        row at placement time (concentric twisting is being redesigned --
-        not every harness is concentric-twisted -- see
-        ``objects_3d.bundle.Bundle.start_add``'s own docstring), so
-        ``None`` is now the common case, not an edge case: every reader
-        of this property must handle it.
         """
+        This bundle's own concentric-twisting row.
+
+        A skeleton bundle no longer gets an empty placeholder concentric row at
+        placement time (concentric twisting is being redesigned, and not every harness
+        is concentric-twisted, see ``objects_3d.bundle.Bundle.start_add``'s own
+        docstring), so ``None`` is now the common case, not an edge case: every reader
+        of this property must handle it.
+
+        :returns: The concentric row, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric` | None
+        """
+
         rows = self.table.db.pjt_concentrics_table.select('id', bundle_id=self.db_id)
         concentric_id = rows[0][0] if rows else None
         if concentric_id is not None:
@@ -478,13 +536,17 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def bundle_type(self) -> "_circuit_solver.BundleType":
-        """How this bundle's wires are packed, derived from the data and never
-        stored: ``CONCENTRIC`` when it has a concentric row with layers,
-        ``UNORGANIZED`` otherwise (wires bundled without concentric rows). A
-        wire in no bundle is ``UNPACKED``, which is not any bundle's type.
-
-        :rtype: :class:`_circuit_solver.BundleType`
         """
+        How this bundle's wires are packed, derived from the data and never stored.
+
+        ``CONCENTRIC`` when it has a concentric row with layers, ``UNORGANIZED``
+        otherwise (wires bundled without concentric rows). A wire in no bundle is
+        ``UNPACKED``, which is not any bundle's type.
+
+        :returns: The packing type.
+        :rtype: :class:`~harness_designer.database.project_db.circuit_solver.BundleType`
+        """
+
         concentric = self.concentric
 
         if concentric is not None and concentric.layers:
@@ -494,13 +556,17 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
 
     @_check_types.do
     def thermal_data(self) -> "_circuit_solver.BundleData":
-        """What the circuit solver needs to know about this bundle: how it is
-        packed, its outside diameter in metres (the one the bundle diameter rule
-        works out from the wires, read without changing anything) and every wire
-        in it.
-
-        :rtype: :class:`_circuit_solver.BundleData`
         """
+        Return what the circuit solver needs to know about this bundle.
+
+        That is how it is packed, its outside diameter in metres (the one the bundle
+        diameter rule works out from the wires, read without changing anything) and
+        every wire in it.
+
+        :returns: The bundle data.
+        :rtype: :class:`~harness_designer.database.project_db.circuit_solver.BundleData`
+        """
+
         from ...handlers import bundle_diameter as _bundle_diameter
 
         diameter = _bundle_diameter.wires_diameter(self)
@@ -513,13 +579,13 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def start_layout(self) -> _Union["_pjt_bundle_layout.PJTBundleLayout", None]:
-        """Return the start layout.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: Union['_pjt_bundle_layout.PJTBundleLayout', None]
         """
+        The bundle layout sitting on this bundle's 3D start point.
+
+        :returns: The layout row, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayout` | None
+        """
+
         db_ids = self._table.db.pjt_bundle_layouts_table.select('id', point3d_id=self.start_position3d_id)
         if not db_ids:
             return None
@@ -529,13 +595,13 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @property
     @_check_types.do
     def stop_layout(self) -> _Union["_pjt_bundle_layout.PJTBundleLayout", None]:
-        """Return the stop layout.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: Union['_pjt_bundle_layout.PJTBundleLayout', None]
         """
+        The bundle layout sitting on this bundle's 3D stop point.
+
+        :returns: The layout row, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayout` | None
+        """
+
         db_ids = self._table.db.pjt_bundle_layouts_table.select('id', point3d_id=self.stop_position3d_id)
         if not db_ids:
             return None
@@ -548,13 +614,13 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @dump_property(severity=2)
     @_check_types.do
     def part(self) -> _bundle_cover.BundleCover:
-        """Return the part.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_bundle_cover.BundleCover`
         """
+        The bundle cover part of this bundle. Looked up once and kept.
+
+        :returns: The part, or ``None`` when the row has no part id.
+        :rtype: :class:`~harness_designer.database.global_db.bundle_cover.BundleCover` | None
+        """
+
         if self._stored_part is DefaultStoredValue:        
             part_id = self.part_id
             if part_id is None:
@@ -566,24 +632,33 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
 
 
 class PJTBundleControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT bundle control in :mod:`harness_designer.database.project_db.pjt_bundle`.
+    """
+    Tabbed property editor of a bundle.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The pages are General (name, notes, smoothing), Visible, Position
+    (start and stop, 3D and peg board) and Part. A page is filled in only when it is shown.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTBundle | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTBundle`
         """
+        Point the editor at a bundle row, or clear it.
+
+        :param db_obj: The row to edit, or ``None``.
+        :type db_obj: :class:`PJTBundle` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current row.
+
+        :param index: Index of the page to load.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.name_ctrl.set_obj(self.db_obj)
@@ -600,13 +675,13 @@ class PJTBundleControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTBundleControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the editor pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         self.db_obj: PJTBundle | None = None
         super().__init__(parent)
         self.setTabPosition(QtWidgets.QTabWidget.TabPosition.North)

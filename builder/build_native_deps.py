@@ -12,6 +12,19 @@
 # Usage:
 #   python -m builder.build_native_deps [--debug]
 
+"""
+Build assimp from source and install pyassimp against it.
+
+Run as ``python -m builder.build_native_deps [--debug]``, before
+``pip install .`` for harness_designer itself, which depends on pyassimp
+being importable.
+
+assimp is built with CMake and Ninja from the ``libs/assimp`` submodule. The
+compiled shared library is then copied into wherever pip installed pyassimp,
+because upstream's PyAssimp ``setup.py`` has no ``package_data`` for it and
+``pyassimp.helper.search_library()`` could not find it otherwise.
+"""
+
 import argparse
 import importlib.util
 import os
@@ -23,6 +36,21 @@ from . import msvc_env, spawn
 
 
 def main():
+    """
+    Compile assimp, pip install PyAssimp and vendor the assimp library into it.
+
+    ``--debug`` on the command line builds assimp in Debug mode; the default is
+    Release.
+
+    While pip runs, PyAssimp's ``pyproject.toml`` is renamed away (and restored
+    afterwards) so that pip uses the legacy ``setup.py`` path and does not make
+    an isolated build, which would lose the pre-copied libraries. The build
+    output folder is added to ``PATH`` and, on macOS and Linux, to the dynamic
+    library search path.
+
+    :raises subprocess.CalledProcessError: The pip install of PyAssimp failed.
+    """
+
     parser = argparse.ArgumentParser(
         description='Build assimp from source and install pyassimp against it.')
     parser.add_argument(

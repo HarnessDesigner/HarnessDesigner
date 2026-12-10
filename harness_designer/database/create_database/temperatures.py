@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``temperatures`` lookup table.
+
+Temperatures are stored as text such as ``"+85°C"`` or ``"-40°C"`` and
+referenced by the ``min_temp_id`` and ``max_temp_id`` columns of parts.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -21,16 +28,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``temperatures`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``temperatures`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -41,23 +53,23 @@ def add_temperature(con: "_connector_base.ConnectorBase", name: str,  # NOQA
                     id: int | None = None, commit: bool = True) -> bytes:  # NOQA
 
     """
-    Add a temperature.
+    Insert one temperature into the ``temperatures`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param name: Name value.
+    :param name: Temperature text, stored as it is given.
     :type name: str
 
-    :param id: ``0`` from the catalog JSON stores the nil UUID
-               (the "none" row that unassigned foreign keys
-               default to) instead of a generated id; ``None`` generates one.
+    :param id: ``None`` generates a new row id. Any other value (the catalog
+               JSON uses ``0``) stores the nil UUID, the "none" row that
+               unassigned foreign keys default to.
     :type id: int | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: A value only when ``commit`` is true; ``None`` otherwise.
     :rtype: bytes
     """
 
@@ -81,16 +93,27 @@ def add_temperature(con: "_connector_base.ConnectorBase", name: str,  # NOQA
 @_check_types.do
 def get_temperature_id(con: "_connector_base.ConnectorBase", name: str) -> bytes:
     """
-    Return the temperature ID.
+    Return the row id of a temperature, adding the row when it is missing.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The value is first normalised to the stored form: degree signs and ``C`` are
+    removed, the rest is read as an integer, a ``+`` is put in front of positive
+    values and ``°C`` is appended. When no row has that name one is inserted and
+    committed.
 
-    :param name: Name value.
-    :type name: str
+    ``None`` or an empty string returns the nil id without touching the
+    database.
 
-    :returns: Return value. UNKNOWN details.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param name: Temperature as text (``"85"``, ``"-40°C"``) or as a number of
+                 degrees Celsius.
+    :type name: str | int | None
+
+    :returns: The 16 byte id of the temperature row.
     :rtype: bytes
+
+    :raises ValueError: If a text value does not hold a whole number.
     """
 
     if name in ('', None):

@@ -72,16 +72,16 @@ table = _con.SQLTable(
 
 def add_indexes(db_cursor: "_glb_bases.TableBase") -> None:
     """
-    Index the three part columns, so a part's table is found without
-    reading every row of the catalog's.
+    Index the three part columns of the ``deratings`` table.
 
-    Only SQLite needs it: a MySQL foreign key already indexes its column.
-    ``IF NOT EXISTS`` makes it safe to run on every start, and it is skipped
-    quietly where the database cannot be written to (the lookup is then a scan,
-    which is slower but not wrong).
+    This way a part's table is found without reading every row of the catalog's.
+    Only SQLite needs it: a MySQL foreign key already indexes its column. ``IF
+    NOT EXISTS`` makes it safe to run on every start, and it is skipped quietly
+    where the database cannot be written to (the lookup is then a scan, which is
+    slower but not wrong).
 
     :param db_cursor: The ``deratings`` table class.
-    :type db_cursor: :class:`_glb_bases.TableBase`
+    :type db_cursor: :class:`~harness_designer.database.global_db.bases.TableBase`
     """
 
     if _con.Config.database.connector != _con.CONNECTOR_SQLITE:

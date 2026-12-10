@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's product series.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,9 +17,11 @@ if TYPE_CHECKING:
 
 
 class SeriesMixin(BaseMixin):
-    """Represent a series mixin in :mod:`harness_designer.database.global_db.mixins.series`.
+    """
+    Add the ``series_id`` column and the series it refers to.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Unlike most lookup references, an unset series is not ``None``: the nil id is a
+    real "No Series" row.
     """
 
     _stored_series: _Union[DefaultStoredValueType, "_series.Series"] = DefaultStoredValue
@@ -23,13 +29,13 @@ class SeriesMixin(BaseMixin):
     @property
     @_check_types.do
     def series(self) -> "_series.Series":
-        """Return the series.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_series.Series`
         """
+        The product series of the part.
+
+        :returns: The ``series`` row, the "No Series" row when none is set.
+        :rtype: :class:`~harness_designer.database.global_db.series.Series`
+        """
+
         if self._stored_series is DefaultStoredValue:
             from .. import series as _series  # NOQA
 
@@ -44,13 +50,15 @@ class SeriesMixin(BaseMixin):
     @property
     @_check_types.do
     def series_id(self) -> bytes:
-        """Return the series ID.
+        """
+        Row id of the part's series.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A column that reads back as ``NULL`` is reported as the nil id.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The series id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_series_id is DefaultStoredValue:
             series_id = self._table.select('series_id', id=self._db_id)[0][0]
 
@@ -66,13 +74,13 @@ class SeriesMixin(BaseMixin):
     @series_id.setter
     @_check_types.do
     def series_id(self, value: bytes) -> None:
-        """Set the series ID.
+        """
+        Set the series id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``series``.
         :type value: bytes
         """
+
         self._stored_series_id = value
         self._stored_series = DefaultStoredValue
 
@@ -81,20 +89,22 @@ class SeriesMixin(BaseMixin):
 
 
 class SeriesControl(_prop_ctrls.Category):
-    """Represent a series control in :mod:`harness_designer.database.global_db.mixins.series`.
+    """
+    Property category that picks a part's series and edits its description.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It has a name combo box, a description field and a read only manufacturer
+    field.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`SeriesControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the name, description and manufacturer controls.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         super().__init__(parent, 'Series')
 
         self.choices: list[str] = []
@@ -113,13 +123,18 @@ class SeriesControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_obj(self, db_obj: SeriesMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`SeriesMixin`
         """
+        Show the series of a row.
+
+        The name choices are the series of the current series' manufacturer. With no
+        row, or a part with no series, the controls are emptied and disabled: there is
+        no manufacturer to list names for, and editing would change the shared
+        "No Series" row.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`SeriesMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -173,13 +188,17 @@ class SeriesControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_name(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the name event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Assign the series with the chosen name to the row.
+
+        The name is looked up among the series of the current series' manufacturer. A
+        new name is added to the table for that manufacturer, with an empty
+        description.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
         mfg_id = self.db_obj.series.mfg_id
 
@@ -206,12 +225,15 @@ class SeriesControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_desc(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the desc event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store a new description on the row's series.
+
+        The description belongs to the ``series`` row, so it changes for every part of
+        that series.
+
+        :param evt: Property change event carrying the description.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         desc = evt.GetValue()
         self.db_obj.series.description = desc

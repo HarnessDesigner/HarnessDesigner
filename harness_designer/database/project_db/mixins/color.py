@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The color column of a project row and its editor control.
+
+Defines :class:`ColorMixin` and :class:`ColorControl`.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtGui
@@ -16,9 +22,8 @@ if TYPE_CHECKING:
 
 
 class ColorMixin(BaseMixin):
-    """Represent a color mixin in :mod:`harness_designer.database.global_db.mixins.color`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    The color of a project row, held as a ``color_id`` column.
     """
 
     _stored_color: _Union[DefaultStoredValueType, "_color.Color"] = DefaultStoredValue
@@ -26,12 +31,11 @@ class ColorMixin(BaseMixin):
     @property
     @_check_types.do
     def color(self) -> "_color.Color":
-        """Return the color.
+        """
+        The color row of this object, cached after the first read.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_color.Color`
+        :returns: The color.
+        :rtype: :class:`~harness_designer.database.global_db.color.Color`
         """
 
         if self._stored_color is DefaultStoredValue:
@@ -43,26 +47,26 @@ class ColorMixin(BaseMixin):
     @property
     @_check_types.do
     def color_id(self) -> bytes:
-        """Return the color ID.
+        """
+        Row id of this object's color.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``color_id`` column, ``None`` when the row cannot be found.
         :rtype: bytes
         """
+
         _rows = self._table.select('color_id', id=self._db_id)
         return _rows[0][0] if _rows else None
 
     @color_id.setter
     @_check_types.do
     def color_id(self, value: bytes) -> None:
-        """Set the color ID.
+        """
+        Change the color and drop the cached color row.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Color row id.
         :type value: bytes
         """
+
         self._stored_color = DefaultStoredValue
 
         self._table.update(self._db_id, color_id=value)
@@ -70,20 +74,25 @@ class ColorMixin(BaseMixin):
 
 
 class ColorControl(_prop_ctrls.ColorProperty):
-    """Represent a color control in :mod:`harness_designer.database.global_db.mixins.color`.
+    """
+    Color property editor for :class:`ColorMixin` objects.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Public attributes:
+
+    * choices: The ``[name, rgb]`` rows of the ``colors`` table offered in the
+               drop down.
+    * db_obj: The object being edited.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`ColorControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Color" editor and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.choices: list[list[str, int]] | None = None
         self.db_obj: ColorMixin | None = None
         super().__init__(parent, 'Color')
@@ -92,13 +101,16 @@ class ColorControl(_prop_ctrls.ColorProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: ColorMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`ColorMixin`
         """
+        Show the color of an object.
+
+        The list of choices is read from the ``colors`` table each time. With no
+        object the control is emptied and disabled.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`ColorMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -120,13 +132,16 @@ class ColorControl(_prop_ctrls.ColorProperty):
 
     @_check_types.do
     def _on_color(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the color event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Apply the color picked or typed in the control to the object.
+
+        The color is looked up by name in the ``colors`` table and a name that is not
+        there is added as a new color.
+
+        :param evt: Property event whose value is ``[name, color]``.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name, color = evt.GetValue()
 
         self.db_obj.table.execute(f'SELECT id, rgba FROM colors WHERE name="{name}";')

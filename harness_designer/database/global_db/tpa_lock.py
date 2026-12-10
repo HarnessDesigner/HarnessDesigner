@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of TPA (terminal position assurance) locks.
+
+The ``tpa_locks`` table, the :class:`TPALock` row wrapper and
+:class:`TPALockControl`, the property editor for a TPA lock.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -30,10 +37,10 @@ if TYPE_CHECKING:
 
 
 class TPALocksTable(TableBase):
-    """Represent a TPA locks table in :mod:`harness_designer.database.global_db.tpa_lock`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``tpa_locks`` rows.
+    """
+
     __table_name__ = 'tpa_locks'
 
     _control: "TPALockControl" = None
@@ -41,13 +48,15 @@ class TPALocksTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "TPALockControl":
-        """Return the control.
+        """
+        Return the property editor of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created, hidden, with the main window as its parent on first access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The one editor shared by all rows of the table.
         :rtype: :class:`TPALockControl`
         """
+
         if self._control is None:
             self._control = TPALockControl(self.db.mainframe)
             self._control.hide()
@@ -55,48 +64,51 @@ class TPALocksTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``tpa_locks`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import tpa_locks
 
         return tpa_locks.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``tpa_locks`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import tpa_locks
 
         tpa_locks.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``tpa_locks`` table is missing.
+        """
+
         from ..create_database import tpa_locks
 
         tpa_locks.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["TPALock"]:
-        """Iterate over the available items.
+        """
+        Iterate over every row of the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
 
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['TPALock']
+        :returns: Yields one :class:`TPALock` per row.
+        :rtype: Iterable[:class:`TPALock`]
         """
 
         for db_id in TableBase.__iter__(self):
@@ -104,17 +116,23 @@ class TPALocksTable(TableBase):
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "TPALock":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`TPALock`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`TPALock` with the given row id or part number.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id, or the value of the ``part_number`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`TPALock`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``part_number``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in TPALock or item in self:
                 return TPALock(self, item)
@@ -129,14 +147,17 @@ class TPALocksTable(TableBase):
 
     @_check_types.do
     def get_compat(self, housing: str | None = None) -> list[bytes]:
-        """Return the compat.
+        """
+        Return the ids of the TPA locks compatible with a housing.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The ``compat_housings`` column is first narrowed with ``LIKE`` and the
+        stored list is then split and checked for an exact part number.
 
-        :param housing: Value for ``housing``.
-        :type housing: str
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :param housing: Housing part number.
+        :type housing: str | None
+
+        :returns: The matching row ids, empty when *housing* is ``None``.
+        :rtype: list[bytes]
         """
 
         res = []
@@ -164,45 +185,61 @@ class TPALocksTable(TableBase):
                series_id: bytes, image_id: bytes, datasheet_id: bytes, cad_id: bytes, min_temp_id: bytes,
                max_temp_id: bytes, pins: str, color_id: bytes, length: float, width: float,
                height: float, terminal_size: float, weight: float) -> "TPALock":
-        """Execute the insert operation.
+        """
+        Add a TPA lock.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Manufacturer row id.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Free text description.
         :type description: str
-        :param family_id: Identifier for the family.
+
+        :param family_id: Family row id.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Series row id.
         :type series_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Image row id.
         :type image_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Datasheet row id.
         :type datasheet_id: bytes
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: CAD file row id.
         :type cad_id: bytes
-        :param min_temp_id: Identifier for the min temp.
+
+        :param min_temp_id: Row id of the minimum temperature.
         :type min_temp_id: bytes
-        :param max_temp_id: Identifier for the max temp.
+
+        :param max_temp_id: Row id of the maximum temperature.
         :type max_temp_id: bytes
-        :param pins: Value for ``pins``.
+
+        :param pins: Pins value.
         :type pins: str
-        :param color_id: Identifier for the color.
+
+        :param color_id: Color row id.
         :type color_id: bytes
-        :param length: Value for ``length``.
+
+        :param length: Length in millimeters.
         :type length: float
-        :param width: Value for ``width``.
+
+        :param width: Width in millimeters.
         :type width: float
-        :param height: Value for ``height``.
+
+        :param height: Height in millimeters.
         :type height: float
-        :param terminal_size: Value for ``terminal_size``.
+
+        :param terminal_size: Terminal size.
         :type terminal_size: float
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight in grams.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`TPALock`
         """
 
@@ -218,13 +255,15 @@ class TPALocksTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Return the column description used by the part search.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index to a dict with the label, value type and database
+                  fields of that column, in the form taken by
+                  ``TableBase.search``.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -294,9 +333,11 @@ class TPALocksTable(TableBase):
 class TPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, FamilyMixin,
               SeriesMixin, ResourceMixin, TemperatureMixin, Model3DMixin,
               ColorMixin, DimensionMixin, WeightMixin, CompatHousingsMixin):
-    """Represent a TPA lock in :mod:`harness_designer.database.global_db.tpa_lock`.
+    """
+    One row of the ``tpa_locks`` table.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Most properties come from the mixins; this class adds the pins and lock
+    type.
     """
 
     _table: TPALocksTable = None
@@ -306,13 +347,15 @@ class TPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def pins(self) -> str:
-        """Return the pins.
+        """
+        Return the pins value.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``pins`` column.
         :rtype: str
         """
+
         if self._stored_pins is DefaultStoredValue:
             self._stored_pins = self._table.select('pins', id=self._db_id)[0][0]
 
@@ -321,13 +364,16 @@ class TPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @pins.setter
     @_check_types.do
     def pins(self, value: str) -> None:
-        """Set the pins.
+        """
+        Set the pins value.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'pins'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_pins = value
         self._table.update(self._db_id, pins=value)
         self._populate('pins')
@@ -337,13 +383,15 @@ class TPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def lock_type(self) -> str:
-        """Return the lock type.
+        """
+        Return the lock type.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``lock_type`` column.
         :rtype: str
         """
+
         if self._stored_lock_type is DefaultStoredValue:
             self._stored_lock_type = self._table.select('lock_type', id=self._db_id)[0][0]
 
@@ -352,39 +400,56 @@ class TPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @lock_type.setter
     @_check_types.do
     def lock_type(self, value: str) -> None:
-        """Set the lock type.
+        """
+        Set the lock type.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'lock_type'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_lock_type = value
         self._table.update(self._db_id, lock_type=value)
         self._populate('lock_type')
 
 
 class TPALockControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a TPA lock control in :mod:`harness_designer.database.global_db.tpa_lock`.
+    """
+    Property editor for a :class:`TPALock`.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A tab widget with one page per group of TPA lock properties. A page is
+    filled in the first time it is shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`),
+    so only the visible tab queries the database.
     """
 
     # TODO: Add lock type and pins
 
     @_check_types.do
     def set_obj(self, db_obj: TPALock | None) -> None:
-        """Set the obj.
+        """
+        Show a TPA lock in the control.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Only the current tab is loaded now; the others are loaded when they are
+        first selected.
 
-        :param db_obj: Database-backed object.
+        :param db_obj: The TPA lock to edit.
         :type db_obj: :class:`TPALock`
         """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill one tab page with the current part.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.part_number_ctrl.set_obj(self.db_obj)
@@ -411,13 +476,13 @@ class TPALockControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`TPALockControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tab pages and connect their signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: TPALock | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

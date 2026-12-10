@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_points3d``.
+
+One row per 3D point. A point is pure geometry: waypoint order and ownership
+live in ``pjt_wire_paths`` and ``pjt_bundle_paths``, and any number of wires can
+share a point. ``parent_point_id`` is set only on a cloned point so that a
+housing move or rotation can find and move the clones.
+"""
+
 from . import projects as _projects
 from .. import db_connectors as _con
 

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for the ``name`` column.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -13,9 +17,8 @@ if TYPE_CHECKING:
 
 
 class NameMixin(BaseMixin):
-    """Represent a name mixin in :mod:`harness_designer.database.global_db.mixins.name`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``name`` column of a row.
     """
 
     _stored_name: DefaultStoredValueType | str = DefaultStoredValue
@@ -23,13 +26,13 @@ class NameMixin(BaseMixin):
     @property
     @_check_types.do
     def name(self) -> str:
-        """Return the name.
+        """
+        The name of the part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The name.
         :rtype: str
         """
+
         if self._stored_name is DefaultStoredValue:
             self._stored_name = self._table.select('name', id=self._db_id)[0][0]
 
@@ -38,33 +41,34 @@ class NameMixin(BaseMixin):
     @name.setter
     @_check_types.do
     def name(self, value: str) -> None:
-        """Set the name.
+        """
+        Set the name, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: New name.
         :type value: str
         """
+
         self._stored_name = value
         self._table.update(self._db_id, name=value)
         self._populate('name')
 
 
 class NameControl(_prop_ctrls.StringProperty):
-    """Represent a name control in :mod:`harness_designer.database.global_db.mixins.name`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    String property editor for a row's name.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: NameMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`NameMixin`
         """
+        Show the name of a row.
+
+        With no row the control is emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`NameMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -76,25 +80,25 @@ class NameControl(_prop_ctrls.StringProperty):
 
     @_check_types.do
     def _on_name(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the name event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited name on the row.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.name = value
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`NameControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Name" property and hook up its change handler.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: NameMixin | None = None
         super().__init__(parent, 'Name')
 

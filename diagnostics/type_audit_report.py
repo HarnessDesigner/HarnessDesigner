@@ -28,6 +28,19 @@ import sys
 
 
 def with_return(signature: str, return_type: str) -> str:
+    """
+    Join a signature and a return type for display.
+
+    :param signature: Signature text.
+    :type signature: str
+
+    :param return_type: Return type text; empty if there is none.
+    :type return_type: str
+
+    :returns: ``signature -> return_type``, or the signature alone.
+    :rtype: str
+    """
+
     if return_type:
         return '%s -> %s' % (signature, return_type)
 
@@ -35,7 +48,23 @@ def with_return(signature: str, return_type: str) -> str:
 
 
 def load(path: str, function: str, file: str) -> list[tuple[str, str, str, str, int, list[tuple[str, str, int, str, str]]]]:
-    """(name, signature, return type, file, line, [(caller, file, line, signature, return type), ...]) per function."""
+    """
+    Read the recorded wrong calls from the database, opened read only.
+
+    :param path: Database file.
+    :type path: str
+
+    :param function: Regular expression on the function name; empty for all.
+    :type function: str
+
+    :param file: Regular expression on the function's source file; empty for all.
+    :type file: str
+
+    :returns: Per function ``(name, signature, return_type, file, line, calls)``,
+              where each call is
+              ``(caller, file, line, signature, return_type)``.
+    :rtype: list[tuple[str, str, str, str, int, list[tuple[str, str, int, str, str]]]]
+    """
 
     con = sqlite3.connect('file:%s?mode=ro' % path.replace('\\', '/'), uri=True)
     try:
@@ -71,6 +100,16 @@ def load(path: str, function: str, file: str) -> list[tuple[str, str, str, str, 
 
 
 def print_text(path: str, found: list[tuple[str, str, str, str, int, list[tuple[str, str, int, str, str]]]]) -> None:
+    """
+    Print each function with its wrong calls beneath it.
+
+    :param path: Database file, shown in the heading.
+    :type path: str
+
+    :param found: Result of :func:`load`.
+    :type found: list[tuple[str, str, str, str, int, list[tuple[str, str, int, str, str]]]]
+    """
+
     total = sum(len(item[5]) for item in found)
     print('database: %s' % path)
     print('functions called wrongly: %d | wrong calls: %d' % (len(found), total))
@@ -86,10 +125,35 @@ def print_text(path: str, found: list[tuple[str, str, str, str, int, list[tuple[
 
 
 def cell(text: str) -> str:
+    """
+    Make text safe for a Markdown table cell.
+
+    Newlines become spaces and ``|`` is escaped.
+
+    :param text: Text of the cell.
+    :type text: str
+
+    :returns: The escaped text.
+    :rtype: str
+    """
+
     return text.replace('\n', ' ').replace('|', '\\|')
 
 
 def write_markdown(path: str, db: str, found: list[tuple[str, str, str, str, int, list[tuple[str, str, int, str, str]]]]) -> None:
+    """
+    Write the wrong calls as a Markdown checklist table.
+
+    :param path: File to write.
+    :type path: str
+
+    :param db: Database file, named in the heading.
+    :type db: str
+
+    :param found: Result of :func:`load`.
+    :type found: list[tuple[str, str, str, str, int, list[tuple[str, str, int, str, str]]]]
+    """
+
     lines = ['# Wrong calls', '', 'From `%s`. Mark `[x]` in *Fix?* and use *Comments* freely.' % db, '']
     lines.append('| Fix? | Comments | Function | Annotated | Called | Called from |')
     lines.append('|:-:|---|---|---|---|---|')
@@ -107,6 +171,13 @@ def write_markdown(path: str, db: str, found: list[tuple[str, str, str, str, int
 
 
 def main() -> int:
+    """
+    Parse the command line and print the report.
+
+    :returns: 1 if the database does not exist, otherwise 0.
+    :rtype: int
+    """
+
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     default_db = os.environ.get('HARNESS_TYPE_AUDIT_DB') or os.path.join(root, 'type_audit.sqlite3')
 

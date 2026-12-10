@@ -1,59 +1,39 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-The database system is several layers which consists of a "config" database,
-"global" database and "project" database.
+Everything that talks to a database.
 
-config_db
----------
+The package is made of these parts:
 
-The config database store data that is persistant between restarts of the UI.
-It hold settings like window size and positioning, the last project that has
-been loaded. etc. this database stored it's data using sqlite and it is saved
-to the local file system. This is done because the things that it stores would
-be unique to where the program is being ran. I may in the future move this to
-allow the data to be loaded from a network database and the data would be
-specific to a logged in user.
+* db_connectors: One connector abstraction over SQLite and MySQL.
+* global_db: The shared parts catalog (table names are singular).
+* project_db: The data of a project (table names are prefixed ``pjt_``).
+* create_database: Table definitions and helpers that create and fill the
+                   tables of both schemas.
+* common_db: Mixins shared by the two schemas.
+* id_generator: The row ids of both schemas.
+* config_db: SQLite table wrappers for settings.
 
-to Use the config database you need to import the config module. It internally
-handles how the data is to be saved in the database. It creates the necessary
-tables and colums on the fly.
-
-Example Use:
-
-    # imports are relitive to the location of this file
+Settings that persist between restarts of the program (window size and
+position, the last project loaded and so on) are not part of the catalog or
+of a project: they are specific to where the program is run. They are
+declared as classes in :mod:`harness_designer.config`, which creates the
+tables and columns it needs on the fly::
 
     from .. import config as _config
 
 
-    class Config(metaclass=_config.Config):
+    class Config(metaclass=_config.ConfigDB):
         position = (0, 0)
-        size = (1024, 768)
 
-
-    print(Config.position)
-    Config.position = (300, 500)
-    print(Config.position)
-
-
-More advanced use
-
-
-    class AdvancedConfig(metaclass=_config.Config):
-        class NestedConfigClass:
-            position = (0, 0)
+        class nested(metaclass=_config.ConfigDB):
             size = (1024, 768)
 
-    print(AdvancedConfig.NestedConfigClass.position)
-    AdvancedConfig.NestedConfigClass.position = (300, 500)
-    print(AdvancedConfig.NestedConfigClass.position)
 
+    Config.position = (300, 500)
+    print(Config.nested.size)
 
-If you do not want something in the Config class to actually be stored then
-prefix the attribute anme with an `_`.
-
-That is all there is to it, Very painless and easy to use. When the program starts
-it will automatically populte the classes with the stpored data and on program exit
-it will save the data in those classes.
-
+An attribute whose name starts with ``_`` is not stored. Stored values
+replace the defaults written in the class when the program starts, and a
+changed value is saved when it is assigned.
 """

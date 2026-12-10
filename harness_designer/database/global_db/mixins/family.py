@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's product family.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,9 +17,11 @@ if TYPE_CHECKING:
 
 
 class FamilyMixin(BaseMixin):
-    """Represent a family mixin in :mod:`harness_designer.database.global_db.mixins.family`.
+    """
+    Add the ``family_id`` column and the family it refers to.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Unlike most lookup references, an unset family is not ``None``: the nil id is a
+    real "No Family" row.
     """
 
     _stored_family: _Union[DefaultStoredValueType, "_family.Family"] = DefaultStoredValue
@@ -23,13 +29,13 @@ class FamilyMixin(BaseMixin):
     @property
     @_check_types.do
     def family(self) -> "_family.Family":
-        """Return the family.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_family.Family`
         """
+        The product family of the part.
+
+        :returns: The ``families`` row, the "No Family" row when none is set.
+        :rtype: :class:`~harness_designer.database.global_db.family.Family`
+        """
+
         if self._stored_family is DefaultStoredValue:
             from .. import family as _family  # NOQA
 
@@ -44,13 +50,15 @@ class FamilyMixin(BaseMixin):
     @property
     @_check_types.do
     def family_id(self) -> bytes:
-        """Return the family ID.
+        """
+        Row id of the part's family.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A column that reads back as ``NULL`` is reported as the nil id.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The family id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_family_id is DefaultStoredValue:
             family_id = self._table.select('family_id', id=self._db_id)[0][0]
 
@@ -66,13 +74,13 @@ class FamilyMixin(BaseMixin):
     @family_id.setter
     @_check_types.do
     def family_id(self, value: bytes) -> None:
-        """Set the family ID.
+        """
+        Set the family id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``families``.
         :type value: bytes
         """
+
         self._stored_family_id = value
         self._stored_family = DefaultStoredValue
 
@@ -81,20 +89,22 @@ class FamilyMixin(BaseMixin):
 
 
 class FamilyControl(_prop_ctrls.Category):
-    """Represent a family control in :mod:`harness_designer.database.global_db.mixins.family`.
+    """
+    Property category that picks a part's family and edits its description.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It has a name combo box, a description field and a read only manufacturer
+    field.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`FamilyControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the name, description and manufacturer controls.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         super().__init__(parent, 'Family')
 
         self.choices: list[str] = []
@@ -113,13 +123,18 @@ class FamilyControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_obj(self, db_obj: FamilyMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`FamilyMixin`
         """
+        Show the family of a row.
+
+        The name choices are the families of the current family's manufacturer. With no
+        row, or a part with no family, the controls are emptied and disabled: there is
+        no manufacturer to list names for, and editing would change the shared
+        "No Family" row.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`FamilyMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -172,13 +187,17 @@ class FamilyControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_name(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the name event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Assign the family with the chosen name to the row.
+
+        The name is looked up among the families of the current family's manufacturer.
+        A new name is added to the table for that manufacturer, with an empty
+        description.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
         mfg_id = self.db_obj.family.mfg_id
 
@@ -205,12 +224,15 @@ class FamilyControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_desc(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the desc event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store a new description on the row's family.
+
+        The description belongs to the ``families`` row, so it changes for every part
+        of that family.
+
+        :param evt: Property change event carrying the description.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         desc = evt.GetValue()
         self.db_obj.family.description = desc

@@ -25,31 +25,44 @@ ZERO_5 = 0.5
 
 class Line:
     """
-    Represent a line segment between two :class:`~.point.Point` objects.
+    A line segment between two :class:`~harness_designer.geometry.point.Point`
+    objects.
+
+    The line holds the two points themselves, not copies, so the in-place operators
+    move the very points that were passed in. ``+``, ``-`` and ``*`` work on both
+    endpoints, ``@`` rotates them, :meth:`length` gives the length and ``in`` tests
+    whether a point lies on the segment.
     """
 
     @_check_types.do
     def __array_ufunc__(self, func: np.ufunc, _: str, inputs: _Union["_point.Point", "_angle.Angle", "Line", "_quaternion.Quaternion", np.ndarray, tuple, list, float, int, None], instance: _Union["_point.Point", "_angle.Angle", "Line", "_quaternion.Quaternion", np.ndarray, tuple, list, float, int, None],
                          **__: dict[str, Any]) -> _Union["Line", np.ndarray]:
         """
-        Handle selected NumPy ufuncs for line translation and rotation.
+        Handle the NumPy ``matmul``, ``add`` and ``subtract`` ufuncs.
 
-        :param func: NumPy ufunc being invoked.
-        :type func:
+        When the second operand is an array the line's own points are changed to the
+        result and the line is returned. Otherwise a plain NumPy result computed from
+        :attr:`as_numpy` is returned.
 
-        :param method: Ufunc method name.
-        :type method: str
+        :param func: The ufunc being invoked.
+        :type func: :class:`numpy.ufunc`
 
-        :param inputs: Left-hand input supplied by NumPy.
-        :type inputs: :class:`numpy.ndarray` | None
+        :param _: Name of the ufunc method being used. Not used.
+        :type _: str
 
-        :param instance: Operand instance chosen by NumPy dispatch.
-        :type instance: :class:`numpy.ndarray` | None
+        :param inputs: The ufunc's first input.
+        :type inputs: :class:`~harness_designer.geometry.point.Point` | :class:`~harness_designer.geometry.angle.angle.Angle` | :class:`Line` | :class:`~harness_designer.geometry.angle.quaternion.Quaternion` | :class:`numpy.ndarray` | tuple | list | float | int | None
 
-        :returns: Updated line or NumPy result depending on the operation.
+        :param instance: The ufunc's second input.
+        :type instance: :class:`~harness_designer.geometry.point.Point` | :class:`~harness_designer.geometry.angle.angle.Angle` | :class:`Line` | :class:`~harness_designer.geometry.angle.quaternion.Quaternion` | :class:`numpy.ndarray` | tuple | list | float | int | None
+
+        :param __: Keyword arguments of the ufunc call. Not used.
+        :type __: dict[str, Any]
+
+        :returns: This line, or the NumPy result.
         :rtype: :class:`Line` | :class:`numpy.ndarray`
 
-        :raises RuntimeError: If the ufunc is unsupported.
+        :raises RuntimeError: The ufunc is not one of the three handled.
         """
 
         if func == np.matmul:
@@ -114,19 +127,23 @@ class Line:
         """
         Create a line segment.
 
-        :param p1: Start point.
-        :type p1: :class:`~.point.Point`
+        Either an end point is given, or it is built from a length along +Z rotated by an
+        angle and moved to the start point.
 
-        :param p2: End point. When omitted, ``length`` and ``angle`` are used to derive it.
-        :type p2: :class:`~.point.Point` | None
+        :param p1: Start point.
+        :type p1: :class:`~harness_designer.geometry.point.Point`
+
+        :param p2: End point. When omitted, ``length`` and ``angle`` are used to derive
+                   it.
+        :type p2: :class:`~harness_designer.geometry.point.Point` | None
 
         :param length: Length used when ``p2`` is not supplied.
         :type length: float | None
 
         :param angle: Rotation applied to the generated end point when ``p2`` is omitted.
-        :type angle: :class:`~.angle.Angle` | None
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle` | None
 
-        :raises ValueError: If ``p2`` is omitted without both ``length`` and ``angle``.
+        :raises ValueError: ``p2`` is omitted without both ``length`` and ``angle``.
         """
 
         self._p1 = p1
@@ -147,9 +164,9 @@ class Line:
     @_check_types.do
     def as_numpy(self) -> np.ndarray:
         """
-        Return the endpoints as a ``2 x 3`` :class:`numpy.ndarray`.
+        The endpoints as a ``2 x 3`` float32 array.
 
-        :returns: Start and end coordinates as floats.
+        :returns: A new array, start point first.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -162,7 +179,7 @@ class Line:
     @_check_types.do
     def as_float(self) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
         """
-        Return the endpoints as float tuples.
+        The endpoints as float tuples.
 
         :returns: Start and end coordinates.
         :rtype: tuple[tuple[float, float, float], tuple[float, float, float]]
@@ -178,7 +195,7 @@ class Line:
         """
         Return a detached copy of the line.
 
-        :returns: Copy built from copies of :attr:`p1` and :attr:`p2`.
+        :returns: A line built from copies of :attr:`p1` and :attr:`p2`.
         :rtype: :class:`Line`
         """
 
@@ -190,10 +207,10 @@ class Line:
     @_check_types.do
     def p1(self) -> _point.Point:
         """
-        Return the start point.
+        The start point (the point object itself).
 
-        :returns: Line start point.
-        :rtype: :class:`~.point.Point`
+        :returns: Start point of the line.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         return self._p1
@@ -202,10 +219,10 @@ class Line:
     @_check_types.do
     def p2(self) -> _point.Point:
         """
-        Return the end point.
+        The end point (the point object itself).
 
-        :returns: Line end point.
-        :rtype: :class:`~.point.Point`
+        :returns: End point of the line.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         return self._p2
@@ -213,9 +230,9 @@ class Line:
     @_check_types.do
     def __len__(self) -> int:
         """
-        Return the rounded segment length.
+        Return the segment length rounded to an integer.
 
-        :returns: Euclidean line length rounded to the nearest integer.
+        :returns: Length rounded to the nearest integer.
         :rtype: int
         """
 
@@ -228,7 +245,7 @@ class Line:
     @_check_types.do
     def length(self) -> float:
         """
-        Return the Euclidean segment length.
+        Return the length of the segment.
 
         :returns: Distance between :attr:`p1` and :attr:`p2`.
         :rtype: float
@@ -243,12 +260,16 @@ class Line:
     @_check_types.do
     def get_angle(self, origin: _point.Point) -> _angle.Angle:
         """
-        Return the line orientation relative to ``origin``.
+        Return the line's direction as an angle, measured relative to a point.
 
-        :param origin: Pivot point used to evaluate the segment direction.
-        :type origin: :class:`~.point.Point`
+        Copies of the endpoints are translated so that ``origin`` is at zero and the
+        angle from the first to the second is returned. The line is not changed.
+
+        :param origin: Point the endpoints are measured from.
+        :type origin: :class:`~harness_designer.geometry.point.Point`
+
         :returns: Angle derived from the translated endpoints.
-        :rtype: :class:`~.angle.Angle`
+        :rtype: :class:`~harness_designer.geometry.angle.angle.Angle`
         """
 
         temp_p1 = self._p1.copy()
@@ -269,16 +290,16 @@ class Line:
     @_check_types.do
     def set_angle(self, angle: _angle.Angle, origin: _point.Point) -> None:
         """
-        Rotate the line around ``origin`` in place.
+        Rotate the line around a pivot, in place.
+
+        When the pivot is one of the endpoints only the other end moves; otherwise both
+        do. The points are moved by adding the difference, so they stay the same objects.
 
         :param angle: Rotation to apply.
-        :type angle: :class:`~.angle.Angle`
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
 
-        :param origin: Pivot used for the rotation.
-        :type origin: :class:`~.point.Point`
-
-        :returns: ``None``
-        :rtype: None
+        :param origin: Pivot of the rotation.
+        :type origin: :class:`~harness_designer.geometry.point.Point`
         """
 
         if origin == self._p1:
@@ -318,15 +339,15 @@ class Line:
     @_check_types.do
     def point_from_start(self, distance: float | int) -> _point.Point:
         """
-        Calculate point on the line at a specific distance from the start point.
+        Return the point on the line at a distance from the start point.
 
-        :param distance: Distance from start point to the calculated point.
-        :type distance: `decimal.Decimal` | float | int
+        :param distance: Distance from :attr:`p1`.
+        :type distance: float | int
 
-        :returns: The coordinates of the calculated point.
-        :rtype: `_point.Point`
+        :returns: A new point at that distance.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
 
-        :raises ValueError: If the specified distance places the point beyond p2.
+        :raises ValueError: The distance is longer than the segment.
         """
 
         # Convert points to numpy arrays
@@ -354,12 +375,12 @@ class Line:
     @_check_types.do
     def __isub__(self, other: _point.Point | np.ndarray) -> "Line":
         """
-        Translate the line in place by subtracting ``other`` from both endpoints.
+        Translate the line in place by subtracting an offset from both endpoints.
 
         :param other: Offset to subtract.
-        :type other: :class:`~.point.Point` | :class:`numpy.ndarray`
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
 
-        :returns: This line instance.
+        :returns: This line.
         :rtype: :class:`Line`
         """
 
@@ -371,12 +392,12 @@ class Line:
     @_check_types.do
     def __sub__(self, other: _point.Point | np.ndarray) -> "Line":
         """
-        Return a translated copy of the line.
+        Return a copy of the line translated by subtracting an offset.
 
         :param other: Offset to subtract.
-        :type other: :class:`~.point.Point` | :class:`numpy.ndarray`
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
 
-        :returns: New translated line.
+        :returns: A new line.
         :rtype: :class:`Line`
         """
 
@@ -388,12 +409,12 @@ class Line:
     @_check_types.do
     def __iadd__(self, other: _point.Point | np.ndarray) -> "Line":
         """
-        Translate the line in place by adding ``other`` to both endpoints.
+        Translate the line in place by adding an offset to both endpoints.
 
         :param other: Offset to add.
-        :type other: :class:`~.point.Point` | :class:`numpy.ndarray`
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
 
-        :returns: This line instance.
+        :returns: This line.
         :rtype: :class:`Line`
         """
 
@@ -405,12 +426,12 @@ class Line:
     @_check_types.do
     def __add__(self, other: _point.Point | np.ndarray) -> "Line":
         """
-        Return a translated copy of the line.
+        Return a copy of the line translated by adding an offset.
 
         :param other: Offset to add.
-        :type other: :class:`~.point.Point` | :class:`numpy.ndarray`
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
 
-        :returns: New translated line.
+        :returns: A new line.
         :rtype: :class:`Line`
         """
 
@@ -422,12 +443,12 @@ class Line:
     @_check_types.do
     def __imul__(self, other: _point.Point | np.ndarray) -> "Line":
         """
-        Scale the line in place component-wise.
+        Scale both endpoints component-wise, in place.
 
         :param other: Scale factors.
-        :type other: :class:`~.point.Point` | :class:`numpy.ndarray`
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
 
-        :returns: This line instance.
+        :returns: This line.
         :rtype: :class:`Line`
         """
 
@@ -442,9 +463,9 @@ class Line:
         Return a component-wise scaled copy of the line.
 
         :param other: Scale factors.
-        :type other: :class:`~.point.Point` | :class:`numpy.ndarray`
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
 
-        :returns: New scaled line.
+        :returns: A new line.
         :rtype: :class:`Line`
         """
 
@@ -456,13 +477,12 @@ class Line:
     @_check_types.do
     def __imatmul__(self, other: _angle.Angle | np.ndarray) -> "Line":
         """
-        Rotate the line in place.
+        Rotate the line about the world origin, in place.
 
-        :param other: Rotation represented by an
-                      :class:`~.angle.Angle` or compatible array.
-        :type other: :class:`~.angle.Angle` | :class:`numpy.ndarray`
+        :param other: Rotation to apply.
+        :type other: :class:`~harness_designer.geometry.angle.angle.Angle` | :class:`numpy.ndarray`
 
-        :returns: This line instance.
+        :returns: This line.
         :rtype: :class:`Line`
         """
 
@@ -474,13 +494,12 @@ class Line:
     @_check_types.do
     def __matmul__(self, other: _angle.Angle | np.ndarray) -> "Line":
         """
-        Return a rotated copy of the line.
+        Return a copy of the line rotated about the world origin.
 
-        :param other: Rotation represented by an
-                      :class:`~.angle.Angle` or compatible array.
-        :type other: :class:`~.angle.Angle` | :class:`numpy.ndarray`
+        :param other: Rotation to apply.
+        :type other: :class:`~harness_designer.geometry.angle.angle.Angle` | :class:`numpy.ndarray`
 
-        :returns: New rotated line.
+        :returns: A new line.
         :rtype: :class:`Line`
         """
 
@@ -493,10 +512,10 @@ class Line:
     @_check_types.do
     def center(self) -> _point.Point:
         """
-        Return the midpoint of the segment.
+        The midpoint of the segment.
 
-        :returns: Midpoint between :attr:`p1` and :attr:`p2`.
-        :rtype: :class:`~.point.Point`
+        :returns: A new point halfway between :attr:`p1` and :attr:`p2`.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         x = (self._p1.x + self._p2.x) * ZERO_5
@@ -509,8 +528,8 @@ class Line:
         """
         Iterate over the two endpoints.
 
-        :returns: Iterator yielding :attr:`p1` then :attr:`p2`.
-        :rtype: collections.abc.Iterable[:class:`~.point.Point`]
+        :returns: Iterator giving :attr:`p1` and then :attr:`p2`.
+        :rtype: collections.abc.Iterable[:class:`~harness_designer.geometry.point.Point`]
         """
 
         return iter([self._p1, self._p2])
@@ -518,15 +537,15 @@ class Line:
     @_check_types.do
     def get_rotated_line(self, angle: _angle.Angle, pivot: _point.Point | None) -> "Line":
         """
-        Return a rotated copy of the line around ``pivot``.
+        Return a copy of the line rotated around a pivot.
 
         :param angle: Rotation to apply.
-        :type angle: :class:`~.angle.Angle`
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
 
-        :param pivot: Rotation origin. When ``None``, :attr:`center` is used.
-        :type pivot: :class:`~.point.Point` | None
+        :param pivot: Rotation origin. ``None`` means :attr:`center`.
+        :type pivot: :class:`~harness_designer.geometry.point.Point` | None
 
-        :returns: New rotated line.
+        :returns: A new line.
         :rtype: :class:`Line`
         """
 
@@ -554,25 +573,28 @@ class Line:
     ) -> "Line":
 
         """
-        Calculate a parallel line in 3D space by specifying
-        either a direction vector or a plane.
+        Return a line parallel to this one at a given offset.
 
-        :param offset: The perpendicular distance between the
-                       original and parallel lines.
-        :type offset: `decimal.Decimal`
+        The offset direction is ``offset_dir`` normalised, or else the world axis named
+        by ``plane``. When both endpoints are 2D the two arguments are ignored and the
+        offset is along X.
 
-        :param offset_dir: A vector indicating the direction of the offset.
-        :type offset_dir: Optional, `_point.Point`, `None`
+        :param offset: Distance to move the line.
+        :type offset: float
 
-        :param plane: The plane ('x', 'y', or 'z') for normal
-                      direction of the offset.
-        :type plane: Optional, `str`, `None`
+        :param offset_dir: Direction of the offset. A zero vector falls back to
+                           ``plane``.
+        :type offset_dir: :class:`~harness_designer.geometry.point.Point` | None
 
-        :returns: Two points defining the parallel line (np.array, np.array).
-        :rtype: `Line`
+        :param plane: World axis, ``'x'``, ``'y'`` or ``'z'``, used when there is no
+                      usable ``offset_dir``.
+        :type plane: str | None
 
-        :raises ValueError: If neither `offset_dir` nor `plane` is provided,
-                           or if `plane` is invalid.
+        :returns: A new line.
+        :rtype: :class:`Line`
+
+        :raises ValueError: Neither ``offset_dir`` nor ``plane`` is given, ``offset_dir``
+                            is zero with no ``plane``, or ``plane`` is not a valid axis.
         """
 
         if self._p1.is2d and self._p2.is2d:
@@ -628,10 +650,13 @@ class Line:
     @_check_types.do
     def __contains__(self, test_point: _point.Point) -> bool:
         """
-        Check if a point lies on a line segment defined by two endpoints in 3D space.
+        Test whether a point lies on the line segment.
 
-        :type test_point: :class:`~.point.Point`
+        :param test_point: Point to test.
+        :type test_point: :class:`~harness_designer.geometry.point.Point`
 
+        :returns: ``True`` when the point is collinear with the segment and between its
+                  ends, within a tolerance of ``1e-10``.
         :rtype: bool
         """
 
@@ -664,30 +689,29 @@ class Line:
     @_check_types.do
     def bow_midpoint(self, target_length: float) -> _point.Point | None:
         """
-        Return a single waypoint on this line's perpendicular bisector,
-        offset just far enough that the two-segment path
-        ``p1 -> waypoint -> p2`` totals *target_length* -- used to
-        automatically add slack to a wire when its straight-line distance
-        alone falls short of some length it needs to match (see
-        ``handlers.wire_slack`` -- the peg board's own real length is
-        locked to whatever the 3D view's real path comes out to, and
-        vice versa when the peg board still has leftover slack after
-        that).
+        Return a waypoint that lengthens this line into a two-segment bow.
 
-        Returns ``None`` if *target_length* is already less than or
-        equal to this line's own straight :meth:`length` -- there's
-        nothing to bow; a straight line already satisfies it.
+        The waypoint sits on the perpendicular bisector, offset just far enough that the
+        path ``p1 -> waypoint -> p2`` totals ``target_length``. It is used to add slack
+        to a wire when its straight-line distance alone falls short of a length it has to
+        match (see ``handlers.wire_slack``: the peg board's real length is locked to what
+        the 3D view's real path comes out to, and the other way round when the peg board
+        still has slack left after that).
 
-        The waypoint sits on an isosceles triangle with this line as its
-        base: both new segments are exactly ``target_length / 2`` long,
-        so the perpendicular offset is the height of that triangle
-        (``sqrt((target_length/2)**2 - (base/2)**2)``). The perpendicular
-        direction is ``cross(world_up, direction)`` -- world Y for a
-        flat peg-board line (both endpoints already share Y) keeps the
-        whole bow flat automatically, with no separate flat-vs-3D case
-        needed; a line running parallel to world Y itself (the one
-        degenerate case that cross product can't resolve) falls back to
-        world X.
+        The waypoint is the apex of an isosceles triangle with this line as its base:
+        both new segments are ``target_length / 2`` long, so the offset is
+        ``sqrt((target_length / 2) ** 2 - (base / 2) ** 2)``. The perpendicular direction
+        is ``cross(world_up, direction)``. World Y as up keeps the bow flat for a flat
+        peg-board line (both ends share Y), with no separate flat and 3D cases. A line
+        parallel to world Y, where that cross product is degenerate, falls back to world
+        X.
+
+        :param target_length: Total length the bowed path should have.
+        :type target_length: float
+
+        :returns: The waypoint, or ``None`` when ``target_length`` is not longer than the
+                  straight line.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         base = self.length()
@@ -737,12 +761,16 @@ class Line:
     @_check_types.do
     def project_to_line(self, world_point: _point.Point) -> _point.Point:
         """
-        Project a world space point onto a line defined by two endpoints.
-        The result is constrained to the line segment.
+        Return the point of the segment closest to a world point.
 
-        :type world_point: :class:`~.point.Point`
+        The projection is clamped to the segment. A zero-length line gives a copy of its
+        start point.
 
-        :rtype: :class:`~.point.Point`
+        :param world_point: Point to project.
+        :type world_point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: A point on the segment.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         line_start = self._p1.as_numpy

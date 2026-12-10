@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's image, datasheet and CAD files.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -16,16 +20,24 @@ if TYPE_CHECKING:
 
 
 class ResourceMixin(BaseMixin):
-    """Represent a resource mixin in :mod:`harness_designer.database.global_db.mixins.resource`.
+    """
+    Add the ``image_id``, ``datasheet_id`` and ``cad_id`` columns of a part.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The :attr:`image`, :attr:`datasheet` and :attr:`cad` properties give the local
+    path of each file's data, and the ``*_type`` properties its file extension.
     """
 
     _stored_cad_obj: _Union[DefaultStoredValueType, "_cad_mod.CAD", None] = DefaultStoredValue
 
     @_check_types.do
     def _get_cad_obj(self) -> _Union["_cad_mod.CAD", None]:
-        """Return (and cache) the related CAD row, shared by ``cad``/``cad_type``."""
+        """
+        Return the ``cads`` row of the part's CAD file, reading it once.
+
+        :returns: The row, or ``None`` when the part has no CAD file id.
+        :rtype: :class:`~harness_designer.database.global_db.cad.CAD` | None
+        """
+
         if self._stored_cad_obj is DefaultStoredValue:
             cad_id = self.cad_id
 
@@ -39,13 +51,14 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def cad(self) -> str | None:
-        """Return the cad.
+        """
+        Local path of the part's CAD file data.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The path, or ``None`` when the part has no CAD file or the row has no
+                  data path.
         :rtype: str | None
         """
+
         cad = self._get_cad_obj()
         if cad is None:
             return None
@@ -55,13 +68,13 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def cad_type(self) -> str | None:
-        """Return the cad type.
+        """
+        File extension of the part's CAD file.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The extension, or ``None`` when there is no CAD file data.
         :rtype: str | None
         """
+
         cad = self._get_cad_obj()
 
         if cad is not None and cad.data_path is not None:
@@ -72,13 +85,13 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def cad_id(self) -> bytes:
-        """Return the cad ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the part's CAD file.
+
+        :returns: The stored id, or ``None`` when the part has none.
+        :rtype: bytes | None
+        """
+
         if self._stored_cad_id is DefaultStoredValue:
             self._stored_cad_id = self._table.select('cad_id', id=self._db_id)[0][0]
 
@@ -87,13 +100,13 @@ class ResourceMixin(BaseMixin):
     @cad_id.setter
     @_check_types.do
     def cad_id(self, value: bytes) -> None:
-        """Set the cad ID.
+        """
+        Set the CAD file id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``cads``.
         :type value: bytes
         """
+
         self._stored_cad_id = value
         self._stored_cad_obj = DefaultStoredValue
         self._table.update(self._db_id, cad_id=value)
@@ -103,7 +116,13 @@ class ResourceMixin(BaseMixin):
 
     @_check_types.do
     def _get_image_obj(self) -> _Union["_image_mod.Image", None]:
-        """Return (and cache) the related Image row, shared by ``image``/``image_type``."""
+        """
+        Return the ``images`` row of the part's image, reading it once.
+
+        :returns: The row, or ``None`` when the part has no image id.
+        :rtype: :class:`~harness_designer.database.global_db.image.Image` | None
+        """
+
         if self._stored_image_obj is DefaultStoredValue:
             image_id = self.image_id
 
@@ -117,13 +136,14 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def image(self) -> str | None:
-        """Return the image.
+        """
+        Local path of the part's image data.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The path, or ``None`` when the part has no image or the row has no
+                  data path.
         :rtype: str | None
         """
+
         image = self._get_image_obj()
         if image is None:
             return None
@@ -133,13 +153,13 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def image_type(self) -> str:
-        """Return the image type.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: str
         """
+        File extension of the part's image.
+
+        :returns: The extension, or ``None`` when there is no image data.
+        :rtype: str | None
+        """
+
         image = self._get_image_obj()
 
         if image is not None and image.data_path is not None:
@@ -150,13 +170,13 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def image_id(self) -> bytes:
-        """Return the image ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the part's image.
+
+        :returns: The stored id, or ``None`` when the part has none.
+        :rtype: bytes | None
+        """
+
         if self._stored_image_id is DefaultStoredValue:
             self._stored_image_id = self._table.select('image_id', id=self._db_id)[0][0]
 
@@ -165,13 +185,13 @@ class ResourceMixin(BaseMixin):
     @image_id.setter
     @_check_types.do
     def image_id(self, value: bytes) -> None:
-        """Set the image ID.
+        """
+        Set the image id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``images``.
         :type value: bytes
         """
+
         self._stored_image_id = value
         self._stored_image_obj = DefaultStoredValue
         self._table.update(self._db_id, image_id=value)
@@ -181,7 +201,13 @@ class ResourceMixin(BaseMixin):
 
     @_check_types.do
     def _get_datasheet_obj(self) -> _Union["_datasheet_mod.Datasheet", None]:
-        """Return (and cache) the related Datasheet row, shared by ``datasheet``/``datasheet_type``."""
+        """
+        Return the ``datasheets`` row of the part's datasheet, reading it once.
+
+        :returns: The row, or ``None`` when the part has no datasheet id.
+        :rtype: :class:`~harness_designer.database.global_db.datasheet.Datasheet` | None
+        """
+
         if self._stored_datasheet_obj is DefaultStoredValue:
             datasheet_id = self.datasheet_id
 
@@ -195,13 +221,14 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def datasheet(self) -> str | None:
-        """Return the datasheet.
+        """
+        Local path of the part's datasheet data.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The path, or ``None`` when the part has no datasheet or the row has no
+                  data path.
         :rtype: str | None
         """
+
         datasheet = self._get_datasheet_obj()
         if datasheet is None:
             return None
@@ -211,13 +238,13 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def datasheet_type(self) -> str:
-        """Return the datasheet type.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: str
         """
+        File extension of the part's datasheet.
+
+        :returns: The extension, or ``None`` when there is no datasheet data.
+        :rtype: str | None
+        """
+
         datasheet = self._get_datasheet_obj()
 
         if datasheet is not None and datasheet.data_path is not None:
@@ -228,13 +255,13 @@ class ResourceMixin(BaseMixin):
     @property
     @_check_types.do
     def datasheet_id(self) -> bytes | None:
-        """Return the datasheet ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the part's datasheet.
+
+        :returns: The stored id, or ``None`` when the part has none.
+        :rtype: bytes | None
+        """
+
         if self._stored_datasheet_id is DefaultStoredValue:
             self._stored_datasheet_id = self._table.select('datasheet_id', id=self._db_id)[0][0]
 
@@ -243,13 +270,13 @@ class ResourceMixin(BaseMixin):
     @datasheet_id.setter
     @_check_types.do
     def datasheet_id(self, value: bytes) -> None:
-        """Set the datasheet ID.
+        """
+        Set the datasheet id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``datasheets``.
         :type value: bytes
         """
+
         self._stored_datasheet_id = value
         self._stored_datasheet_obj = DefaultStoredValue
         self._table.update(self._db_id, datasheet_id=value)
@@ -257,20 +284,19 @@ class ResourceMixin(BaseMixin):
 
 
 class ResourcesControl(_prop_ctrls.Category):
-    """Represent a resources control in :mod:`harness_designer.database.global_db.mixins.resource`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Property category that edits a part's image, datasheet and CAD file.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`ResourcesControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the three resource controls and connect their change signals.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         super().__init__(parent, 'Resources')
         self.db_obj: ResourceMixin | None = None
         self.file_types: dict | None = None
@@ -289,13 +315,16 @@ class ResourcesControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_obj(self, db_obj: ResourceMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`ResourceMixin`
         """
+        Show the resources of a row.
+
+        The controls are told which non-model file types exist. With no row they are
+        emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`ResourceMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -347,13 +376,15 @@ class ResourcesControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_image(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the image event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Assign the image at the chosen location to the row.
+
+        A path that is not in ``images`` yet is added to the table.
+
+        :param evt: Property change event carrying the path.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         path = evt.GetValue()
 
         self.db_obj.table.execute('SELECT id FROM images WHERE path=?;', (path,))
@@ -372,13 +403,15 @@ class ResourcesControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_cad(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the cad event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Assign the CAD file at the chosen location to the row.
+
+        A path that is not in ``cads`` yet is added to the table.
+
+        :param evt: Property change event carrying the path.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         path = evt.GetValue()
 
         self.db_obj.table.execute('SELECT id FROM cads WHERE path=?;', (path,))
@@ -397,13 +430,15 @@ class ResourcesControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_datasheet(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the datasheet event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Assign the datasheet at the chosen location to the row.
+
+        A path that is not in ``datasheets`` yet is added to the table.
+
+        :param evt: Property change event carrying the path.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         path = evt.GetValue()
 
         self.db_obj.table.execute('SELECT id FROM datasheets WHERE path=?;', (path,))

@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``families`` lookup table.
+
+A product family belongs to one manufacturer, so rows are matched on both name
+and ``mfg_id``.
+"""
+
 from typing import TYPE_CHECKING
 
 from .. import db_connectors as _con
@@ -19,16 +26,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", _: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``families`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``families`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param _: Value for ``_``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param _: Not used.
     :type _: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -39,18 +51,24 @@ def get_family_id(con: "_connector_base.ConnectorBase", name: str,
                   mfg_id: bytes) -> bytes:
 
     """
-    Return the family ID.
+    Return the row id of a product family, adding the row when it is missing.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Looks for a row in ``families`` with this name and manufacturer. When there
+    is none, one is inserted and committed.
 
-    :param name: Name value.
+    ``None`` or an empty string returns the nil id without touching the
+    database.
+
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param name: Name of the product family.
     :type name: str
 
-    :param mfg_id: Identifier for the mfg.
+    :param mfg_id: Row id of the manufacturer it belongs to.
     :type mfg_id: bytes
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the product family row.
     :rtype: bytes
     """
 

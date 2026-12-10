@@ -14,12 +14,16 @@ from ... import check_types as _check_types
 
 class CallbackMixin:
     """
-    Provide callback registration and dispatch support.
+    Let objects be told when a database object changes.
+
+    Callbacks are bound under a tag; notifying that tag calls them with this
+    object. Only weak references to the callbacks are kept.
     """
+
     @_check_types.do
     def __init__(self):
         """
-        Initialize callback storage for the mixin instance.
+        Start with no callbacks.
         """
 
         self._callbacks = []
@@ -27,16 +31,19 @@ class CallbackMixin:
     @_check_types.do
     def bind(self, callback: Callable[..., None], tag: str) -> "Callback":
         """
-        Register a callback for a specific update tag.
+        Register a callback for a tag.
 
-        :param callback: Bound method to invoke for matching tags.
-        :type callback: `Callable[..., None]`
+        :param callback: Bound method to call; it receives this object. Only a weak
+                         reference is kept.
+        :type callback:  Callable[..., None]
 
-        :param tag: Tag that must match before the callback is invoked.
-        :type tag: str
+        :param tag: Tag that has to be notified for the callback to run.
+        :type tag:  str
 
-        :returns: The created callback wrapper.
-        :rtype: Callback
+        :returns: The handle to pass to :meth:`unbind`.
+        :rtype: :class:`Callback`
+
+        :raises TypeError: *callback* is not a bound method.
         """
 
         cb_class = Callback(self, callback, tag)
@@ -47,14 +54,14 @@ class CallbackMixin:
     @_check_types.do
     def unbind(self, cb_class: "Callback") -> None:
         """
-        Remove a previously registered callback wrapper.
+        Remove a callback registered with :meth:`bind`.
 
-        :param cb_class: Callback object that was retruned when calling bind.
-        :type cb_class: 'Callback'
+        Removing one that is not registered does nothing.
 
-        :returns: ``None``.
-        :rtype: None
+        :param cb_class: The handle :meth:`bind` returned.
+        :type cb_class:  :class:`Callback`
         """
+
         try:
             self._callbacks.remove(cb_class)
         except ValueError:
@@ -63,13 +70,10 @@ class CallbackMixin:
     @_check_types.do
     def _populate(self, tag: str) -> None:
         """
-        Notify registered callbacks that match the supplied tag.
+        Notify the callbacks bound to a tag.
 
-        :param tag: Callback or message tag associated with the operation.
-        :type tag: str
-
-        :returns: ``None``.
-        :rtype: None
+        :param tag: The tag, usually the name of the value that changed.
+        :type tag:  str
         """
 
         for cb in self._callbacks:
@@ -78,22 +82,32 @@ class CallbackMixin:
 
 class Callback:
     """
-    Represent a weakly referenced callback binding.
+    One weakly referenced callback binding.
+
+    Using the handle as a context manager silences the callback inside the
+    ``with`` block, which lets the owner of the callback change the object
+    without being told about its own change. The blocks may be nested.
+
+    Public attributes:
+
+    * tag: The tag the callback is bound to.
     """
 
     @_check_types.do
     def __init__(self, parent: CallbackMixin, callback: Callable[..., None], tag: str):
         """
-        Initialize the callback wrapper.
+        Wrap a bound method.
 
-        :param parent: Parent :class:`CallbackMixin` that owns this wrapper.
-        :type parent: CallbackMixin
+        :param parent: The object the callback is registered on.
+        :type parent:  :class:`CallbackMixin`
 
-        :param callback: Bound method stored through :class:`weakref.WeakMethod`.
-        :type callback: Callable[..., None]
+        :param callback: Bound method, held through :class:`weakref.WeakMethod`.
+        :type callback:  Callable[..., None]
 
-        :param tag: Tag that must match before the callback runs.
-        :type tag: str
+        :param tag: Tag that has to match for the callback to run.
+        :type tag:  str
+
+        :raises TypeError: *callback* is not a bound method.
         """
 
         self._parent = parent
@@ -104,22 +118,18 @@ class Callback:
     @_check_types.do
     def unbind(self) -> None:
         """
-        Unregister this callback wrapper from its parent.
-
-        :returns: ``None``.
-        :rtype: None
+        Remove this callback from its parent.
         """
+
         self._parent.unbind(self)
 
     @_check_types.do
     def _remove_ref(self, _: weakref.WeakMethod) -> None:
         """
-        Remove this wrapper when the weak callback reference expires.
+        Remove this binding once the callback's object is garbage collected.
 
-        :param _:
-
-        :returns: ``None``.
-        :rtype: None
+        :param _: The dead weak reference (unused).
+        :type _:  :class:`weakref.WeakMethod`
         """
 
         self._parent.unbind(self)
@@ -127,10 +137,7 @@ class Callback:
     @_check_types.do
     def __enter__(self) -> None:
         """
-        Mark the callback as actively executing within a context manager.
-
-        :returns: ``None``.
-        :rtype: None
+        Silence the callback until the matching exit.
         """
 
         self._ref_count += 1
@@ -141,19 +148,16 @@ class Callback:
                  exc_tb: types.TracebackType | None) -> None:
 
         """
-        Clear the active execution marker for the callback.
+        Let the callback run again once every nested block has ended.
 
-        :param exc_type: Exception type passed by the context manager protocol.
-        :type exc_type: type[BaseException] | None
+        :param exc_type: Type of an exception raised in the block, if any.
+        :type exc_type:  type[BaseException] | None
 
-        :param exc_val: Exception instance passed by the context manager protocol.
-        :type exc_val: BaseException | None
+        :param exc_val: The exception, if any.
+        :type exc_val:  BaseException | None
 
-        :param exc_tb: Traceback object passed by the context manager protocol.
-        :type exc_tb: types.TracebackType | None
-
-        :returns: ``None``.
-        :rtype: None
+        :param exc_tb: Its traceback, if any.
+        :type exc_tb:  :class:`types.TracebackType` | None
         """
 
         self._ref_count -= 1
@@ -161,16 +165,15 @@ class Callback:
     @_check_types.do
     def __call__(self, tag: str, entry: CallbackMixin) -> None:
         """
-        Invoke the wrapped callback when the supplied tag matches.
+        Run the callback if the tag matches and it is not silenced.
 
-        :param tag: Callback or message tag associated with the operation.
-        :type tag: str
+        A callback whose object is gone is removed instead.
 
-        :param entry: Entry object forwarded to the callback.
-        :type entry: CallbackMixin
+        :param tag: The tag being notified.
+        :type tag:  str
 
-        :returns: ``None``.
-        :rtype: None
+        :param entry: The changed object, passed to the callback.
+        :type entry:  :class:`CallbackMixin`
         """
 
         if self._ref_count:

@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Project notes (``pjt_notes``) and their property editor.
+
+A note is a free-floating text label that lives in exactly one view: the
+schematic, the 3D editor or the peg board.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING
 
 import weakref
@@ -36,10 +43,13 @@ if TYPE_CHECKING:
 
 
 class PJTNotesTable(PJTTableBase):
-    """Represent a PJT notes table in :mod:`harness_designer.database.project_db.pjt_note`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the project's notes (``pjt_notes``).
+
+    It also holds the one property-editor control that all note rows share (see
+    :meth:`start_control`).
+    """
+
     __table_name__ = 'pjt_notes'
 
     _control: "PJTNoteControl" = None
@@ -47,14 +57,15 @@ class PJTNotesTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTNoteControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTNoteControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Return the shared note property-editor control.
+
+        :returns: The control created by :meth:`start_control`.
+        :rtype: :class:`PJTNoteControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called yet.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -63,74 +74,77 @@ class PJTNotesTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the shared note property-editor control, hidden.
+
+        :param mainframe: Main application window, used as the control's parent.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         cls._control = PJTNoteControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the table is out of step with its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import notes
 
         return notes.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_notes`` table in the database.
+        """
+
         from ..create_database import notes
 
         notes.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the existing table's fields up to the current schema.
+        """
+
         from ..create_database import notes
 
         notes.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTNote"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTNote']
         """
+        Iterate over the notes of the open project.
+
+        :returns: Yields one :class:`PJTNote` per row.
+        :rtype: Iterable[PJTNote]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTNote(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTNote":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTNote`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the note row with the given database id.
+
+        :param item: Row id to look up. A ``str`` is always rejected.
+        :type item: int | bytes | str
+
+        :returns: The matching row.
+        :rtype: :class:`PJTNote`
+
+        :raises KeyError: ``item`` is not an ``int`` or ``bytes``.
+
+        :raises IndexError: No row has that id.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTNote or item in self:
                 return PJTNote(self, item)
@@ -146,43 +160,54 @@ class PJTNotesTable(PJTTableBase):
         point_pegboard_id: bytes | None, notes: str,
         size: int, h_align: int, style: int,
         color_id: bytes) -> "PJTNote":
-        """Execute the insert operation.
+        """
+        Add a note to the project.
 
-        A note belongs to exactly one view, never more than one --
-        exactly one of point2d_id/point3d_id/point_pegboard_id should
-        be given (the caller leaves the other two ``None``), matching
-        whichever view actually placed it. Nothing here creates that
-        point row lazily (unlike most other placed-object types) --
+        A note belongs to exactly one view, never more than one -- exactly one of
+        point2d_id/point3d_id/point_pegboard_id should be given (the caller leaves
+        the other two ``None``), matching whichever view actually placed it. Nothing
+        here creates that point row lazily (unlike most other placed-object types) --
         the caller is expected to have already created it (e.g. via
-        ``pjt_points3d_table.insert(...)`` for a 3D-placed note) and
-        pass its id in directly, same as every other reference column
-        here. size/h_align/style are each a single value, not a
-        separate copy per view -- see :class:`PJTNote`'s own class
-        docstring. is_visible2d/is_visible3d/is_visible_pegboard are
-        each a real, independent per-view column (see Visible2DMixin/
-        Visible3DMixin/VisiblePegboardMixin) -- not passed here, they
-        default to visible (1) same as every other object type's own
-        insert().
+        ``pjt_points3d_table.insert(...)`` for a 3D-placed note) and pass its id in
+        directly, same as every other reference column here. size/h_align/style are
+        each a single value, not a separate copy per view -- see :class:`PJTNote`'s
+        own class docstring. is_visible2d/is_visible3d/is_visible_pegboard are each a
+        real, independent per-view column (see Visible2DMixin/Visible3DMixin/
+        VisiblePegboardMixin) -- not passed here, they default to visible (1) the
+        same as in every other object type's own insert().
 
-        :param point2d_id: Identifier for the point 2D.
-        :type point2d_id: bytes | None
-        :param point3d_id: Identifier for the point 3D.
+        The rotations start at identity, the scale ids and ``smooth`` at ``None``
+        and the 3D angle lock off.
+
+        :param point3d_id: 3D point row id, for a note placed in the 3D editor.
         :type point3d_id: bytes | None
-        :param point_pegboard_id: Identifier for the peg-board point.
+
+        :param point2d_id: 2D point row id, for a note placed in the schematic.
+        :type point2d_id: bytes | None
+
+        :param point_pegboard_id: Peg-board point row id, for a note placed on the
+                                  peg board.
         :type point_pegboard_id: bytes | None
-        :param notes: Value for ``note``.
+
+        :param notes: Text of the note.
         :type notes: str
+
         :param size: Font size.
         :type size: int
+
         :param h_align: Horizontal text alignment.
         :type h_align: int
+
         :param style: Font style.
         :type style: int
-        :param color_id: Value for ``color_id``.
+
+        :param color_id: Color row id for the text.
         :type color_id: bytes
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new note row.
         :rtype: :class:`PJTNote`
         """
+
         db_id = PJTTableBase.insert(
             self, point2d_id=point2d_id, point3d_id=point3d_id,
             point_pegboard_id=point_pegboard_id, notes=notes,
@@ -202,35 +227,35 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
               Position3DMixin, Position2DMixin, PositionPegboardMixin,
               Visible2DMixin, Visible3DMixin, VisiblePegboardMixin,
               Scale3DMixin, SmoothMixin):
-    """Represent a PJT note in :mod:`harness_designer.database.project_db.pjt_note`.
+    """
+    A text note placed in one view of the project.
 
-    A note belongs to exactly one view, never more than one -- exactly
-    one of point2d_id/point3d_id/point_pegboard_id (see
-    position2d_id/position3d_id/position_pegboard_id below) is ever
-    set, and that is what determines which view actually renders it,
-    not a separate per-view size/style/alignment (see ``size``/
-    ``h_align``/``style`` below -- each a single, shared value).
+    A note belongs to exactly one view, never more than one -- exactly one of
+    point2d_id/point3d_id/point_pegboard_id (see position2d_id/position3d_id/
+    position_pegboard_id below) is ever set, and that is what determines which
+    view actually renders it, not a separate per-view size/style/alignment (see
+    ``size``/``h_align``/``style`` below -- each a single, shared value).
+
     Visibility, unlike those, IS a real, independent column per view
-    (Visible2DMixin/Visible3DMixin/VisiblePegboardMixin, inherited
-    unchanged same as every other object type) -- a single shared
-    column here previously meant the inert-placeholder construction
-    for whichever TWO views a note does NOT belong to (see e.g.
-    objects_pegboard/note.py's own __init__) each wrote "not visible"
-    into that one shared value, permanently clobbering the visibility
-    of the ONE view the note actually does belong to.
+    (Visible2DMixin/Visible3DMixin/VisiblePegboardMixin, inherited unchanged the
+    same as for every other object type). With one shared column, the
+    inert-placeholder construction for whichever TWO views a note does NOT belong
+    to (see e.g. objects_pegboard/note.py's own __init__) would write "not
+    visible" into that one value, permanently clobbering the visibility of the
+    ONE view the note actually does belong to.
     """
 
     _table: PJTNotesTable = None
 
     @_check_types.do
     def get_object(self) -> "_note_obj.Note":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_note_obj.Note`
         """
+        Return the live scene object of this note.
+
+        :returns: The note object, or ``None`` when none is registered.
+        :rtype: :class:`~harness_designer.objects.note.Note` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -238,24 +263,27 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been garbage collected.
+
+        :param _: The dead weak reference (unused).
+        :type _: weakref.ref
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_note_obj.Note") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_note_obj.Note`
         """
+        Register the live scene object of this note.
+
+        Only a weak reference is kept, and the row's pending callbacks are bound to
+        the object.
+
+        :param obj: Scene object, or ``None`` to clear it.
+        :type obj: :class:`~harness_designer.objects.note.Note`
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -265,35 +293,40 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
     @property
     @_check_types.do
     def table(self) -> PJTNotesTable:
-        """Return the table.
+        """
+        Return the table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The owning table.
         :rtype: :class:`PJTNotesTable`
         """
+
         return self._table
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def size(self) -> int:
-        """Return this note's font size -- shared by every view that
-        renders it (see PJTNotesTable.insert()'s own docstring).
+        """
+        Return this note's font size.
 
-        :returns: Property value.
+        Shared by every view that renders it (see :meth:`PJTNotesTable.insert`).
+
+        :returns: The font size.
         :rtype: int
         """
+
         return self._table.select('size', id=self._db_id)[0][0]
 
     @size.setter
     @_check_types.do
     def size(self, value: int) -> None:
-        """Set this note's font size.
+        """
+        Store this note's font size.
 
-        :param value: Value to store or process.
+        :param value: The new font size.
         :type value: int
         """
+
         self._table.update(self._db_id, size=value)
         self._populate('size')
 
@@ -301,23 +334,27 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
     @dump_property(severity=2)
     @_check_types.do
     def h_align(self) -> int:
-        """Return this note's horizontal text alignment -- shared by
-        every view that renders it (see PJTNotesTable.insert()'s own
-        docstring).
+        """
+        Return this note's horizontal text alignment.
 
-        :returns: Property value.
+        Shared by every view that renders it (see :meth:`PJTNotesTable.insert`).
+
+        :returns: The alignment value.
         :rtype: int
         """
+
         return self._table.select('h_align', id=self._db_id)[0][0]
 
     @h_align.setter
     @_check_types.do
     def h_align(self, value: int) -> None:
-        """Set this note's horizontal text alignment.
+        """
+        Store this note's horizontal text alignment.
 
-        :param value: Value to store or process.
+        :param value: The new alignment value.
         :type value: int
         """
+
         self._table.update(self._db_id, h_align=value)
         self._populate('h_align')
 
@@ -325,22 +362,27 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
     @dump_property(severity=2)
     @_check_types.do
     def style(self) -> int:
-        """Return this note's font style -- shared by every view that
-        renders it (see PJTNotesTable.insert()'s own docstring).
+        """
+        Return this note's font style.
 
-        :returns: Property value.
+        Shared by every view that renders it (see :meth:`PJTNotesTable.insert`).
+
+        :returns: The style value.
         :rtype: int
         """
+
         return self._table.select('style', id=self._db_id)[0][0]
 
     @style.setter
     @_check_types.do
     def style(self, value: int) -> None:
-        """Set this note's font style.
+        """
+        Store this note's font style.
 
-        :param value: Value to store or process.
+        :param value: The new style value.
         :type value: int
         """
+
         self._table.update(self._db_id, style=value)
         self._populate('style')
 
@@ -348,27 +390,34 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
     @dump_property(severity=2)
     @_check_types.do
     def position2d_id(self) -> bytes | None:
-        """Like ``Position2DMixin``'s own version, but never lazily
-        creates a point row on read -- this note either belongs to the
-        2D view (point2d_id already set) or it doesn't (see the class
-        docstring); silently creating one just because something read
-        this property would defeat that distinction entirely, unlike
-        e.g. a Housing (which always has a real position in every view
-        once placed, so lazy-creating there is correct).
+        """
+        Return the id of this note's 2D point, without ever creating one.
 
-        :returns: Property value.
+        Unlike ``Position2DMixin``'s own version, this never lazily creates a point
+        row on read: this note either belongs to the 2D view (point2d_id already
+        set) or it does not (see the class docstring). Silently creating one just
+        because something read this property would defeat that distinction entirely,
+        unlike e.g. a Housing, which always has a real position in every view once
+        placed, so lazy-creating there is correct.
+
+        :returns: The 2D point row id, or ``None``.
         :rtype: bytes | None
         """
+
         return self._table.select('point2d_id', id=self._db_id)[0][0]
 
     @position2d_id.setter
     @_check_types.do
     def position2d_id(self, value: bytes | None) -> None:
-        """Set this note's own point2d_id -- see the getter's docstring.
+        """
+        Store this note's 2D point id and drop the cached 2D position.
 
-        :param value: Value to store or process.
+        See the getter's docstring.
+
+        :param value: The 2D point row id, or ``None``.
         :type value: bytes | None
         """
+
         self._stored_position2d = DefaultStoredValue
 
         self._table.update(self._db_id, point2d_id=value)
@@ -378,23 +427,30 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
     @dump_property(severity=2)
     @_check_types.do
     def position3d_id(self) -> bytes | None:
-        """Like ``Position3DMixin``'s own version, but never lazily
-        creates a point row on read -- see :attr:`position2d_id`'s own
-        docstring for why.
+        """
+        Return the id of this note's 3D point, without ever creating one.
 
-        :returns: Property value.
+        Unlike ``Position3DMixin``'s own version, this never lazily creates a point
+        row on read -- see :attr:`position2d_id` for why.
+
+        :returns: The 3D point row id, or ``None``.
         :rtype: bytes | None
         """
+
         return self._table.select('point3d_id', id=self._db_id)[0][0]
 
     @position3d_id.setter
     @_check_types.do
     def position3d_id(self, value: bytes | None) -> None:
-        """Set this note's own point3d_id -- see the getter's docstring.
+        """
+        Store this note's 3D point id and drop the cached 3D position.
 
-        :param value: Value to store or process.
+        See the getter's docstring.
+
+        :param value: The 3D point row id, or ``None``.
         :type value: bytes | None
         """
+
         self._stored_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, point3d_id=value)
@@ -404,24 +460,30 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
     @dump_property(severity=2)
     @_check_types.do
     def position_pegboard_id(self) -> bytes | None:
-        """Like ``PositionPegboardMixin``'s own version, but never
-        lazily creates a point row on read -- see :attr:`position2d_id`'s
-        own docstring for why.
+        """
+        Return the id of this note's peg-board point, without ever creating one.
 
-        :returns: Property value.
+        Unlike ``PositionPegboardMixin``'s own version, this never lazily creates a
+        point row on read -- see :attr:`position2d_id` for why.
+
+        :returns: The peg-board point row id, or ``None``.
         :rtype: bytes | None
         """
+
         return self._table.select('point_pegboard_id', id=self._db_id)[0][0]
 
     @position_pegboard_id.setter
     @_check_types.do
     def position_pegboard_id(self, value: bytes | None) -> None:
-        """Set this note's own point_pegboard_id -- see the getter's
-        docstring.
+        """
+        Store this note's peg-board point id and drop the cached position.
 
-        :param value: Value to store or process.
+        See the getter's docstring.
+
+        :param value: The peg-board point row id, or ``None``.
         :type value: bytes | None
         """
+
         self._stored_position_pegboard = DefaultStoredValue
 
         self._table.update(self._db_id, point_pegboard_id=value)
@@ -429,22 +491,39 @@ class PJTNote(PJTEntryBase, Angle3DMixin, Angle3DLockMixin, Angle2DMixin, AngleP
 
 
 class PJTNoteControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT note control in :mod:`harness_designer.database.project_db.pjt_note`.
+    """
+    Tabbed property editor for a note.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The pages are General (note text, smooth, color), Style, Align, Angle,
+    Position and Visible. A page's controls are only filled when the page is
+    first shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`).
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTNote | None) -> None:
-        """Set the obj.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTNote`
         """
+        Show a note in the editor, or clear the editor.
+
+        :param db_obj: The note row to edit, or ``None``.
+        :type db_obj: :class:`PJTNote` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current note.
+
+        On the Style and Align pages the control is disabled when there is no note,
+        otherwise its choices are set and the note's value selected. The page is then
+        marked as loaded.
+
+        :param index: Index of the page to fill.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.note_ctrl.set_obj(self.db_obj)
@@ -487,33 +566,37 @@ class PJTNoteControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_align(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the align event.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the alignment picked in the Align control.
+
+        :param evt: Property change event carrying the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.h_align = value
 
     @_check_types.do
     def _on_style(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the style event.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the font style picked in the Style control.
+
+        :param evt: Property change event carrying the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.style = value
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTNoteControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: PJTNote | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

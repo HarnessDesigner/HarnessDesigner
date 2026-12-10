@@ -1,6 +1,7 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Debug logging helpers and decorators for :mod:`harness_designer`.
+"""
+Debug logging helpers and decorators for :mod:`harness_designer`.
 
 Timing workflow:
 
@@ -40,21 +41,32 @@ Config = _config.Config.debug.functions
 
 
 class DebugPrinter:
-    """Route debug output either to stdout or the application logger."""
+    """
+    Callable that routes debug output to stdout or the application logger.
+
+    It starts out printing to stdout and moves to the logger once
+    :meth:`set_logger` is called, which it also does by itself as soon as it
+    finds that the main frame exists.
+    """
 
     @_check_types.do
     def __init__(self):
-        """Initialise the fallback debug printer.
-
+        """
+        Start with the fallback printer that writes to stdout.
         """
 
         @_check_types.do
         def log_printer(*args: tuple[Any]) -> None:
-            """Print debug output until a logger becomes available.
-
-            :param args: Positional values to print.
-            :type args: tuple
             """
+            Print debug output until a logger becomes available.
+
+            If the main frame exists by now, its logger is adopted for later
+            calls; this call is still printed.
+
+            :param args: Values to print.
+            :type args: Any
+            """
+
             from .ui import mainframe
 
             if mainframe._mainframe is not None:  # NOQA
@@ -67,23 +79,29 @@ class DebugPrinter:
 
     @_check_types.do
     def set_logger(self, logger: "_logger.Log") -> None:
-        """Send future debug output to the application logger.
-
-        :param logger: Logger instance that exposes ``debug`` and ``log_handler``.
-        :type logger: _logger.Log
         """
+        Send future debug output to the application logger.
+
+        :param logger: Logger providing ``debug`` and ``log_handler``.
+        :type logger: :class:`~harness_designer.logger.Log`
+        """
+
         self._logger = logger.debug
         self._flush = logger.log_handler.flush
 
     @_check_types.do
     def __call__(self, *args: tuple[Any], end_stack: bool = False) -> None:
-        """Emit debug output.
+        """
+        Emit debug output to the current sink.
 
-        :param args: Message parts forwarded to the current sink.
-        :type args: tuple
-        :param end_stack: Flush after logging when ending a stack trace block.
+        :param args: Message parts forwarded to the sink.
+        :type args: Any
+
+        :param end_stack: Flush after writing, when this ends a
+                          stack trace block.
         :type end_stack: bool
         """
+
         self._logger(*args)
 
         if end_stack:
@@ -94,11 +112,35 @@ _print_func = DebugPrinter()
 
 
 class _Record:
-    """One decorated call during a capture."""
+    """
+    One decorated call recorded during a capture.
+
+    Public attributes:
+
+    * ``qualname``: Qualified name of the function.
+    * ``depth``: Number of decorated calls open around this one.
+    * ``label``: Text shown in the call tree.
+    * ``duration``: Inclusive time in nanoseconds.
+    * ``self_time``: Duration less the time of decorated children, in
+                     nanoseconds.
+    """
 
     __slots__ = ('qualname', 'depth', 'label', 'duration', 'self_time')
 
     def __init__(self, qualname: str, depth: int, label: str):
+        """
+        Create the record with both times at zero.
+
+        :param qualname: Qualified name of the function.
+        :type qualname: str
+
+        :param depth: Number of decorated calls open around this one.
+        :type depth: int
+
+        :param label: Text shown in the call tree.
+        :type label: str
+        """
+
         self.qualname = qualname
         self.depth = depth
         self.label = label
@@ -107,9 +149,15 @@ class _Record:
 
 
 class _ThreadState(threading.local):
-    """Per-thread stack of child-time accumulators, one entry per open call."""
+    """
+    Per-thread stack of child time accumulators, one entry per open call.
+    """
 
     def __init__(self):
+        """
+        Start the thread with an empty stack.
+        """
+
         self.stack: list[int] = []
 
 
@@ -119,14 +167,31 @@ _state = _ThreadState()
 _records: list[_Record] | None = None
 
 
-def _format_label(qualname: str, args: tuple[Any], kwargs: dict[str, Any]) -> str:
-    """Return the call label, with arguments only when ``log_args`` is on."""
+def _format_label(qualname: str, args: tuple[Any],
+                  kwargs: dict[str, Any]) -> str:
+
+    """
+    Return the label of a call, with its arguments if ``log_args`` is on.
+
+    :param qualname: Qualified name of the function.
+    :type qualname: str
+
+    :param args: Positional arguments of the call.
+    :type args: tuple[Any]
+
+    :param kwargs: Keyword arguments of the call.
+    :type kwargs: dict[str, Any]
+
+    :returns: ``qualname`` alone, or ``qualname(arg, ..., key=value, ...)``.
+    :rtype: str
+    """
 
     if not Config.log_args:
         return qualname
 
     parts = [repr(arg) for arg in args]
     parts.extend(f'{key}={value!r}' for key, value in kwargs.items())
+
     return f'{qualname}({", ".join(parts)})'
 
 
@@ -134,15 +199,21 @@ _P = ParamSpec('_P')
 _R = TypeVar('_R')
 
 
-# Typed with a ParamSpec so type checkers keep the real signature of every function it decorates (a bare
-# `-> Callable` hides it). The body is in _logfunc, deliberately unannotated, so it is not held to those types.
+# Typed with a ParamSpec so type checkers keep the real signature of every
+# function it decorates (a bare `-> Callable` hides it). The body is in
+# _logfunc, deliberately unannotated, so it is not held to those types.
 @_check_types.do
 def logfunc(func: Callable[_P, _R]) -> Callable[_P, _R]:
-    """Decorate a callable so it is timed while a capture is running.
+    """
+    Decorate a callable so that it is timed while a capture is running.
+
+    This is only a typed trampoline to :func:`_logfunc`, so that type checkers
+    keep the real signature of every decorated function.
 
     :param func: Callable to wrap.
     :type func: collections.abc.Callable
-    :returns: Either the original callable or a timing wrapper.
+
+    :returns: The original callable, or a timing wrapper around it.
     :rtype: collections.abc.Callable
     """
 
@@ -150,16 +221,28 @@ def logfunc(func: Callable[_P, _R]) -> Callable[_P, _R]:
 
 
 def _logfunc(func):
-    """The body of :func:`logfunc`, kept free of annotations."""
+    """
+    Build the timing wrapper for :func:`logfunc`; deliberately unannotated.
+
+    When neither ``log_args`` nor ``log_duration`` is set in the configuration
+    the function is returned undecorated.
+
+    :param func: Callable to wrap.
+    :type func: collections.abc.Callable
+
+    :returns: ``func`` itself, or a timing wrapper around it.
+    :rtype: collections.abc.Callable
+    """
 
     if True not in (Config.log_args, Config.log_duration):
         return func
 
-    # Cython staticmethods behave differently when a second decorator is also on
-    # the function and it is called through an instance: the instance is passed
-    # as an extra leading argument. Detect that case so the wrapper drops it.
-    # Cython functions and methods also differ from Python's, so the check has to
-    # cope with both; "func_name" is only present on the Cython function objects.
+    # Cython staticmethods behave differently when a second decorator is also
+    # on the function and it is called through an instance: the instance is
+    # passed as an extra leading argument. Detect that case so the wrapper drops
+    # it. Cython functions and methods also differ from Python's, so the check
+    # has to cope with both; "func_name" is only present on the Cython function
+    # objects.
     is_static_method = False
 
     try:
@@ -170,18 +253,26 @@ def _logfunc(func):
 
     @functools.wraps(func)
     def _wrapper(*args, **kwargs):
-        """Invoke ``func``, recording its timing when a capture is running.
+        """
+        Call ``func``, recording its timing when a capture is running.
+
+        For a static method called through an instance the extra leading
+        instance argument is dropped (see the comments in :func:`_logfunc`).
+        A call that raises is still timed.
 
         :param args: Positional arguments for ``func``.
-        :type args: tuple
+        :type args: Any
+
         :param kwargs: Keyword arguments for ``func``.
-        :type kwargs: dict
-        :returns: Return value from ``func``.
-        :rtype: UNKNOWN
+        :type kwargs: Any
+
+        :returns: Whatever ``func`` returned.
+        :rtype: object
         """
 
         if is_static_method:
-            # a tuple, not a list: _format_label's `tuple` hint is an exact-type check in the compiled build
+            # a tuple, not a list: _format_label's `tuple` hint is an
+            # exact-type check in the compiled build
             positional_args = tuple(args[1:])
         else:
             positional_args = args
@@ -189,14 +280,17 @@ def _logfunc(func):
         if _records is None:
             return func(*positional_args, **kwargs)
 
-        record = _Record(func.__qualname__, len(_state.stack),
-                         _format_label(func.__qualname__, positional_args, kwargs))
+        record = _Record(
+            func.__qualname__, len(_state.stack),
+            _format_label(func.__qualname__, positional_args, kwargs))
+
         _records.append(record)
         _state.stack.append(0)
 
         start = time.perf_counter_ns()
         try:
             return func(*positional_args, **kwargs)
+
         finally:
             # Runs on an exception too, so the stack depth always stays right.
             duration = time.perf_counter_ns() - start
@@ -212,23 +306,28 @@ def _logfunc(func):
 
 @_check_types.do
 def begin_capture() -> None:
-    """Start recording timings for every decorated call.
-
-    Starting a new capture discards any records from one that never ended.
     """
+    Start recording timings for every decorated call.
+
+    Starting a new capture discards the records of one that never ended.
+    """
+
     global _records
     _records = []
 
 
 @_check_types.do
 def end_capture(print_report: bool = True) -> str:
-    """Stop recording and report what was captured.
+    """
+    Stop recording and report what was captured.
 
     :param print_report: Print the report through the debug printer.
     :type print_report: bool
-    :returns: The call tree followed by the summary.
+
+    :returns: The call tree followed by the per-function summary.
     :rtype: str
     """
+
     global _records
 
     records: list[_Record] = []
@@ -246,20 +345,38 @@ def end_capture(print_report: bool = True) -> str:
 
 
 def _format_tree(records: list[_Record]) -> str:
-    """One line per call, in the order the calls started."""
+    """
+    Format one line per call, indented by depth, in the order calls started.
+
+    :param records: Calls recorded during the capture.
+    :type records: list[_Record]
+
+    :returns: The call tree as text, with a header line.
+    :rtype: str
+    """
 
     lines = ['CALL TREE   inclusive ms    self ms   call']
 
     for record in records:
         indent = '  ' * record.depth
-        lines.append(f'{record.duration / 1e6:17.3f}{record.self_time / 1e6:12.3f}   '
+        lines.append(f'{record.duration / 1e6:17.3f}'
+                     f'{record.self_time / 1e6:12.3f}   '
                      f'{indent}{record.label}')
 
     return '\n'.join(lines)
 
 
 def _format_summary(records: list[_Record]) -> str:
-    """Per-function totals, sorted by self time."""
+    """
+    Format per-function totals, sorted by self time.
+
+    :param records: Calls recorded during the capture.
+    :type records: list[_Record]
+
+    :returns: A table of call count, self time, inclusive time, mean self
+              time and longest inclusive time per function.
+    :rtype: str
+    """
 
     # qualname -> [calls, inclusive ns, self ns, longest inclusive ns]
     totals: dict[str, list[int]] = {}
@@ -279,10 +396,12 @@ def _format_summary(records: list[_Record]) -> str:
 
     rows = sorted(totals.items(), key=lambda item: item[1][2], reverse=True)
 
-    lines = ['SUMMARY     calls    self ms    incl ms   mean self ms   max incl ms   function']
+    lines = ['SUMMARY     calls    self ms    incl ms   '
+             'mean self ms   max incl ms   function']
 
     for qualname, (calls, inclusive, self_time, longest) in rows:
-        lines.append(f'{calls:12d}{self_time / 1e6:11.3f}{inclusive / 1e6:11.3f}'
-                     f'{self_time / 1e6 / calls:15.4f}{longest / 1e6:14.3f}   {qualname}')
+        lines.append(f'{calls:12d}{self_time / 1e6:11.3f}'
+                     f'{inclusive / 1e6:11.3f}{self_time / 1e6 / calls:15.4f}'
+                     f'{longest / 1e6:14.3f}   {qualname}')
 
     return '\n'.join(lines)

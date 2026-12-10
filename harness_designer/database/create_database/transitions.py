@@ -1,5 +1,15 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for transitions.
+
+Holds the table definition for the catalog table ``transitions`` and for the
+project table ``pjt_transitions``, whose rows are the placed instances of those
+parts, together with the functions that insert rows.
+
+The branches of a catalog transition are rows of ``transition_branches``.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -44,69 +54,87 @@ def add_transition(con: "_connector_base.ConnectorBase", part_number: str,
                    branches: list[dict] | None = None, commit: bool = True) -> bytes | None:
 
     """
-    Add a transition.
+    Insert one transition and its branches into the catalog.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Names for the manufacturer and other lookup values are turned into row ids,
+    adding lookup rows where needed. The manufacturer, family and series names
+    are first cleaned up with
+    :func:`~harness_designer.database.create_database.manufacturers.inspect_mfg_fam_series`.
+    The ``transitions`` row is always committed. Each entry of ``branches`` is
+    then added with
+    :func:`~harness_designer.database.create_database.transition_branches.add_transition_branch`,
+    numbered in list order; a branch that fails is logged and skipped.
 
-    :param part_number: Value for ``part_number``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param part_number: Part number, unique within the table.
     :type part_number: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the part.
     :type description: str
 
-    :param mfg: Value for ``mfg``.
+    :param mfg: Manufacturer name; the manufacturer row is added when it is
+                missing.
     :type mfg: str | None
 
-    :param family: Value for ``family``.
+    :param family: Product family of that manufacturer, added when missing.
     :type family: str | None
 
-    :param series: Value for ``series``.
+    :param series: Product series of that manufacturer, added when missing.
     :type series: str | None
 
-    :param color: Value for ``color``.
+    :param color: Colour name looked up in ``colors``. A name that is not there
+                  is logged and stored as the nil id.
     :type color: str | None
 
-    :param image: Value for ``image``.
+    :param image: Image URL or local file, see
+                  :func:`~harness_designer.database.create_database.images.get_image_id`.
     :type image: str | None
 
-    :param datasheet: Value for ``datasheet``.
+    :param datasheet: Datasheet URL or local file.
     :type datasheet: str | None
 
-    :param cad: Value for ``cad``.
+    :param cad: CAD file URL or local file.
     :type cad: str | None
 
-    :param min_temp: Value for ``min_temp``.
+    :param min_temp: Minimum temperature such as ``"-40°C"``; the temperature
+                     row is added when missing.
     :type min_temp: str | None
 
-    :param max_temp: Value for ``max_temp``.
+    :param max_temp: Maximum temperature such as ``"+125°C"``; the temperature
+                     row is added when missing.
     :type max_temp: str | None
 
-    :param material: Value for ``material``.
+    :param material: Material name, added when missing.
     :type material: str | None
 
-    :param shape: Value for ``shape``.
+    :param shape: Shape name, added when missing.
     :type shape: str | None
 
-    :param protection: Value for ``protection``.
+    :param protection: Protection name, added when missing.
     :type protection: str | None
 
-    :param branch_count: Value for ``branch_count``.
+    :param branch_count: Number of branches.
     :type branch_count: int
 
-    :param adhesive_ids: Identifier for the adhesive.
+    :param adhesive_ids: Row ids of the adhesives, stored as the text of the
+                         list.
     :type adhesive_ids: list[bytes] | None
 
-    :param weight: Value for ``weight``.
+    :param weight: Weight of the part.
     :type weight: float
 
-    :param branches: Value for ``branches``.
+    :param branches: One dict of keyword arguments per branch for
+                     ``add_transition_branch``, without ``con``, ``idx``,
+                     ``transition_id`` and ``commit``.
     :type branches: list[dict] | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Passed on to the branch inserts, and controls whether the new
+                   id is returned.
     :type commit: bool
 
-    :returns: The new row's id when ``commit`` is set.
+    :returns: The new row's id when ``commit`` is set, otherwise ``None``.
     :rtype: bytes | None
     """
 
@@ -164,33 +192,36 @@ def add_pjt_transition(con: "_connector_base.ConnectorBase", project_id: int,
                        is_visible3d: int = 1) -> None:
 
     """
-    Add a PJT transition.
+    Insert a placed transition into ``pjt_transitions`` and commit.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param project_id: Identifier for the project.
+    :param project_id: Id of the project the row belongs to; it is packed into
+                       the new row id.
     :type project_id: int
 
-    :param part_id: Identifier for the part.
+    :param part_id: Row id of the transition in ``transitions``.
     :type part_id: bytes
 
-    :param point3d_id: Identifier for the point 3D.
+    :param point3d_id: Row id of its 3D position.
     :type point3d_id: bytes | None
 
-    :param name: Name value.
+    :param name: Display name.
     :type name: str
 
-    :param notes: Value for ``notes``.
+    :param notes: Free text notes.
     :type notes: str
 
-    :param quat3d: Value for ``quat3d``.
+    :param quat3d: Orientation quaternion ``[w, x, y, z]`` in the 3D view.
+                   ``None`` stores the identity.
     :type quat3d: list[float] | None
 
-    :param angle3d: Value for ``angle3d``.
+    :param angle3d: Euler angles ``[x, y, z]`` in the 3D view. ``None`` stores
+                    all zeros.
     :type angle3d: list[float] | None
 
-    :param is_visible3d: Boolean flag for whether visible 3D.
+    :param is_visible3d: ``1`` to show it in the 3D view, ``0`` to hide it.
     :type is_visible3d: int
     """
 
@@ -214,12 +245,16 @@ def add_transitions(con: "_connector_base.ConnectorBase",
                     data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a transitions.
+    Add several transitions to the ``transitions`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Calls :func:`add_transition` once per entry, so each row is committed by
+    itself.
 
-    :param data: Data payload.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param data: One dict of keyword arguments for :func:`add_transition` per
+                 row, without ``con``.
     :type data: tuple[dict] | list[dict]
     """
 
@@ -232,16 +267,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``transitions`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``transitions`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError

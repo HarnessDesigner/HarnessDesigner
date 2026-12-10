@@ -12,7 +12,7 @@ a third, newer entry point: a deliberate, user-triggered (keyboard
 shortcut) snapshot of whatever a canvas actually drew last frame, rather
 than something tied to an error at all.
 
-Both are deliberately exception-safe themselves, independent of whatever
+All are deliberately exception-safe themselves, independent of whatever
 the call site does: a broken diagnostic must never mask -- or, worse,
 propagate past -- the real error it was trying to describe. That matters
 most for the fatal path, which runs moments before the process aborts
@@ -50,6 +50,21 @@ _render_failure_last_dump: dict[int, float] = {}
 
 @_check_types.do
 def dump_state_on_fatal_exception(exc_type, exc_value, exc_tb) -> None:
+    """
+    Dump the application state for a fatal exception.
+
+    Never raises; a failure of the dump itself is ignored.
+
+    :param exc_type: Class of the exception.
+    :type exc_type:  type[BaseException]
+
+    :param exc_value: The exception.
+    :type exc_value:  BaseException
+
+    :param exc_tb: Traceback of the exception.
+    :type exc_tb:  :class:`types.TracebackType`
+    """
+
     try:
         _dump_state_on_fatal_exception(exc_type, exc_value, exc_tb)
     except Exception:  # NOQA
@@ -59,6 +74,18 @@ def dump_state_on_fatal_exception(exc_type, exc_value, exc_tb) -> None:
 
 @_check_types.do
 def dump_render_failure(view_obj, exc: Exception) -> None:
+    """
+    Dump a view object whose rendering raised.
+
+    Never raises; a failure of the dump itself is ignored.
+
+    :param view_obj: The view object that failed to render.
+    :type view_obj:  :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
+    :param exc: The exception raised while rendering.
+    :type exc:  Exception
+    """
+
     try:
         _dump_render_failure(view_obj, exc)
     except Exception:  # NOQA
@@ -68,6 +95,18 @@ def dump_render_failure(view_obj, exc: Exception) -> None:
 
 @_check_types.do
 def dump_visible_objects(view_objects, canvas_label: str) -> None:
+    """
+    Dump the view objects a canvas drew last frame.
+
+    Never raises; a failure of the dump itself is ignored.
+
+    :param view_objects: The drawn view objects.
+    :type view_objects:  list[:class:`~harness_designer.objects.objectsvar.base_var.BaseVar`]
+
+    :param canvas_label: Canvas name used in the file name.
+    :type canvas_label:  str
+    """
+
     try:
         _dump_visible_objects(view_objects, canvas_label)
     except Exception:  # NOQA
@@ -77,6 +116,21 @@ def dump_visible_objects(view_objects, canvas_label: str) -> None:
 
 @_check_types.do
 def _dump_state_on_fatal_exception(exc_type, exc_value, exc_tb) -> None:
+    """
+    Write ``crash_dump_<time>.html`` from the app and main frame objects.
+
+    Does nothing when neither exists yet.
+
+    :param exc_type: Class of the exception.
+    :type exc_type:  type[BaseException]
+
+    :param exc_value: The exception.
+    :type exc_value:  BaseException
+
+    :param exc_tb: Traceback of the exception.
+    :type exc_tb:  :class:`types.TracebackType`
+    """
+
     import harness_designer as _hd
 
     roots = [root for root in (_hd._app, _hd._mainframe)  # NOQA
@@ -102,6 +156,19 @@ def _dump_state_on_fatal_exception(exc_type, exc_value, exc_tb) -> None:
 
 @_check_types.do
 def _dump_render_failure(view_obj, exc: Exception) -> None:
+    """
+    Write a ``render_failure_<Class>_<time>.html`` dump, rate limited.
+
+    The same object is dumped at most once per
+    ``_RENDER_FAILURE_COOLDOWN_SECONDS``.
+
+    :param view_obj: The view object that failed to render.
+    :type view_obj:  :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
+    :param exc: The exception raised while rendering.
+    :type exc:  Exception
+    """
+
     now = time.monotonic()
     obj_id = id(view_obj)
 
@@ -135,6 +202,18 @@ def _dump_render_failure(view_obj, exc: Exception) -> None:
 
 @_check_types.do
 def _dump_visible_objects(view_objects, canvas_label: str) -> None:
+    """
+    Write a ``manual_dump_<canvas>_<time>.html`` dump.
+
+    Does nothing for an empty list.
+
+    :param view_objects: The drawn view objects.
+    :type view_objects:  list[:class:`~harness_designer.objects.objectsvar.base_var.BaseVar`]
+
+    :param canvas_label: Canvas name used in the file name.
+    :type canvas_label:  str
+    """
+
     if not view_objects:
         return
 
@@ -149,6 +228,13 @@ def _dump_visible_objects(view_objects, canvas_label: str) -> None:
 
 @_check_types.do
 def _prune_stale_cooldowns(now: float) -> None:
+    """
+    Forget cooldown entries that have expired.
+
+    :param now: Current :func:`time.monotonic` value.
+    :type now:  float
+    """
+
     stale_ids = [obj_id
                  for obj_id, last_dump_time in _render_failure_last_dump.items()
                  if (now - last_dump_time) >= _RENDER_FAILURE_COOLDOWN_SECONDS]
@@ -160,15 +246,19 @@ def _prune_stale_cooldowns(now: float) -> None:
 @_check_types.do
 def _dump_with_write_suppression(dump_callable) -> None:
     """
+    Run a dump inside the current project's write-suppressing gesture.
+
     Run ``dump_callable`` (a zero-arg closure that performs the actual
-    walk/write) inside the current project's write-suppressing gesture,
-    if a project is actually open -- some lazily-created-on-read columns
-    (e.g. ``PJTSplice.branch_position3d_id``) insert a database row as a
-    side effect of a plain attribute read, which a passive diagnostic
-    dump must never do for real. ``gesture()`` nests safely (only the
-    outermost exit commits/flushes), so this is safe even if a drag/
-    rotate gesture happens to already be open when a render failure
-    fires mid-gesture.
+    walk/write) inside ``gesture()`` if a project is actually open: some
+    lazily-created-on-read columns (e.g. ``PJTSplice.branch_position3d_id``)
+    insert a database row as a side effect of a plain attribute read, which a
+    passive diagnostic dump must never do for real. ``gesture()`` nests safely
+    (only the outermost exit commits/flushes), so this is safe even if a drag or
+    rotate gesture happens to already be open when a render failure fires
+    mid-gesture.
+
+    :param dump_callable: Closure that performs the dump.
+    :type dump_callable:  Callable[[], None]
     """
 
     project = _current_project()
@@ -183,6 +273,18 @@ def _dump_with_write_suppression(dump_callable) -> None:
 
 @_check_types.do
 def _current_project():
+    """
+    Return the open project without opening one.
+
+    The backing field ``_project`` is read, never the public ``project``
+    property: that property lazily OPENS a project (a UI-interactive flow) as a
+    side effect of merely being read when none is open yet, which a crash dump
+    must never trigger.
+
+    :returns: The project, or None when no main frame or project exists.
+    :rtype: :class:`~harness_designer.objects.project.Project` | None
+    """
+
     try:
         import harness_designer as _hd
     except Exception:  # NOQA
@@ -201,6 +303,13 @@ def _current_project():
 
 @_check_types.do
 def _log_dir() -> str:
+    """
+    Return the log directory, creating it if needed.
+
+    :returns: ``log`` under the application data directory.
+    :rtype: str
+    """
+
     from ..utils import paths as _paths
 
     log_dir = os.path.join(_paths.get_appdata(), 'log')

@@ -248,17 +248,18 @@ def build_flat_list(
 
 @_check_types.do
 def build_housing_tree(project: "_project.Project") -> list[HousingTreeNode]:
-    """Build one tree node per housing, with its directly-attached
+    """
+    Build one tree node per housing, with its directly-attached
     accessories and seated terminals nested underneath.
 
-    Mirrors the traversal order in
-    :meth:`~harness_designer.objects.housing.Housing.delete` (cpa lock,
-    cover, boot, seal, tpa locks, then each seated cavity's terminal and
-    that terminal's own seal), reading instead of deleting. Loose/
-    unattached parts never appear here -- only in :func:`build_flat_list`.
+    Mirrors the traversal order in :meth:`~harness_designer.objects.housing.Housing.delete`
+    (cpa lock, cover, boot, seal, tpa locks, then each seated cavity's terminal
+    and that terminal's own seal), reading instead of deleting. Loose/unattached
+    parts never appear here -- only in :func:`build_flat_list`.
 
     :param project: The project to walk.
     :type project: :class:`~harness_designer.objects.project.Project`
+
     :returns: One :class:`HousingTreeNode` per housing.
     :rtype: list[HousingTreeNode]
     """

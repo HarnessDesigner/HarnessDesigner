@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_points2d``.
+
+One row per schematic point. A point is pure geometry: it has no owner and no
+order. ``x``, ``y`` and ``z`` match the axes of
+:class:`~harness_designer.geometry.point.Point`; the schematic plane is X/Z, so
+``y`` is zero.
+"""
+
 from . import projects as _projects
 from .. import db_connectors as _con
 

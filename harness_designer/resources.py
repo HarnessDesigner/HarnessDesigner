@@ -1,6 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Helpers for downloading and normalising external resource files."""
+"""
+Helpers for downloading and normalising external resource files.
+"""
 
 import tempfile
 import requests
@@ -30,78 +32,195 @@ header = {
     "Sec-Fetch-Site": "none",
     "Sec-GPC": "1",
     "Upgrade-Insecure-Requests": "1",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) Gecko/20100101 Firefox/151.0"
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:151.0) "
+        "Gecko/20100101 Firefox/151.0"
+    )
 }
 
 
 class ResourceException(Exception):
+    """
+    Base class of the errors raised while collecting a resource.
+
+    Subclasses set ``__msg__``, which is used as the exception message.
+    """
+
     __msg__ = 'Resource Base Exception'
 
     @_check_types.do
     def __init__(self):
+        """
+        Create the exception with the class message ``__msg__``.
+        """
+
         super().__init__(self.__msg__)
 
 
 class RequestsError(ResourceException):
+    """
+    A download failed.
+
+    Public attributes:
+
+    * ``code``: HTTP status code.
+    * ``url``: The URL that failed.
+    """
+
     __msg__ = ''
 
     @_check_types.do
     def __init__(self, msg: str, code: int, url: str):
+        """
+        Store the failure details.
+
+        :param msg: Error message, the HTTP reason phrase.
+        :type msg: str
+
+        :param code: HTTP status code.
+        :type code: int
+
+        :param url: The URL that failed.
+        :type url: str
+        """
+
         self.__msg__ = msg
         self.code = code
         self.url = url
         super().__init__()
 
+
 class ImageReadError(ResourceException):
+    """
+    A collected image could not be opened.
+
+    Public attributes:
+
+    * ``path``: Path of the file.
+    * ``code``: Always -10.
+    """
 
     __msg__ = 'Image Read Error'
 
     @_check_types.do
     def __init__(self, path: str):
+        """
+        Store the path of the unreadable image.
+
+        :param path: Path of the file.
+        :type path: str
+        """
+
         self.path = path
         self.code = -10
         super().__init__()
 
 
 class SaveFileError(ResourceException):
+    """
+    A resource could not be written to disk.
+
+    Public attributes:
+
+    * ``path``: Path being written.
+    * ``code``: Error number.
+    """
 
     __msg__ = 'Save File Error'
 
     @_check_types.do
     def __init__(self, path: str, code: int):
+        """
+        Store the path and error number.
+
+        :param path: Path being written.
+        :type path: str
+
+        :param code: Error number.
+        :type code: int
+        """
+
         self.path = path
         self.code = code
         super().__init__()
 
 
 class RemoveFileError(ResourceException):
+    """
+    A superseded file could not be removed.
+
+    Public attributes:
+
+    * ``path``: Path of the file.
+    * ``code``: Error number.
+    """
 
     __msg__ = 'Remove File Error'
 
     @_check_types.do
     def __init__(self, path: str, code: int):
+        """
+        Store the path and error number.
+
+        :param path: Path of the file.
+        :type path: str
+
+        :param code: Error number.
+        :type code: int
+        """
+
         self.path = path
         self.code = code
         super().__init__()
 
 
 class FileTypeNotSupportedError(ResourceException):
+    """
+    The resource is not of a file type listed for its category.
+
+    Public attributes:
+
+    * ``path``: Path or URL of the resource.
+    * ``code``: Always -20.
+    """
 
     __msg__ = 'File Type Not Supported'
 
     @_check_types.do
     def __init__(self, path: str):
+        """
+        Store the path of the rejected resource.
+
+        :param path: Path or URL of the resource.
+        :type path: str
+        """
+
         self.path = path
         self.code = -20
         super().__init__()
 
 
 class ExistingFileNotFoundError(ResourceException):
+    """
+    A local file that was to be collected does not exist.
+
+    Public attributes:
+
+    * ``path``: Path of the missing file.
+    * ``code``: Always -30.
+    """
 
     __msg__ = 'File Not Found'
 
     @_check_types.do
     def __init__(self, path: str):
+        """
+        Store the path of the missing file.
+
+        :param path: Path of the missing file.
+        :type path: str
+        """
+
         self.path = path
         self.code = -30
         super().__init__()
@@ -110,10 +229,12 @@ class ExistingFileNotFoundError(ResourceException):
 @_check_types.do
 def handle_cookie(response: requests.Response) -> None:
     """
-    Extract cookie data from a requests response.
+    Remember the cookies of a response, by domain.
+
+    Only cookies that specify a domain are kept, in :data:`COOKIES`.
 
     :param response: HTTP response returned by :mod:`requests`.
-    :type response: requests.Response
+    :type response: :class:`~requests.Response`
     """
 
     for cookie in response.cookies:
@@ -132,21 +253,34 @@ def handle_cookie(response: requests.Response) -> None:
 
 
 @_check_types.do
-def requests_get(url: str, is_retry: bool = False, **kwargs: object) -> tuple[requests.Response, str | None, str]:
+def requests_get(
+    url: str,
+    is_retry: bool = False,
+    **kwargs: object
+) -> tuple[requests.Response, str | None, str]:
+
     """
-    Fetch a URL and normalise its content type.
+    Fetch a URL with browser like headers and the cookies remembered for it.
+
+    TE URLs have a doubled slash fixed, and a 503 from ``api.te.com`` is retried
+    on ``www.te.com``. A request that raises is tried once more. The response
+    cookies are remembered.
 
     :param url: Resource URL to request.
     :type url: str
-    :param is_retry: If this is a second attempt.
-                     This is used internally for requests to TE
-                     because of needing to set the cookie.
+
+    :param is_retry: Whether this is the second attempt. Used internally, for
+                     requests to TE need the cookie of the first.
     :type is_retry: bool
 
-    :param kwargs: Extra keyword arguments forwarded to :func:`requests.get`.
-    :type kwargs: dict
-    :returns: Response object, simplified content type, and the URL actually used.
-    :rtype: tuple[requests.Response, str | None, str]
+    :param kwargs: Extra keyword arguments passed to :func:`requests.get`.
+    :type kwargs: object
+
+    :returns: The response, the content type without its parameters
+              (``None`` if there is none) and the URL actually used.
+    :rtype: tuple[:class:`~requests.Response`, str | None, str]
+
+    :raises RequestsError: If the second attempt fails as well.
     """
 
     if 'api.te.com' in url or 'www.te.com' in url:
@@ -173,12 +307,14 @@ def requests_get(url: str, is_retry: bool = False, **kwargs: object) -> tuple[re
         if response.status_code == 503:
             if 'api.te.com' in url:
                 url = url.replace('api.te.com', 'www.te.com')
+
                 return requests_get(url, is_retry=False, **kwargs)
 
     except requests.exceptions.RequestException as err:
         if err.response.status_code == 503:
             if 'api.te.com' in url:
                 url = url.replace('api.te.com', 'www.te.com')
+
                 return requests_get(url, is_retry=False, **kwargs)
 
         if is_retry:
@@ -203,16 +339,29 @@ def requests_get(url: str, is_retry: bool = False, **kwargs: object) -> tuple[re
 
 
 @_check_types.do
-def _download_model(con: object, url: str, is_type: str) -> str:
+def _download_model(con, url: str, is_type: str) -> str:
     """
-    Download a model resource and store it with a generated filename.
+    Download a 3D model into the temporary directory under a new name.
 
-    :param con: Database cursor or cursor-like object.
-    :type con: UNKNOWN
+    A zip is searched for the first file with a model extension. Otherwise the
+    extension comes from the content type or, failing that, from the URL.
+
+    :param con: Database connector, used to read the ``file_types`` table.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
     :param url: Source URL.
     :type url: str
-    :returns: Saved file path.
+
+    :param is_type: SQL condition selecting the file types,
+                    such as ``'is_model=1'``.
+    :type is_type: str
+
+    :returns: Path of the saved file.
     :rtype: str
+
+    :raises FileTypeNotSupportedError: If no supported extension can be found.
+
+    :raises SaveFileError: If the file cannot be written.
     """
 
     con.execute(f'SELECT mimetype, extension FROM file_types WHERE {is_type};')
@@ -220,7 +369,7 @@ def _download_model(con: object, url: str, is_type: str) -> str:
     mime_types = {k: '.' + v for k, v in rows}
     extensions = ['.' + row[1] for row in rows]
 
-    response, content_type, used_url = requests_get(url)
+    response, content_type, used_url = requests_get(url, is_retry=False)
 
     if content_type is not None:
         if content_type in (
@@ -235,6 +384,7 @@ def _download_model(con: object, url: str, is_type: str) -> str:
                 ext = os.path.splitext(file_name)[-1]
                 if ext in extensions:
                     break
+
             else:
                 zf.close()
                 buf.close()
@@ -278,12 +428,16 @@ def _download_model(con: object, url: str, is_type: str) -> str:
 @_check_types.do
 def _reformat_image(img: Image.Image) -> Image.Image:
     """
-    Resize and pad an image into a 256x256 RGBA preview.
+    Resize an image into a 256x256 RGBA preview.
+
+    The long side becomes 250 pixels and the image is centred on a square filled
+    with the colour of its top left pixel.
 
     :param img: Source image.
-    :type img: PIL.Image.Image
-    :returns: Reformatted preview image.
-    :rtype: PIL.Image.Image
+    :type img: :class:`~PIL.Image.Image`
+
+    :returns: The preview image.
+    :rtype: :class:`~PIL.Image.Image`
     """
 
     img = img.convert('RGBA')
@@ -314,40 +468,58 @@ def _reformat_image(img: Image.Image) -> Image.Image:
 
 
 @_check_types.do
-def _download_image(con: object, url: str, image_path: str, is_type: str) -> str:
+def _download_image(con, url: str, image_path: str, is_type: str) -> str:
     """
-    Download an image-like resource and save it locally.
+    Download an image, datasheet or CAD file and save it under a new name.
 
-    :param con: Database cursor or cursor-like object.
-    :type con: UNKNOWN
+    Manufacturers serve these differently: the extension may be in the link,
+    only the content type in the response header may tell it, or several files
+    may be wrapped in a zip (then the first with a supported extension is used).
+    The file is saved as ``<image_path>/<first 2 of the uuid>/<uuid><ext>``.
+
+    :param con: Database connector, used to read the ``file_types`` table.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
     :param url: Source URL.
     :type url: str
+
     :param image_path: Destination directory.
     :type image_path: str
-    :returns: Saved file path.
+
+    :param is_type: SQL condition selecting the file types, such as
+                    ``'is_image=1'``.
+    :type is_type: str
+
+    :returns: Path of the saved file.
     :rtype: str
+
+    :raises FileTypeNotSupportedError: If no supported extension can be found.
+
+    :raises SaveFileError: If the file cannot be written.
     """
 
     # Downloading an image is not a trivial thing to do. This is because of
-    # manufacturers handling images differently. Some there is a single image and
-    # the link contains the extension of the image and that is used to determine
-    # the type of image it is. Other times there is no extension and the mime type
-    # that gets passed back in the header file is what is used to determine
-    # what needs to be added for an extension. They also encapsulate more than
-    # one image into a zip file and in those cases the file extension is available
-    # and that is what gets used.
+    # manufacturers handling images differently. Some there is a single image
+    # and the link contains the extension of the image and that is used to
+    # determine the type of image it is. Other times there is no extension and
+    # the mime type that gets passed back in the header file is what is used to
+    # determine what needs to be added for an extension. They also encapsulate
+    # more than one image into a zip file and in those cases the file extension
+    # is available and that is what gets used.
 
     con.execute(f'SELECT mimetype, extension FROM file_types WHERE {is_type};')
     rows = con.fetchall()
     mime_types = {k: '.' + v for k, v in rows}
     extensions = ['.' + row[1] for row in rows]
 
-    response, content_type, used_url = requests_get(url, timeout=1000)
+    response, content_type, used_url = requests_get(
+        url, is_retry=False, timeout=1000)
 
     if content_type is not None:
         if content_type in ('application/zip', 'application/x-zip-compressed'):
             buf = io.BytesIO(response.content)
             zf = zipfile.ZipFile(buf)
+
             names = zf.namelist()
             for file_name in names:
                 ext = os.path.splitext(file_name)[-1]
@@ -356,6 +528,7 @@ def _download_image(con: object, url: str, image_path: str, is_type: str) -> str
             else:
                 zf.close()
                 buf.close()
+
                 raise FileTypeNotSupportedError(used_url)
 
             data = zf.read(file_name)
@@ -392,20 +565,49 @@ RESOURCE_TYPE_MODEL = 4
 
 
 @_check_types.do
-def collect_resource(con: object, image_type: int, in_path: str | None) -> tuple[str, bytes] | None:
-    """
-    Collect a local or remote resource into managed storage.
+def collect_resource(
+    con,
+    image_type: int,
+    in_path: str | None
+) -> tuple[str, bytes] | None:
 
-    :param con: Database cursor or cursor-like object.
-    :type con: UNKNOWN
-    :param image_type: Resource category constant such as :data:`RESOURCE_TYPE_IMAGE`.
+    """
+    Bring a local file or URL into the application's managed storage.
+
+    The file is copied or downloaded into the directory of its category under a
+    new UUID name. An image is also turned into a 256x256 PNG preview, replacing
+    the file it was made from.
+
+    :param con: Database connector, used to read the settings and file types.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param image_type: Resource category, one of:
+
+                       * :data:`RESOURCE_TYPE_IMAGE`: An image.
+                       * :data:`RESOURCE_TYPE_DATASHEET`: A datasheet.
+                       * :data:`RESOURCE_TYPE_CAD`: A CAD drawing.
+                       * :data:`RESOURCE_TYPE_MODEL`: A 3D model.
     :type image_type: int
-    :param in_path: Local path or URL for the resource.
+
+    :param in_path: Local path or URL of the resource.
     :type in_path: str | None
-    :returns: Resource UUID and file-type identifier, or ``None`` when the input
-        cannot be collected.
+
+    :returns: ``(uuid, file type id)``; for a model the full path of the file
+              takes the place of the uuid. ``None`` if there is no path or the
+              category is unknown.
     :rtype: tuple[str, bytes] | None
-    :raises RuntimeError: If a referenced local file does not exist.
+
+    :raises ExistingFileNotFoundError: If a local file does not exist.
+
+    :raises FileTypeNotSupportedError: If the file type is not supported.
+
+    :raises ImageReadError: If a collected image cannot be opened.
+
+    :raises SaveFileError: If a file cannot be written.
+
+    :raises RemoveFileError: If the file the preview replaces cannot be removed.
+
+    :raises RequestsError: If a download fails.
     """
 
     if not in_path:
@@ -459,12 +661,12 @@ def collect_resource(con: object, image_type: int, in_path: str | None) -> tuple
             raise FileTypeNotSupportedError(in_path)
 
     if image_type == RESOURCE_TYPE_IMAGE:
-        # we want to resize the image to fit into a 256, 256 preview so to do that
-        # the aspect ratio needs to be calculate. we have to first determine
-        # the long "side" and then set that one to 256 and using the aspect ratio
-        # set the smaller size to 256 * aspect. We also want the image to be
-        # properly centered in that 256 x 256 because one side might be smaller
-        # so we create a new empty image and paste the resized image
+        # we want to resize the image to fit into a 256, 256 preview so to do
+        # that the aspect ratio needs to be calculate. we have to first
+        # determine the long "side" and then set that one to 256 and using the
+        # aspect ratio set the smaller size to 256 * aspect. We also want the
+        # image to be properly centered in that 256 x 256 because one side might
+        # be smaller so we create a new empty image and paste the resized image
 
         try:
             img = Image.open(image_path)
@@ -491,7 +693,9 @@ def collect_resource(con: object, image_type: int, in_path: str | None) -> tuple
     filename = os.path.split(image_path)[-1]
     uuid_, ext = os.path.splitext(filename)
 
-    con.execute(f'SELECT id FROM file_types WHERE {is_type} AND extension="{ext[1:]}";')
+    con.execute(
+        f'SELECT id FROM file_types WHERE {is_type} AND extension="{ext[1:]}";')
+
     file_type_id = con.fetchall()[0][0]
 
     if image_type == RESOURCE_TYPE_MODEL:

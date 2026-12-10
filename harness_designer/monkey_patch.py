@@ -19,11 +19,17 @@ from . import check_types as _check_types
 # Previously exported by this module — kept as a no-op for any callers.
 @_check_types.do
 def get_offsets(_hwnd: object) -> tuple[int, int, int, int]:
-    """Return zero window-border offsets for Qt compatibility.
+    """
+    Return zero window border offsets.
 
-    :param _hwnd: Legacy native window handle. UNKNOWN under Qt.
-    :type _hwnd: UNKNOWN
+    Kept as a no-op for callers of the old wxPython workaround. Qt positions and
+    sizes its windows correctly, so there is nothing to correct.
+
+    :param _hwnd: Native window handle. It is ignored.
+    :type _hwnd: object
+
     :returns: Four zero offsets.
     :rtype: tuple[int, int, int, int]
     """
+
     return 0, 0, 0, 0

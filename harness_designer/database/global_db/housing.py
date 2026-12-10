@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``housings`` catalog table, its row class and the housing editor.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -46,10 +50,10 @@ if TYPE_CHECKING:
 
 
 class HousingsTable(TableBase):
-    """Represent a housings table in :mod:`harness_designer.database.global_db.housing`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The catalog table of connector housings.
+    """
+
     __table_name__ = 'housings'
 
     _control: "HousingControl" = None
@@ -57,13 +61,15 @@ class HousingsTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "HousingControl":
-        """Return the control.
+        """
+        The property editor for rows of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created the first time it is asked for, and kept hidden until it is put somewhere.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The housing editor.
         :rtype: :class:`HousingControl`
         """
+
         if self._control is None:
             self._control = HousingControl(self.db.mainframe)
             self._control.hide()
@@ -71,48 +77,47 @@ class HousingsTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``housings`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import housings
 
         return housings.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``housings`` table.
+
+        :param splash: Splash screen. Not used here.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import housings
 
         housings.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``housings`` table.
+        """
+
         from ..create_database import housings
 
         housings.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Housing"]:
-        """Iterate over the available items.
+        """
+        Iterate over every housing in the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Housing']
+        :returns: A generator that yields each housing.
+        :rtype: Iterable[:class:`Housing`]
         """
 
         for db_id in TableBase.__iter__(self):
@@ -120,17 +125,20 @@ class HousingsTable(TableBase):
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Housing":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Housing`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return one housing, looked up by row id or part number.
+
+        :param item: The row id (int or bytes), or the part number (str).
+        :type item: int | bytes | str
+
+        :returns: The housing.
+        :rtype: :class:`Housing`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When no row has that part number.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Housing or item in self:
                 return Housing(self, item)
@@ -147,22 +155,29 @@ class HousingsTable(TableBase):
     def get_compat(self, seal: str | None = None, terminal: str | None = None,
                    cpa_lock: str | None = None, tpa_lock: str | None = None,
                    cover: str | None = None) -> list[bytes]:
-        """Return the compat.
+        """
+        Return the ids of the housings that list a part as compatible.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Only the first part number given, in the order of the parameters, is
+        searched for.
 
-        :param seal: Value for ``seal``.
-        :type seal: str
-        :param terminal: Value for ``terminal``.
-        :type terminal: str
-        :param cpa_lock: Value for ``cpa_lock``.
-        :type cpa_lock: str
-        :param tpa_lock: Value for ``tpa_lock``.
-        :type tpa_lock: str
-        :param cover: Value for ``cover``.
-        :type cover: str
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :param seal: Part number of a seal.
+        :type seal: str | None
+
+        :param terminal: Part number of a terminal.
+        :type terminal: str | None
+
+        :param cpa_lock: Part number of a CPA lock.
+        :type cpa_lock: str | None
+
+        :param tpa_lock: Part number of a TPA lock.
+        :type tpa_lock: str | None
+
+        :param cover: Part number of a cover.
+        :type cover: str | None
+
+        :returns: The matching row ids; empty when no part number is given.
+        :rtype: list[bytes]
         """
 
         res = []
@@ -209,71 +224,100 @@ class HousingsTable(TableBase):
                num_pins: int, terminal_sizes: list[float], compat_cpas: list[str], compat_tpas: list[str],
                compat_covers: list[str], compat_terminals: list[str], compat_seals: list[str],
                compat_housings: list[str], weight: float) -> "Housing":
-        """Execute the insert operation.
+        """
+        Add a housing to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Id of the manufacturer.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Description of the part.
         :type description: str
-        :param family_id: Identifier for the family.
+
+        :param family_id: Id of the family.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Id of the series.
         :type series_id: bytes
-        :param gender_id: Identifier for the gender.
+
+        :param gender_id: Id of the gender.
         :type gender_id: bytes
-        :param ip_rating_id: Identifier for the ip rating.
+
+        :param ip_rating_id: Id of the IP rating.
         :type ip_rating_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Id of the image.
         :type image_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Id of the datasheet.
         :type datasheet_id: bytes
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: Id of the CAD file.
         :type cad_id: bytes
-        :param min_temp_id: Identifier for the min temp.
+
+        :param min_temp_id: Id of the minimum temperature.
         :type min_temp_id: bytes
-        :param max_temp_id: Identifier for the max temp.
+
+        :param max_temp_id: Id of the maximum temperature.
         :type max_temp_id: bytes
-        :param cavity_lock_id: Identifier for the cavity lock.
+
+        :param cavity_lock_id: Id of the cavity lock style.
         :type cavity_lock_id: bytes
-        :param direction_id: Identifier for the direction.
+
+        :param direction_id: Id of the direction.
         :type direction_id: bytes
-        :param sealed: Value for ``sealed``.
+
+        :param sealed: Whether the housing is sealed.
         :type sealed: bool
-        :param length: Value for ``length``.
+
+        :param length: Length in millimeters.
         :type length: float
-        :param width: Value for ``width``.
+
+        :param width: Width in millimeters.
         :type width: float
-        :param height: Value for ``height``.
+
+        :param height: Height in millimeters.
         :type height: float
-        :param centerline: Value for ``centerline``.
+
+        :param centerline: Cavity pitch in millimeters.
         :type centerline: float
-        :param color_id: Identifier for the color.
+
+        :param color_id: Id of the color.
         :type color_id: bytes
-        :param rows: Value for ``rows``.
+
+        :param rows: Number of cavity rows.
         :type rows: int
-        :param num_pins: Value for ``num_pins``.
+
+        :param num_pins: Number of pins.
         :type num_pins: int
-        :param terminal_sizes: Value for ``terminal_sizes``.
+
+        :param terminal_sizes: Terminal sizes the housing takes.
         :type terminal_sizes: list[float]
-        :param compat_cpas: Value for ``compat_cpas``.
+
+        :param compat_cpas: Part numbers of compatible CPA locks.
         :type compat_cpas: list[str]
-        :param compat_tpas: Value for ``compat_tpas``.
+
+        :param compat_tpas: Part numbers of compatible TPA locks.
         :type compat_tpas: list[str]
-        :param compat_covers: Value for ``compat_covers``.
+
+        :param compat_covers: Part numbers of compatible covers.
         :type compat_covers: list[str]
-        :param compat_terminals: Value for ``compat_terminals``.
+
+        :param compat_terminals: Part numbers of compatible terminals.
         :type compat_terminals: list[str]
-        :param compat_seals: Value for ``compat_seals``.
+
+        :param compat_seals: Part numbers of compatible seals.
         :type compat_seals: list[str]
-        :param compat_housings: Value for ``compat_housings``.
+
+        :param compat_housings: Part numbers of compatible (mating) housings.
         :type compat_housings: list[str]
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight in grams.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`Housing`
         """
 
@@ -293,13 +337,16 @@ class HousingsTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Description of the columns this table can be searched and listed by.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        See :meth:`~harness_designer.database.global_db.bases.TableBase.search` for
+        the layout.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index mapped to that column description.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -410,9 +457,12 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
               SeriesMixin, ColorMixin, TemperatureMixin, ResourceMixin, GenderMixin,
               DirectionMixin, DimensionMixin, WeightMixin, CavityLockMixin, Model3DMixin,
               CompatHousingsMixin, CompatSealsMixin, CompatTerminalsMixin):
-    """Represent a housing in :mod:`harness_designer.database.global_db.housing`.
+    """
+    One connector housing of the catalog.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Most of its properties come from the column mixins it inherits. There is a
+    single instance per row, so values cached on it are shared by every placement of
+    the part.
     """
 
     _table: HousingsTable = None
@@ -422,13 +472,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_covers(self) -> list[_cover.Cover]:
-        """Return the compat covers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_cover.Cover]
         """
+        The compatible covers.
+
+        :returns: A copy of the list. Part numbers with no row in the catalog are left out.
+        :rtype: list[:class:`~harness_designer.database.global_db.cover.Cover`]
+        """
+
         if self._stored_compat_covers is DefaultStoredValue:
             part_numbers = [pn for pn in self.compat_covers_array if pn]
 
@@ -455,13 +505,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_covers_array(self) -> list[str]:
-        """Return the compat covers array.
+        """
+        The part numbers of the compatible covers.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: A copy of the part number list. It holds one empty string when none are recorded.
         :rtype: list[str]
         """
+
         if self._stored_compat_covers_array is DefaultStoredValue:
             value = self._table.select('compat_covers', id=self._db_id)[0][0]
 
@@ -475,13 +525,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @compat_covers_array.setter
     @_check_types.do
     def compat_covers_array(self, value: list[str]) -> None:
-        """Set the compat covers array.
+        """
+        Set the compatible covers by part number and save them.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new part numbers.
         :type value: list[str]
         """
+
         self._stored_compat_covers_array = value
         self._stored_compat_covers = DefaultStoredValue
         value_str = ", ".join(value)
@@ -493,13 +543,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_boots(self) -> list[_boot.Boot]:
-        """Return the compat boots.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_boot.Boot]
         """
+        The compatible boots.
+
+        :returns: A copy of the list. Part numbers with no row in the catalog are left out.
+        :rtype: list[:class:`~harness_designer.database.global_db.boot.Boot`]
+        """
+
         if self._stored_compat_boots is DefaultStoredValue:
             part_numbers = [pn for pn in self.compat_boots_array if pn]
 
@@ -526,13 +576,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_boots_array(self) -> list[str]:
-        """Return the compat boots array.
+        """
+        The part numbers of the compatible boots.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: A copy of the part number list. It holds one empty string when none are recorded.
         :rtype: list[str]
         """
+
         if self._stored_compat_boots_array is DefaultStoredValue:
             value = self._table.select('compat_boots', id=self._db_id)[0][0]
 
@@ -546,13 +596,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @compat_boots_array.setter
     @_check_types.do
     def compat_boots_array(self, value: list[str]) -> None:
-        """Set the compat boots array.
+        """
+        Set the compatible boots by part number and save them.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new part numbers.
         :type value: list[str]
         """
+
         self._stored_compat_boots_array = value
         self._stored_compat_boots = DefaultStoredValue
         value_str = ", ".join(value)
@@ -564,13 +614,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_cpas(self) -> list[_cpa_lock.CPALock]:
-        """Return the compat cpas.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_cpa_lock.CPALock]
         """
+        The compatible CPA locks.
+
+        :returns: A copy of the list. Part numbers with no row in the catalog are left out.
+        :rtype: list[:class:`~harness_designer.database.global_db.cpa_lock.CPALock`]
+        """
+
         if self._stored_compat_cpas is DefaultStoredValue:
             part_numbers = [pn for pn in self.compat_cpas_array if pn]
 
@@ -597,13 +647,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_cpas_array(self) -> list[str]:
-        """Return the compat cpas array.
+        """
+        The part numbers of the compatible CPA locks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: A copy of the part number list. It holds one empty string when none are recorded.
         :rtype: list[str]
         """
+
         if self._stored_compat_cpas_array is DefaultStoredValue:
             value = self._table.select('compat_cpas', id=self._db_id)[0][0]
 
@@ -617,13 +667,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @compat_cpas_array.setter
     @_check_types.do
     def compat_cpas_array(self, value: list[str]) -> None:
-        """Set the compat cpas array.
+        """
+        Set the compatible CPA locks by part number and save them.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new part numbers.
         :type value: list[str]
         """
+
         self._stored_compat_cpas_array = value
         self._stored_compat_cpas = DefaultStoredValue
 
@@ -637,13 +687,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_tpas(self) -> list[_tpa_lock.TPALock]:
-        """Return the compat tpas.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_tpa_lock.TPALock]
         """
+        The compatible TPA locks.
+
+        :returns: A copy of the list. Part numbers with no row in the catalog are left out.
+        :rtype: list[:class:`~harness_designer.database.global_db.tpa_lock.TPALock`]
+        """
+
         if self._stored_compat_tpas is DefaultStoredValue:
             part_numbers = [pn for pn in self.compat_tpas_array if pn]
 
@@ -670,13 +720,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def compat_tpas_array(self) -> list[str]:
-        """Return the compat tpas array.
+        """
+        The part numbers of the compatible TPA locks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: A copy of the part number list. It holds one empty string when none are recorded.
         :rtype: list[str]
         """
+
         if self._stored_compat_tpas_array is DefaultStoredValue:
             value = self._table.select('compat_tpas', id=self._db_id)[0][0]
             self._stored_compat_tpas_array = value[1:-1].split(', ')
@@ -686,13 +736,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @compat_tpas_array.setter
     @_check_types.do
     def compat_tpas_array(self, value: list[str]) -> None:
-        """Set the compat tpas array.
+        """
+        Set the compatible TPA locks by part number and save them.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new part numbers.
         :type value: list[str]
         """
+
         self._stored_compat_tpas_array = value
         self._stored_compat_tpas = DefaultStoredValue
 
@@ -705,13 +755,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def ip_rating(self) -> _ip.IPRating:
-        """Return the ip rating.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_ip.IPRating`
         """
+        The ingress protection rating of the housing.
+
+        :returns: The rating entry.
+        :rtype: :class:`~harness_designer.database.global_db.ip.IPRating`
+        """
+
         if self._stored_ip_rating is DefaultStoredValue:
             self._stored_ip_rating = _ip.IPRating(self._table.db.ip_ratings_table, self.ip_rating_id)
 
@@ -722,13 +772,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def ip_rating_id(self) -> bytes:
-        """Return the ip rating ID.
+        """
+        The id of the IP rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The rating row id.
         :rtype: bytes
         """
+
         if self._stored_ip_rating_id is DefaultStoredValue:
             self._stored_ip_rating_id = self._table.select('ip_rating_id', id=self._db_id)[0][0]
 
@@ -737,13 +787,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @ip_rating_id.setter
     @_check_types.do
     def ip_rating_id(self, value: bytes) -> None:
-        """Set the ip rating ID.
+        """
+        Set the IP rating id and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in the ``ip_ratings`` table.
         :type value: bytes
         """
+
         self._stored_ip_rating_id = value
         self._stored_ip_rating = DefaultStoredValue
 
@@ -755,13 +805,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def cavity_lock(self) -> _cavity_lock.CavityLock:
-        """Return the cavity lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_cavity_lock.CavityLock`
         """
+        The cavity lock style of the housing.
+
+        :returns: The cavity lock entry.
+        :rtype: :class:`~harness_designer.database.global_db.cavity_lock.CavityLock`
+        """
+
         if self._stored_cavity_lock is DefaultStoredValue:
             self._stored_cavity_lock = self._table.db.cavity_locks_table[self.cavity_lock_id]
 
@@ -772,13 +822,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def cavity_lock_id(self) -> bytes:
-        """Return the cavity lock ID.
+        """
+        The id of the cavity lock style.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The cavity lock row id.
         :rtype: bytes
         """
+
         if self._stored_cavity_lock_id is DefaultStoredValue:
             self._stored_cavity_lock_id = self._table.select('cavity_lock_id', id=self._db_id)[0][0]
 
@@ -787,13 +837,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @cavity_lock_id.setter
     @_check_types.do
     def cavity_lock_id(self, value: bytes) -> None:
-        """Set the cavity lock ID.
+        """
+        Set the cavity lock style id and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in the ``cavity_locks`` table.
         :type value: bytes
         """
+
         self._stored_cavity_lock_id = value
         self._stored_cavity_lock = DefaultStoredValue
 
@@ -805,12 +855,15 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def seal_type(self) -> _seal_type.SealType | None:
-        """Return this housing's seal type, or ``None`` when it has none
-        set (a housing's own seal type is genuinely optional -- see
-        :attr:`seal_type_id`'s own docstring).
-
-        :rtype: :class:`_seal_type.SealType` | None
         """
+        The seal type of the housing.
+
+        A housing's own seal type is genuinely optional -- see :attr:`seal_type_id`.
+
+        :returns: The seal type entry, or ``None`` when none is set.
+        :rtype: :class:`~harness_designer.database.global_db.seal_type.SealType` | None
+        """
+
         if self._stored_seal_type is DefaultStoredValue:
             seal_type_id = self.seal_type_id
             if seal_type_id is None:
@@ -825,13 +878,16 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def seal_type_id(self) -> bytes | None:
-        """Return the seal type ID, or ``None`` when this housing has no
-        seal type set (genuinely optional, unlike this table's other
-        lookup FKs -- see the field's own definition in
-        ``create_database.housings``).
+        """
+        The id of the seal type.
 
+        A housing's seal type is genuinely optional, unlike this table's other lookup
+        FKs -- see the field's own definition in ``create_database.housings``.
+
+        :returns: The seal type row id, or ``None`` when this housing has none set.
         :rtype: bytes | None
         """
+
         if self._stored_seal_type_id is DefaultStoredValue:
             self._stored_seal_type_id = self._table.select('seal_type_id', id=self._db_id)[0][0]
 
@@ -840,13 +896,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @seal_type_id.setter
     @_check_types.do
     def seal_type_id(self, value: bytes | None) -> None:
-        """Set the seal type ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: bytes
         """
+        Set the seal type id and save it.
+
+        :param value: Row id in the ``seal_types`` table, or ``None`` for no seal type.
+        :type value: bytes | None
+        """
+
         self._stored_seal_type_id = value
         self._stored_seal_type = DefaultStoredValue
 
@@ -858,13 +914,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def cpa_lock_type(self) -> _cpa_lock_type.CPALockType:
-        """Return the CPA lock type.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_cpa_lock_type.CPALockType`
         """
+        The type of CPA lock the housing takes.
+
+        :returns: The CPA lock type entry.
+        :rtype: :class:`~harness_designer.database.global_db.cpa_lock_type.CPALockType`
+        """
+
         if self._stored_cpa_lock_type is DefaultStoredValue:
             self._stored_cpa_lock_type = self._table.db.cpa_lock_types_table[self.cpa_lock_type_id]
 
@@ -875,13 +931,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def cpa_lock_type_id(self) -> bytes:
-        """Return the CPA lock type ID.
+        """
+        The id of the CPA lock type.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The type row id.
         :rtype: bytes
         """
+
         if self._stored_cpa_lock_type_id is DefaultStoredValue:
             self._stored_cpa_lock_type_id = self._table.select('cpa_lock_type_id', id=self._db_id)[0][0]
 
@@ -890,13 +946,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @cpa_lock_type_id.setter
     @_check_types.do
     def cpa_lock_type_id(self, value: bytes) -> None:
-        """Set the CPA lock type ID.
+        """
+        Set the CPA lock type id and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in the ``cpa_lock_types`` table.
         :type value: bytes
         """
+
         self._stored_cpa_lock_type_id = value
         self._stored_cpa_lock_type = DefaultStoredValue
 
@@ -908,13 +964,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def terminal_sizes(self) -> list[float]:
-        """Return the terminal sizes.
+        """
+        The terminal sizes the housing takes.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The sizes.
         :rtype: list[float]
         """
+
         if self._stored_terminal_sizes is DefaultStoredValue:
             value = self._table.select('terminal_sizes', id=self._db_id)[0][0]
 
@@ -928,13 +984,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @terminal_sizes.setter
     @_check_types.do
     def terminal_sizes(self, value: list[float]) -> None:
-        """Set the terminal sizes.
+        """
+        Set the terminal sizes and save them.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new sizes.
         :type value: list[float]
         """
+
         self._stored_terminal_sizes = value
         self._table.update(self._db_id, terminal_sizes=str(value)[1:-1])
         self._populate('terminal_sizes')
@@ -944,13 +1000,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def terminal_size_counts(self) -> list[int]:
-        """Return the terminal size counts.
+        """
+        The number of terminals of each size.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The counts.
         :rtype: list[int]
         """
+
         if self._stored_terminal_size_counts is DefaultStoredValue:
             value = self._table.select('terminal_size_counts', id=self._db_id)[0][0]
 
@@ -964,13 +1020,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @terminal_size_counts.setter
     @_check_types.do
     def terminal_size_counts(self, value: list[int]) -> None:
-        """Set the terminal size counts.
+        """
+        Set the number of terminals of each size and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new counts.
         :type value: list[int]
         """
+
         self._stored_terminal_size_counts = value
         self._table.update(self._db_id, terminal_size_counts=str(value)[1:-1])
         self._populate('terminal_size_counts')
@@ -980,13 +1036,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def sealing(self) -> bool:
-        """Return the sealing.
+        """
+        Whether the housing is sealed.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``True`` when it is sealed.
         :rtype: bool
         """
+
         if self._stored_sealing is DefaultStoredValue:
             self._stored_sealing = bool(self._table.select('sealing', id=self._db_id)[0][0])
 
@@ -995,13 +1051,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @sealing.setter
     @_check_types.do
     def sealing(self, value: bool) -> None:
-        """Set the sealing.
+        """
+        Set whether the housing is sealed and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: ``True`` when it is sealed.
         :type value: bool
         """
+
         self._stored_sealing = value
         self._table.update(self._db_id, sealing=int(value))
         self._populate('sealing')
@@ -1011,13 +1067,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def centerline(self) -> float:
-        """Return the centerline.
+        """
+        The cavity pitch (centerline) in millimeters.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The pitch.
         :rtype: float
         """
+
         if self._stored_centerline is DefaultStoredValue:
             self._stored_centerline = self._table.select('centerline', id=self._db_id)[0][0]
 
@@ -1026,13 +1082,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @centerline.setter
     @_check_types.do
     def centerline(self, value: float) -> None:
-        """Set the centerline.
+        """
+        Set the cavity pitch and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new pitch in millimeters.
         :type value: float
         """
+
         self._stored_centerline = value
         self._table.update(self._db_id, centerline=value)
         self._populate('centerline')
@@ -1042,13 +1098,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def rows(self) -> int:
-        """Return the rows.
+        """
+        The number of cavity rows.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The row count.
         :rtype: int
         """
+
         if self._stored_rows is DefaultStoredValue:
             self._stored_rows = self._table.select('rows', id=self._db_id)[0][0]
 
@@ -1057,13 +1113,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @rows.setter
     @_check_types.do
     def rows(self, value: int) -> None:
-        """Set the rows.
+        """
+        Set the number of cavity rows and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new count.
         :type value: int
         """
+
         self._stored_rows = value
         self._table.update(self._db_id, rows=value)
         self._populate('rows')
@@ -1073,13 +1129,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def num_pins(self) -> int:
-        """Return the num pins.
+        """
+        The number of pins.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The pin count.
         :rtype: int
         """
+
         if self._stored_num_pins is DefaultStoredValue:
             self._stored_num_pins = self._table.select('num_pins', id=self._db_id)[0][0]
 
@@ -1088,13 +1144,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @num_pins.setter
     @_check_types.do
     def num_pins(self, value: int) -> None:
-        """Set the num pins.
+        """
+        Set the number of pins and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new count.
         :type value: int
         """
+
         self._stored_num_pins = value
         self._table.update(self._db_id, num_pins=value)
         self._populate('num_pins')
@@ -1104,13 +1160,15 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def cavities(self) -> list["_cavity.Cavity"]:
-        """Return the cavities.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_cavity.Cavity']
         """
+        The cavities of the housing.
+
+        Read once and cached; see :meth:`invalidate_cavities`.
+
+        :returns: The cavity entries.
+        :rtype: list[:class:`~harness_designer.database.global_db.cavity.Cavity`]
+        """
+
         if self._stored_cavities is DefaultStoredValue:
             from . import cavity as _cavity_module
 
@@ -1141,20 +1199,24 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def mesh_surfaces(self) -> list | None:
-        """Cached ``mesh_surface_picker.Surface`` list for this part's 3D
-        model, or ``None`` if not yet computed this session.
+        """
+        Cached ``mesh_surface_picker.Surface`` list for this part's 3D model, or
+        ``None`` if not yet computed this session.
 
-        Purely an in-memory cache slot -- this class has no idea what a
-        Surface even is, and doesn't compute anything itself.
-        ``objects.objects_3d.housing.Housing.match_cavity_surfaces`` owns
-        the compute-once/reuse logic; this property just gives it
-        somewhere to put the result that's naturally shared across every
-        placement of this same catalog part, since ``Housing`` instances
-        are singletons per db_id (see ``_EntrySingleton`` in ``bases.py``)
-        and the surface list is purely a function of the part's mesh
+        Purely an in-memory cache slot -- this class has no idea what a Surface even is,
+        and doesn't compute anything itself.
+        ``objects.objects_3d.housing.Housing.match_cavity_surfaces`` owns the
+        compute-once/reuse logic; this property just gives it somewhere to put the
+        result that's naturally shared across every placement of this same catalog part,
+        since ``Housing`` instances are singletons per db_id (see ``_EntrySingleton`` in
+        ``bases.py``) and the surface list is purely a function of the part's mesh
         geometry -- identical for every placement regardless of its own
         position/angle/scale.
+
+        :returns: The cached surfaces, or ``None``.
+        :rtype: list | None
         """
+
         if self._stored_mesh_surfaces is DefaultStoredValue:
             return None
         return self._stored_mesh_surfaces
@@ -1162,6 +1224,13 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @mesh_surfaces.setter
     @_check_types.do
     def mesh_surfaces(self, value: list) -> None:
+        """
+        Keep the surface list computed for this part's 3D model.
+
+        :param value: The surfaces. Nothing is written to the database.
+        :type value: list
+        """
+
         self._stored_mesh_surfaces = value
 
     _cover_position3d: bytes | None = None
@@ -1169,26 +1238,28 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
     @_check_types.do
     def __update_cover_position3d(self, point: _point.Point) -> None:
-        """Update the cover position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the cover position after the point has changed.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, cover_point3d=str(list(point.as_float)))
         self._populate('cover_position3d')
 
     @property
     @_check_types.do
     def cover_position3d(self) -> _point.Point:
-        """Return the cover position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Where the cover sits on the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position, relative to the housing.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_cover_position3d is DefaultStoredValue:
             if self._cover_position3d is None:
                 self._cover_position3d = uuid.uuid4().bytes + b'3d'
@@ -1206,26 +1277,28 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
     @_check_types.do
     def __update_seal_position3d(self, point: _point.Point) -> None:
-        """Update the seal position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the seal position after the point has changed.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, seal_point3d=str(list(point.as_float)))
         self._populate('seal_position3d')
 
     @property
     @_check_types.do
     def seal_position3d(self) -> _point.Point:
-        """Return the seal position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Where the seal sits on the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position, relative to the housing.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_seal_position3d is DefaultStoredValue:
             if self._seal_position3d is None:
                 self._seal_position3d = uuid.uuid4().bytes + b'3d'
@@ -1243,26 +1316,28 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
     @_check_types.do
     def __update_boot_position3d(self, point: _point.Point) -> None:
-        """Update the boot position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the boot position after the point has changed.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, boot_point3d=str(list(point.as_float)))
         self._populate('boot_position3d')
 
     @property
     @_check_types.do
     def boot_position3d(self) -> _point.Point:
-        """Return the boot position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Where the boot sits on the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position, relative to the housing.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_boot_position3d is DefaultStoredValue:
             if self._boot_position3d is None:
                 self._boot_position3d = uuid.uuid4().bytes + b'3d'
@@ -1280,26 +1355,28 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
     @_check_types.do
     def __update_tpa_lock_1_position3d(self, point: _point.Point) -> None:
-        """Update the TPA lock 1 position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the first TPA lock position after the point has changed.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, tpa_lock_1_point3d=str(list(point.as_float)))
         self._populate('tpa_lock_1_position3d')
 
     @property
     @_check_types.do
     def tpa_lock_1_position3d(self) -> _point.Point:
-        """Return the TPA lock 1 position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Where the first TPA lock sits on the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position, relative to the housing.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_tpa_lock_1_position3d is DefaultStoredValue:
             if self._tpa_lock_1_position3d is None:
                 self._tpa_lock_1_position3d = uuid.uuid4().bytes + b'3d'
@@ -1317,26 +1394,28 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
     @_check_types.do
     def __update_tpa_lock_2_position3d(self, point: _point.Point) -> None:
-        """Update the TPA lock 2 position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the second TPA lock position after the point has changed.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, tpa_lock_2_point3d=str(list(point.as_float)))
         self._populate('tpa_lock_2_position3d')
 
     @property
     @_check_types.do
     def tpa_lock_2_position3d(self) -> _point.Point:
-        """Return the TPA lock 2 position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Where the second TPA lock sits on the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position, relative to the housing.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_tpa_lock_2_position3d is DefaultStoredValue:
             if self._tpa_lock_2_position3d is None:
                 self._tpa_lock_2_position3d = uuid.uuid4().bytes + b'3d'
@@ -1354,26 +1433,28 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
     @_check_types.do
     def __update_cpa_lock_position3d(self, point: _point.Point) -> None:
-        """Update the CPA lock position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Save the CPA lock position after the point has changed.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, cpa_lock_point3d=str(list(point.as_float)))
         self._populate('cpa_lock_position3d')
 
     @property
     @_check_types.do
     def cpa_lock_position3d(self) -> _point.Point:
-        """Return the CPA lock position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Where the CPA lock sits on the housing.
+
+        Changing the returned point saves it.
+
+        :returns: The position, relative to the housing.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_cpa_lock_position3d is DefaultStoredValue:
             if self._cpa_lock_position3d is None:
                 self._cpa_lock_position3d = uuid.uuid4().bytes + b'3d'
@@ -1391,13 +1472,15 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
     @_check_types.do
     def __update_angle3d(self, angle: _angle.Angle) -> None:
-        """Update the angle 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Save the 3D angle after it has changed.
+
+        Nothing is written when the angle holds a NaN.
+
+        :param angle: The changed angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         quat = str(list(angle.as_quat_float))
         euler = str(list(angle.as_euler_float))
 
@@ -1411,13 +1494,15 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def angle3d(self) -> _angle.Angle:
-        """Return the angle 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_angle.Angle`
         """
+        The 3D angle stored for the housing part.
+
+        Changing the returned angle saves it.
+
+        :returns: The angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         if self._stored_angle3d is DefaultStoredValue:
             if self._angle3d_db_id is None:
                 self._angle3d_db_id = uuid.uuid4().bytes
@@ -1434,24 +1519,33 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
 
 class HousingControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a housing control in :mod:`harness_designer.database.global_db.housing`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Tabbed property editor for a catalog housing.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: Housing | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Housing`
         """
+        Show a housing in the editor.
+
+        Only the visible tab is filled now; each other tab is filled when it is first
+        shown.
+
+        :param db_obj: The housing to edit, or ``None`` to clear the editor.
+        :type db_obj: :class:`Housing` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one tab from the current database object.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.weight_ctrl.set_obj(self.db_obj)
@@ -1533,13 +1627,16 @@ class HousingControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_seal_type(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the seal type event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Apply the seal type chosen or typed in the editor.
+
+        A name that is not found in the ``seal_types`` table is added to it and to
+        the choices.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
         self.db_obj.table.execute('SELECT id FROM seal_types WHERE name="{name}";')
         rows = self.db_obj.table.fetchall()
@@ -1571,128 +1668,128 @@ class HousingControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_sealing(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the sealing event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited sealed flag to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.sealing = value
 
     @_check_types.do
     def _on_compat_tpas(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the compat tpas event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Save an edited list of compatible TPA locks to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         compat_tpas = evt.GetValue()
         self.db_obj.compat_tpas_array = compat_tpas
 
     @_check_types.do
     def _on_compat_cpas(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the compat cpas event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Save an edited list of compatible CPA locks to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         compat_cpas = evt.GetValue()
         self.db_obj.compat_cpas_array = compat_cpas
 
     @_check_types.do
     def _on_compat_boots(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the compat boots event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Save an edited list of compatible boots to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         compat_boots = evt.GetValue()
         self.db_obj.compat_boots_array = compat_boots
 
     @_check_types.do
     def _on_compat_covers(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the compat covers event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Save an edited list of compatible covers to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         compat_covers = evt.GetValue()
         self.db_obj.compat_covers_array = compat_covers
 
     @_check_types.do
     def _on_terminal_sizes(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the terminal sizes event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save edited terminal sizes to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.terminal_sizes = evt.GetValue()
 
     @_check_types.do
     def _on_terminal_size_count(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the terminal size count event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save edited terminal size counts to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.terminal_size_counts = evt.GetValue()
 
     @_check_types.do
     def _on_pitch(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the pitch event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited cavity pitch to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.centerline = evt.GetValue()
 
     @_check_types.do
     def _on_rows(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the rows event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited row count to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.rows = evt.GetValue()
 
     @_check_types.do
     def _on_pin_count(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the pin count event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited pin count to the housing.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self.db_obj.num_pins = evt.GetValue()
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`HousingControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tabs and controls of the editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Housing | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

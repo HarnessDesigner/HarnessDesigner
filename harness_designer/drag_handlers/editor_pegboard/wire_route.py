@@ -25,23 +25,55 @@ if TYPE_CHECKING:
 
 
 class WireRoute(_wire.Wire, _wire_routing_drag.WireRouteMixin):
-    """Peg-board view's own wire-routing drag handler -- see module
-    docstring."""
+    """
+    Peg-board drag of a wire that can also route it into a bundle skeleton.
+
+    Adds :class:`~harness_designer.handlers.wire_routing_drag.WireRouteMixin` to the
+    peg-board :class:`~harness_designer.drag_handlers.editor_pegboard.wire.Wire`
+    drag. See the module docstring.
+    """
 
     _view = 'pegboard'
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_wire_object.Wire",
                  plan: _wire_drag_base.WireDragPlan):
+        """
+        Arm the wire drag and then the routing behaviour.
+
+        :param canvas: The peg-board canvas window the drag happens on.
+        :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas_window.CanvasWindow`
+
+        :param target: The wire being dragged.
+        :type target: :class:`~harness_designer.objects.wire.Wire`
+
+        :param plan: What the click drags.
+        :type plan: :class:`~harness_designer.handlers.wire_drag_base.WireDragPlan`
+        """
+
         _wire.Wire.__init__(self, canvas, target, plan)
         self._arm_routing()
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Disarm the routing behaviour and then end the wire drag.
+        """
+
         self._disarm_routing()
         _wire.Wire.delete(self)
 
     @_check_types.do
     def __call__(self, delta: "_point.Point", mouse_pos: "_point.Point") -> None:
+        """
+        Move the wire and update which routing target the cursor is over.
+
+        :param delta: The screen-space mouse movement for this event.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: The current screen-space cursor position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         _wire.Wire.__call__(self, delta, mouse_pos)
         self._update_hover(mouse_pos)

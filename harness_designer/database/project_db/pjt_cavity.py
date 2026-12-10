@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database layer for the cavities of the housings placed in a project.
+
+:class:`PJTCavitiesTable` wraps ``pjt_cavities``, :class:`PJTCavity` is one
+cavity of one placed housing and :class:`PJTCavityControl` is its property
+editor.
+"""
+
 from typing import Any, Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 import uuid
@@ -46,7 +54,7 @@ if TYPE_CHECKING:
 
 class PJTCavitiesTable(PJTTableBase):
     """
-    Represent a PJT cavities table in :mod:`harness_designer.database.project_db.pjt_cavity`.
+    The ``pjt_cavities`` table: the cavities of every placed housing.
     """
 
     __table_name__ = 'pjt_cavities'
@@ -56,14 +64,12 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def control(self) -> "PJTCavityControl":
         """
-        Return the control.
+        The shared cavity editor.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The editor made by :meth:`start_control`.
         :rtype: :class:`PJTCavityControl`
 
-        :raises RuntimeError: Raised when the operation cannot be completed.
+        :raises RuntimeError: :meth:`start_control` has not been called.
         """
 
         if self._control is None:
@@ -75,12 +81,10 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
         """
-        Start the control.
+        Create the hidden shared cavity editor.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
+        :param mainframe: The main window, used as the editor's parent.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         cls._control = PJTCavityControl(mainframe)
@@ -97,14 +101,16 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def get_control(self, index: int) -> "PJTCavityControl":
         """
-        Return the control.
+        Return the numbered cavity editor, creating the missing ones up to it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The editors are kept in a class-level list and reused; each is hidden and
+        labelled with its number when it is made.
 
-        :param index: Index value.
-        :type index: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :param index: Number of the editor, from 0.
+        :type index: int
+
+        :returns: The editor.
+        :rtype: :class:`PJTCavityControl`
         """
 
         while len(self._controls) < index + 1:
@@ -118,14 +124,13 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def get_from_position3d_id(self, position3d_id: bytes) -> "PJTCavity":
         """
-        Return the from position 3D ID.
+        Return the cavity that uses a 3D point as its position or terminal point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param position3d_id: Row id of the 3D point.
+        :type position3d_id: bytes
 
-        :param position3d_id: Identifier for the position 3D.
-        :type position3d_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTCavity`
+        :returns: The first matching cavity, or ``None``.
+        :rtype: :class:`PJTCavity` | None
         """
 
         rows = self.select('id', position3d_id=position3d_id)
@@ -139,15 +144,13 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def get_from_position2d_id(self, position2d_id: bytes) -> "PJTCavity":
         """
-        Return the from position 2D ID.
+        Return the cavity that uses a schematic point as its position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param position2d_id: Row id of the schematic point.
+        :type position2d_id: bytes
 
-        :param position2d_id: Identifier for the position 2D.
-        :type position2d_id: UNKNOWN
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTCavity`
+        :returns: The first matching cavity, or ``None``.
+        :rtype: :class:`PJTCavity` | None
         """
 
         rows = self.select('id', position2d_id=position2d_id)
@@ -157,11 +160,9 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def _table_needs_update(self) -> bool:
         """
-        Execute the table needs update operation.
+        Return whether the ``pjt_cavities`` table lacks any field of its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
 
@@ -172,7 +173,7 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def _add_table_to_db(self) -> None:
         """
-        Add a table to database.
+        Create the ``pjt_cavities`` table.
         """
 
         from ..create_database import cavities
@@ -182,7 +183,7 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def _update_table_in_db(self) -> None:
         """
-        Update the table in database.
+        Add the missing fields to the ``pjt_cavities`` table.
         """
 
         from ..create_database import cavities
@@ -192,10 +193,10 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTCavity"]:
         """
-        Iterate over the available items.
+        Iterate over the project's cavities.
 
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTCavity']
+        :returns: A generator that yields one :class:`PJTCavity` per row.
+        :rtype: Iterable[PJTCavity]
         """
 
         for db_id in PJTTableBase.__iter__(self):
@@ -204,16 +205,16 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTCavity":
         """
-        Return the requested item.
+        Return the cavity with a given row id.
 
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
+        :param item: Row id.
+        :type item: int | bytes | str
 
-        :returns: Return value. UNKNOWN details.
+        :returns: The row.
         :rtype: :class:`PJTCavity`
 
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
         """
 
         if isinstance(item, (int, bytes)):
@@ -226,15 +227,20 @@ class PJTCavitiesTable(PJTTableBase):
 
     @_check_types.do
     def update(self, db_id: int | bytes, **kwargs: dict[str, Any]) -> None:
-        """Write columns of a cavity row. A change of one of its point-id columns rebinds the
-        matching slot of its housing's pooled storage (see the module docstring of ``pjt_housing.py``,
-        section 6).
+        """
+        Write columns of a cavity row.
+
+        A change of one of its point-id columns rebinds the matching slot of its
+        housing's pooled storage in each view (see the module docstring of
+        ``pjt_housing.py``, "POOLED 3D STORAGE", sections 6 and 15).
 
         :param db_id: The row id.
         :type db_id: int | bytes
+
         :param kwargs: Column names and their new values.
         :type kwargs: dict[str, Any]
         """
+
         super().update(db_id, **kwargs)
 
         columns = {name: value for name, value in kwargs.items()
@@ -258,18 +264,23 @@ class PJTCavitiesTable(PJTTableBase):
     @_check_types.do
     def insert(self, part_id: bytes, housing_id: bytes, name: str = "") -> "PJTCavity":
         """
-        Execute the insert operation.
+        Add one cavity to a placed housing from its catalog cavity.
 
-        :param part_id: Identifier for the part.
+        Points are created for the 3D, schematic and peg-board views from the catalog
+        positions offset by the housing's. The cavity starts hidden. No rotation is
+        applied in 3D or on the peg board, since a housing has no rotation yet at the
+        point its cavities are first created.
+
+        :param part_id: Catalog cavity.
         :type part_id: bytes
 
-        :param housing_id: Identifier for the housing.
+        :param housing_id: Placed housing the cavity belongs to.
         :type housing_id: bytes
 
-        :param name: name of the cavity
+        :param name: Name of the cavity.
         :type name: str
 
-        :returns: Return value. UNKNOWN details.
+        :returns: The new row.
         :rtype: :class:`PJTCavity`
         """
 
@@ -345,27 +356,33 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
                 Visible3DMixin, VisiblePegboardMixin,
                 Angle2DMixin, Angle3DMixin, AnglePegboardMixin):
     """
-    Represent a PJT cavity in :mod:`harness_designer.database.project_db.pjt_cavity`.
+    One cavity of a placed housing.
+
+    A cavity is fixed by its housing's part definition. It may hold a terminal, or a
+    seal that plugs it. It has a position and an angle in the 3D, schematic and
+    peg-board views, a bounding box, and, in 3D and on the peg board, a point for
+    its seated terminal and one where a wire leaves it.
     """
 
     _table: PJTCavitiesTable = None
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this cavity row -- cascading first to its own seated
-        terminal, if any (``PJTTerminal.delete()`` itself further
-        cascades to that terminal's own seal). A cavity is structural
-        (fixed by its housing's own part definition) and is never
-        independently deletable by the user -- in practice the only
-        caller of this method is ``PJTHousing.delete()``'s own cascade
-        -- but this stays correct regardless of caller.
-
-        Phase 5 of the point-safety-check rollout (2026-09-02, see
-        TODO.md). Does not yet cascade to/from any wire attached through
-        this cavity's own terminal -- later phase (wires survive a
-        cavity/terminal delete, dangling; see the design spec's own
-        "Housing delete cascade, wires survive" worked example).
         """
+        Delete this cavity row, and first its seated terminal if it has one.
+
+        ``PJTTerminal.delete()`` in turn cascades to that terminal's own seal. A cavity
+        is structural (fixed by its housing's own part definition) and is never
+        independently deletable by the user; in practice the only caller is
+        ``PJTHousing.delete()``'s own cascade, but this stays correct regardless of
+        caller. The owning housing's cached cavity and terminal lists are reset.
+
+        Phase 5 of the point-safety-check rollout (2026-09-02, see TODO.md). It does not
+        yet cascade to or from any wire attached through this cavity's terminal: that
+        is a later phase (wires survive a cavity or terminal delete, dangling; see the
+        design spec's "Housing delete cascade, wires survive" worked example).
+        """
+
         # Read before the row goes: the housing caches its cavity and
         # terminal lists (PJTHousing.cavities/.terminals), and a deleted
         # cavity has to come out of them. Without that, PJTHousing.delete()
@@ -386,10 +403,10 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def get_object(self) -> "_cavity_obj.Cavity":
         """
-        Return the object.
+        Return the live scene object of this cavity.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_cavity_obj.Cavity`
+        :returns: The object, or ``None`` when none is bound.
+        :rtype: :class:`~harness_designer.objects.cavity.Cavity` | None
         """
 
         if self._obj is not None:
@@ -400,7 +417,10 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
         """
-        Release the obj ref.
+        Forget the scene object once it has been collected.
+
+        :param _: The dead weak reference. Unused.
+        :type _: weakref.ref
         """
 
         self._obj = None
@@ -408,10 +428,13 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def set_object(self, obj: "_cavity_obj.Cavity") -> None:
         """
-        Set the object.
+        Bind the live scene object, keeping only a weak reference to it.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cavity_obj.Cavity`
+        Binding an object also runs the callbacks waiting on
+        :meth:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase.bind_object`.
+
+        :param obj: The scene object, or ``None`` to unbind.
+        :type obj: :class:`~harness_designer.objects.cavity.Cavity` | None
         """
 
         if obj is not None:
@@ -424,9 +447,9 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def table(self) -> PJTCavitiesTable:
         """
-        Return the table.
+        The table this row belongs to.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The table.
         :rtype: :class:`PJTCavitiesTable`
         """
 
@@ -438,6 +461,13 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @dump_property(severity=1)
     @_check_types.do
     def aabb(self) -> np.ndarray:
+        """
+        The cavity's axis-aligned bounding box in world space.
+
+        :returns: A float32 array, read from the row once and kept.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self._stored_aabb is DefaultStoredValue:
             value = self._table.select('aabb', id=self._db_id)[0][0]
 
@@ -448,6 +478,13 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @aabb.setter
     @_check_types.do
     def aabb(self, value: np.ndarray) -> None:
+        """
+        Set and store the axis-aligned bounding box.
+
+        :param value: The new corner points.
+        :type value: :class:`numpy.ndarray`
+        """
+
         self._stored_aabb = value
 
         value_list = [[float(str(item)) for item in items]
@@ -462,6 +499,13 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @dump_property(severity=1)
     @_check_types.do
     def obb(self) -> np.ndarray:
+        """
+        The cavity's oriented bounding box in world space.
+
+        :returns: A float32 array, read from the row once and kept.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self._stored_obb is DefaultStoredValue:
             value = self._table.select('obb', id=self._db_id)[0][0]
 
@@ -472,6 +516,13 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @obb.setter
     @_check_types.do
     def obb(self, value: np.ndarray) -> None:
+        """
+        Set and store the oriented bounding box.
+
+        :param value: The new corner points.
+        :type value: :class:`numpy.ndarray`
+        """
+
         self._stored_obb = value
 
         value_list = [[float(str(item)) for item in items]
@@ -485,10 +536,10 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def terminal(self) -> _Union["_pjt_terminal.PJTTerminal", None]:
         """
-        Return the terminal.
+        The terminal seated in this cavity.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_terminal.PJTTerminal`
+        :returns: The terminal row, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal` | None
         """
 
         terminal_ids = self._table.db.pjt_terminals_table.select('id', cavity_id=self._db_id)
@@ -502,11 +553,12 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def terminal_position3d(self) -> _point.Point:
         """
-        Return the terminal position 3D.
+        The 3D point of the terminal seated, or to be seated, in the cavity.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point; it is created on first use, see :attr:`terminal_position3d_id`.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         if self._stored_terminal_position3d is DefaultStoredValue:
             point_id = self.terminal_position3d_id
 
@@ -525,9 +577,14 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def terminal_position3d_id(self) -> bytes:
         """
-        Return the terminal position 3D ID.
+        Row id of the cavity's 3D terminal point.
 
-        :returns: Property value. UNKNOWN details.
+        When the column is NULL it is filled on first access. A terminal seated here
+        has a point of its own, and that row IS the cavity's terminal point (one row,
+        one slot), so it is used; otherwise a new point is created halfway along the
+        cavity's length in front of its position.
+
+        :returns: The point row id.
         :rtype: bytes
         """
 
@@ -569,11 +626,12 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def terminal_position3d_id(self, value: bytes) -> None:
         """
-        Set the terminal position 3D ID.
+        Set the 3D terminal point.
 
-        :param value: Value to store or process.
+        :param value: A ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_terminal_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, terminal_point3d_id=value)
@@ -585,13 +643,16 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def wire_position3d(self) -> _point.Point:
         """
-        Return the wire-side layout point -- where a wire's WireLayout
-        attaches on this cavity's wire-exit side. Lazily created and
-        persisted on first access, see :attr:`wire_position3d_id`.
+        The wire-side layout point, where a wire's layout attaches on the cavity's
+        wire-exit side.
 
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
+        It is lazily created and persisted on first access, see
+        :attr:`wire_position3d_id`.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         if self._stored_wire_position3d is DefaultStoredValue:
             point_id = self.wire_position3d_id
 
@@ -610,22 +671,22 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def wire_position3d_id(self) -> bytes:
         """
-        Return the ``pjt_points3d`` row id for the wire-side layout point,
-        lazily creating and persisting it on first access when the
-        ``wire_point3d_id`` column is NULL.
+        Row id of the wire-side layout point in ``pjt_points3d``.
 
-        Prefers the real wire-side mesh surface's own centroid (via the
-        live Cavity3D object, when one exists -- Cavity.wire_surface_
-        center(), the same location match_cavity_surfaces() itself
-        resolved for this cavity's wire side), falling back to a point
-        derived from this cavity's own OBB (its wire-side/back face
-        center -- local -Z per the cavity-frame convention, see
-        terminal_handler._female_terminal_position for the full
-        explanation of that sign) when no live 3D object is available yet
-        (e.g. still mid project-load, before the owning housing's model
-        has finished setting up its mesh picker).
+        It is created and persisted on first access when the ``wire_point3d_id``
+        column is NULL.
 
-        :returns: Property value.
+        The real wire-side mesh surface's own centroid is preferred (from the live 3D
+        object, when one exists: ``wire_surface_center()``, the same location
+        ``match_cavity_surfaces()`` resolved for this cavity's wire side). The fallback
+        is a point derived from the cavity's own length and angle (its wire-side back
+        face centre, local -Z per the cavity-frame convention, see
+        ``terminal_handler._female_terminal_position`` for the explanation of that
+        sign), used when no live 3D object is available yet (e.g. still mid project
+        load, before the owning housing's model has finished setting up its mesh
+        picker).
+
+        :returns: The point row id.
         :rtype: bytes
         """
 
@@ -657,11 +718,12 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def wire_position3d_id(self, value: bytes) -> None:
         """
-        Set the wire-side layout point's ``pjt_points3d`` row id.
+        Set the wire-side layout point's row id.
 
-        :param value: Value to store or process.
+        :param value: A ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_wire_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, wire_point3d_id=value)
@@ -670,14 +732,16 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @property
     @_check_types.do
     def wire_position3d_id_raw(self) -> bytes | None:
-        """The raw ``wire_point3d_id`` column value, ``None`` if a wire has
-        never been routed to this cavity yet.
+        """
+        The raw ``wire_point3d_id`` column value.
 
-        Unlike :attr:`wire_position3d_id`, this never lazily creates and
-        persists a point -- use it for "has a wire ever attached here"
-        checks (e.g. is-this-wire-housing-attached) that must not force a
-        point into existence for every cavity in the project just by
-        asking.
+        Unlike :attr:`wire_position3d_id`, this never creates and persists a point. Use
+        it for "has a wire ever attached here" checks (e.g. is this wire
+        housing-attached) that must not force a point into existence for every cavity
+        in the project just by asking.
+
+        :returns: The id, or ``None`` if no wire has been routed to the cavity.
+        :rtype: bytes | None
         """
      
         return self._table.select('wire_point3d_id', id=self._db_id)[0][0]
@@ -687,13 +751,14 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @property
     @_check_types.do
     def terminal_position_pegboard(self) -> _point.Point:
-        """Peg-board mirror of :attr:`terminal_position3d` -- same identity
-        role, lazily created (at the origin -- no equivalent OBB/geometry
-        math on the peg-board side) instead of computed from real geometry.
-
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
         """
+        Peg-board mirror of :attr:`terminal_position3d`.
+
+        :returns: The point; it is created on first use, see
+                  :attr:`terminal_position_pegboard_id`.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_terminal_position_pegboard is DefaultStoredValue:
             point_id = self.terminal_position_pegboard_id
 
@@ -711,12 +776,15 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @property
     @_check_types.do
     def terminal_position_pegboard_id(self) -> bytes:
-        """Return the ``pjt_points_pegboard`` row id for the peg-board
-        mirror of :attr:`terminal_position3d_id`, lazily creating and
-        persisting it (at the origin) on first access when the
-        ``terminal_point_pegboard_id`` column is NULL.
+        """
+        Peg-board mirror of :attr:`terminal_position3d_id`.
 
-        :returns: Property value.
+        When the ``terminal_point_pegboard_id`` column is NULL a point is created and
+        persisted on first access, with the same formula as the 3D one but in the
+        peg-board frame (``angle_pegboard`` and ``position_pegboard``). Y is honoured
+        through that rotation.
+
+        :returns: The point row id.
         :rtype: bytes
         """
         
@@ -746,11 +814,13 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @terminal_position_pegboard_id.setter
     @_check_types.do
     def terminal_position_pegboard_id(self, value: bytes) -> None:
-        """Set the peg-board mirror of :attr:`terminal_position3d_id`.
+        """
+        Set the peg-board terminal point.
 
-        :param value: Value to store or process.
+        :param value: A ``pjt_points_pegboard`` row id.
         :type value: bytes
         """
+
         self._stored_terminal_position_pegboard = DefaultStoredValue
 
         self._table.update(self._db_id, terminal_point_pegboard_id=value)
@@ -761,15 +831,16 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @property
     @_check_types.do
     def wire_position_pegboard(self) -> _point.Point:
-        """Peg-board mirror of :attr:`wire_position3d` -- same identity
-        role (where a wire's WireLayout attaches on this cavity's wire-exit
-        side), lazily created (at the origin -- no equivalent mesh-surface/
-        OBB geometry on the peg-board side) instead of computed from real
-        geometry.
-
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
         """
+        Peg-board mirror of :attr:`wire_position3d`.
+
+        It is where a wire's layout attaches on this cavity's wire-exit side.
+
+        :returns: The point; it is created on first use, see
+                  :attr:`wire_position_pegboard_id`.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_wire_position_pegboard is DefaultStoredValue:
             point_id = self.wire_position_pegboard_id
 
@@ -787,14 +858,22 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @property
     @_check_types.do
     def wire_position_pegboard_id(self) -> bytes:
-        """Return the ``pjt_points_pegboard`` row id for the peg-board
-        mirror of :attr:`wire_position3d_id`, lazily creating and
-        persisting it (at the origin) on first access when the
-        ``wire_point_pegboard_id`` column is NULL.
+        """
+        Peg-board mirror of :attr:`wire_position3d_id`.
 
-        :returns: Property value.
+        When the ``wire_point_pegboard_id`` column is NULL a point is created and
+        persisted on first access, with the same formula as the 3D fallback (the
+        cavity's wire-side back face centre, local -Z) in the peg-board frame. This is
+        the waypoint where a wire exits the back plane of the cavity
+        (``Terminal.add_wire`` gives it its own ``pjt_wire_layouts`` row, as for the
+        terminal's own ``wire_position_pegboard``). Y is honoured through that
+        rotation; the next waypoint on the wire past this one is free space and gets
+        Y=0 from ``Camera.screen_to_world()`` as usual.
+
+        :returns: The point row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('wire_point_pegboard_id', id=self._db_id)[0][0]
         if point_id is None:
             # Mirrors wire_position3d_id's own no-live-object fallback
@@ -825,11 +904,13 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @wire_position_pegboard_id.setter
     @_check_types.do
     def wire_position_pegboard_id(self, value: bytes) -> None:
-        """Set the peg-board mirror of :attr:`wire_position3d_id`.
+        """
+        Set the peg-board wire-side point.
 
-        :param value: Value to store or process.
+        :param value: A ``pjt_points_pegboard`` row id.
         :type value: bytes
         """
+
         self._stored_wire_position_pegboard = DefaultStoredValue
 
         self._table.update(self._db_id, wire_point_pegboard_id=value)
@@ -838,11 +919,15 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @property
     @_check_types.do
     def wire_position_pegboard_id_raw(self) -> bytes | None:
-        """The raw ``wire_point_pegboard_id`` column value, ``None`` if a
-        wire has never been routed to this cavity yet on the peg-board.
+        """
+        The raw ``wire_point_pegboard_id`` column value.
 
-        Unlike :attr:`wire_position_pegboard_id`, this never lazily creates
-        and persists a point -- mirrors :attr:`wire_position3d_id_raw`.
+        Unlike :attr:`wire_position_pegboard_id`, this never creates and persists a
+        point; it mirrors :attr:`wire_position3d_id_raw`.
+
+        :returns: The id, or ``None`` if no wire has been routed to the cavity on the peg
+                  board.
+        :rtype: bytes | None
         """
 
         return self._table.select('wire_point_pegboard_id', id=self._db_id)[0][0]
@@ -851,10 +936,10 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def terminal_position2d(self) -> _point.Point:
         """
-        Return the terminal position 2D.
+        The schematic point of the cavity's terminal: the cavity's own point.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         return self.position2d
@@ -863,9 +948,9 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def terminal_position2d_id(self) -> bytes:
         """
-        Return the terminal position 2D ID.
+        Row id of the schematic terminal point: the cavity's own ``position2d_id``.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
 
@@ -875,9 +960,9 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def terminal_position2d_id(self, value: bytes) -> None:
         """
-        Set the terminal position 2D ID.
+        Set the schematic terminal point, which is the cavity's own point.
 
-        :param value: Value to store or process.
+        :param value: A ``pjt_points2d`` row id.
         :type value: bytes
         """
 
@@ -889,10 +974,10 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def seal(self) -> _Union["_pjt_seal.PJTSeal", None]:
         """
-        Return the seal.
+        The seal assigned to this cavity.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_seal.PJTSeal`
+        :returns: The seal row, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_seal.PJTSeal` | None
         """
 
         seal_ids = self._table.db.pjt_seals_table.select('id', cavity_id=self._db_id)
@@ -904,20 +989,23 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def seal_position3d(self) -> _point.Point:
         """
-        Return the seal position 3D.
+        The 3D point of a seal here: the cavity's terminal point.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         return self.terminal_position3d
 
     @property
     @_check_types.do
     def seal_position3d_id(self) -> bytes:
         """
-        Return the seal position 3D ID.
+        Row id of the seated terminal's 3D point, used for a seal.
 
-        :returns: Property value. UNKNOWN details.
+        A terminal has to be seated in the cavity.
+
+        :returns: The point row id.
         :rtype: bytes
         """
 
@@ -930,11 +1018,15 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def part(self) -> "_cavity.Cavity":
         """
-        Return the part.
+        The catalog cavity of this row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_cavity.Cavity`
+        Looked up once and kept. When a scene object is bound it is registered with the
+        part so that it reloads when the part changes.
+
+        :returns: The part, or ``None`` when the row has no part id.
+        :rtype: :class:`~harness_designer.database.global_db.cavity.Cavity`
         """
+
         if self._stored_part is DefaultStoredValue:
             part_id = self.part_id
 
@@ -952,10 +1044,12 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def _update_angle2d(self, angle: _angle.Angle) -> None:
         """
-        Update the angle 2D.
+        Store a new schematic angle and turn the seated terminal with it.
 
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
+        Nothing is written if the angle holds a NaN.
+
+        :param angle: The cavity's new schematic angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         quat = eval(self._table.select('quat2d', id=self._db_id)[0][0])
@@ -984,10 +1078,14 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def _update_angle3d(self, angle: _angle.Angle) -> None:
         """
-        Update the angle 3D.
+        Store a new 3D angle and carry the cavity's contents round with it.
 
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
+        The seated terminal, or else the seal, is rotated about the cavity's position
+        and given the same angle; the bounding boxes are rotated too. Nothing is written
+        if the angle holds a NaN. Bound to the angle returned by :attr:`angle3d`.
+
+        :param angle: The cavity's new 3D angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         quat = eval(self._table.select('quat3d', id=self._db_id)[0][0])
@@ -1058,16 +1156,15 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def _update_angle_pegboard(self, angle: _angle.Angle) -> None:
         """
-        Update the peg-board angle.
+        Store a new peg-board angle and carry the seated terminal round with it.
 
-        Mirrors :meth:`_update_angle3d`, minus the aabb/obb rotation
-        (peg-board cavities have no such 3D-mesh geometry) and minus the
-        ``or self.seal`` accessory fallback -- seal is not viewable in
-        the peg-board editor, so only a seated terminal's position/angle
-        rides along with this cavity's own rotation.
+        Mirrors :meth:`_update_angle3d`, minus the aabb/obb rotation (peg-board
+        cavities have no such 3D-mesh geometry) and minus the ``or self.seal``
+        accessory fallback: a seal is not viewable in the peg-board editor, so only a
+        seated terminal's position and angle ride along with this cavity's rotation.
 
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
+        :param angle: The cavity's new peg-board angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         quat = eval(self._table.select('quat_pegboard', id=self._db_id)[0][0])
@@ -1121,11 +1218,14 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def angle3d(self) -> _angle.Angle:
         """
-        Return the angle 3D: a view of the angle pool, built once and cached on this row object
-        (see the module docstring of ``pjt_housing.py``, "POOLED 3D STORAGE", section 7).
+        The cavity's 3D angle, a view of the angle pool.
 
-        :returns: Property value.
-        :rtype: :class:`_angle.Angle`
+        It is built once and cached on this row object (see the module docstring of
+        ``pjt_housing.py``, "POOLED 3D STORAGE", section 7), with
+        :meth:`_update_angle3d` bound to it.
+
+        :returns: The angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         if self._stored_angle3d is DefaultStoredValue:
@@ -1141,33 +1241,48 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
 
 class PJTCavityControl(QtWidgets.QTabWidget, LazyTabMixin):
     """
-    Represent a PJT cavity control in :mod:`harness_designer.database.project_db.pjt_cavity`.
+    Tabbed property editor of a cavity.
 
     A housing loads all of its cavities as tabs in a notebook (see
-    ``PJTHousingControl``), so this is itself a notebook — like every other
-    per-part-type control (``PJTTerminalControl`` is the reference) — rather
-    than a ``Category`` page wrapping a second, nested notebook.
+    ``PJTHousingControl``), so this is itself a notebook, like every other
+    per-part-type control (``PJTTerminalControl`` is the reference), rather than a
+    ``Category`` page wrapping a second, nested notebook.
+
+    The pages are General, Angle, Position, Visible, Terminal, Seal and Part. A page
+    is filled in only when it is shown.
     """
 
     _label = 'Cavity'
 
     @_check_types.do
     def GetLabel(self) -> str:
-        """Return the tab label a parent notebook should use for this control."""
+        """
+        Return the tab label a parent notebook should use for this control.
+
+        :returns: The label.
+        :rtype: str
+        """
+
         return self._label
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
-        """Set the tab label a parent notebook should use for this control."""
+        """
+        Set the tab label a parent notebook should use for this control.
+
+        :param value: The label.
+        :type value: str
+        """
+
         self._label = value
 
     @_check_types.do
     def SetIndex(self, index: int) -> None:
         """
-        Execute the set index operation.
+        Label the control ``Cavity`` followed by a number.
 
-        :param index: Index value.
-        :type index: UNKNOWN
+        :param index: The number to show.
+        :type index: int
         """
 
         self.SetLabel(f'Cavity {index}')
@@ -1175,15 +1290,23 @@ class PJTCavityControl(QtWidgets.QTabWidget, LazyTabMixin):
     @_check_types.do
     def set_obj(self, db_obj: PJTCavity | None) -> None:
         """
-        Set the obj.
+        Point the editor at a cavity row, or clear it.
 
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTCavity`
+        :param db_obj: The row to edit, or ``None``.
+        :type db_obj: :class:`PJTCavity` | None
         """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current row.
+
+        :param index: Index of the page to load.
+        :type index: int
+        """
+
         page = self.widget(index)
         db_obj = self.db_obj
 
@@ -1213,11 +1336,12 @@ class PJTCavityControl(QtWidgets.QTabWidget, LazyTabMixin):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
         """
-        Initialise the :class:`PJTCavityControl` instance.
+        Build the editor pages and their controls.
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
         """
+
         self.db_obj: PJTCavity | None = None
         self._label = 'Cavity'
 

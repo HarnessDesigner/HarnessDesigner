@@ -1,5 +1,16 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_wire_paths``.
+
+A wire's route in order: one row per point per wire per view, with exactly one
+of a 3D, schematic or peg-board point (enforced in
+``PJTWirePathsTable.insert``). The bundle, concentric, transition and transition
+branch columns tag what the row passes through. The point rows are shared
+between wires, which is why the order is kept here. A placed cable's route is
+kept in ``pjt_cable_paths`` instead.
+"""
+
 from . import wires as _wires
 from . import points3d as _points3d
 from . import points2d as _points2d

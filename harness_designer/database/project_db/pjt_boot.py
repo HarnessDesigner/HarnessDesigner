@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database layer for the boot accessories placed in a project.
+
+:class:`PJTBootsTable` wraps the ``pjt_boots`` table, :class:`PJTBoot` is one placed
+boot and :class:`PJTBootControl` is its property editor.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable
 
 import weakref
@@ -30,10 +37,10 @@ if TYPE_CHECKING:
 
 
 class PJTBootsTable(PJTTableBase):
-    """Represent a PJT boots table in :mod:`harness_designer.database.project_db.pjt_boot`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_boots`` table: the placed boots of the open project.
+    """
+
     __table_name__ = 'pjt_boots'
 
     _control: "PJTBootControl" = None
@@ -41,14 +48,15 @@ class PJTBootsTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTBootControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTBootControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        The property editor shared by every placed boot.
+
+        :returns: The editor made by :meth:`start_control`.
+        :rtype: :class:`PJTBootControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -57,89 +65,92 @@ class PJTBootsTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the hidden property editor for boot rows.
+
+        :param mainframe: The main window, used as the editor's parent.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         cls._control = PJTBootControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def get_from_position3d_id(self, position3d_id: bytes) -> "PJTBoot":
-        """Return the from position 3D ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param position3d_id: Identifier for the position 3D.
-        :type position3d_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTBoot`
         """
+        Return the boot placed at a 3D point.
+
+        :param position3d_id: Row id of the 3D point.
+        :type position3d_id: bytes
+
+        :returns: The first boot using that point, or ``None``.
+        :rtype: :class:`PJTBoot` | None
+        """
+
         rows = self.select('id', position3d_id=position3d_id)
         if rows:
             return self[rows[0][0]]
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``pjt_boots`` table lacks any field of its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
+
         from ..create_database import boots
 
         return boots.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_boots`` table.
+        """
+
         from ..create_database import boots
 
         boots.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the missing fields to the ``pjt_boots`` table.
+        """
+
         from ..create_database import boots
 
         boots.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTBoot"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTBoot']
         """
+        Iterate over the project's placed boots.
+
+        :returns: A generator that yields one :class:`PJTBoot` per row.
+        :rtype: Iterable[PJTBoot]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTBoot(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTBoot":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTBoot`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the placed boot with a given row id.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row.
+        :rtype: :class:`PJTBoot`
+
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTBoot or item in self:
                 return PJTBoot(self, item)
@@ -150,17 +161,19 @@ class PJTBootsTable(PJTTableBase):
 
     @_check_types.do
     def insert(self, part_id: bytes, position3d_id: bytes, housing_id: bytes | None) -> "PJTBoot":
-        """Execute the insert operation.
+        """
+        Add a placed boot, unrotated and visible.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_id: Identifier for the part.
+        :param part_id: Catalog part of the boot.
         :type part_id: bytes
-        :param position3d_id: Identifier for the position 3D.
+
+        :param position3d_id: Row id of the 3D point giving its position.
         :type position3d_id: bytes
-        :param housing_id: Identifier for the housing.
+
+        :param housing_id: Row id of the housing it belongs to, or ``None``.
         :type housing_id: bytes | None
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`PJTBoot`
         """
 
@@ -176,22 +189,25 @@ class PJTBootsTable(PJTTableBase):
 @capturable()
 class PJTBoot(PJTEntryBase, Angle3DMixin, Position3DMixin, PartMixin, Scale3DMixin,
               HousingMixin, Visible3DMixin, NameMixin, NotesMixin, SmoothMixin):
-    """Represent a PJT boot in :mod:`harness_designer.database.project_db.pjt_boot`.
+    """
+    One boot placed in a project.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Position, angle, scale, visibility, name, notes, smoothing, the catalog part
+    and the owning housing come from the mixins. There are no peg-board position or
+    angle properties.
     """
 
     _table: PJTBootsTable = None
 
     @_check_types.do
     def get_object(self) -> "_boot_obj.Boot":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_boot_obj.Boot`
         """
+        Return the live scene object of this boot.
+
+        :returns: The object, or ``None`` when none is bound.
+        :rtype: :class:`~harness_designer.objects.boot.Boot` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -199,24 +215,27 @@ class PJTBoot(PJTEntryBase, Angle3DMixin, Position3DMixin, PartMixin, Scale3DMix
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been collected.
+
+        :param _: The dead weak reference. Unused.
+        :type _: weakref.ref
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_boot_obj.Boot") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_boot_obj.Boot`
         """
+        Bind the live scene object, keeping only a weak reference to it.
+
+        Binding an object also runs the callbacks waiting on
+        :meth:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase.bind_object`.
+
+        :param obj: The scene object, or ``None`` to unbind.
+        :type obj: :class:`~harness_designer.objects.boot.Boot` | None
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -226,13 +245,13 @@ class PJTBoot(PJTEntryBase, Angle3DMixin, Position3DMixin, PartMixin, Scale3DMix
     @property
     @_check_types.do
     def table(self) -> PJTBootsTable:
-        """Return the table.
+        """
+        The table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The table.
         :rtype: :class:`PJTBootsTable`
         """
+
         return self._table
 
     _stored_part: _boot.Boot | DefaultStoredValueType | None = DefaultStoredValue
@@ -241,13 +260,16 @@ class PJTBoot(PJTEntryBase, Angle3DMixin, Position3DMixin, PartMixin, Scale3DMix
     @dump_property(severity=2)
     @_check_types.do
     def part(self) -> _boot.Boot:
-        """Return the part.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_boot.Boot`
         """
+        The catalog part of this boot.
+
+        Looked up once and kept. When a scene object is bound it is registered with the
+        part so that it reloads when the part changes.
+
+        :returns: The part, or ``None`` when the row has no part id.
+        :rtype: :class:`~harness_designer.database.global_db.boot.Boot` | None
+        """
+
         if self._stored_part is DefaultStoredValue:                        
             part_id = self.part_id
 
@@ -264,24 +286,33 @@ class PJTBoot(PJTEntryBase, Angle3DMixin, Position3DMixin, PartMixin, Scale3DMix
 
 
 class PJTBootControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT boot control in :mod:`harness_designer.database.project_db.pjt_boot`.
+    """
+    Tabbed property editor of a placed boot.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The pages are General (name, notes, smoothing), Angle, Position, Visible and
+    Part. A page is filled in only when it is shown.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTBoot | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTBoot`
         """
+        Point the editor at a boot row, or clear it.
+
+        :param db_obj: The row to edit, or ``None``.
+        :type db_obj: :class:`PJTBoot` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current row.
+
+        :param index: Index of the page to load.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.name_ctrl.set_obj(self.db_obj)
@@ -299,13 +330,13 @@ class PJTBootControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTBootControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the editor pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         self.db_obj: PJTBoot | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

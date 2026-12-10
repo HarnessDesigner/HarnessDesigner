@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of protections.
+
+The ``protections`` table and the :class:`Protection` row wrapper. A
+protection row is a name only.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -13,73 +20,80 @@ if TYPE_CHECKING:
 
 
 class ProtectionsTable(TableBase):
-    """Represent a protections table in :mod:`harness_designer.database.global_db.protection`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``protections`` rows.
+    """
+
     __table_name__ = 'protections'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``protections`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import protections
 
         return protections.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``protections`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import protections
 
         protections.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``protections`` table is missing.
+        """
+
         from ..create_database import protections
 
         protections.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Protection"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Protection']
         """
+        Iterate over every row of the table.
+
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`Protection` per row.
+        :rtype: Iterable[:class:`Protection`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Protection(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Protection":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Protection`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the protection with the given row id or name.
+
+        :param item: Row id, or the name of the protection.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper.
+        :rtype: :class:`Protection`
+
+        :raises IndexError: No row has that id.
+
+        :raises KeyError: No row has that name.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Protection or item in self:
                 return Protection(self, item)
@@ -94,34 +108,37 @@ class ProtectionsTable(TableBase):
 
     @_check_types.do
     def insert(self, name: str) -> "Protection":
-        """Execute the insert operation.
+        """
+        Add a protection.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param name: Name value.
+        :param name: Name of the protection.
         :type name: str
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Protection`
         """
+
         db_id = TableBase.insert(self, name=name)
         return Protection(self, db_id)
 
     @property
     @_check_types.do
     def choices(self) -> list[str]:
-        """Return the choices.
+        """
+        Return the protection names in the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The distinct ``name`` values.
         :rtype: list[str]
         """
+
         return [row[0] for row in self.execute(f'SELECT DISTINCT name FROM {self.__table_name__};')]
 
 
 class Protection(EntryBase, NameMixin):
-    """Represent a protection in :mod:`harness_designer.database.global_db.protection`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One row of the ``protections`` table.
+
+    The name comes from the name mixin.
+    """
+
     _table: ProtectionsTable = None

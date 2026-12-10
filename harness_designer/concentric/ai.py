@@ -77,7 +77,18 @@ Never mention part numbers or ids: you are not given any. Answer only with the J
 
 @dataclasses.dataclass(frozen=True)
 class AskedQuestion:
-    """A question the AI put to the user while it worked, and the answer (for the decision memory)."""
+    """
+    A question the AI put to the user while it worked, and the answer.
+
+    Kept so that it can be saved in the decision memory.
+
+    Attributes:
+
+    * question: The question as the user saw it.
+    * options: The answers offered; empty for free text.
+    * answer: What the user answered.
+    * reason: The reason the user gave, if any.
+    """
 
     question: str
     options: list[str]
@@ -87,7 +98,16 @@ class AskedQuestion:
 
 @dataclasses.dataclass(frozen=True)
 class Proposal:
-    """What the AI recommends."""
+    """
+    What the AI recommends.
+
+    Attributes:
+
+    * index: Index into ``Result.layouts`` / ``Unresolved.layouts``.
+    * explanation: Why, in a few sentences.
+    * asked: The questions the AI asked on the way.
+    * model: Name of the model that answered, empty if not reported.
+    """
 
     index: int  # index into ``Result.layouts`` / ``Unresolved.layouts``
     explanation: str
@@ -96,11 +116,35 @@ class Proposal:
 
 
 def _size(value: float) -> str:
+    """
+    Format a diameter with four significant digits.
+
+    :param value: Diameter in millimetres.
+    :type value:  float
+
+    :returns: The formatted number.
+    :rtype: str
+    """
+
     return f'{value:.4g}'
 
 
 def describe_layout(layout: _pack.Layout, diameters: dict[Any, float]) -> str:
-    """A layout as text for the AI: sizes and counts only (never an id)."""
+    """
+    Describe a layout as text for the AI.
+
+    Only sizes and counts are written, never an id.
+
+    :param layout: The layout to describe.
+    :type layout:  :class:`~harness_designer.concentric.pack.Layout`
+
+    :param diameters: Diameter of every element, keyed by element id.
+    :type diameters:  dict[Any, float]
+
+    :returns: A summary line followed by one line per layer.
+    :rtype: str
+    """
+
     lines = [f'{layout.describe()}.']
 
     for layer in layout.layers:
@@ -127,16 +171,48 @@ def describe_layout(layout: _pack.Layout, diameters: dict[Any, float]) -> str:
 
 
 class _RecommendJob(_ai.Job):
-    """One recommendation; reports to ``on_done`` once, from the Session's worker thread."""
+    """
+    One recommendation job.
+
+    It reports to ``on_done`` once, from the Session's worker thread.
+    """
 
     def __init__(self, instruction: str, layouts: int, asked: list[AskedQuestion],
                  on_done: Callable[[Proposal | None, Exception | None], None]):
+        """
+        Create the job.
+
+        :param instruction: The prompt sent to the AI.
+        :type instruction:  str
+
+        :param layouts: Number of candidate layouts, used to check the answer.
+        :type layouts:  int
+
+        :param asked: List the ``ask_user`` tool appends to; copied into the
+                      proposal.
+        :type asked:  list[:class:`AskedQuestion`]
+
+        :param on_done: Called with ``(proposal, None)`` or ``(None, error)``.
+        :type on_done:  Callable[[:class:`Proposal` | None, Exception | None], None]
+        """
+
         super().__init__(name='Concentric layout', instruction=instruction)
         self._layouts = layouts
         self._asked = asked
         self._on_done = on_done
 
     def on_complete(self, result: Any) -> None:
+        """
+        Turn the AI's answer into a :class:`Proposal` and report it.
+
+        The structured data is used if present, otherwise the text is parsed as
+        JSON. An answer in the wrong form, or naming a layout that does not exist,
+        is reported as a ``ValueError``.
+
+        :param result: The result object of the finished job.
+        :type result:  Any
+        """
+
         data = result.data
 
         if data is None:
@@ -162,6 +238,13 @@ class _RecommendJob(_ai.Job):
         self._on_done(Proposal(index, explanation, list(self._asked), getattr(result, 'model', '')), None)
 
     def on_error(self, error: Exception) -> None:
+        """
+        Report a failed job.
+
+        :param error: What went wrong.
+        :type error:  Exception
+        """
+
         self._on_done(None, error)
 
 
@@ -173,18 +256,42 @@ def recommend(
     ask_user: Callable[[str, list[str]], tuple[str, str] | None],
     on_done: Callable[[Proposal | None, Exception | None], None],
 ) -> _ai.Session:
-    """Ask the AI to recommend one of the candidate layouts of a ``core_tradeoff`` question.
-
-    :param plugin: An active AI plugin instance (an ``AIBase``): ``create_session`` / ``submit``.
-    :param elements: The cable's wires (only their diameters are used).
-    :param question: The ``core_tradeoff`` question; its ``layouts`` are the candidates.
-    :param store: The user's decision memory; read ONCE here, so the worker thread never touches the database.
-    :param ask_user: Shows the user a question and blocks until answered: ``(question, options) -> (answer, reason)`` or
-        ``None`` when the user declines. Called on the Session's worker thread; the caller is responsible for moving
-        to the GUI thread.
-    :param on_done: Called exactly once, on the worker thread, with the proposal or the error.
-    :returns: The Session. The caller closes it when the user cancels.
     """
+    Ask the AI to recommend a layout for a ``core_tradeoff`` question.
+
+    A Session is created on the plugin with the rules (and the saved precedents
+    of similar situations) as its system prompt and four tools, and the job is
+    submitted to it.
+
+    :param plugin: An active AI plugin instance (an ``AIBase``), used through
+                   ``create_session`` and ``submit``.
+    :type plugin:  Any
+
+    :param elements: The cable's wires (only their diameters are used).
+    :type elements:  list[:class:`~harness_designer.concentric.pack.Element`]
+
+    :param question: The ``core_tradeoff`` question; its ``layouts`` are the
+                     candidates.
+    :type question:  :class:`~harness_designer.concentric.pack.Unresolved`
+
+    :param store: The user's decision memory; read ONCE here, so the worker
+                  thread never touches the database.
+    :type store:  :class:`~harness_designer.concentric.decisions.DecisionStore`
+
+    :param ask_user: Shows the user a question and blocks until answered:
+                     ``(question, options) -> (answer, reason)``, or None when
+                     the user declines. Called on the Session's worker thread;
+                     the caller is responsible for moving to the GUI thread.
+    :type ask_user:  Callable[[str, list[str]], tuple[str, str] | None]
+
+    :param on_done: Called exactly once, on the worker thread, with the proposal
+                    or the error.
+    :type on_done:  Callable[[:class:`Proposal` | None, Exception | None], None]
+
+    :returns: The Session. The caller closes it when the user cancels.
+    :rtype: :class:`~harness_designer.plugins.ai.Session`
+    """
+
     layouts = question.layouts
     diameters = {e.id: e.diameter for e in elements}
     precedents = store.similar(question.situation)
@@ -198,6 +305,18 @@ def recommend(
         system += '\n\n' + precedent_block
 
     def get_layout(arguments: dict[str, Any]) -> str:
+        """
+        Tool: describe the layers of one candidate layout.
+
+        :param arguments: Tool arguments; ``layout`` is the candidate number, from 1.
+        :type arguments:  dict[str, Any]
+
+        :returns: The layout as text.
+        :rtype: str
+
+        :raises ValueError: There is no candidate with that number.
+        """
+
         number = int(arguments['layout'])
 
         if not 1 <= number <= len(layouts):
@@ -206,6 +325,17 @@ def recommend(
         return describe_layout(layouts[number - 1], diameters)
 
     def filter_layouts(arguments: dict[str, Any]) -> str:
+        """
+        Tool: list the candidates that meet limits the AI sets.
+
+        :param arguments: Optional limits ``max_core_wires``, ``max_fillers``,
+                          ``max_rings`` and ``max_outer_diameter``.
+        :type arguments:  dict[str, Any]
+
+        :returns: The matching candidate numbers, or a message that none match.
+        :rtype: str
+        """
+
         limits = {
             'core wires': ('max_core_wires', lambda l: l.core_wires),
             'fillers': ('max_fillers', lambda l: l.fillers),
@@ -225,11 +355,35 @@ def recommend(
         return 'Candidates that meet the limits: ' + ', '.join(str(n) for n in keep)
 
     def recall_decisions(arguments: dict[str, Any]) -> str:
+        """
+        Tool: repeat the earlier decisions for a similar situation.
+
+        :param arguments: Tool arguments; ``limit`` is how many, at most
+                          ``MAX_PRECEDENTS``.
+        :type arguments:  dict[str, Any]
+
+        :returns: The precedent text, or a message that there are none.
+        :rtype: str
+        """
+
         limit = max(1, min(int(arguments.get('limit') or _decisions.MAX_PRECEDENTS), _decisions.MAX_PRECEDENTS))
         text = _decisions.precedent_text(recalled[:limit])
         return text or 'There are no earlier decisions for a similar situation.'
 
     def ask(arguments: dict[str, Any]) -> str:
+        """
+        Tool: ask the user one question and wait for the answer.
+
+        At most ``MAX_QUESTIONS`` are asked; an answered question is recorded.
+
+        :param arguments: Tool arguments ``question`` and, optionally, ``options``.
+        :type arguments:  dict[str, Any]
+
+        :returns: The user's answer, with the reason if one was given, or a message
+                  telling the AI to decide on its own.
+        :rtype: str
+        """
+
         if len(asked) >= MAX_QUESTIONS:
             return 'You have already asked the user the most questions allowed. Decide from what you know.'
 

@@ -51,6 +51,16 @@ _resolved_extras: dict[str, object] = {}
 
 @_check_types.do
 def _resolve_extra(type_key: str):
+    """
+    Import the extras renderer for a type name, once.
+
+    :param type_key: ``'<module>.<qualname>'`` of the value's type.
+    :type type_key:  str
+
+    :returns: The module's ``render`` function, or None if the type has none.
+    :rtype: Callable | None
+    """
+
     cached_renderer = _resolved_extras.get(type_key)
     if cached_renderer is not None:
         return cached_renderer
@@ -69,6 +79,19 @@ def _resolve_extra(type_key: str):
 @singledispatch
 @_check_types.do
 def iter_render_children(value):
+    """
+    Render a captured value; the dispatch function for unregistered types.
+
+    This fallback looks the type up in the lazily imported extras. Builtin
+    containers have their own registrations.
+
+    :param value: The value to render.
+
+    :returns: ``('value', scalar)``, ``('children', pairs)`` or None when the
+              type is not covered (see the module docstring).
+    :rtype: tuple | None
+    """
+
     type_key = f'{type(value).__module__}.{type(value).__qualname__}'
     renderer = _resolve_extra(type_key)
     if renderer is None:
@@ -83,11 +106,30 @@ def iter_render_children(value):
 @iter_render_children.register(frozenset)  # NOQA
 @_check_types.do
 def _render_sequence(value):
+    """
+    Render a list, tuple, set or frozenset as indexed children.
+
+    :param value: The container.
+    :type value:  list | tuple | set | frozenset
+
+    :returns: ``('children', [('[0]', item), ...])``.
+    :rtype: tuple[str, list]
+    """
+
     return 'children', [(f'[{index}]', item) for index, item in enumerate(value)]
 
 
 @_check_types.do
 def _key_label(key) -> str:
+    """
+    Turn a dictionary key into a child name.
+
+    :param key: The key.
+
+    :returns: Hex digits for bytes (row ids), otherwise ``str(key)``.
+    :rtype: str
+    """
+
     if isinstance(key, bytes):
         return key.hex()
 
@@ -97,4 +139,14 @@ def _key_label(key) -> str:
 @iter_render_children.register(dict)  # NOQA
 @_check_types.do
 def _render_mapping(value):
+    """
+    Render a dictionary as named children.
+
+    :param value: The dictionary.
+    :type value:  dict
+
+    :returns: ``('children', [(key label, item), ...])``.
+    :rtype: tuple[str, list]
+    """
+
     return 'children', [(_key_label(key), item) for key, item in value.items()]

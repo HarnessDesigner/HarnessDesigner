@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the global ``ip_fluids`` table.
+
+One of the tables an IP (ingress protection) rating is made of: it holds the
+fluid ingress ratings, which ``ip_ratings`` rows refer to.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -22,16 +29,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", _: str | None = None) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``ip_fluids`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``ip_fluids`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param _: Value for ``_``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param _: Not used.
     :type _: str | None
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError

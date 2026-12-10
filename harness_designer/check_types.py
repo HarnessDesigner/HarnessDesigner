@@ -34,12 +34,13 @@ the contents that were sampled (below), ``Callable`` takes anything that has
 ``__call__``, and a hint written as a quoted name that cannot be imported at
 run time (a ``TYPE_CHECKING`` import) is matched by class name against the
 type's bases; a bare ``_Name`` that cannot be imported is an import alias
-(``ObjectBase as _ObjectBase``), so it is matched as ``Name`` and never held against
-anything else. An ``__init__`` builds the object and returns nothing (by project
-convention it has no return annotation), so its return is neither checked nor
-reported: its rows show the parameters only. Whatever cannot be understood (a
-``TypeVar``, a ``Protocol``, a ``Literal``, ``Self``, a numpy scalar for a number hint)
-is never recorded: the check reports only what it is sure about.
+(``ObjectBase as _ObjectBase``), so it is matched as ``Name`` and never held
+agains anything else. An ``__init__`` builds the object and returns nothing
+(by project convention it has no return annotation), so its return is neither
+checked nor reported: its rows show the parameters only. Whatever cannot be
+understood (a ``TypeVar``, a ``Protocol``, a ``Literal``, ``Self``, a numpy
+scalar for a number hint) is never recorded: the check reports only what it is
+sure about.
 
 Containers are judged by their contents too. Up to 8 items are looked at, not
 all: every item of a list, set or tuple with 8 or fewer, otherwise 8 spread
@@ -78,11 +79,12 @@ to the real stderr and the call goes on.
 Apart from the signature of ``do`` itself, this module is deliberately free of
 type annotations. ``do`` is typed ``Callable[_P, _R] -> Callable[_P, _R]`` (a
 ParamSpec): the one form that type checkers read as "same signature in, same
-signature out". A bare ``-> Callable`` makes them see every decorated function as
-``(...) -> Unknown`` (no argument or return checking at any call site), and leaving
-``do`` unannotated only works in some checkers, by accident of how they guess a
-decorator's result. Nothing ``do`` calls is annotated, so none of the machinery can
-leak a type into what ``do`` returns. Do not add hints to the rest of this file.
+signature out". A bare ``-> Callable`` makes them see every decorated function
+as ``(...) -> Unknown`` (no argument or return checking at any call site), and
+leaving ``do`` unannotated only works in some checkers, by accident of how they
+guess a decorator's result. Nothing ``do`` calls is annotated, so none of the
+machinery can leak a type into what ``do`` returns. Do not add hints to the rest
+of this file.
 """
 
 
@@ -116,15 +118,17 @@ _STRIDE = 8
 # HARNESS_TYPE_AUDIT_FLUSH
 _FLUSH_SECONDS = 10
 
-# call sites: different callers kept per (function, slot, type), and how many of a type's first occurrences are looked at
+# call sites: different callers kept per (function, slot, type),
+# and how many of a type's first occurrences are looked at
 
 # HARNESS_TYPE_AUDIT_SITES
 _SITE_LIMIT = 5
 
 _SITE_CALLS = 10
 
-# how much of a container is looked at: items sampled from a list / dict / set, tuples up to this many items, and this
-# many levels of containers inside containers
+# how much of a container is looked at: items sampled from a list / dict / set,
+# tuples up to this many items, and this many levels of containers
+# inside containers
 
 # HARNESS_TYPE_AUDIT_SAMPLES
 _SAMPLES = 8
@@ -133,10 +137,12 @@ _MAX_TUPLE = 8
 # HARNESS_TYPE_AUDIT_DEPTH
 _SHAPE_DEPTH = 3
 
-# call sites inside the repo are stored relative to it ("harness_designer/ui/x.py"), which keeps the file smaller
+# call sites inside the repo are stored relative to it
+# ("harness_designer/ui/x.py"), which keeps the file smaller
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
-# a forked child gets a copy of its parent's counters; it must not write them again
+# a forked child gets a copy of its parent's counters;
+# it must not write them again
 _PID = os.getpid()
 _STARTED = time.strftime('%Y-%m-%d %H:%M:%S')
 
@@ -154,6 +160,14 @@ _NoneType = type(None)
 
 
 def _db_path():
+    """
+    Return the path of the database file.
+
+    :returns: The value of ``HARNESS_TYPE_AUDIT_DB``, or ``type_audit.sqlite3``
+              in the repo root when it is not set.
+    :rtype: str
+    """
+
     path = os.environ.get('HARNESS_TYPE_AUDIT_DB', '')
     if path:
         return path
@@ -163,10 +177,12 @@ def _db_path():
     return os.path.join(root, 'type_audit.sqlite3')
 
 
-# the in-memory database and the file share this schema. `functions` is every function that was called wrongly, as it is
-# annotated (one row per name + source file); `calls` is one row per wrong call: who made it and what it passed, next to the
-# signature in `functions` (one row per function + calling function + calling file + signature + return type; the line is
-# kept but is not part of what makes a call the same)
+# the in-memory database and the file share this schema. `functions` is every
+# function that was called wrongly, as it is annotated
+# (one row per name + source file); `calls` is one row per wrong call: who made
+# it and what it passed, next to the signature in `functions`
+# (one row per function + calling function + calling file + signature + return
+# type; the line is kept but is not part of what makes a call the same)
 _SCHEMA = '''
 CREATE TABLE IF NOT EXISTS functions (
     id INTEGER PRIMARY KEY,
@@ -191,7 +207,21 @@ CREATE TABLE IF NOT EXISTS calls (
 
 
 class _FuncState:
-    """Everything the check keeps about one decorated function."""
+    """
+    Everything the check keeps about one decorated function.
+
+    * module, qualname: where the function is defined
+    * params: its parameter names joined with commas
+    * file, line: where its source is
+    * positional, first, keywords: which arguments are checked
+    * func: the function itself
+    * constructor: whether it is an ``__init__``
+    * calls, yields: how often it was called and how many items it yielded
+    * trees, verdicts: cached hint trees and results
+    * signature, name: text stored in the database, worked out on first use
+    * rows, folded, seen, distinct, db_id: the wrong calls and what has been
+                                           written of them
+    """
 
     __slots__ = (
         'module', 'qualname', 'params', 'file', 'line',
@@ -200,7 +230,42 @@ class _FuncState:
         'folded', 'seen', 'distinct', 'db_id',
     )
 
-    def __init__(self, module, qualname, params, file, line, positional, first, keywords, func):
+    def __init__(self, module, qualname, params, file, line,
+                 positional, first, keywords, func):
+
+        """
+        Set up the state of a newly decorated function.
+
+        :param module: Name of the function's module.
+        :type module: str
+
+        :param qualname: Qualified name of the function.
+        :type qualname: str
+
+        :param params: Parameter names joined with commas.
+        :type params: str
+
+        :param file: Source file of the function.
+        :type file: str
+
+        :param line: First line of the function.
+        :type line: int
+
+        :param positional: Positional parameter names, the receiver included.
+        :type positional: tuple[str, ...]
+
+        :param first: Index of the first positional parameter that is checked;
+                      1 when the first one is ``self`` or ``cls``.
+        :type first: int
+
+        :param keywords: Parameter names that can be passed by keyword.
+        :type keywords: frozenset[str]
+
+        :param func: The undecorated function; its annotations and signature
+                     are read on the first checked call.
+        :type func: collections.abc.Callable
+        """
+
         self.module = module
         self.qualname = qualname
         self.params = params
@@ -253,8 +318,10 @@ class _FuncState:
 
 class _Busy(threading.local):
     """
-    Per-thread flag set while a type is being named,
-    so naming it cannot recurse into the recorder.
+    Per-thread flag that stops the recorder from recursing.
+
+    ``on`` is set while a type is being judged or a row is being made, so that
+    decorated code run by that work is not checked.
     """
 
     on = False
@@ -270,6 +337,18 @@ _REPORTED = set()
 
 
 def _fail(where, exc):
+    """
+    Report a failure of the check on the real stderr, once per message.
+
+    Nothing the check does may raise into the application.
+
+    :param where: What the recorder was doing.
+    :type where: str
+
+    :param exc: Exception that was raised.
+    :type exc: Exception
+    """
+
     message = f'check_types: {where}: {type(exc).__name__}: {exc}'
     if message in _REPORTED:
         return
@@ -290,6 +369,20 @@ _OWN_FILE = _fail.__code__.co_filename
 # -------- types -> text
 
 def _key_of(value, depth):
+    """
+    Describe a value as hashable data: its type and, for containers, contents.
+
+    :param value: Value that arrived.
+    :type value: object
+
+    :param depth: How many more levels of containers to look into.
+    :type depth: int
+
+    :returns: The type, or ``(type, shape)`` for a ``list``, ``tuple``,
+              ``dict``, ``set`` or ``frozenset`` while ``depth`` allows.
+    :rtype: type | tuple
+    """
+
     t = type(value)
     if (
         depth > 0 and
@@ -302,8 +395,22 @@ def _key_of(value, depth):
 
 def _shape(value, depth):
     """
-    What a container holds, as hashable data: a tuple's items by position,
-    otherwise the SET of types sampled from it.
+    Describe what a container holds, as hashable data.
+
+    A tuple gives its items by position (the first ``_MAX_TUPLE``, then
+    ``Ellipsis`` if there are more). A dict gives the set of key types and
+    the set of value types of a sample. A list or set gives the set of types
+    of a sample.
+
+    :param value: Container to look into.
+    :type value: list | tuple | dict | set | frozenset
+
+    :param depth: How many more levels of containers to look into.
+    :type depth: int
+
+    :returns: The description, or ``None`` for an empty container other
+              than a tuple.
+    :rtype: tuple | frozenset | None
     """
 
     t = type(value)
@@ -349,7 +456,8 @@ def _shape(value, depth):
             sampled = (value[0],)
         else:
             # evenly spaced, always including the first and the last
-            sampled = [value[(index * (size - 1)) // (_SAMPLES - 1)] for index in range(_SAMPLES)]
+            sampled = [value[(index * (size - 1)) // (_SAMPLES - 1)]
+                       for index in range(_SAMPLES)]
 
         return frozenset(_key_of(item, depth) for item in sampled)
 
@@ -367,8 +475,14 @@ def _shape(value, depth):
 
 def _call_mark(t):
     """
-    ``__call__`` when the class or a base of it defines one
-    (so an instance can be called), ``__nocall__`` when not.
+    Tell whether instances of a class can be called.
+
+    :param t: Class to look at.
+    :type t: type
+
+    :returns: ``'__call__'`` if the class or a base defines it, otherwise
+              ``'__nocall__'``.
+    :rtype: str
     """
 
     for base in t.__mro__:
@@ -379,12 +493,30 @@ def _call_mark(t):
 
 
 def _render_union(keys):
-    """The sampled types as one text, ``a | b``, in a fixed order."""
+    """
+    Write the sampled types as one text, ``a | b``, in a fixed order.
+
+    :param keys: Keys as made by :func:`_key_of`.
+    :type keys: frozenset
+
+    :returns: The distinct types, sorted and joined.
+    :rtype: str
+    """
 
     return ' | '.join(sorted({_render(key) for key in keys}))
 
 
 def _render(key):
+    """
+    Write a key as type text, such as ``list[int | str]``.
+
+    :param key: Key as made by :func:`_key_of`.
+    :type key: type | tuple
+
+    :returns: The text.
+    :rtype: str
+    """
+
     if isinstance(key, type):
         if key is _NoneType:
             return 'None'
@@ -436,18 +568,40 @@ def _render(key):
 #   gen    .cls = list / dict / tuple / Iterable ..., .args = what it holds:
 #            list[int], dict[str, X], tuple[int, ...] ...
 #
-# _accepts() then answers for the type (or type + sampled contents) that arrived:
+# _accepts() then answers for the type (or type + sampled contents)
+# that arrived:
 #   2 it fits, 1 cannot tell, 0 it does not fit. Only 0 is ever recorded, so
 #   whatever cannot be understood is never reported.
 
 class _Hint:
     """
-    One node of a hint tree; `kind` says which of the shapes above it is.
+    One node of a hint tree.
+
+    * kind: which of the shapes listed in the comment above the class it is
+    * cls: the class, for ``cls`` and ``gen`` nodes
+    * name: the class name, for ``name`` and ``alias`` nodes
+    * args: child nodes, for ``union`` and ``gen`` nodes
     """
 
     __slots__ = ('kind', 'cls', 'name', 'args')
 
     def __init__(self, kind, cls=None, name='', args=()):
+        """
+        Store the parts of the node.
+
+        :param kind: Kind of node.
+        :type kind: str
+
+        :param cls: Class of a ``cls`` or ``gen`` node.
+        :type cls: type | None
+
+        :param name: Class name of a ``name`` or ``alias`` node.
+        :type name: str
+
+        :param args: Child nodes.
+        :type args: tuple[_Hint, ...]
+        """
+
         self.kind = kind
         self.cls = cls
         self.name = name
@@ -473,6 +627,17 @@ _SIGNATURES = {}
 
 
 def _dotted(node):
+    """
+    Return the dotted name of a ``Name`` or ``Attribute`` chain.
+
+    :param node: Expression node.
+    :type node: ast.expr
+
+    :returns: For example ``'a.b.C'``, or ``None`` if the chain does not start
+              with a name.
+    :rtype: str | None
+    """
+
     parts = []
     while isinstance(node, ast.Attribute):
         parts.append(node.attr)
@@ -488,8 +653,16 @@ def _dotted(node):
 
 def _lookup(dotted, scope):
     """
-    What a dotted name means in the function's module (or builtins);
-    _MISSING when it is not there at run time.
+    Find what a dotted name means in the function's module or in builtins.
+
+    :param dotted: Dotted name.
+    :type dotted: str
+
+    :param scope: Globals of the function's module.
+    :type scope: dict
+
+    :returns: The object, or ``_MISSING`` when it is not there at run time.
+    :rtype: object
     """
 
     first, _, rest = dotted.partition('.')
@@ -510,6 +683,23 @@ def _lookup(dotted, scope):
 
 
 def _tree_of(ann, scope, depth):
+    """
+    Turn an evaluated annotation into a hint tree.
+
+    :param ann: Annotation: a class, a typing construct, a string,
+                ``None`` and so on.
+    :type ann: object
+
+    :param scope: Globals of the function's module, for names in strings.
+    :type scope: dict
+
+    :param depth: Recursion depth; beyond 12 the result is unknown.
+    :type depth: int
+
+    :returns: The tree.
+    :rtype: _Hint
+    """
+
     if depth > 12:
         return _UNKNOWN
 
@@ -537,7 +727,8 @@ def _tree_of(ann, scope, depth):
 
         if origin is typing.Union or origin is types.UnionType:
             return _Hint('union',
-                         args=tuple(_tree_of(arg, scope, depth + 1) for arg in args))
+                         args=tuple(_tree_of(arg, scope, depth + 1)
+                                    for arg in args))
 
         if origin is typing.Annotated:
             return _tree_of(args[0], scope, depth + 1)
@@ -550,7 +741,8 @@ def _tree_of(ann, scope, depth):
 
         if isinstance(origin, type):
             return _Hint('gen', origin,
-                         args=tuple(_tree_of(arg, scope, depth + 1) for arg in args))
+                         args=tuple(_tree_of(arg, scope, depth + 1)
+                                    for arg in args))
 
         return _UNKNOWN
 
@@ -561,6 +753,22 @@ def _tree_of(ann, scope, depth):
 
 
 def _tree_of_text(text, scope, depth):
+    """
+    Turn an annotation written as a string into a hint tree.
+
+    :param text: The annotation.
+    :type text: str
+
+    :param scope: Globals of the function's module.
+    :type scope: dict
+
+    :param depth: Recursion depth.
+    :type depth: int
+
+    :returns: The tree; unknown if the text does not parse.
+    :rtype: _Hint
+    """
+
     try:
         node = ast.parse(text.strip(), mode='eval').body
     except SyntaxError:
@@ -570,6 +778,22 @@ def _tree_of_text(text, scope, depth):
 
 
 def _tree_of_node(node, scope, depth):
+    """
+    Turn a parsed annotation expression into a hint tree.
+
+    :param node: Expression node.
+    :type node: ast.expr
+
+    :param scope: Globals of the function's module.
+    :type scope: dict
+
+    :param depth: Recursion depth.
+    :type depth: int
+
+    :returns: The tree.
+    :rtype: _Hint
+    """
+
     if depth > 12:
         return _UNKNOWN
 
@@ -629,7 +853,8 @@ def _tree_of_node(node, scope, depth):
 
         if last == 'Optional':
             return _Hint('union',
-                         args=(_tree_of_node(elements[0], scope, depth + 1), _NONE))
+                         args=(_tree_of_node(elements[0], scope, depth + 1),
+                               _NONE))
 
         if last == 'Annotated':
             return _tree_of_node(elements[0], scope, depth + 1)
@@ -665,8 +890,15 @@ def _tree_of_node(node, scope, depth):
 
 def _wants_contents(tree):
     """
-    True when the hint says something about what is inside a
-    container (list[int], not just list).
+    Tell whether a hint says anything about what is inside a container.
+
+    ``list[int]`` does, a bare ``list`` does not.
+
+    :param tree: Hint tree.
+    :type tree: _Hint
+
+    :returns: ``True`` if it does.
+    :rtype: bool
     """
 
     if tree.kind == 'gen':
@@ -681,6 +913,24 @@ def _wants_contents(tree):
 
 
 def _accepts_class(cls, t):
+    """
+    Tell whether a type fits a class hint.
+
+    Subclasses and registered virtual subclasses fit, ``float`` also takes an
+    ``int`` and ``complex`` an ``int`` or ``float``. A class that cannot be used
+    with ``issubclass``, and a numpy scalar against a number hint, cannot be
+    judged.
+
+    :param cls: Class named by the hint.
+    :type cls: type
+
+    :param t: Type that arrived.
+    :type t: type
+
+    :returns: 2 if it fits, 1 if it cannot be told, 0 if it does not.
+    :rtype: int
+    """
+
     if cls is t or cls is object:
         return 2
 
@@ -710,6 +960,19 @@ def _accepts_class(cls, t):
 
 
 def _worst(tree, keys):
+    """
+    Judge several keys against one hint and keep the worst result.
+
+    :param tree: Hint every key has to fit.
+    :type tree: _Hint
+
+    :param keys: Keys as made by :func:`_key_of`.
+    :type keys: list | frozenset
+
+    :returns: The lowest result of :func:`_accepts`; 2 if there are no keys.
+    :rtype: int
+    """
+
     worst = 2
     for key in keys:
         result = _accepts(tree, key)
@@ -720,11 +983,34 @@ def _worst(tree, keys):
 
 
 def _accepts_contents(origin, args, t, shape):
+    """
+    Judge the contents of a container against a generic hint.
+
+    :param origin: Class of the hint, such as ``list`` or ``tuple``.
+    :type origin: type
+
+    :param args: Hint trees of the type arguments.
+    :type args: tuple[_Hint, ...]
+
+    :param t: Type of the container that arrived.
+    :type t: type
+
+    :param shape: Its contents, as made by :func:`_shape`.
+    :type shape: tuple | frozenset
+
+    :returns: 2 if they fit, 1 if it cannot be told, 0 if they do not.
+    :rtype: int
+    """
+
     if t is tuple:
         items = [item for item in shape if item is not Ellipsis]
 
         if origin is tuple:
-            if len(args) == 1 or (len(args) == 2 and args[1].kind == 'ellipsis'):
+            if (
+                len(args) == 1 or
+                (len(args) == 2 and
+                 args[1].kind == 'ellipsis')
+            ):
                 return _worst(args[0], items)
 
             # a fixed shape: the recorder keeps only the
@@ -773,12 +1059,18 @@ def _accepts_contents(origin, args, t, shape):
 
 def _named_classes(name):
     """
-    Every class a loaded module has under `name`:
-      how a name from a TYPE_CHECKING-only import is found at run time.
+    Find every class that a loaded module has under a name.
 
-    `ConfigEditor3DType = ConfigDB` at run time has a different name from the
-    class it stands for, so matching the name against the bases of what
-    arrived is not enough.
+    This resolves names from ``TYPE_CHECKING`` only imports at run time.
+    An alias such as ``ConfigEditor3DType = ConfigDB`` has a different name
+    from its class, so matching the name against the bases of what arrived
+    is not enough.
+
+    :param name: Name to look for.
+    :type name: str
+
+    :returns: The classes, without repeats.
+    :rtype: list[type]
     """
 
     found = []
@@ -796,9 +1088,16 @@ def _named_classes(name):
 
 def _accepts(tree, key):
     """
-    2: what arrived fits the hint.
-    1: cannot tell.
-    0: it does not fit.
+    Judge what arrived against a hint tree.
+
+    :param tree: Hint tree.
+    :type tree: _Hint
+
+    :param key: Key as made by :func:`_key_of`.
+    :type key: type | tuple
+
+    :returns: 2 if it fits, 1 if it cannot be told, 0 if it does not.
+    :rtype: int
     """
 
     if isinstance(key, type):
@@ -871,6 +1170,19 @@ def _accepts(tree, key):
 
 
 def _slot_tree(state, slot):
+    """
+    Return the hint tree of one slot of a function, building it on first use.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param slot: Parameter name, ``'<return>'`` or ``'<yield>'``.
+    :type slot: str
+
+    :returns: The tree; anything fits when the slot has no annotation.
+    :rtype: _Hint
+    """
+
     tree = state.trees.get(slot)
     if tree is not None:
         return tree
@@ -883,7 +1195,7 @@ def _slot_tree(state, slot):
     if ann is _MISSING:
         tree = _ANY
     else:
-        tree = _tree_of(ann, state.func.__globals__, 0)
+        tree = _tree_of(ann, state.func.__globals__, 0)  # NOQA
 
         if slot == '<yield>':
             # Iterator[X] / Iterable[X] / Generator[X, ...]: the items are X
@@ -903,9 +1215,21 @@ def _slot_tree(state, slot):
 
 def _first_verdict(state, slot, t):
     """
-    0: any value of this type fits.
-    1: none does.
-    2: the type fits but the hint also names contents.
+    Judge a type the first time it arrives in a slot.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param slot: Parameter name, ``'<return>'`` or ``'<yield>'``.
+    :type slot: str
+
+    :param t: Type that arrived.
+    :type t: type
+
+    :returns: 0 if any value of the type fits,
+              1 if none does,
+              2 if the contents decide.
+    :rtype: int
     """
 
     _busy.on = True
@@ -927,20 +1251,49 @@ def _first_verdict(state, slot, t):
 
 
 def _judge(state, slot, key):
+    """
+    Judge a container with its contents against the hint of a slot.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param slot: Parameter name, ``'<return>'`` or ``'<yield>'``.
+    :type slot: str
+
+    :param key: ``(type, shape)`` of the value.
+    :type key: tuple
+
+    :returns: 1 if it does not fit, otherwise 0.
+    :rtype: int
+    """
+
     _busy.on = True
     try:
         if _accepts(_slot_tree(state, slot), key) == 0:
             return 1
 
         return 0
+
     finally:
         _busy.on = False
 
 
 def _bad_slot(state, slot, value):
     """
-    What arrived in the slot as a key (a type, or a type with its contents)
-    when it does not fit the hint; else None.
+    Check one value against the hint of a slot, using the cached verdicts.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param slot: Parameter name, ``'<return>'`` or ``'<yield>'``.
+    :type slot: str
+
+    :param value: Value that arrived.
+    :type value: object
+
+    :returns: The type, or ``(type, shape)``, if the value does not fit;
+              otherwise ``None``.
+    :rtype: type | tuple | None
     """
 
     t = type(value)
@@ -970,8 +1323,20 @@ def _bad_slot(state, slot, value):
 
 def _verify_args(state, args, kwargs):
     """
-    [(slot, key)] for the parameters whose value does not fit the hint;
-    None when they all do.
+    Check the arguments of a call.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param args: Positional arguments of the call.
+    :type args: tuple
+
+    :param kwargs: Keyword arguments of the call.
+    :type kwargs: dict
+
+    :returns: ``(slot, key)`` pairs for the values that do not fit, or ``None``
+              when all do.
+    :rtype: list[tuple] | None
     """
 
     bad = None
@@ -1009,7 +1374,19 @@ def _verify_args(state, args, kwargs):
 
 def _call_keys(state, args, kwargs):
     """
-    (parameter, key) for everything that was passed, in call order.
+    Describe everything that was passed to a call, in call order.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param args: Positional arguments of the call.
+    :type args: tuple
+
+    :param kwargs: Keyword arguments of the call.
+    :type kwargs: dict
+
+    :returns: ``(parameter, key)`` pairs, without the receiver.
+    :rtype: tuple[tuple, ...]
     """
 
     keys = []
@@ -1033,7 +1410,18 @@ def _call_keys(state, args, kwargs):
 
 
 def _short_path(name):
-    """A file inside the repo is stored relative to it ("harness_designer/ui/x.py"); anything else as it is."""
+    """
+    Make a path inside the repo relative to it.
+
+    For example ``harness_designer/ui/x.py``; a path outside the
+    repo is returned as it is.
+
+    :param name: File path.
+    :type name: str
+
+    :returns: The shortened path.
+    :rtype: str
+    """
 
     if name.startswith(_ROOT):
         return name[len(_ROOT):].replace(os.sep, '/')
@@ -1042,25 +1430,48 @@ def _short_path(name):
 
 
 def _call_site():
-    """(file, line, function) of whoever made the call being checked: the first frame that is not in this file."""
+    """
+    Find who made the call being checked.
+
+    That is the first frame outside this file.
+
+    :returns: ``(file, line, function)``; ``('', 0, '')`` when there is no
+              Python caller (a Qt slot called from C++, a thread's bootstrap)
+              or the frames cannot be read.
+    :rtype: tuple[str, int, str]
+    """
 
     try:
-        frame = sys._getframe(0)
+        frame = sys._getframe(0)  # NOQA
         while frame is not None and frame.f_code.co_filename == _OWN_FILE:
             frame = frame.f_back
+
     except Exception as exc:
         _fail('finding a call site', exc)
+
         return '', 0, ''
 
     if frame is None:
-        # called from C++ (a Qt slot) or from a thread's bootstrap: no Python caller
+        # called from C++ (a Qt slot) or from a thread's bootstrap:
+        # no Python caller
         return '', 0, ''
 
     code = frame.f_code
+
     return _short_path(code.co_filename), frame.f_lineno, code.co_name
 
 
 def _class_label(cls):
+    """
+    Return the name of a class, with its module unless it is a builtin.
+
+    :param cls: The class.
+    :type cls: type
+
+    :returns: The name.
+    :rtype: str
+    """
+
     if cls.__module__ == 'builtins':
         return cls.__qualname__
 
@@ -1068,7 +1479,18 @@ def _class_label(cls):
 
 
 def _ann_label(cls):
-    """A class in a hint: builtins and the typing / abc names bare, anything else in full."""
+    """
+    Return the name of a class used in a hint.
+
+    Builtins and the ``typing`` and ``collections.abc`` names are bare,
+    anything else is written with its module.
+
+    :param cls: The class.
+    :type cls: type
+
+    :returns: The name.
+    :rtype: str
+    """
 
     if cls.__module__ in ('builtins', 'typing', 'collections.abc'):
         return cls.__qualname__
@@ -1077,7 +1499,17 @@ def _ann_label(cls):
 
 
 def _ann_text(ann):
-    """A hint as it reads in the source: ``"_canvas.Canvas"``, ``int | None``, ``list[str]``."""
+    """
+    Write a hint as it reads in the source.
+
+    For example ``"_canvas.Canvas"``, ``int | None`` or ``list[str]``.
+
+    :param ann: Annotation.
+    :type ann: object
+
+    :returns: The text; its ``repr`` if nothing better can be made.
+    :rtype: str
+    """
 
     try:
         if ann is None or ann is _NoneType:
@@ -1121,11 +1553,23 @@ def _ann_text(ann):
             return ann.__name__
 
         return repr(ann)
-    except Exception:
+
+    except Exception:  # NOQA
         return repr(ann)
 
 
 def _default_text(default):
+    """
+    Write the default value of a parameter.
+
+    :param default: The default.
+    :type default: object
+
+    :returns: The ``repr`` for ``None``, booleans, numbers and short strings,
+              otherwise ``'...'``, since printing it could run user code.
+    :rtype: str
+    """
+
     if default is None or default is True or default is False:
         return repr(default)
 
@@ -1140,7 +1584,19 @@ def _default_text(default):
 
 
 def _expected_signature(state):
-    """The function as annotated: (``(canvas: _canvas.Canvas, parent: QWidget | None = None)``, ``None``)."""
+    """
+    Return the function's signature and return type as annotated.
+
+    The result is cached on the state.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :returns: For example ``('(canvas: _canvas.Canvas, parent: QWidget = None)',
+              'None')``. The return type is empty if there is none; the
+              signature is ``'(...)'`` if it cannot be read.
+    :rtype: tuple[str, str]
+    """
 
     found = state.signature
     if found is not None:
@@ -1158,8 +1614,10 @@ def _expected_signature(state):
             if parameter.kind is parameter.VAR_POSITIONAL:
                 part = '*' + part
                 star = True
+
             elif parameter.kind is parameter.VAR_KEYWORD:
                 part = '**' + part
+
             elif parameter.kind is parameter.KEYWORD_ONLY and not star:
                 parts.append('*')
                 star = True
@@ -1179,15 +1637,25 @@ def _expected_signature(state):
         found = '(' + ', '.join(parts) + ')', returned
 
     state.signature = found
+
     return found
 
 
 def _property_role(state):
-    """'getter', 'setter' or 'deleter' when this function is an accessor of a property of its class; '' when it is not.
+    """
+    Tell which property accessor a function is, if it is one.
 
-    `do` only ever sees the plain function, but by the time a row is written the class exists: walk the qualified name to the
-    class, and see whether the attribute of that name is a property one of whose accessors leads back to this function
-    (through any decorators in between that used functools.wraps).
+    ``do`` only ever sees the plain function, but by the time a row is
+    written the class exists. The qualified name is followed to the class,
+    and the attribute of that name is checked for a property with an
+    accessor that leads back to the function, through any decorators
+    that used :func:`functools.wraps`.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :returns: ``'getter'``, ``'setter'``, ``'deleter'`` or ``''``.
+    :rtype: str
     """
 
     try:
@@ -1203,7 +1671,10 @@ def _property_role(state):
         if not isinstance(attribute, property):
             return ''
 
-        for role, accessor in (('getter', attribute.fget), ('setter', attribute.fset), ('deleter', attribute.fdel)):
+        for role, accessor in (('getter', attribute.fget),
+                               ('setter', attribute.fset),
+                               ('deleter', attribute.fdel)):
+
             link = accessor
             for _ in range(12):
                 if link is None:
@@ -1213,14 +1684,26 @@ def _property_role(state):
                     return role
 
                 link = getattr(link, '__wrapped__', None)
-    except Exception:
+
+    except Exception:  # NOQA
         return ''
 
     return ''
 
 
 def _function_name(state):
-    """The name a function is stored under: its qualified name, with (getter) / (setter) / (deleter) in front for a property."""
+    """
+    Return the name a function is stored under.
+
+    That is its qualified name, with ``(getter)``, ``(setter)`` or ``(deleter)``
+    in front for a property accessor.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :returns: The name.
+    :rtype: str
+    """
 
     name = state.name
     if name is None:
@@ -1235,12 +1718,26 @@ def _function_name(state):
 
 
 def _actual_signature(keys, ret):
-    """The call as it was made: (the type of everything passed, the type that came back or '' when nothing did)."""
+    """
+    Write a call as it was made.
+
+    :param keys: ``(parameter, key)`` pairs from :func:`_call_keys`.
+    :type keys: tuple[tuple, ...]
+
+    :param ret: ``(slot, key)`` of what the call produced, or ``None``.
+    :type ret: tuple | None
+
+    :returns: The types of everything passed, and the type that came back
+              (empty when nothing did).
+    :rtype: tuple[str, str]
+    """
 
     cache_key = keys, ret
     found = _SIGNATURES.get(cache_key)
     if found is None:
-        passed = '(' + ', '.join('%s: %s' % (name, _render(key)) for name, key in keys) + ')'
+        passed = '(' + ', '.join('%s: %s' % (name, _render(key))
+                                 for name, key in keys) + ')'
+
         returned = ''
         if ret is not None:
             if ret[0] == '<yield>':
@@ -1255,7 +1752,27 @@ def _actual_signature(keys, ret):
 
 
 def _record(state, bad, args, kwargs, ret):
-    """Keep one wrong call. `bad` is [(slot, key)]; `ret` is (slot, key) of what the call produced, or None."""
+    """
+    Keep one wrong call.
+
+    A repeat of the same caller, file and signature is dropped, as is a call
+    whose wrong types have each been recorded ``_SITE_LIMIT`` times already.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param bad: ``(slot, key)`` pairs that did not fit.
+    :type bad: list[tuple]
+
+    :param args: Positional arguments of the call.
+    :type args: tuple
+
+    :param kwargs: Keyword arguments of the call.
+    :type kwargs: dict
+
+    :param ret: ``(slot, key)`` of what the call produced, or ``None``.
+    :type ret: tuple | None
+    """
 
     if _busy.on:
         return
@@ -1271,7 +1788,8 @@ def _record(state, bad, args, kwargs, ret):
         if record_key in state.seen:
             return
 
-        # a function called wrongly from very many places keeps only the first few for each type that arrived
+        # a function called wrongly from very many places keeps only the
+        # first few for each type that arrived
         wrong = [(slot, _render(key)) for slot, key in bad]
         if all(state.distinct.get(item, 0) >= _SITE_LIMIT for item in wrong):
             return
@@ -1281,20 +1799,56 @@ def _record(state, bad, args, kwargs, ret):
 
         state.seen.add(record_key)
         state.rows.append((caller, file, line, passed, returned))
+
     finally:
         _busy.on = False
 
 
 def _record_call(state, bad, args, kwargs, ret):
+    """
+    Call :func:`_record` and report anything it raises.
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :param bad: ``(slot, key)`` pairs that did not fit.
+    :type bad: list[tuple]
+
+    :param args: Positional arguments of the call.
+    :type args: tuple
+
+    :param kwargs: Keyword arguments of the call.
+    :type kwargs: dict
+
+    :param ret: ``(slot, key)`` of what the call produced, or ``None``.
+    :type ret: tuple | None
+    """
+
     try:
         _record(state, bad, args, kwargs, ret)
     except Exception as exc:
         _fail(f'{state.qualname} recording', exc)
 
 
-# ------------------------------------------------------------------ the wrappers
+# ------------------------------------------------------ the wrappers
 
 def _make_wrapper(func, state):
+    """
+    Wrap a plain function so that its calls are checked.
+
+    The first ``_FULL_CALLS`` calls are all checked, after that every
+    ``_STRIDE``-th one.
+
+    :param func: Function to wrap.
+    :type func: collections.abc.Callable
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :returns: The wrapper.
+    :rtype: collections.abc.Callable
+    """
+
     full = _FULL_CALLS
     stride = _STRIDE
     active = _ACTIVE
@@ -1302,6 +1856,21 @@ def _make_wrapper(func, state):
 
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
+        """
+        Call the function, checking its arguments and return value.
+
+        The wrong arguments of a call that raises are recorded too.
+
+        :param args: Positional arguments of the function.
+        :type args: tuple
+
+        :param kwargs: Keyword arguments of the function.
+        :type kwargs: dict
+
+        :returns: What the function returns.
+        :rtype: object
+        """
+
         state.calls += 1
         calls = state.calls
         if calls == 1:
@@ -1320,7 +1889,8 @@ def _make_wrapper(func, state):
         try:
             result = func(*args, **kwargs)
         except BaseException:
-            # the call failed: what was wrong with its arguments is still worth keeping
+            # the call failed: what was wrong with its arguments
+            # is still worth keeping
             if bad:
                 _record_call(state, bad, args, kwargs, None)
 
@@ -1352,12 +1922,42 @@ def _make_wrapper(func, state):
 
 
 def _make_generator_wrapper(func, state):
+    """
+    Wrap a generator function so that its calls and items are checked.
+
+    :param func: Generator function to wrap.
+    :type func: collections.abc.Callable
+
+    :param state: State of the function.
+    :type state: _FuncState
+
+    :returns: The wrapper, itself a generator function.
+    :rtype: collections.abc.Callable
+    """
+
     full = _FULL_CALLS
     stride = _STRIDE
     active = _ACTIVE
 
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
+        """
+        Run the generator, checking the arguments and the items it yields.
+
+        Values sent in, exceptions thrown in and closing are passed
+        on to the wrapped generator.
+
+        :param args: Positional arguments of the function.
+        :type args: tuple
+
+        :param kwargs: Keyword arguments of the function.
+        :type kwargs: dict
+
+        :returns: Yields the wrapped generator's items
+                  and returns its return value.
+        :rtype: collections.abc.Generator
+        """
+
         state.calls += 1
         calls = state.calls
         if calls == 1:
@@ -1368,6 +1968,7 @@ def _make_generator_wrapper(func, state):
                 bad = _verify_args(state, args, kwargs)
                 if bad:
                     _record_call(state, bad, args, kwargs, None)
+
             except Exception as exc:
                 _fail(f'{state.qualname} arguments', exc)
 
@@ -1386,20 +1987,25 @@ def _make_generator_wrapper(func, state):
                 try:
                     wrong = _bad_slot(state, '<yield>', item)
                     if wrong is not None:
-                        _record_call(state, [('<yield>', wrong)], args, kwargs, ('<yield>', wrong))
+                        _record_call(state, [('<yield>', wrong)], args,
+                                     kwargs, ('<yield>', wrong))
+
                 except Exception as exc:
                     _fail(f'{state.qualname} yield', exc)
 
             try:
                 sent = yield item
+
             except GeneratorExit:
                 generator.close()
                 raise
+
             except BaseException as exc:
                 try:
                     item = generator.throw(exc)
                 except StopIteration as stop:
                     return stop.value
+
             else:
                 try:
                     item = generator.send(sent)
@@ -1410,8 +2016,21 @@ def _make_generator_wrapper(func, state):
 
 
 def _instrument(func):
+    """
+    Return the checking wrapper of a function.
+
+    Anything without ``__code__``, coroutine functions and async generator
+    functions are returned unchanged.
+
+    :param func: Object being decorated.
+    :type func: collections.abc.Callable
+
+    :returns: The wrapper, or ``func`` itself.
+    :rtype: collections.abc.Callable
+    """
+
     try:
-        code = func.__code__
+        code = func.__code__  # NOQA
     except AttributeError:
         # not a plain function (a class, a partial, a builtin): nothing to wrap
         return func
@@ -1437,8 +2056,11 @@ def _instrument(func):
     # a function that runs often must not register a new state on every call
     state = _BY_CODE.get(code)
     if state is None:
-        state = _FuncState(str(func.__module__), func.__qualname__, ','.join(positional + keyword_only),
-                           code.co_filename, code.co_firstlineno, positional, first, keywords, func)
+        state = _FuncState(str(func.__module__), func.__qualname__,
+                           ','.join(positional + keyword_only),
+                           code.co_filename, code.co_firstlineno,
+                           positional, first, keywords, func)
+
         _BY_CODE[code] = state
         _STATES.append(state)
 
@@ -1449,31 +2071,61 @@ def _instrument(func):
 
 
 def do(func: Callable[_P, _R]) -> Callable[_P, _R]:
+    """
+    Check a function's calls against its annotations when the check is on.
+
+    With ``_ENABLED`` off, and also when wrapping fails, the function
+    is returned untouched. Never use it on a function that is itself used
+    as a decorator, or on one nested inside such a function.
+
+    :param func: Function to decorate.
+    :type func: collections.abc.Callable
+
+    :returns: ``func`` or a wrapper with the same signature.
+    :rtype: collections.abc.Callable
+    """
+
     if not _ENABLED:
         return func
 
     try:
-        # _instrument is unannotated on purpose; the wrapper really does keep func's signature
+        # _instrument is unannotated on purpose; the wrapper
+        # really does keep func's signature
         return cast(Callable[_P, _R], _instrument(func))
+
     except Exception as exc:
         _fail('decorating a function', exc)
+
         return func
 
 
 # ------------------------------------------------------------------ database
 #
-# Wrong calls are kept in plain dicts and lists while the app runs (a call that fits costs a few dict lookups). Every tick
-# they are written into a SQLite database that lives in memory, and that database is written to the file in one
-# transaction. Both writes work the same way: look the function up by name and source file and take its row id (adding the
-# function only when it is not there), then look in `calls` for that function id with the same calling function, calling
-# file and signatures, and add the call only when there is no such row. So a row is never written twice -- not by a repeat
-# in this process, not by another process, not by an earlier session.
+# Wrong calls are kept in plain dicts and lists while the app runs (a call that
+# fits costs a few dict lookups). Every tick they are written into a SQLite
+# database that lives in memory, and that database is written to the file in one
+# transaction. Both writes work the same way: look the function up by name and
+# source file and take its row id (adding the function only when it is not
+# there), then look in `calls` for that function id with the same calling
+# function, calling file and signatures, and add the call only when there is no
+# such row. So a row is never written twice -- not by a repeat in this process,
+# not by another process, not by an earlier session.
 
 def _memory():
+    """
+    Return the in-memory database, creating it on first use.
+
+    :returns: The connection, in autocommit mode so transactions are explicit.
+    :rtype: sqlite3.Connection
+    """
+
     con = _RUN.get('memory')
     if con is None:
-        # autocommit: the transactions are explicit. The flush thread and the exit hook share it, one at a time (_LOCK)
-        con = sqlite3.connect(':memory:', check_same_thread=False, isolation_level=None)
+        # autocommit: the transactions are explicit. The flush thread and the
+        # exit hook share it, one at a time (_LOCK)
+        con = sqlite3.connect(
+            ':memory:', check_same_thread=False, isolation_level=None)
+
         con.executescript(_SCHEMA)
         _RUN['memory'] = con
 
@@ -1481,7 +2133,17 @@ def _memory():
 
 
 def _fold(con):
-    """Write the new wrong calls into the in-memory database; True when that added anything."""
+    """
+    Write the new wrong calls into the in-memory database.
+
+    It is one transaction. If it fails, it is rolled back and redone later.
+
+    :param con: The in-memory database.
+    :type con: sqlite3.Connection
+
+    :returns: ``True`` if any call row was added.
+    :rtype: bool
+    """
 
     pending = [state for state in _STATES if state.folded < len(state.rows)]
     if not pending:
@@ -1498,24 +2160,36 @@ def _fold(con):
             if state.db_id is None:
                 name = _function_name(state)
                 file = _short_path(state.file)
-                found = con.execute('SELECT id FROM functions WHERE name = ? AND file = ?', (name, file)).fetchone()
+                found = con.execute(
+                    'SELECT id FROM functions WHERE name = ? AND file = ?',
+                    (name, file)).fetchone()
+
                 if found is None:
                     signature, returned = _expected_signature(state)
                     cursor = con.execute(
-                        'INSERT INTO functions (name, signature, return_type, file, line) VALUES (?, ?, ?, ?, ?)',
+                        'INSERT INTO functions '
+                        '(name, signature, return_type, file, line) '
+                        'VALUES (?, ?, ?, ?, ?)',
                         (name, signature, returned, file, state.line))
+
                     state.db_id = cursor.lastrowid
                 else:
                     state.db_id = found[0]
 
             for caller, file, line, passed, returned in new:
                 exists = con.execute(
-                    'SELECT 1 FROM calls WHERE func_id = ? AND caller = ? AND file = ? AND signature = ? AND return_type = ?',
+                    'SELECT 1 FROM calls WHERE func_id = ? '
+                    'AND caller = ? AND file = ? AND signature = ? '
+                    'AND return_type = ?',
                     (state.db_id, caller, file, passed, returned)).fetchone()
+
                 if exists is None:
                     con.execute(
-                        'INSERT INTO calls (func_id, caller, file, line, signature, return_type) VALUES (?, ?, ?, ?, ?, ?)',
+                        'INSERT INTO calls '
+                        '(func_id, caller, file, line, signature, return_type) '
+                        'VALUES (?, ?, ?, ?, ?, ?)',
                         (state.db_id, caller, file, line, passed, returned))
+
                     added = True
 
             taken.append((state, len(new)))
@@ -1530,7 +2204,8 @@ def _fold(con):
 
         raise
 
-    # only now is it certain the rows are in the database; until then a failed fold is simply redone
+    # only now is it certain the rows are in the database;
+    # until then a failed fold is simply redone
     for state, count in taken:
         state.folded += count
 
@@ -1540,34 +2215,51 @@ def _fold(con):
 # the same look-up-then-add, from the in-memory database into the file
 _DUMP_SQL = (
     'INSERT INTO disk.functions (name, signature, return_type, file, line) '
-    'SELECT m.name, m.signature, m.return_type, m.file, m.line FROM main.functions m '
-    'WHERE NOT EXISTS (SELECT 1 FROM disk.functions d WHERE d.name = m.name AND d.file = m.file)',
+    'SELECT m.name, m.signature, m.return_type, m.file, m.line '
+    'FROM main.functions m '
+    'WHERE NOT EXISTS (SELECT 1 FROM disk.functions d '
+    'WHERE d.name = m.name AND d.file = m.file)',
 
     'INSERT INTO disk.calls (func_id, caller, file, line, signature, return_type) '
     'SELECT d.id, c.caller, c.file, c.line, c.signature, c.return_type FROM main.calls c '
     'JOIN main.functions m ON m.id = c.func_id '
     'JOIN disk.functions d ON d.name = m.name AND d.file = m.file '
-    'WHERE NOT EXISTS (SELECT 1 FROM disk.calls x WHERE x.func_id = d.id AND x.caller = c.caller AND x.file = c.file '
+    'WHERE NOT EXISTS (SELECT 1 FROM disk.calls x WHERE x.func_id = d.id '
+    'AND x.caller = c.caller AND x.file = c.file '
     'AND x.signature = c.signature AND x.return_type = c.return_type)',
 )
 
 
 def _dump(con):
-    """Write what the in-memory database holds and the file does not, in one transaction."""
+    """
+    Copy what the file does not have yet from memory, in one transaction.
+
+    :param con: The in-memory database; the file is attached to it for the copy.
+    :type con: sqlite3.Connection
+
+    :raises RuntimeError: The file has the layout of an older version of this
+                          check.
+    """
 
     con.execute('ATTACH DATABASE ? AS disk', (_db_path(),))
     try:
         con.execute('PRAGMA disk.journal_mode=WAL')
         con.execute('PRAGMA disk.synchronous=NORMAL')
 
-        # a file from an earlier layout of this check has a `functions` table with other columns
-        existing = [row[1] for row in con.execute('PRAGMA disk.table_info(functions)')]
+        # a file from an earlier layout of this check has a `functions`
+        # table with other columns
+        existing = [
+            row[1] for row in con.execute('PRAGMA disk.table_info(functions)')]
+
         if existing and 'return_type' not in existing:
-            raise RuntimeError('%s was written by an older check_types.py; delete it and record again' % _db_path())
+            raise RuntimeError('%s was written by an older check_types.py; '
+                               'delete it and record again' % _db_path())
 
-        con.executescript(_SCHEMA.replace('CREATE TABLE IF NOT EXISTS ', 'CREATE TABLE IF NOT EXISTS disk.'))
+        con.executescript(_SCHEMA.replace('CREATE TABLE IF NOT EXISTS ',
+                                          'CREATE TABLE IF NOT EXISTS disk.'))
 
-        # IMMEDIATE: take the file's write lock now, so two processes dumping at once wait for each other here
+        # IMMEDIATE: take the file's write lock now, so two processes dumping
+        # at once wait for each other here
         con.execute('BEGIN IMMEDIATE')
         try:
             for statement in _DUMP_SQL:
@@ -1582,11 +2274,18 @@ def _dump(con):
     finally:
         try:
             con.execute('DETACH DATABASE disk')
-        except Exception:
+        except Exception:  # NOQA
             pass
 
 
 def _flush():
+    """
+    Write the recorded wrong calls to the database file.
+
+    Does nothing in a forked child. A failure is reported once and the data is
+    kept for the next try.
+    """
+
     if not _STATES or os.getpid() != _PID:
         return
 
@@ -1613,6 +2312,10 @@ def _flush():
 
 
 def _flush_loop():
+    """
+    Call :func:`_flush` every ``_FLUSH_SECONDS``; runs on a daemon thread.
+    """
+
     while True:
         time.sleep(_FLUSH_SECONDS)
         _flush()
@@ -1621,6 +2324,9 @@ def _flush_loop():
 if _ENABLED:
     atexit.register(_flush)
 
-    # a multiprocessing worker leaves through os._exit, which skips atexit but runs these
+    # a multiprocessing worker leaves through os._exit,
+    # which skips atexit but runs these
     multiprocessing.util.Finalize(None, _flush, exitpriority=10)
-    threading.Thread(target=_flush_loop, name='type-audit-flush', daemon=True).start()
+
+    threading.Thread(
+        target=_flush_loop, name='type-audit-flush', daemon=True).start()

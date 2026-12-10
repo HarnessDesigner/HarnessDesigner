@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for wire markers.
+
+Holds the table definition for the catalog table ``wire_markers`` and for the
+project table ``pjt_wire_markers``, whose rows are the placed instances of those
+parts, together with the functions that insert rows.
+"""
+
 from typing import TYPE_CHECKING
 
 import json
@@ -34,12 +42,16 @@ def add_wire_markers(con: "_connector_base.ConnectorBase",
                      data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a wire markers.
+    Add several wire markers to the ``wire_markers`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Calls :func:`add_wire_marker` once per entry, so each row is committed by
+    itself.
 
-    :param data: Data payload.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param data: One dict of keyword arguments for :func:`add_wire_marker` per
+                 row, without ``con``.
     :type data: tuple[dict] | list[dict]
     """
 
@@ -52,16 +64,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``wire_markers`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``wire_markers`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -85,81 +102,92 @@ def add_wire_marker(con: "_connector_base.ConnectorBase", part_number: str,
                     commit: bool = True) -> bytes:
 
     """
-    Add a wire marker.
+    Insert one wire marker into the ``wire_markers`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Names for the manufacturer and other lookup values are turned into row ids,
+    adding lookup rows where needed. The manufacturer, family and series names
+    are first cleaned up with
+    :func:`~harness_designer.database.create_database.manufacturers.inspect_mfg_fam_series`.
 
-    :param part_number: Value for ``part_number``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param part_number: Part number, unique within the table.
     :type part_number: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the part.
     :type description: str
 
-    :param mfg: Value for ``mfg``.
+    :param mfg: Manufacturer name; the manufacturer row is added when it is
+                missing.
     :type mfg: str | None
 
-    :param family: Value for ``family``.
+    :param family: Product family of that manufacturer, added when missing.
     :type family: str | None
 
-    :param series: Value for ``series``.
+    :param series: Product series of that manufacturer, added when missing.
     :type series: str | None
 
-    :param color: Value for ``color``.
+    :param color: Colour name looked up in ``colors``. A name that is not there
+                  is logged and stored as the nil id.
     :type color: str | None
 
-    :param image: Value for ``image``.
+    :param image: Image URL or local file, see
+                  :func:`~harness_designer.database.create_database.images.get_image_id`.
     :type image: str | None
 
-    :param datasheet: Value for ``datasheet``.
+    :param datasheet: Datasheet URL or local file.
     :type datasheet: str | None
 
-    :param cad: Value for ``cad``.
+    :param cad: CAD file URL or local file.
     :type cad: str | None
 
-    :param min_temp: Value for ``min_temp``.
+    :param min_temp: Minimum temperature such as ``"-40°C"``; the temperature
+                     row is added when missing.
     :type min_temp: str | None
 
-    :param max_temp: Value for ``max_temp``.
+    :param max_temp: Maximum temperature such as ``"+125°C"``; the temperature
+                     row is added when missing.
     :type max_temp: str | None
 
-    :param min_diameter: Value for ``min_diameter``.
+    :param min_diameter: Smallest wire diameter the marker fits.
     :type min_diameter: float
 
-    :param max_diameter: Value for ``max_diameter``.
+    :param max_diameter: Largest wire diameter the marker fits.
     :type max_diameter: float
 
-    :param wire_size_awg_min: Value for ``wire_size_awg_min``.
+    :param wire_size_awg_min: Smallest wire gauge accepted, AWG.
     :type wire_size_awg_min: int | None
 
-    :param wire_size_awg_max: Value for ``wire_size_awg_max``.
+    :param wire_size_awg_max: Largest wire gauge accepted, AWG.
     :type wire_size_awg_max: int | None
 
-    :param wire_size_dia_min: Value for ``wire_size_dia_min``.
+    :param wire_size_dia_min: Smallest wire diameter accepted, in mm.
     :type wire_size_dia_min: float | None
 
-    :param wire_size_dia_max: Value for ``wire_size_dia_max``.
+    :param wire_size_dia_max: Largest wire diameter accepted, in mm.
     :type wire_size_dia_max: float | None
 
-    :param wire_size_cross_min: Value for ``wire_size_cross_min``.
+    :param wire_size_cross_min: Smallest wire cross section accepted, in mm².
     :type wire_size_cross_min: float | None
 
-    :param wire_size_cross_max: Value for ``wire_size_cross_max``.
+    :param wire_size_cross_max: Largest wire cross section accepted, in mm².
     :type wire_size_cross_max: float | None
 
-    :param length: Value for ``length``.
+    :param length: Length of the part.
     :type length: float
 
-    :param weight: Value for ``weight``.
+    :param weight: Weight of the part.
     :type weight: float
 
-    :param has_label: Boolean flag for whether label is available.
+    :param has_label: Whether the marker carries a label, stored as an integer.
     :type has_label: int
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 
@@ -204,39 +232,40 @@ def add_pjt_wire_marker(con: "_connector_base.ConnectorBase", project_id: int,
                         is_visible3d: int = 1) -> None:
 
     """
-    Add a PJT wire marker.
+    Insert a placed wire marker into ``pjt_wire_markers`` and commit.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param project_id: Identifier for the project.
+    :param project_id: Id of the project the row belongs to; it is packed into
+                       the new row id.
     :type project_id: int
 
-    :param part_id: Identifier for the part.
+    :param part_id: Row id of the marker in ``wire_markers``.
     :type part_id: bytes
 
-    :param point3d_id: Identifier for the point 3D.
+    :param point3d_id: Row id of its 3D position.
     :type point3d_id: bytes | None
 
-    :param point2d_id: Identifier for the point 2D.
+    :param point2d_id: Row id of its schematic position.
     :type point2d_id: bytes | None
 
-    :param wire_id: Identifier for the wire.
+    :param wire_id: Row id of the placed wire it is on.
     :type wire_id: bytes | None
 
-    :param name: Name value.
+    :param name: Display name.
     :type name: str
 
-    :param notes: Value for ``notes``.
+    :param notes: Free text notes.
     :type notes: str
 
-    :param label: Value for ``label``.
+    :param label: Text of the marker's label.
     :type label: str
 
-    :param is_visible2d: Boolean flag for whether visible 2D.
+    :param is_visible2d: ``1`` to show it in the schematic, ``0`` to hide it.
     :type is_visible2d: int
 
-    :param is_visible3d: Boolean flag for whether visible 3D.
+    :param is_visible3d: ``1`` to show it in the 3D view, ``0`` to hide it.
     :type is_visible3d: int
     """
 

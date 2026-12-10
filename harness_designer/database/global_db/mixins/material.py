@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's material.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,9 +17,8 @@ if TYPE_CHECKING:
 
 
 class MaterialMixin(BaseMixin):
-    """Represent a material mixin in :mod:`harness_designer.database.global_db.mixins.material`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``material_id`` column and the material it refers to.
     """
 
     _stored_material: _Union[DefaultStoredValueType, "_material.Material"] = DefaultStoredValue
@@ -23,13 +26,13 @@ class MaterialMixin(BaseMixin):
     @property
     @_check_types.do
     def material(self) -> "_material.Material":
-        """Return the material.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_material.Material`
         """
+        The material of the part, read once and cached.
+
+        :returns: The ``materials`` row.
+        :rtype: :class:`~harness_designer.database.global_db.material.Material`
+        """
+
         if self._stored_material is DefaultStoredValue:
             material_id = self._table.select('material_id', id=self._db_id)
             self._stored_material = self._table.db.materials_table[material_id[0][0]]
@@ -41,13 +44,13 @@ class MaterialMixin(BaseMixin):
     @property
     @_check_types.do
     def material_id(self) -> bytes:
-        """Return the material ID.
+        """
+        Row id of the part's material.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored id.
         :rtype: bytes
         """
+
         if self._stored_material_id is DefaultStoredValue:
             self._stored_material_id = self._table.select('material_id', id=self._db_id)[0][0]
 
@@ -56,13 +59,13 @@ class MaterialMixin(BaseMixin):
     @material_id.setter
     @_check_types.do
     def material_id(self, value: bytes) -> None:
-        """Set the material ID.
+        """
+        Set the material id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``materials``.
         :type value: bytes
         """
+
         self._stored_material_id = value
         self._stored_material = DefaultStoredValue
 
@@ -71,20 +74,19 @@ class MaterialMixin(BaseMixin):
 
 
 class MaterialControl(_prop_ctrls.ComboBoxProperty):
-    """Represent a material control in :mod:`harness_designer.database.global_db.mixins.material`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Combo box property that picks a part's material.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`MaterialControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Material" combo box and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: MaterialMixin | None = None
         self.choices: list[str] = []
 
@@ -93,13 +95,16 @@ class MaterialControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: MaterialMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`MaterialMixin`
         """
+        Show the material of a row.
+
+        The choices are read from the ``materials`` table. With no row the control is
+        emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`MaterialMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -118,13 +123,15 @@ class MaterialControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def _on_material(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the material event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Assign the chosen material to the row.
+
+        A name that no material has yet is added to the table and to the choices.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute('SELECT id FROM materials WHERE name=?;', (name,))

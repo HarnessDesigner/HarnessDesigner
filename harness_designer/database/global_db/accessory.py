@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``accessories`` catalog table and its row class.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -14,10 +18,10 @@ if TYPE_CHECKING:
 
 
 class AccessoriesTable(TableBase):
-    """Represent an accessories table in :mod:`harness_designer.database.global_db.accessory`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The catalog table of accessories.
+    """
+
     __table_name__ = 'accessories'
 
     _control = None  # : "AccessoryControl" = None
@@ -25,13 +29,15 @@ class AccessoriesTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "AccessoryControl":  # -> "AccessoryControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`AccessoryControl`
         """
+        The property editor for rows of this table.
+
+        Accessories have no editor yet, so this is always ``None``.
+
+        :returns: ``None``.
+        :rtype: None
+        """
+
         # if self._control is None:
         #     self._control = AccessoryControl(self.db.mainframe)
 
@@ -39,26 +45,26 @@ class AccessoriesTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``accessories`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import accessories
 
         return accessories.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``accessories`` table.
+
+        :param splash: Splash screen. Not used here.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import accessories
 
         accessories.table.add_to_db(self)
@@ -66,39 +72,42 @@ class AccessoriesTable(TableBase):
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``accessories`` table.
+        """
+
         from ..create_database import accessories
 
         accessories.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Accessory"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Accessory']
         """
+        Iterate over every accessory in the table.
+
+        :returns: A generator that yields each accessory.
+        :rtype: Iterable[:class:`Accessory`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Accessory(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Accessory":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Accessory`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return one accessory, looked up by row id or part number.
+
+        :param item: The row id (int or bytes), or the part number (str).
+        :type item: int | bytes | str
+
+        :returns: The accessory.
+        :rtype: :class:`Accessory`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When no row has that part number.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Accessory or item in self:
                 return Accessory(self, item)
@@ -114,25 +123,31 @@ class AccessoriesTable(TableBase):
     @_check_types.do
     def insert(self, part_number: str, description: str, mfg_id: bytes, family_id: bytes,
                series_id: bytes, material_id: bytes, color_id: bytes) -> "Accessory":
-        """Execute the insert operation.
+        """
+        Add an accessory to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param description: Value for ``description``.
+
+        :param description: Description of the part.
         :type description: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Id of the manufacturer.
         :type mfg_id: bytes
-        :param family_id: Identifier for the family.
+
+        :param family_id: Id of the family.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Id of the series.
         :type series_id: bytes
-        :param material_id: Identifier for the material.
+
+        :param material_id: Id of the material.
         :type material_id: bytes
-        :param color_id: Identifier for the color.
+
+        :param color_id: Id of the color.
         :type color_id: bytes
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`Accessory`
         """
 
@@ -145,13 +160,16 @@ class AccessoriesTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Description of the columns this table can be searched and listed by.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        See :meth:`~harness_designer.database.global_db.bases.TableBase.search` for
+        the layout.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index mapped to that column description.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -194,9 +212,10 @@ class AccessoriesTable(TableBase):
 
 class Accessory(EntryBase, PartNumberMixin, DescriptionMixin, ManufacturerMixin,
                 FamilyMixin, SeriesMixin, ColorMixin, MaterialMixin):
-    """Represent an accessory in :mod:`harness_designer.database.global_db.accessory`.
+    """
+    One accessory of the catalog.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Its properties come from the column mixins it inherits.
     """
 
     _table: AccessoriesTable = None

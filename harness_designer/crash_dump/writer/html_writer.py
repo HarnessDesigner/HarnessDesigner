@@ -238,7 +238,9 @@ _TAIL = """\
 
 class HtmlDumpWriter:
     """
-    Streaming writer for one dump. Use as a context manager:
+    Streaming writer for one dump file.
+
+    Use it as a context manager::
 
         with HtmlDumpWriter(path) as writer:
             writer.write_meta({...})
@@ -248,31 +250,82 @@ class HtmlDumpWriter:
 
     @_check_types.do
     def __init__(self, path: str):
+        """
+        Remember where to write.
+
+        :param path: Output file.
+        :type path:  str
+        """
+
         self._path = path
         self._file = None
 
     @_check_types.do
     def __enter__(self) -> 'HtmlDumpWriter':
+        """
+        Create the file and write the page header.
+
+        :returns: This writer.
+        :rtype: :class:`HtmlDumpWriter`
+        """
+
         self._file = open(self._path, 'w', encoding='utf-8', newline='\n')
         self._file.write(_HEAD)
         return self
 
     @_check_types.do
     def write_meta(self, meta: dict) -> None:
+        """
+        Write the meta record.
+
+        :param meta: Dump information; ``kind`` is added.
+        :type meta:  dict
+        """
+
         self._write_line({**meta, 'kind': 'meta'})
 
     @_check_types.do
     def write_node(self, node: dict) -> None:
+        """
+        Write one node record.
+
+        :param node: Node dictionary; ``kind`` is added.
+        :type node:  dict
+        """
+
         self._write_line({**node, 'kind': 'node'})
 
     @_check_types.do
     def _write_line(self, record: dict) -> None:
+        """
+        Write one record as a JSON line and flush it.
+
+        :param record: The record.
+        :type record:  dict
+        """
+
         self._file.write(dumps_for_script_embed(record))
         self._file.write('\n')
         self._file.flush()
 
     @_check_types.do
     def __exit__(self, exc_type, exc_value, exc_tb) -> bool:
+        """
+        Write the viewer script and closing tags and close the file.
+
+        :param exc_type: Type of an exception raised in the block, if any.
+        :type exc_type:  type[BaseException] | None
+
+        :param exc_value: The exception, if any.
+        :type exc_value:  BaseException | None
+
+        :param exc_tb: Its traceback, if any.
+        :type exc_tb:  :class:`types.TracebackType` | None
+
+        :returns: False, so exceptions are not suppressed.
+        :rtype: bool
+        """
+
         try:
             self._file.write(_TAIL)
         finally:

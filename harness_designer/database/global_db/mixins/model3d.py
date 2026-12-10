@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's 3D model.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -15,9 +19,8 @@ if TYPE_CHECKING:
 
 
 class Model3DMixin(BaseMixin):
-    """Represent a model 3dmixin in :mod:`harness_designer.database.global_db.mixins.model3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``model3d_id`` column and the 3D model it refers to.
     """
 
     _stored_model3d: _Union[DefaultStoredValueType, "_model3d.Model3D", None] = DefaultStoredValue
@@ -25,13 +28,13 @@ class Model3DMixin(BaseMixin):
     @property
     @_check_types.do
     def model3d(self) -> _Union["_model3d.Model3D", None]:
-        """Return the model 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_model3d.Model3D`
         """
+        The 3D model of the part, read once and cached.
+
+        :returns: The ``models3d`` row, or ``None`` when the part has no model id.
+        :rtype: :class:`~harness_designer.database.global_db.model3d.Model3D` | None
+        """
+
         if self._stored_model3d is DefaultStoredValue:
             model3d_id = self.model3d_id
 
@@ -47,13 +50,13 @@ class Model3DMixin(BaseMixin):
     @property
     @_check_types.do
     def model3d_id(self) -> bytes | None:
-        """Return the model 3D ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the part's 3D model.
+
+        :returns: The stored id, or ``None`` when the part has no model.
+        :rtype: bytes | None
+        """
+
         if self._stored_model3d_id is DefaultStoredValue:
             self._stored_model3d_id = self._table.select('model3d_id', id=self._db_id)[0][0]
 
@@ -62,13 +65,13 @@ class Model3DMixin(BaseMixin):
     @model3d_id.setter
     @_check_types.do
     def model3d_id(self, value: bytes) -> None:
-        """Set the model 3D ID.
+        """
+        Set the 3D model id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``models3d``.
         :type value: bytes
         """
+
         self._stored_model3d_id = value
         self._stored_model3d = DefaultStoredValue
         self._table.update(self._db_id, model3d_id=value)
@@ -76,20 +79,25 @@ class Model3DMixin(BaseMixin):
 
 
 class Model3DControl(_prop_ctrls.Category):
-    """Represent a model 3dcontrol in :mod:`harness_designer.database.global_db.mixins.model3d`.
+    """
+    Property category that edits a part's 3D model.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It holds a tab widget with pages for the model's location, mesh simplification
+    settings, file type, angle, position and an (currently empty) preview.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: Model3DMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Model3DMixin`
         """
+        Show the 3D model of a row in the pages.
+
+        With no row everything is cleared and disabled. For a row without a model only
+        the model location can be set.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`Model3DMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -199,10 +207,12 @@ class Model3DControl(_prop_ctrls.Category):
 
     @_check_types.do
     def set_preview_model(self) -> None:
-        """Set the preview model.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Update the model preview.
+
+        Does nothing at present: the preview canvas is commented out.
+        """
+
         # if self.db_obj is None:
         #     self.model_preview.set_model(None, None, None)
         # else:
@@ -218,13 +228,13 @@ class Model3DControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_path(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the path event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Add a model for the chosen file and assign it to the row.
+
+        :param evt: Property change event carrying the model location.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
 
         model3d = self.db_obj.table.db.models3d_table.insert(value)
@@ -233,78 +243,78 @@ class Model3DControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_simplify(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the simplify event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited simplify flag on the row's 3D model.
+
+        :param evt: Property change event carrying the flag.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.model3d.simplify = value
         self.set_preview_model()
 
     @_check_types.do
     def _on_target_count(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the target count event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited target vertex count on the row's 3D model.
+
+        :param evt: Property change event carrying the count.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.model3d.target_count = value
         self.set_preview_model()
 
     @_check_types.do
     def _on_update_rate(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the update rate event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited simplification update rate on the row's 3D model.
+
+        :param evt: Property change event carrying the rate.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.model3d.update_rate = value
         self.set_preview_model()
 
     @_check_types.do
     def _on_iterations(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the iterations event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited simplification iteration count on the row's 3D model.
+
+        :param evt: Property change event carrying the count.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.model3d.iterations = value
         self.set_preview_model()
 
     @_check_types.do
     def _on_aggressiveness(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the aggressiveness event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited simplification aggressiveness on the row's 3D model.
+
+        :param evt: Property change event carrying the value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.model3d.aggressiveness = value
         self.set_preview_model()
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`Model3DControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tab widget, its pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: Model3DMixin | None = None
 
         super().__init__(parent, '3D Model')

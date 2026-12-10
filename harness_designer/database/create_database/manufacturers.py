@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``manufacturers`` table.
+
+Also holds the name clean up that is applied to a manufacturer, family and
+series before a part is stored, so that the same maker is not entered under
+several spellings.
+"""
+
 from typing import TYPE_CHECKING
 
 import json
@@ -23,12 +31,13 @@ _MFG_ALIASES = {'te': 'TE Connectivity', 'raychem': 'Raychem'}
 @_check_types.do
 def normalize_mfg_name(mfg_name: str | None) -> str | None:
     """
-    The name a manufacturer is stored under.
+    Return the name a manufacturer is stored under.
 
     :param mfg_name: A manufacturer name as it was given.
     :type mfg_name: str | None
 
-    :returns: The stored name for a known other spelling, otherwise ``mfg_name`` unchanged.
+    :returns: The stored name for a known other spelling, otherwise ``mfg_name``
+              unchanged.
     :rtype: str | None
     """
 
@@ -46,18 +55,26 @@ def inspect_mfg_fam_series(
 ) -> tuple[str, str | None, str | None]:
 
     """
-    Execute the inspect mfg fam series operation.
+    Clean up a manufacturer, family and series name before storing.
 
-    :param mfg_name: Value for ``mfg_name``.
+    A manufacturer name repeated at the start of the family, and a family name
+    repeated at the start of the series, are cut off. Anything made by Raychem
+    is filed under the manufacturer "Raychem" with a family that starts with
+    "Raychem"; when the old family is not already a Raychem one and the series
+    is empty, the old family becomes the series. Finally the manufacturer is run
+    through :func:`normalize_mfg_name` and all three are stripped.
+
+    :param mfg_name: Manufacturer name.
     :type mfg_name: str
 
-    :param family_name: Value for ``family_name``.
+    :param family_name: Product family, or ``None``.
     :type family_name: str | None
 
-    :param series_name: Value for ``series_name``.
+    :param series_name: Product series, or ``None``.
     :type series_name: str | None
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The manufacturer, family and series names; an empty family or
+              series is returned as ``None``.
     :rtype: tuple[str, str | None, str | None]
     """
 
@@ -103,16 +120,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``manufacturers`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``manufacturers`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -126,44 +148,44 @@ def add_manufacturer(con: "_connector_base.ConnectorBase", name: str,
                      commit: bool = True) -> bytes:
 
     """
-    Add a manufacturer.
+    Insert one manufacturer into the ``manufacturers`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param name: Name value.
+    :param name: Manufacturer name, unique within the table.
     :type name: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the manufacturer.
     :type description: str
 
-    :param address: Value for ``address``.
+    :param address: Postal address.
     :type address: str
 
-    :param contact_person: Value for ``contact_person``.
+    :param contact_person: Name of the contact.
     :type contact_person: str
 
-    :param phone: Value for ``phone``.
+    :param phone: Phone number.
     :type phone: str
 
-    :param ext: Value for ``ext``.
+    :param ext: Phone extension.
     :type ext: str
 
-    :param email: Value for ``email``.
+    :param email: E-mail address.
     :type email: str
 
-    :param website: Value for ``website``.
+    :param website: Web site address.
     :type website: str
 
-    :param id: ``0`` from the catalog JSON stores the nil UUID
-               (the "none" row that unassigned foreign keys
-               default to) instead of a generated id; ``None`` generates one.
+    :param id: ``None`` generates a new row id. Any other value (the catalog
+               JSON uses ``0``) stores the nil UUID, the "none" row that
+               unassigned foreign keys default to.
     :type id: int | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: A value only when ``commit`` is true; ``None`` otherwise.
     :rtype: bytes
     """
 
@@ -190,15 +212,20 @@ def add_manufacturer(con: "_connector_base.ConnectorBase", name: str,
 @_check_types.do
 def get_mfg_id(con: "_connector_base.ConnectorBase", name: str) -> bytes:
     """
-    Return the mfg ID.
+    Return the row id of a manufacturer, adding the row when it is missing.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The name is first mapped with :func:`normalize_mfg_name`. A new row is
+    committed.
 
-    :param name: Name value.
-    :type name: str
+    An empty name returns the nil id without touching the database.
 
-    :returns: Return value. UNKNOWN details.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param name: Manufacturer name.
+    :type name: str | None
+
+    :returns: The 16 byte id of the manufacturer row.
     :rtype: bytes
     """
 

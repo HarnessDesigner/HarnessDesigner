@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's direction.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,9 +17,8 @@ if TYPE_CHECKING:
 
 
 class DirectionMixin(BaseMixin):
-    """Represent a direction mixin in :mod:`harness_designer.database.global_db.mixins.direction`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the ``direction_id`` column and the direction it refers to.
     """
 
     _stored_direction: _Union[DefaultStoredValueType, "_direction.Direction"] = DefaultStoredValue
@@ -23,14 +26,14 @@ class DirectionMixin(BaseMixin):
     @property
     @_check_types.do
     def direction(self) -> _Union["_direction.Direction", None]:
-        """Return the direction.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_direction.Direction` | None -- ``None`` when no
-            direction is set for this part.
         """
+        The direction of the part.
+
+        :returns: The ``directions`` row, or ``None`` when the column holds the nil id,
+                  meaning no direction is set.
+        :rtype: :class:`~harness_designer.database.global_db.direction.Direction` | None
+        """
+
         if self._stored_direction is DefaultStoredValue:
             from .. import direction as _direction  # NOQA
 
@@ -49,13 +52,13 @@ class DirectionMixin(BaseMixin):
     @property
     @_check_types.do
     def direction_id(self) -> bytes:
-        """Return the direction ID.
+        """
+        Row id of the part's direction.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored id, the nil id when none is set.
         :rtype: bytes
         """
+
         if self._stored_direction_id is DefaultStoredValue:
             self._stored_direction_id = self._table.select('direction_id', id=self._db_id)[0][0]
 
@@ -64,13 +67,13 @@ class DirectionMixin(BaseMixin):
     @direction_id.setter
     @_check_types.do
     def direction_id(self, value: bytes) -> None:
-        """Set the direction ID.
+        """
+        Set the direction id, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in ``directions``.
         :type value: bytes
         """
+
         self._stored_direction_id = value
         self._stored_direction = DefaultStoredValue
 
@@ -79,19 +82,17 @@ class DirectionMixin(BaseMixin):
 
 
 class DirectionControl(_prop_ctrls.ComboBoxProperty):
-    """Represent a direction control in :mod:`harness_designer.database.global_db.mixins.direction`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Combo box property that picks a part's direction.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`DirectionControl` instance.
+        """
+        Create the "Direction" combo box and connect its change signal.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
         """
 
         self.choices: list[str] = []
@@ -102,13 +103,16 @@ class DirectionControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: DirectionMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`DirectionMixin`
         """
+        Show the direction of a row.
+
+        The choices are read from the ``directions`` table. With no row the control is
+        emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`DirectionMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -133,13 +137,15 @@ class DirectionControl(_prop_ctrls.ComboBoxProperty):
 
     @_check_types.do
     def _on_direction(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the direction event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Assign the chosen direction to the row.
+
+        A name that no direction has yet is added to the table and to the choices.
+
+        :param evt: Property change event carrying the name.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         name = evt.GetValue()
 
         self.db_obj.table.execute('SELECT id FROM directions WHERE name=?;', (name,))

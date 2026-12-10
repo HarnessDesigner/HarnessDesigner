@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``ip_ratings`` table.
+
+A row is a complete IP rating (for example ``IP67``) referring to its solid,
+fluid and optional supplementary parts in ``ip_solids``, ``ip_fluids`` and
+``ip_supps``.
+"""
+
 from typing import TYPE_CHECKING
 
 from .. import db_connectors as _con
@@ -27,16 +35,21 @@ def add_records(con: "_connector_base.ConnectorBase",
                 splash: "_splash_screen.Splash", _: str | None = None) -> None:
 
     """
-    Add a records.
+    Refuse to seed the ``ip_ratings`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``ip_ratings`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param _: Value for ``_``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param _: Not used.
     :type _: str | None
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -47,15 +60,19 @@ def get_ip_rating_id(con: "_connector_base.ConnectorBase",  # NOQA
                      ip_rating: str) -> bytes:  # NOQA
 
     """
-    Return the ip rating ID.
+    Return the row id of an IP rating.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The text is upper cased and has its spaces and hyphens removed before the
+    lookup. No row is ever added.
 
-    :param ip_rating: Value for ``ip_rating``.
-    :type ip_rating: str
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :returns: Return value. UNKNOWN details.
+    :param ip_rating: Rating text such as ``"IP67"`` or ``"ip-67"``.
+    :type ip_rating: str | None
+
+    :returns: The 16 byte id of the rating row, or the nil id when the value is
+              ``None`` or not known.
     :rtype: bytes
     """
 

@@ -47,6 +47,18 @@ Config = _config.Config
 
 
 class CavityStackGeometry(NamedTuple):
+    """
+    Size figures of a housing's cavity stack in the schematic.
+
+    * cavity_height: Height of one cavity slot.
+    * cavity_width: Width of a cavity band, half of the housing width.
+    * cavity_extent: Length of the whole stack, one slot more than the number of
+                     cavities to leave padding at both ends.
+    * housing_width: Configured width of the housing rectangle.
+    * font_height: Height of the terminal name text.
+    * text_padding: Padding derived from the text height.
+    """
+
     cavity_height: float
     cavity_width: float
     cavity_extent: float
@@ -58,14 +70,19 @@ class CavityStackGeometry(NamedTuple):
 @_check_types.do
 def compute_stack_geometry(num_cavities: int) -> CavityStackGeometry:
     """
-    Derive a housing's font-size-driven per-cavity slot height and
-    its cavity-axis/text-axis extents. Used on its own by
-    ``objects_schematic/housing.py``'s ``Housing._recompute`` for this
-    housing's own rectangle size -- unlike per-cavity geometry (see
-    :func:`compute_housing_cavity_geometry`), that doesn't depend on
-    any cavity's own name.
+    Derive a housing's per-cavity slot height and stack and text extents.
 
-    :param num_cavities: How many cavity slots this housing stacks.
+    The sizes follow from the configured terminal font size and housing width. Used
+    on its own by ``objects_schematic/housing.py``'s ``Housing._recompute`` for the
+    housing rectangle: unlike per-cavity geometry (see
+    :func:`compute_housing_cavity_geometry`), none of this depends on any cavity's
+    name.
+
+    :param num_cavities: How many cavity slots the housing stacks.
+    :type num_cavities: int
+
+    :returns: The stack's size figures.
+    :rtype: :class:`CavityStackGeometry`
     """
 
     housing_width = Config.editor_schematic.object_sizes.housing.width
@@ -86,6 +103,28 @@ def compute_stack_geometry(num_cavities: int) -> CavityStackGeometry:
 
 
 class CavityGeometry(NamedTuple):
+    """
+    Precomputed schematic geometry of one cavity, in housing-local coordinates.
+
+    All positions are ``(x, z)`` before the housing's rotation and translation. See
+    :func:`compute_housing_cavity_geometry` for what each position means.
+
+    * name: The cavity's name.
+    * text: The measured name label; it makes its VBO on first render.
+    * original_index: The cavity's position in the list of names passed in.
+    * position: Center of the cavity's slot.
+    * name_position: Center of the name label.
+    * bracket_position: Render anchor of a seated terminal's "(" bracket.
+    * bracket_font_size: Font size the "(" must be built at.
+    * cylinder_start: Start of the wire-stub cylinder.
+    * cylinder_stop: End of the wire-stub cylinder.
+    * cavity_height: Height of one cavity slot.
+    * cavity_width: Width of the cavity band.
+    * term_text_height: Slot height less the padding on both sides.
+    * term_text_width: Cavity width less the padding on both sides.
+    * text_padding: Padding derived from the text height.
+    """
+
     name: str
     text: _text.Text
     original_index: int
@@ -103,44 +142,66 @@ class CavityGeometry(NamedTuple):
 
     @_check_types.do
     def point_at_180(self, point: tuple[float, float]) -> tuple[float, float]:
-        """Where a housing-local *point* of this cavity (its own name
-        anchor, bracket, cylinder start/stop -- anything laid out inside
-        its slot) lands, relative to the housing's own center, when the
-        housing is rotated exactly 180 degrees.
-
-        A plain rotation about the housing's center is right for the slot
-        itself (cavity 1 goes from the top to the bottom, on the opposite
-        side) and for X, but wrong for what's laid out INSIDE the slot:
-        the flat glyphs are drawn upright (never turned upside-down), so
-        the cavity name has to stay above its own bracket -- a plain
-        rotation puts it below. So X comes from the rotation and Z keeps
-        the point's own offset from its slot center, riding on the rotated
-        slot instead of being flipped with it.
-
-        Same as rotating a copy of every point, then putting the original
-        Z offsets back onto the rotated slots in reverse order (cavity 1's
-        offsets on what was the last slot), without needing the other
-        cavities.
         """
+        Return where a point of this cavity lands at a 180 degree housing rotation.
+
+        Applies to anything laid out inside the slot (name anchor, bracket, cylinder
+        start and stop), relative to the housing's center. A plain rotation is right for
+        the slot itself (cavity 1 goes from the top to the bottom, on the opposite side)
+        and for X, but wrong for what is inside the slot: the flat glyphs are always
+        drawn upright, so the cavity name has to stay above its own bracket, and a plain
+        rotation would put it below. So X comes from the rotation and Z keeps the point's
+        own offset from its slot center, riding on the rotated slot instead of being
+        flipped with it.
+
+        This equals rotating a copy of every point and then putting the original Z
+        offsets back onto the rotated slots in reverse order, without needing the other
+        cavities.
+
+        :param point: Housing-local ``(x, z)`` of the point.
+        :type point: tuple[float, float]
+
+        :returns: The ``(x, z)`` after the 180 degree rotation.
+        :rtype: tuple[float, float]
+        """
+
         return -point[0], point[1] - (2.0 * self.position[1])
 
     @_check_types.do
     def z_shift_at_180(self, point_z: float) -> float:
-        """How far a point at housing-local *point_z*, already rotated 180
-        degrees about the housing's center, has to move in Z to be where
-        :meth:`point_at_180` puts it -- the same correction for a point that
-        is stored already rotated (a cavity's or terminal's own
-        ``position2d``) rather than derived. Also its own undo, subtracted
-        before rotating away from 180 again.
         """
+        Return the Z correction for a point that was already rotated 180 degrees.
+
+        This is how far the point has to move in Z to be where :meth:`point_at_180` puts
+        it. It serves points stored already rotated (a cavity's or terminal's own
+        ``position2d``). It is also its own undo: subtract it before rotating away from
+        180 again.
+
+        :param point_z: Housing-local Z of the point, already rotated 180 degrees about
+                        the housing's center.
+        :type point_z: float
+
+        :returns: The distance to add to Z.
+        :rtype: float
+        """
+
         return 2.0 * (point_z - self.position[1])
 
 
 @_check_types.do
 def is_180(degrees: float) -> bool:
-    """Whether *degrees* (a housing's own ``angle2d.y``) is the 180
-    special case -- see :meth:`CavityGeometry.point_at_180`.
     """
+    Tell whether a housing angle is the 180 degree special case.
+
+    See :meth:`CavityGeometry.point_at_180`.
+
+    :param degrees: The housing's ``angle2d.y``.
+    :type degrees: float
+
+    :returns: ``True`` when the angle rounds to 180 modulo 360.
+    :rtype: bool
+    """
+
     return round(abs(degrees)) % 360 == 180
 
 
@@ -150,67 +211,51 @@ def compute_housing_cavity_geometry(
 ) -> list[CavityGeometry]:
 
     """
-    Compute every cavity's own complete schematic geometry for a
-    housing with these *cavity_names*, in ANY order -- natural-sort
-    ordering (which determines each cavity's own vertical STACK
-    position, top to bottom) is handled entirely here, so callers never
-    pre-sort. Each returned :class:`CavityGeometry` carries its own
-    ``name`` and ``original_index`` (this cavity's own position in
-    *cavity_names*, NOT its sorted stack position) back, and the
-    returned list is itself in that same original order (``result[i]``
-    is ``cavity_names[i]``'s own geometry) -- a caller with its own
-    parallel list of cavity rows/ids in that same order can zip the two
-    directly, no re-sorting or re-matching needed.
+    Compute the complete schematic geometry of every cavity of a housing.
 
-    Everything here is knowable the moment a cavity's own row exists --
-    even before any terminal is ever seated in it -- EXCEPT a seated
-    terminal's own NAME text (its shrink-to-fit font size depends on
-    the actual terminal part's own name string, which doesn't exist
-    until one is actually seated) -- see
-    ``objects_schematic/terminal.py``'s own ``Terminal._rebuild_geometry``,
-    which still computes that part live. Everything else -- a cavity's
-    own name position, and a seated terminal's own "(" bracket
-    position/font size and wire-stub cylinder
-    endpoints -- is reserved/computed here regardless of whether a
-    terminal is actually seated, so ``database/project_db/
-    pjt_housing.py``'s ``PJTHousingsTable.insert``/``PJTHousing.
-    cavity_geometry`` can cache all of it up front, one batched pass per
-    housing.
+    The names may be given in any order. The vertical stack position of each cavity,
+    top to bottom, follows the natural sort of the names and is worked out here, so
+    callers never pre-sort. The result is in the original order (``result[i]``
+    belongs to ``cavity_names[i]``), so a caller with a parallel list of cavity rows
+    or ids can zip the two directly; each entry also carries its ``name`` and
+    ``original_index``.
 
-    Everything returned is housing-local and unrotated -- callers
-    rotate by the housing's own current ``angle2d``/translate by its
-    own ``position2d`` to get world-space values (see
-    ``database/project_db/pjt_housing.py``'s ``PJTHousingsTable.insert``
-    for a cavity's own initial world ``position2d``, and
-    ``objects_schematic/terminal.py``'s ``Terminal.__init__`` for a
-    seated terminal's own).
+    Everything here is knowable as soon as a cavity row exists, even before a
+    terminal is seated in it, except a seated terminal's own name text (its
+    shrink-to-fit font size depends on the terminal part's name), which
+    ``objects_schematic/terminal.py``'s ``Terminal._rebuild_geometry`` still
+    computes. Because of that, ``PJTHousingsTable.insert`` and
+    ``PJTHousing.cavity_geometry`` can cache all of it up front, one batched pass per
+    housing. No GL context is needed: the text is only measured.
 
-    Per-:class:`CavityGeometry` field meanings:
+    The results are housing-local and unrotated; callers rotate them by the
+    housing's ``angle2d`` and translate them by its ``position2d`` to get world
+    values (see ``PJTHousingsTable.insert`` and
+    ``objects_schematic/terminal.py``'s ``Terminal.__init__``).
 
-    - ``position``: this cavity's own anchor -- its slot's CENTER (both
-      axes), persisted as ``PJTCavity.position2d``.
-    - ``name_position``: this cavity's own NAME label's render anchor
-      -- the CENTER of its own text block. Cavity names render entirely
-      OUTSIDE the housing, on the pin-edge side, positioned so the
-      label's own right edge lands just in front of where a seated
-      terminal's own "(" bracket renders (``bracket_position``) --
-      reserved whether or not a terminal is actually seated, so a
-      cavity's own name never shifts when one is added/removed.
-    - ``bracket_position``: a seated terminal's own "(" bracket render
-      anchor (bottom-left corner) -- independently
-      ``pin_edge - pin_edge_padding``, landing at the same X as
-      ``name_position``'s own right edge only because both use that
-      same formula, not because they're aligned to each other.
-    - ``bracket_font_size``: the font size a seated terminal's own real
-      "(" ``Text`` VBO must be built at to exactly match this
-      precomputed geometry (``Terminal._rebuild_geometry`` still builds
-      that VBO itself -- rendering needs a real glyph mesh -- just no
-      longer needs to re-derive its own font size).
-    - ``cylinder_start``/``cylinder_stop``: the wire-stub cylinder's own
-      endpoints -- start at the "(" bracket's own vertical center, its
-      own left edge; stop the housing-wide widest cavity name's own
-      width further left than the bracket's own right edge, so every
-      terminal's own stub in this housing is the same length.
+    What the positions of each :class:`CavityGeometry` mean:
+
+    * position: The cavity's anchor, its slot's center on both axes; persisted as
+                ``PJTCavity.position2d``.
+    * name_position: Center of the name label. Names render entirely outside the
+                     housing on the pin-edge side, placed so the label's right edge
+                     lands just in front of where a seated terminal's "(" renders.
+                     The room is reserved whether or not a terminal is seated, so a
+                     name never moves when one is added or removed.
+    * bracket_position: Render anchor of a seated terminal's "(" bracket. It is at
+                        the same pin edge less padding as the name's right edge.
+    * bracket_font_size: Font size at which ``Terminal._rebuild_geometry`` has to
+                         build its "(" text to match this geometry.
+    * cylinder_start: Start of the wire-stub cylinder, just inside the bracket's left
+                      edge.
+    * cylinder_stop: End of the stub, twice the widest cavity name's width further
+                     left than this cavity's own name center.
+
+    :param cavity_names: The names of the housing's cavities.
+    :type cavity_names: list[str]
+
+    :returns: One entry per name, in the order given.
+    :rtype: list[:class:`CavityGeometry`]
     """
 
     n = len(cavity_names)

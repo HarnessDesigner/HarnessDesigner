@@ -1,5 +1,15 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``ip_ratings`` catalog table: complete ingress protection ratings.
+
+A rating refers to one solid rating, one fluid rating and optionally one
+supplementary rating, which live in their own tables (see
+:mod:`~harness_designer.database.global_db.ip.solid`,
+:mod:`~harness_designer.database.global_db.ip.fluid` and
+:mod:`~harness_designer.database.global_db.ip.supp`).
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -17,34 +27,38 @@ if TYPE_CHECKING:
 
 
 class IPRatingsTable(TableBase):
-    """Represent an ip ratings table in :mod:`harness_designer.database.global_db.ip.__init__`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``ip_ratings`` global catalog table of IP (ingress protection) ratings.
+
+    Items of the table are :class:`IPRating` rows.
+    """
+
     __table_name__ = 'ip_ratings'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return the result of the schema's ``is_ok`` check for this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The value of the ``ip_ratings`` table definition's ``is_ok``, which
+                  decides whether :meth:`_update_table_in_db` is run.
         :rtype: bool
         """
+
         from ...create_database import ip_ratings
 
         return ip_ratings.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``ip_ratings`` table in the database and fill it with its
+        default rows.
+
+        :param splash: Splash screen that shows the progress.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ...create_database import ip_ratings
 
         ip_ratings.table.add_to_db(self)
@@ -52,39 +66,42 @@ class IPRatingsTable(TableBase):
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns that the ``ip_ratings`` table is missing.
+        """
+
         from ...create_database import ip_ratings
 
         ip_ratings.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["IPRating"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['IPRating']
         """
+        Iterate over every row of the table.
+
+        :returns: A generator that yields one row wrapper per row.
+        :rtype: Iterable[:class:`IPRating`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield IPRating(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "IPRating":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`IPRating`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return a row by row id or by name.
+
+        :param item: Row id (``int`` or ``bytes``), or the rating name (``str``).
+        :type item: int | bytes | str
+
+        :returns: The matching row.
+        :rtype: :class:`IPRating`
+
+        :raises IndexError: There is no row with that id.
+
+        :raises KeyError: There is no row with that name.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in IPRating or item in self:
                 return IPRating(self, item)
@@ -99,30 +116,38 @@ class IPRatingsTable(TableBase):
 
     @_check_types.do
     def insert(self, name: str, solid_id: bytes, fluid_id: bytes, supp_id: bytes | None) -> "IPRating":
-        """Execute the insert operation.
+        """
+        Add an IP rating and return it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param name: Name value.
+        :param name: Name of the rating, unique within the table.
         :type name: str
-        :param solid_id: Identifier for the solid.
+
+        :param solid_id: Row id of the solid ingress rating.
         :type solid_id: bytes
-        :param fluid_id: Identifier for the fluid.
+
+        :param fluid_id: Row id of the fluid ingress rating.
         :type fluid_id: bytes
-        :param supp_id: Identifier for the supp.
+
+        :param supp_id: Row id of the supplementary rating, or ``None`` for none.
         :type supp_id: bytes | None
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`IPRating`
         """
+
         db_id = TableBase.insert(self, name=name, solid_id=solid_id, fluid_id=fluid_id, supp_id=supp_id)
         return IPRating(self, db_id)
 
 
 class IPRating(EntryBase):
-    """Represent an ip rating in :mod:`harness_designer.database.global_db.ip.__init__`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One IP rating, made of a solid, a fluid and an optional supplementary part.
+
+    The referenced rows and the combined icon are read when first asked for and
+    then cached. The setters write the database and drop whatever cached value
+    depends on the changed column.
+    """
+
     _table: IPRatingsTable = None
 
     _stored_name: str | DefaultStoredValueType = DefaultStoredValue
@@ -130,13 +155,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def name(self) -> str:
-        """Return the name.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The name of the rating.
+
+        :returns: The name.
+        :rtype: str
+        """
+
         if self._stored_name is DefaultStoredValue:
             self._stored_name = self._table.select('name', id=self._db_id)[0][0]
 
@@ -147,13 +172,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def ip_solid(self) -> _solid.IPSolid:
-        """Return the ip solid.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_solid.IPSolid`
         """
+        The solid ingress part of the rating.
+
+        :returns: The referenced row.
+        :rtype: :class:`~harness_designer.database.global_db.ip.solid.IPSolid`
+        """
+
         if self._stored_ip_solid is DefaultStoredValue:
             ip_solid_id = self.ip_solid_id
             self._stored_ip_solid = self._table.db.ip_solids_table[ip_solid_id]
@@ -163,13 +188,13 @@ class IPRating(EntryBase):
     @ip_solid.setter
     @_check_types.do
     def ip_solid(self, value: _solid.IPSolid) -> None:
-        """Set the ip solid.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: :class:`_solid.IPSolid`
         """
+        Set the solid ingress part of the rating and write it to the database.
+
+        :param value: Row to refer to.
+        :type value: :class:`~harness_designer.database.global_db.ip.solid.IPSolid`
+        """
+
         self._stored_ip_solid = value
         self._stored_ip_solid_id = value.db_id
         self._stored_pixmap = DefaultStoredValue
@@ -181,13 +206,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def ip_solid_id(self) -> bytes:
-        """Return the ip solid ID.
+        """
+        Row id of the solid ingress part of the rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The referenced row id.
         :rtype: bytes
         """
+
         if self._stored_ip_solid_id is DefaultStoredValue:
             self._stored_ip_solid_id = self._table.select('solid_id', id=self._db_id)[0][0]
 
@@ -196,13 +221,13 @@ class IPRating(EntryBase):
     @ip_solid_id.setter
     @_check_types.do
     def ip_solid_id(self, value: bytes) -> None:
-        """Set the ip solid ID.
+        """
+        Set the solid ingress row id and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id to refer to.
         :type value: bytes
         """
+
         self._stored_ip_solid_id = value
         self._stored_ip_solid = DefaultStoredValue
         self._stored_pixmap = DefaultStoredValue
@@ -214,13 +239,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def ip_fluid(self) -> _fluid.IPFluid:
-        """Return the ip fluid.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_fluid.IPFluid`
         """
+        The fluid ingress part of the rating.
+
+        :returns: The referenced row.
+        :rtype: :class:`~harness_designer.database.global_db.ip.fluid.IPFluid`
+        """
+
         if self._stored_ip_fluid is DefaultStoredValue:
             ip_fluid_id = self.ip_fluid_id
             self._stored_ip_fluid = self._table.db.ip_fluids_table[ip_fluid_id]
@@ -230,13 +255,13 @@ class IPRating(EntryBase):
     @ip_fluid.setter
     @_check_types.do
     def ip_fluid(self, value: _fluid.IPFluid) -> None:
-        """Set the ip fluid.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: :class:`_fluid.IPFluid`
         """
+        Set the fluid ingress part of the rating and write it to the database.
+
+        :param value: Row to refer to.
+        :type value: :class:`~harness_designer.database.global_db.ip.fluid.IPFluid`
+        """
+
         self._stored_ip_fluid = value
         self._stored_ip_fluid_id = value.db_id
         self._stored_pixmap = DefaultStoredValue
@@ -248,13 +273,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def ip_fluid_id(self) -> bytes:
-        """Return the ip fluid ID.
+        """
+        Row id of the fluid ingress part of the rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The referenced row id.
         :rtype: bytes
         """
+
         if self._stored_ip_fluid_id is DefaultStoredValue:
             self._stored_ip_fluid_id = self._table.select('fluid_id', id=self._db_id)[0][0]
 
@@ -263,13 +288,13 @@ class IPRating(EntryBase):
     @ip_fluid_id.setter
     @_check_types.do
     def ip_fluid_id(self, value: bytes) -> None:
-        """Set the ip fluid ID.
+        """
+        Set the fluid ingress row id and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id to refer to.
         :type value: bytes
         """
+
         self._stored_ip_fluid_id = value
         self._stored_ip_fluid = DefaultStoredValue
         self._stored_pixmap = DefaultStoredValue
@@ -281,13 +306,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def ip_supp(self) -> _supp.IPSupp | None:
-        """Return the ip supp.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: _supp.IPSupp | None
         """
+        The supplementary part of the rating.
+
+        :returns: The referenced row, or ``None`` when the rating has none.
+        :rtype: :class:`~harness_designer.database.global_db.ip.supp.IPSupp` | None
+        """
+
         if self._stored_ip_supp is DefaultStoredValue:
             ip_supp_id = self.ip_supp_id
             if ip_supp_id is None:
@@ -300,13 +325,13 @@ class IPRating(EntryBase):
     @ip_supp.setter
     @_check_types.do
     def ip_supp(self, value: _supp.IPSupp | None) -> None:
-        """Set the ip supp.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: _supp.IPSupp | None
         """
+        Set the supplementary part of the rating and write it to the database.
+
+        :param value: Row to refer to, or ``None`` for none.
+        :type value: :class:`~harness_designer.database.global_db.ip.supp.IPSupp` | None
+        """
+
         self._stored_ip_supp = value
 
         if value is None:
@@ -321,13 +346,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def ip_supp_id(self) -> bytes | None:
-        """Return the ip supp ID.
+        """
+        Row id of the supplementary part of the rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The referenced row id, or ``None`` when the rating has none.
         :rtype: bytes | None
         """
+
         if self._stored_ip_supp_id is DefaultStoredValue:
             self._stored_ip_supp_id = self._table.select('supp_id', id=self._db_id)[0][0]
 
@@ -336,13 +361,13 @@ class IPRating(EntryBase):
     @ip_supp_id.setter
     @_check_types.do
     def ip_supp_id(self, value: bytes | None) -> None:
-        """Set the ip supp ID.
+        """
+        Set the supplementary row id and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id to refer to, or ``None`` for none.
         :type value: bytes | None
         """
+
         self._stored_ip_supp_id = value
         self._stored_ip_supp = DefaultStoredValue
 
@@ -351,13 +376,14 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def short_desc(self) -> str:
-        """Return the short desc.
+        """
+        Short description built from the parts of the rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The solid and fluid short descriptions, and the supplementary
+                  description when there is one, on separate lines.
         :rtype: str
         """
+
         supp = self.ip_supp
         if supp is None:
             return f'{self.ip_solid.short_desc}\n{self.ip_fluid.short_desc}'
@@ -367,13 +393,13 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def description(self) -> str:
-        """Return the description.
+        """
+        Full description built from the parts of the rating.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The descriptions of the parts, separated by blank lines.
         :rtype: str
         """
+
         supp = self.ip_supp
         if supp is None:
             return f'{self.ip_solid.description}\n\n{self.ip_fluid.description}'
@@ -385,13 +411,15 @@ class IPRating(EntryBase):
     @property
     @_check_types.do
     def pixmap(self) -> QtGui.QPixmap:
-        """Return the pixmap.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`QPixmap`
         """
+        Icon of the rating: the solid and fluid icons combined into one picture.
+
+        The supplementary part adds nothing to it.
+
+        :returns: The combined icon.
+        :rtype: PySide6.QtGui.QPixmap
+        """
+
         if self._stored_pixmap is DefaultStoredValue:
             simg = self.ip_solid.icon
             fimg = self.ip_fluid.icon

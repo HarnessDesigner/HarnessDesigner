@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for the ``description`` column.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -12,9 +16,8 @@ if TYPE_CHECKING:
 
 
 class DescriptionMixin(BaseMixin):
-    """Represent a description mixin in :mod:`harness_designer.database.global_db.mixins.description`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Add the free text ``description`` column of a part.
     """
 
     _stored_description: DefaultStoredValueType | str = DefaultStoredValue
@@ -22,13 +25,13 @@ class DescriptionMixin(BaseMixin):
     @property
     @_check_types.do
     def description(self) -> str:
-        """Return the description.
+        """
+        The description of the part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The description text.
         :rtype: str
         """
+
         if self._stored_description is DefaultStoredValue:
             self._stored_description = self._table.select('description', id=self._db_id)[0][0]
 
@@ -37,33 +40,32 @@ class DescriptionMixin(BaseMixin):
     @description.setter
     @_check_types.do
     def description(self, value: str) -> None:
-        """Set the description.
+        """
+        Set the description, write it to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: New description.
         :type value: str
         """
+
         self._stored_description = value
         self._table.update(self._db_id, description=value)
         self._populate('description')
 
 
 class DescriptionControl(_prop_ctrls.LongStringProperty):
-    """Represent a description control in :mod:`harness_designer.database.global_db.mixins.description`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Long string property editor for a part's description.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`DescriptionControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Description" property and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: DescriptionMixin | None = None
 
         super().__init__(parent, 'Description')
@@ -72,13 +74,15 @@ class DescriptionControl(_prop_ctrls.LongStringProperty):
 
     @_check_types.do
     def set_obj(self, db_obj: DescriptionMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`DescriptionMixin`
         """
+        Show the description of a row.
+
+        With no row the control is emptied and disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`DescriptionMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -90,12 +94,12 @@ class DescriptionControl(_prop_ctrls.LongStringProperty):
 
     @_check_types.do
     def _on_desc(self, evt: _prop_ctrls.PropertyEvent) -> None:
-        """Handle the desc event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: :class:`_prop_ctrls.PropertyEvent`
         """
+        Store the edited description on the row.
+
+        :param evt: Property change event carrying the text.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         desc = evt.GetValue()
         self.db_obj.description = desc

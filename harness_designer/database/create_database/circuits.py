@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_circuits``.
+
+One row per circuit of a project. ``return_type`` holds
+``circuit_solver.ReturnType``: 0 for a chassis return (not modelled), 1 for a
+mirrored one.
+"""
+
 from . import projects as _projects
 from .. import db_connectors as _con
 

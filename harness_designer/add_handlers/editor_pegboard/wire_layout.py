@@ -42,10 +42,23 @@ def closest_point_on_chain(
     world_pos: np.ndarray
 ) -> tuple[np.ndarray, bool, str | None]:
 
-    """Closest point on *wire_or_bundle*'s own pegboard chain
-    (``objpegboard._segments()``) to *world_pos* -- returns
-    ``(position, is_at_endpoint, endpoint)``, same shape as
-    ``objects_3d.mixins.wire_type.WireTypeMixin.get_closest_endpoint``.
+    """
+    Find the point of a peg-board path that is closest to a world position.
+
+    The path is that of ``objpegboard._segments()``. A result within
+    ``_SNAP_THRESHOLD_MM`` of an end of the path is snapped to that end. The
+    return value has the same shape as that of
+    ``WireTypeMixin.get_closest_endpoint`` in the 3D view, plus the end's name.
+
+    :param wire_or_bundle: Wire or bundle whose peg-board path is searched.
+    :type wire_or_bundle:  :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.bundle.Bundle`
+
+    :param world_pos: World position as an x, y, z array.
+    :type world_pos:  :class:`numpy.ndarray`
+
+    :returns: ``(position, is_at_endpoint, endpoint)`` where *endpoint* is
+              ``'start'``, ``'stop'`` or None.
+    :rtype: tuple[:class:`numpy.ndarray`, bool, str | None]
     """
 
     objpegboard = wire_or_bundle.objpegboard
@@ -89,15 +102,24 @@ def segment_insertion_index(
     world_pos: np.ndarray
 ) -> int:
 
-    """Which sub-segment of *wire_or_bundle*'s own pegboard chain
-    (``objpegboard._segments()``) *world_pos* falls closest to --
-    equivalently, how many of its existing interior peg-board waypoints
-    come before a new one inserted there. Peg-board-chain equivalent of
-    ``handlers.wire_layout_handler._find_insertion_index``, which walks
-    the wire's 3D path instead -- this view has its own, independent
-    waypoint set (see ``PJTWire.waypoints_pegboard``'s own docstring),
-    so the insertion index has to come from this view's own geometry,
-    not the 3D one.
+    """
+    Find which segment of a peg-board path a world position is closest to.
+
+    The index equals the number of existing peg-board waypoints that come before
+    a new one inserted there. This is the peg-board equivalent of
+    ``handlers.wire_layout_handler._find_insertion_index``, which walks the 3D
+    path; the peg board has its own independent waypoint set (see
+    ``PJTWire.waypoints_pegboard``), so the index has to come from this view's
+    own geometry.
+
+    :param wire_or_bundle: Wire or bundle whose peg-board path is searched.
+    :type wire_or_bundle:  :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.bundle.Bundle`
+
+    :param world_pos: World position as an x, y, z array.
+    :type world_pos:  :class:`numpy.ndarray`
+
+    :returns: Zero-based index of the closest segment.
+    :rtype: int
     """
 
     objpegboard = wire_or_bundle.objpegboard
@@ -131,19 +153,33 @@ def create_wire_layout_on_wire_pegboard(
     insert_idx: int
 ) -> "_wire_layout_facade.WireLayout":
 
-    """Insert a new interior peg-board waypoint into *wire*'s own
-    peg-board path at *position* and mark it with a WireLayout --
-    peg-board equivalent of ``handlers.wire_layout_handler.
-    _create_wire_layout_on_wire``, against ``pjt_points_pegboard``
-    instead of ``pjt_points3d``.
+    """
+    Insert a new peg-board waypoint into a wire and mark it with a layout.
 
-    A ``PJTWireLayout`` row is exclusive to exactly one view (see that
-    class's own docstring) and "a layout gets added ... specific to the
-    view it was added in" (explicit direction) -- so this never reuses
-    or maps onto the wire's 3D chord the way an earlier version of this
-    module's own ``_finalize`` did; the new row gets its own peg-board-
-    only point, with no ``position3d``/``position2d`` counterpart at
-    all.
+    This is the peg-board equivalent of
+    ``handlers.wire_layout_handler._create_wire_layout_on_wire``, against
+    ``pjt_points_pegboard`` instead of ``pjt_points3d``.
+
+    A ``PJTWireLayout`` row is exclusive to exactly one view and a layout is
+    added specific to the view it was added in (explicit direction), so this
+    never reuses or maps onto the wire's 3D chord. The new row gets its own
+    peg-board-only point, with no 3D or schematic counterpart at all.
+
+    :param project: The open project.
+    :type project:  :class:`~harness_designer.objects.project.Project`
+
+    :param wire: Wire receiving the waypoint.
+    :type wire:  :class:`~harness_designer.objects.wire.Wire`
+
+    :param position: Peg-board position of the waypoint; only x and z are used.
+    :type position:  :class:`~harness_designer.geometry.point.Point`
+
+    :param insert_idx: How many of the wire's peg-board waypoints come before
+                       the new one.
+    :type insert_idx:  int
+
+    :returns: The new layout object, already added to the project.
+    :rtype: :class:`~harness_designer.objects.wire_layout.WireLayout`
     """
 
     # avoid a cycle at import time
@@ -169,11 +205,28 @@ def create_wire_layout_on_wire_pegboard(
 
 
 class WireLayout(_base.AddHandlerBase):
-    """Interactive wire-waypoint placement -- see the module docstring."""
+    """
+    Placement session for one new peg-board waypoint on a given wire.
+
+    The preview marker follows the mouse along the wire's peg-board path and a
+    left click places the waypoint.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase",
                  wire: "_wire.Wire"):
+        """
+        Bind the session to the preview marker and the wire it belongs to.
+
+        :param canvas: Peg-board canvas the session runs on.
+        :type canvas:  :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+
+        :param target: The preview wire layout object.
+        :type target:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param wire: The wire that receives the waypoint.
+        :type wire:  :class:`~harness_designer.objects.wire.Wire`
+        """
 
         super().__init__(canvas, target)
 
@@ -185,12 +238,45 @@ class WireLayout(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: True once the session no longer accepts events.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event of the placement session.
+
+        A move updates the preview, a left click without drag places the waypoint
+        and a cancel event removes the preview.
+
+        :param last_pos: Previous mouse position; not used.
+        :type last_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position on the canvas.
+        :type current_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True if the mouse was dragged since the button went down;
+                           such a release does not place anything.
+        :type had_motion:  bool
+
+        :param interaction_type: The kind of mouse event.
+        :type interaction_type:  :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse as picked by the canvas; not
+                               used.
+        :type clicked_object:  :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the session consumed the event.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -218,6 +304,13 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Move the preview marker to the nearest point of the wire's path.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         world_pos = self.camera.screen_to_world(mouse_pos)
 
         raw_pos, _is_at_endpoint, _endpoint = closest_point_on_chain(
@@ -230,6 +323,18 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self, mouse_pos: _point.Point) -> None:
+        """
+        Place the waypoint and end the session.
+
+        At a wire end the preview layout itself is kept and attached to that end
+        point. Anywhere else the preview is replaced by a new waypoint and layout
+        with their own peg-board point (see
+        :func:`create_wire_layout_on_wire_pegboard`).
+
+        :param mouse_pos: Mouse position of the click.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         # Set before the self.target.delete() below (the not-at-endpoint
         # branch), not after -- see editor_3d.bundle_layout.BundleLayout.
         # _finalize's own comment for why.
@@ -273,12 +378,20 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the preview marker.
+        """
+
         if self.target is not None:
             self.target.delete()
             self.target = None
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Tear down the session, cancelling it first if it is still running.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

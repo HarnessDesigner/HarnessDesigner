@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``boots`` catalog table, its row class and the boot editor.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -31,10 +35,10 @@ if TYPE_CHECKING:
 
 
 class BootsTable(TableBase):
-    """Represent a boots table in :mod:`harness_designer.database.global_db.boot`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The catalog table of boots.
+    """
+
     __table_name__ = 'boots'
 
     _control: "BootControl" = None
@@ -42,13 +46,15 @@ class BootsTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "BootControl":
-        """Return the control.
+        """
+        The property editor for rows of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created the first time it is asked for, and kept hidden until it is put somewhere.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The boot editor.
         :rtype: :class:`BootControl`
         """
+
         if self._control is None:
             self._control = BootControl(self.db.mainframe)
             self._control.hide()
@@ -56,65 +62,68 @@ class BootsTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``boots`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import boots
 
         return boots.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``boots`` table.
+
+        :param splash: Splash screen. Not used here.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import boots
 
         boots.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``boots`` table.
+        """
+
         from ..create_database import boots
 
         boots.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Boot"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Boot']
         """
+        Iterate over every boot in the table.
+
+        :returns: A generator that yields each boot.
+        :rtype: Iterable[:class:`Boot`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Boot(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Boot":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Boot`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return one boot, looked up by row id or part number.
+
+        :param item: The row id (int or bytes), or the part number (str).
+        :type item: int | bytes | str
+
+        :returns: The boot.
+        :rtype: :class:`Boot`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When no row has that part number.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Boot or item in self:
                 return Boot(self, item)
@@ -128,15 +137,16 @@ class BootsTable(TableBase):
 
     @_check_types.do
     def get_compat(self, housing: str | None = None) -> list[bytes]:
-        """Return the compat.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param housing: Value for ``housing``.
-        :type housing: str
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the ids of the boots listed as compatible with a part.
+
+        :param housing: Part number of a housing.
+        :type housing: str | None
+
+        :returns: The matching row ids; empty when no part number is given.
+        :rtype: list[bytes]
+        """
+
         res = []
 
         if housing is not None:
@@ -161,35 +171,46 @@ class BootsTable(TableBase):
     def insert(self, part_number: str, mfg_id: bytes, description: str, family_id: bytes,
                series_id: bytes, min_temp_id: bytes, max_temp_id: bytes, image_id: bytes,
                datasheet_id: bytes, cad_id: bytes, color_id: bytes, weight: float) -> "Boot":
-        """Execute the insert operation.
+        """
+        Add a boot to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Id of the manufacturer.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Description of the part.
         :type description: str
-        :param family_id: Identifier for the family.
+
+        :param family_id: Id of the family.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Id of the series.
         :type series_id: bytes
-        :param min_temp_id: Identifier for the min temp.
+
+        :param min_temp_id: Id of the minimum temperature.
         :type min_temp_id: bytes
-        :param max_temp_id: Identifier for the max temp.
+
+        :param max_temp_id: Id of the maximum temperature.
         :type max_temp_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Id of the image.
         :type image_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Id of the datasheet.
         :type datasheet_id: bytes
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: Id of the CAD file.
         :type cad_id: bytes
-        :param color_id: Identifier for the color.
+
+        :param color_id: Id of the color.
         :type color_id: bytes
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight of the part.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`Boot`
         """
 
@@ -202,13 +223,16 @@ class BootsTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Description of the columns this table can be searched and listed by.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        See :meth:`~harness_designer.database.global_db.bases.TableBase.search` for
+        the layout.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index mapped to that column description.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -273,32 +297,43 @@ class BootsTable(TableBase):
 class Boot(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, FamilyMixin,
            SeriesMixin, ResourceMixin, WeightMixin, ColorMixin, TemperatureMixin,
            Model3DMixin, DimensionMixin, CompatHousingsMixin, DirectionMixin):
-    """Represent a boot in :mod:`harness_designer.database.global_db.boot`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One boot of the catalog.
+
+    Its properties come from the column mixins it inherits.
+    """
+
     _table: BootsTable = None
 
 
 class BootControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a boot control in :mod:`harness_designer.database.global_db.boot`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Tabbed property editor for a catalog boot.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: Boot | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Boot`
         """
+        Show a boot in the editor.
+
+        Only the visible tab is filled now; each other tab is filled when it is first
+        shown.
+
+        :param db_obj: The boot to edit, or ``None`` to clear the editor.
+        :type db_obj: :class:`Boot` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one tab from the current database object.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.part_number_ctrl.set_obj(self.db_obj)
@@ -326,13 +361,13 @@ class BootControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`BootControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tabs and controls of the editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Boot | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

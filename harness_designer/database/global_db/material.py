@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of materials.
+
+The ``materials`` lookup table: :class:`MaterialsTable` finds and adds
+rows and :class:`Material` wraps one of them.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -13,73 +20,83 @@ if TYPE_CHECKING:
 
 
 class MaterialsTable(TableBase):
-    """Represent a materials table in :mod:`harness_designer.database.global_db.material`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``materials`` rows.
+    """
+
     __table_name__ = 'materials'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``materials`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import materials
 
         return materials.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``materials`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import materials
 
         materials.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``materials`` table is missing.
+        """
+
         from ..create_database import materials
 
         materials.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Material"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Material']
         """
+        Iterate over every row of the table.
+
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`Material` per row.
+        :rtype: Iterable[:class:`Material`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Material(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Material":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Material`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Material` with the given row id or name.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id, or the value of the ``name`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Material`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``name``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Material or item in self:
                 return Material(self, item)
@@ -94,34 +111,39 @@ class MaterialsTable(TableBase):
 
     @_check_types.do
     def insert(self, name: str) -> "Material":
-        """Execute the insert operation.
+        """
+        Add a material.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param name: Name value.
+        :param name: Material name.
         :type name: str
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Material`
         """
+
         db_id = TableBase.insert(self, name=name)
         return Material(self, db_id)
 
     @property
     @_check_types.do
     def choices(self) -> list[str]:
-        """Return the choices.
+        """
+        Return the names of all rows.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Queries the database on every access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The distinct values of the ``name`` column.
         :rtype: list[str]
         """
+
         return [row[0] for row in self.execute(f'SELECT DISTINCT name FROM {self.__table_name__};')]
 
 
 class Material(EntryBase, NameMixin, DescriptionMixin):
-    """Represent a material in :mod:`harness_designer.database.global_db.material`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One row of the ``materials`` table.
+
+    Everything it offers comes from the name and description mixins.
+    """
+
     _table: MaterialsTable = None

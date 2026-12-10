@@ -1,5 +1,20 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Tkinter program that installs PySide6 for the Windows and macOS installers.
+
+Built as a one-file executable by :mod:`builder.build`. It is run twice with
+a ``--phase`` argument:
+
+* ``pre``: before any file is copied. Checks that the application is not
+           running and offers to back up and remove an existing install.
+* ``install``: after the files are copied. Shows the PySide6 license and, in
+               the same window, installs the packages with pip.
+
+It must not import the ``harness_designer`` package. The exit status is 0 on
+success, 1 on an error and 3 if the user cancelled.
+"""
+
 import argparse
 import datetime
 import os
@@ -48,6 +63,14 @@ REQUIRED_PACKAGES = [
 
 
 def _python_exe():
+    """
+    Return a real Python interpreter for pip to use.
+
+    :returns: ``python.exe`` extracted from the bundle if present, else
+              ``sys.executable``.
+    :rtype: str
+    """
+
     meipass = getattr(sys, '_MEIPASS', None)
     if meipass:
         candidate = os.path.join(meipass, 'python.exe')
@@ -57,7 +80,16 @@ def _python_exe():
 
 
 def _app_binary_path(app_dir):
-    """Path to the main app's own executable inside app_dir, per platform."""
+    """
+    Return the path of the application's executable inside its folder.
+
+    :param app_dir: Installation folder, or the ``.app`` bundle on macOS.
+    :type app_dir: str
+
+    :returns: Path of ``HD.exe`` or ``HD`` for this platform.
+    :rtype: str
+    """
+
     if sys.platform == 'win32':
         return os.path.join(app_dir, 'HD.exe')
     if sys.platform == 'darwin':
@@ -69,7 +101,15 @@ def _app_binary_path(app_dir):
 
 
 def _is_app_running():
-    """Best-effort check for whether the main HD/HD.exe process is running."""
+    """
+    Check whether the application process is running, as well as possible.
+
+    ``tasklist`` is used on Windows and ``pgrep`` elsewhere.
+
+    :returns: ``False`` if it is not running or the tool cannot be run.
+    :rtype: bool
+    """
+
     try:
         if sys.platform == 'win32':
             out = subprocess.run(
@@ -86,9 +126,16 @@ def _is_app_running():
 
 
 def _appdata_dir():
-    """Mirror harness_designer/utils/paths.py's get_appdata() without importing
-    the harness_designer package (this script stays deliberately standalone).
     """
+    Return the application's per-user data folder.
+
+    Mirrors ``get_appdata()`` of ``harness_designer/utils/paths.py`` without
+    importing the package, since this script stays standalone.
+
+    :returns: Path of the folder; it may not exist.
+    :rtype: str
+    """
+
     home = os.path.expanduser('~')
     if sys.platform == 'win32':
         return os.path.join(home, 'AppData', 'Roaming', 'HarnessDesigner')
@@ -96,7 +143,18 @@ def _appdata_dir():
 
 
 def _backup_user_data(dest_dir):
-    """Zip the per-user appdata dir into dest_dir; the original is never touched."""
+    """
+    Zip the per-user data folder into another folder.
+
+    The original is not touched.
+
+    :param dest_dir: Folder the zip file is written to.
+    :type dest_dir: str
+
+    :returns: Path of the zip file, or ``None`` if there is no data folder.
+    :rtype: str | None
+    """
+
     import zipfile
 
     appdata = _appdata_dir()
@@ -117,14 +175,23 @@ def _backup_user_data(dest_dir):
 
 
 def _remove_old_install(app_dir):
-    """Remove a previous installation at app_dir.
-
-    On Windows, prefer the real Inno Setup uninstaller (keeps Add/Remove
-    Programs, Start Menu shortcuts, etc. consistent) run with /NODATAPROMPT --
-    this never deletes user data, independent of the backup prompt's answer.
-    Falls back to a plain directory removal everywhere else (macOS has no
-    formal uninstaller, and no user data lives inside the .app bundle anyway).
     """
+    Remove a previous installation.
+
+    On Windows the Inno Setup uninstaller is preferred, which keeps Add/Remove
+    Programs and the Start Menu consistent. It is run with ``/NODATAPROMPT`` so
+    that user data is never deleted, whatever was answered about a backup. It can
+    return before it has finished deleting, so the folder is polled for up to 10
+    seconds. Whatever is left (and everything on macOS, which has no uninstaller
+    and keeps no user data in the ``.app``) is removed with
+    :func:`shutil.rmtree`.
+
+    :param app_dir: Installation folder to remove.
+    :type app_dir: str
+
+    :raises subprocess.CalledProcessError: The uninstaller failed.
+    """
+
     uninstaller = os.path.join(app_dir, 'unins000.exe') if sys.platform == 'win32' else None
 
     if uninstaller and os.path.isfile(uninstaller):
@@ -145,10 +212,23 @@ def _remove_old_install(app_dir):
 
 
 def _show_message_dialog(root, message, buttons):
-    """Show a modal dialog with the given message and named buttons.
-
-    Returns the clicked button's name, or None if the window was closed.
     """
+    Show a modal dialog with a message and named buttons.
+
+    :param root: Owner window.
+    :type root: tkinter.Tk
+
+    :param message: Text of the dialog.
+    :type message: str
+
+    :param buttons: Button captions, laid out from right to left.
+    :type buttons: list[str]
+
+    :returns: Caption of the clicked button, or ``None`` if the window was
+              closed.
+    :rtype: str | None
+    """
+
     result = {'choice': None}
 
     win = tk.Toplevel(root)
@@ -162,6 +242,13 @@ def _show_message_dialog(root, message, buttons):
     btn_frame.pack()
 
     def _choose(name):
+        """
+        Store the answer and close the dialog.
+
+        :param name: Caption of the clicked button, or ``None`` on window close.
+        :type name: str | None
+        """
+
         result['choice'] = name
         win.destroy()
 
@@ -177,13 +264,24 @@ def _show_message_dialog(root, message, buttons):
 
 
 def _run_phase_pre(root, app_dir):
-    """Running-check, then already-installed-check + optional backup +
-    removal. Returns an exit code.
-
-    The PySide6 license screen is deliberately NOT shown here -- it's
-    shown later, in the same window as the actual pip install (--phase
-    install), not as a separate dialog ahead of it.
     """
+    Run the checks that must pass before files are copied.
+
+    The user is asked to close a running application. If an installation exists,
+    they are asked to confirm its removal and offered a backup of their data. The
+    PySide6 license is deliberately not shown here; it belongs to the install
+    phase, in the same window as the pip install.
+
+    :param root: Hidden main window that owns the dialogs.
+    :type root: tkinter.Tk
+
+    :param app_dir: Installation folder.
+    :type app_dir: str
+
+    :returns: ``EXIT_OK``, ``EXIT_ERROR`` or ``EXIT_CANCELLED``.
+    :rtype: int
+    """
+
     while _is_app_running():
         choice = _show_message_dialog(
             root,
@@ -231,6 +329,31 @@ def _run_phase_pre(root, app_dir):
 
 
 def _install_all(target_dir, packages, on_status, on_progress):
+    """
+    Install each package into a folder with pip.
+
+    ``--upgrade`` and ``--force-reinstall`` are given because otherwise a
+    leftover of an earlier partial install makes pip skip the package and still
+    exit 0, so a broken install looks like success. PySide6 is replaced by its
+    release wheels. :data:`sys.executable` is swapped for a real interpreter
+    while pip runs.
+
+    :param target_dir: Folder passed to ``--target``.
+    :type target_dir: str
+
+    :param packages: ``(pip_name, import_name, label)`` tuples.
+    :type packages: list[tuple[str, str, str]]
+
+    :param on_status: Called with a status message.
+    :type on_status: Callable[[str], None]
+
+    :param on_progress: Called with the fraction done, from 0.0 to 1.0.
+    :type on_progress: Callable[[float], None]
+
+    :raises RuntimeError: pip failed, or there is no PySide6 wheel for this
+                          platform.
+    """
+
     original_executable = sys.executable
     sys.executable = _python_exe()
     try:
@@ -268,7 +391,25 @@ def _install_all(target_dir, packages, on_status, on_progress):
 
 
 def _build_progress_screen(root, target_dir, packages):
-    """Second screen: progress bar shown while packages install."""
+    """
+    Show the progress bar and start installing in a background thread.
+
+    The window is destroyed shortly after the thread finishes.
+
+    :param root: Window the screen is built in.
+    :type root: tkinter.Tk
+
+    :param target_dir: Folder to install into.
+    :type target_dir: str
+
+    :param packages: ``(pip_name, import_name, label)`` tuples.
+    :type packages: list[tuple[str, str, str]]
+
+    :returns: The started thread, and a dict whose ``'error'`` entry receives any
+              exception raised while installing.
+    :rtype: tuple[threading.Thread, dict]
+    """
+
     frame = tk.Frame(root, padx=20, pady=16)
     frame.pack(fill='both', expand=True)
 
@@ -288,13 +429,31 @@ def _build_progress_screen(root, target_dir, packages):
     result = {'error': None}
 
     def on_status(msg):
+        """
+        Show a status message, handed to the Tk thread with ``after``.
+
+        :param msg: Message to show.
+        :type msg: str
+        """
+
         root.after(0, lbl_status.config, {'text': msg})
 
     def on_progress(fraction):
+        """
+        Move the progress bar, handed to the Tk thread with ``after``.
+
+        :param fraction: Fraction done, from 0.0 to 1.0.
+        :type fraction: float
+        """
+
         root.after(0, bar.config, {'value': fraction * 100})
         root.after(0, root.update_idletasks)
 
     def worker():
+        """
+        Run :func:`_install_all`, keep any exception and close the window.
+        """
+
         try:
             _install_all(target_dir, packages, on_status, on_progress)
         except Exception as exc:
@@ -308,6 +467,16 @@ def _build_progress_screen(root, target_dir, packages):
 
 
 def main():
+    """
+    Parse the command line and run the requested phase.
+
+    The ``pre`` phase exits with the code of :func:`_run_phase_pre`. The
+    ``install`` phase exits with ``EXIT_CANCELLED`` if the license is declined.
+
+    :raises Exception: Whatever error the install thread ran into is raised again
+                       here.
+    """
+
     parser = argparse.ArgumentParser(
         description='Harness Designer dependency installer.')
     parser.add_argument(
@@ -345,10 +514,18 @@ def main():
     accepted = {'value': None}
 
     def _on_accept():
+        """
+        Record that the license was accepted and leave the Tk main loop.
+        """
+
         accepted['value'] = True
         root.quit()
 
     def _on_cancel():
+        """
+        Record that the license was declined and leave the Tk main loop.
+        """
+
         accepted['value'] = False
         root.quit()
 

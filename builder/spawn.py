@@ -60,6 +60,15 @@
 # as a failure, and separately checks that its expected output file exists).
 # ============================================================================
 
+"""
+The one subprocess mechanism of the :mod:`builder` package.
+
+:func:`spawn` feeds a command line to a shell and collects its output. The
+header comment explains why it must not be replaced with
+:func:`subprocess.run` or :meth:`subprocess.Popen.communicate`, and why its
+return code cannot be trusted.
+"""
+
 import sys
 import os
 import subprocess
@@ -78,6 +87,26 @@ print_lock = threading.Lock()
 
 
 def spawn(cmd):
+    """
+    Run one line of shell text and capture what it writes to stderr.
+
+    ``cmd.exe`` (Windows) or ``bash`` is started with no arguments, the command
+    is written to its stdin and stdin is closed. The command is printed first,
+    its stdout is printed live and its stderr is collected without printing.
+    Blank lines are dropped.
+
+    The returned code is the shell's own and is not reliably that of the command,
+    so callers must judge success themselves, for example by checking for the
+    expected output file.
+
+    :param cmd: A single line of shell text, which may chain commands with
+                ``&&``; not an argument list.
+    :type cmd: str
+
+    :returns: The shell's return code and the stderr lines joined with newlines.
+    :rtype: tuple[int, str]
+    """
+
     # Print the command itself before doing anything else — cmd.exe happens
     # to echo piped-in commands back to stdout by default, but bash does not
     # (verified: a bare bash fed a command via stdin prints only the

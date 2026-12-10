@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of the branches of transitions.
+
+The ``transition_branches`` table, the :class:`TransitionBranch` row
+wrapper and :class:`TransitionBranchControl`, the editor for one branch.
+The ``offset``, ``bulb_offset`` and ``angle`` values are literal world
+space values per branch (see ``TRANSITION_DESIGN.md``).
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 import ast
@@ -21,73 +30,83 @@ if TYPE_CHECKING:
 
 
 class TransitionBranchesTable(TableBase):
-    """Represent a transition branches table in :mod:`harness_designer.database.global_db.transition_branch`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``transition_branches`` rows.
+    """
+
     __table_name__ = 'transition_branches'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``transition_branches`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import transition_branches
 
         return transition_branches.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, _: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Create the ``transition_branches`` table from its schema definition.
+
+        :param _: Start-up splash screen; not used.
+        :type _: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import transition_branches
 
         transition_branches.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``transition_branches`` table is missing.
+        """
+
         from ..create_database import transition_branches
 
         transition_branches.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["TransitionBranch"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['TransitionBranch']
         """
+        Iterate over every row of the table.
+
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`TransitionBranch` per row.
+        :rtype: Iterable[:class:`TransitionBranch`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield TransitionBranch(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "TransitionBranch":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`TransitionBranch`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`TransitionBranch` with the given row id.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`TransitionBranch`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is not a row id (``int`` or ``bytes``).
+        """
+
         if isinstance(item, (int, bytes)):
             if item in TransitionBranch or item in self:
                 return TransitionBranch(self, item)
@@ -101,35 +120,46 @@ class TransitionBranchesTable(TableBase):
                bulb_length: float | None, min_dia: float, max_dia: float, length: float,
                angle: _angle.Angle, offset: _point.Point, flange_height: float | None,
                flange_width: float | None) -> "TransitionBranch":
-        """Execute the insert operation.
+        """
+        Add a branch to a transition.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param transition_id: Identifier for the transition.
+        :param transition_id: Row id of the transition.
         :type transition_id: bytes
-        :param idx: Value for ``idx``.
+
+        :param idx: Position of the branch, starting at 0.
         :type idx: int
-        :param name: Name value.
+
+        :param name: Branch name.
         :type name: int
-        :param bulb_offset: Value for ``bulb_offset``.
-        :type bulb_offset: _point.Point | None
-        :param bulb_length: Value for ``bulb_length``.
+
+        :param bulb_offset: Offset of the bulb, if any.
+        :type bulb_offset: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param bulb_length: Length of the bulb in millimeters, if any.
         :type bulb_length: float | None
-        :param min_dia: Value for ``min_dia``.
+
+        :param min_dia: Smallest diameter in millimeters.
         :type min_dia: float
-        :param max_dia: Value for ``max_dia``.
+
+        :param max_dia: Largest diameter in millimeters.
         :type max_dia: float
-        :param length: Value for ``length``.
+
+        :param length: Length in millimeters.
         :type length: float
-        :param angle: Value for ``angle``.
-        :type angle: float
-        :param offset: Value for ``offset``.
-        :type offset: _point.Point | None
-        :param flange_height: Value for ``flange_height``.
+
+        :param angle: Direction of the branch.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param offset: Start point of the branch.
+        :type offset: :class:`~harness_designer.geometry.point.Point`
+
+        :param flange_height: Flange height in millimeters.
         :type flange_height: float | None
-        :param flange_width: Value for ``flange_width``.
+
+        :param flange_width: Flange width in millimeters.
         :type flange_width: float | None
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`TransitionBranch`
         """
 
@@ -144,10 +174,13 @@ class TransitionBranchesTable(TableBase):
 
 
 class TransitionBranch(EntryBase, NameMixin):
-    """Represent a transition branch in :mod:`harness_designer.database.global_db.transition_branch`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One branch of a transition.
+
+    A row of the ``transition_branches`` table: where the branch starts,
+    which way it points, and its length, diameters, bulb and flange.
+    """
+
     _table: TransitionBranchesTable = None
 
     _stored_transition: _Union[DefaultStoredValueType, "_transition.Transition"] = DefaultStoredValue
@@ -155,13 +188,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def transition(self) -> "_transition.Transition":
-        """Return the transition.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_transition.Transition`
         """
+        Return the transition this branch belongs to.
+
+        Cached after the first read.
+
+        :returns: The transition row.
+        :rtype: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         if self._stored_transition is DefaultStoredValue:
             from .transition import Transition
 
@@ -176,13 +211,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def transition_id(self) -> bytes:
-        """Return the transition ID.
+        """
+        Return the row id of the owning transition.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Cached after the first read.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The transition row id.
         :rtype: bytes
         """
+
         if self._stored_transition_id is DefaultStoredValue:
             self._stored_transition_id = self._table.select('tran_id', id=self._db_id)[0][0]
 
@@ -193,13 +230,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def idx(self) -> int:
-        """Return the idx.
+        """
+        Return the position of the branch in its transition.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: 0 based index.
         :rtype: int
         """
+
         if self._stored_idx is DefaultStoredValue:
             self._stored_idx = self._table.select('idx', id=self._db_id)[0][0]
 
@@ -208,13 +247,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @idx.setter
     @_check_types.do
     def idx(self, value: int) -> None:
-        """Set the idx.
+        """
+        Set the position of the branch in its transition.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'idx'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: int
         """
+
         self._stored_idx = value
         self._table.update(self._db_id, idx=value)
         self._populate('idx')
@@ -224,13 +266,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def bulb_offset(self) -> _point.Point:
-        """Return the bulb offset.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the offset of the bulb.
+
+        Parsed from the ``"[x, y, z]"`` text of the column (see
+        ``TRANSITION_DESIGN.md``) and cached.
+
+        :returns: The offset, or ``None`` when the branch has no bulb offset.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_bulb_offset is DefaultStoredValue:
             offset = self._table.select('bulb_offset', id=self._db_id)[0][0]
             if offset is None:
@@ -247,13 +292,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @bulb_offset.setter
     @_check_types.do
     def bulb_offset(self, value: _point.Point | None) -> None:
-        """Set the bulb offset.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: :class:`_point.Point`
         """
+        Set the offset of the bulb.
+
+        Writes the column and runs the callbacks bound to ``'bulb_offset'``.
+
+        :param value: New offset, or ``None`` to clear the column.
+        :type value: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         self._stored_bulb_offset = value
         if value is None:
             self._table.update(self._db_id, bulb_offset=None)
@@ -266,13 +313,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def bulb_length(self) -> float:
-        """Return the bulb length.
+        """
+        Return the length of the bulb.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters; 0.0 when the column is NULL.
         :rtype: float
         """
+
         if self._stored_bulb_length is DefaultStoredValue:
             length = self._table.select('bulb_length', id=self._db_id)[0][0]
 
@@ -286,13 +335,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @bulb_length.setter
     @_check_types.do
     def bulb_length(self, value: float) -> None:
-        """Set the bulb length.
+        """
+        Set the length of the bulb.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'bulb_length'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_bulb_length = value
         self._table.update(self._db_id, bulb_length=value)
         self._populate('bulb_length')
@@ -300,13 +352,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def compat_bundle_covers(self) -> list["_bundle_cover.BundleCover"]:
-        """Return the compat bundle covers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_bundle_cover.BundleCover']
         """
+        Return the bundle covers that suit this branch.
+
+        Walks the whole bundle cover table on every access.
+
+        :returns: The bundle covers whose diameter range overlaps that of the
+                  branch.
+        :rtype: list[:class:`~harness_designer.database.global_db.bundle_cover.BundleCover`]
+        """
+
         min_dia = self.min_dia
         max_dia = self.max_dia
 
@@ -323,13 +378,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def min_dia(self) -> float:
-        """Return the min dia.
+        """
+        Return the smallest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_min_dia is DefaultStoredValue:
             self._stored_min_dia = self._table.select('min_dia', id=self._db_id)[0][0]
 
@@ -338,13 +395,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @min_dia.setter
     @_check_types.do
     def min_dia(self, value: float) -> None:
-        """Set the min dia.
+        """
+        Set the smallest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'min_dia'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_min_dia = value
         self._table.update(self._db_id, min_dia=value)
         self._populate('min_dia')
@@ -354,13 +414,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def max_dia(self) -> float:
-        """Return the max dia.
+        """
+        Return the largest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_max_dia is DefaultStoredValue:
             self._stored_max_dia = self._table.select('max_dia', id=self._db_id)[0][0]
 
@@ -369,13 +431,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @max_dia.setter
     @_check_types.do
     def max_dia(self, value: float) -> None:
-        """Set the max dia.
+        """
+        Set the largest diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'max_dia'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_max_dia = value
         self._table.update(self._db_id, max_dia=value)
         self._populate('max_dia')
@@ -385,13 +450,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def length(self) -> float:
-        """Return the length.
+        """
+        Return the length of the branch.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_length is DefaultStoredValue:
             self._stored_length = self._table.select('length', id=self._db_id)[0][0]
 
@@ -400,13 +467,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @length.setter
     @_check_types.do
     def length(self, value: float) -> None:
-        """Set the length.
+        """
+        Set the length of the branch.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'length'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_length = value
         self._table.update(self._db_id, length=value)
         self._populate('length')
@@ -415,17 +485,31 @@ class TransitionBranch(EntryBase, NameMixin):
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Write a change made to the live angle back to the database."""
+        """
+        Write a change made to the live angle back to the database.
+
+        Also runs the callbacks bound to ``'angle'``.
+
+        :param angle: The changed angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self._table.update(self._db_id, angle=str(list(angle.as_euler_float)))
         self._populate('angle')
 
     @property
     @_check_types.do
     def angle(self) -> _angle.Angle:
-        """The branch's direction as euler degrees about the X, Y and Z
-        axes, stored as the text ``"[x, y, z]"``. The returned angle is
-        live: changing it writes the new value to the database.
         """
+        Return the direction of the branch.
+
+        Stored as the text ``"[x, y, z]"``. The returned angle is cached and
+        live: changing it writes the new value to the database.
+
+        :returns: Euler degrees about the X, Y and Z axes.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         if self._stored_angle is DefaultStoredValue:
             x, y, z = ast.literal_eval(self._table.select('angle', id=self._db_id)[0][0])
 
@@ -438,6 +522,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @angle.setter
     @_check_types.do
     def angle(self, value: _angle.Angle) -> None:
+        """
+        Set the direction of the branch.
+
+        The previous angle is unbound and the value is written immediately.
+
+        :param value: New angle; it becomes the live angle of this branch.
+        :type value: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self.angle.unbind(self._update_angle)
 
         value.bind(self._update_angle)
@@ -448,17 +541,31 @@ class TransitionBranch(EntryBase, NameMixin):
 
     @_check_types.do
     def _update_offset(self, point: _point.Point) -> None:
-        """Write a change made to the live offset back to the database."""
+        """
+        Write a change made to the live offset back to the database.
+
+        Also runs the callbacks bound to ``'offset'``.
+
+        :param point: The changed point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._table.update(self._db_id, offset=str(list(point.as_float)))
         self._populate('offset')
 
     @property
     @_check_types.do
     def offset(self) -> _point.Point:
-        """Where the branch starts, in mm, stored as the text
-        ``"[x, y, z]"``. The returned point is live: changing it writes the
-        new value to the database.
         """
+        Return where the branch starts.
+
+        Stored as the text ``"[x, y, z]"``. The returned point is cached and
+        live: changing it writes the new value to the database.
+
+        :returns: Position in millimeters.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_offset is DefaultStoredValue:
             x, y, z = ast.literal_eval(self._table.select('offset', id=self._db_id)[0][0])
 
@@ -471,6 +578,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @offset.setter
     @_check_types.do
     def offset(self, value: _point.Point) -> None:
+        """
+        Set where the branch starts.
+
+        The previous point is unbound and the value is written immediately.
+
+        :param value: New point; it becomes the live offset of this branch.
+        :type value: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self.offset.unbind(self._update_offset)
 
         value.bind(self._update_offset)
@@ -482,13 +598,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def flange_height(self) -> float:
-        """Return the flange height.
+        """
+        Return the flange height.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_flange_height is DefaultStoredValue:
             self._stored_flange_height = self._table.select('flange_height', id=self._db_id)[0][0]
 
@@ -497,13 +615,16 @@ class TransitionBranch(EntryBase, NameMixin):
     @flange_height.setter
     @_check_types.do
     def flange_height(self, value: float) -> None:
-        """Set the flange height.
+        """
+        Set the flange height.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'flange_height'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_flange_height = value
         self._table.update(self._db_id, flange_height=value)
         self._populate('flange_height')
@@ -513,13 +634,15 @@ class TransitionBranch(EntryBase, NameMixin):
     @property
     @_check_types.do
     def flange_width(self) -> float:
-        """Return the flange width.
+        """
+        Return the flange width.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Millimeters.
         :rtype: float
         """
+
         if self._stored_flange_width is DefaultStoredValue:
             self._stored_flange_width = self._table.select('flange_width', id=self._db_id)[0][0]
 
@@ -528,33 +651,42 @@ class TransitionBranch(EntryBase, NameMixin):
     @flange_width.setter
     @_check_types.do
     def flange_width(self, value: float) -> None:
-        """Set the flange width.
+        """
+        Set the flange width.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'flange_width'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: float
         """
+
         self._stored_flange_width = value
         self._table.update(self._db_id, flange_width=value)
         self._populate('flange_width')
 
 
 class TransitionBranchControl(_prop_ctrls.Category):
-    """Represent a transition branch control in :mod:`harness_designer.database.global_db.transition_branch`.
+    """
+    Property editor for one transition branch.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A property category holding the name, length, angle, offset, bulb and
+    flange fields. The angle and offset editors change the live objects of
+    the branch, which save themselves; the other fields are saved by the
+    handlers of this class.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: TransitionBranch | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`TransitionBranch`
         """
+        Show a branch in the control.
+
+        With ``None`` the fields are reset to defaults and disabled.
+
+        :param db_obj: The branch to edit.
+        :type db_obj: :class:`TransitionBranch` | None
+        """
+
         self.db_obj = db_obj
 
         self.name_ctrl.set_obj(db_obj)
@@ -602,96 +734,96 @@ class TransitionBranchControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_length(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the length event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the length entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.length = value
 
     @_check_types.do
     def _on_bulb_length(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the bulb length event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the bulb length entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.bulb_length = value
 
     @_check_types.do
     def _on_min_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the min dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the smallest diameter entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.min_dia = value
 
     @_check_types.do
     def _on_max_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the max dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the largest diameter entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.max_dia = value
 
     @_check_types.do
     def _on_flange_height(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the flange height event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the flange height entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.flange_height = value
 
     @_check_types.do
     def _on_flange_width(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the flange width event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the flange width entered in the editor.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.flange_width = value
 
     @_check_types.do
     def SetIndex(self, index: int) -> None:
-        """Execute the set index operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
         """
+        Label the control with the number of its branch.
+
+        :param index: Number shown after ``'Branch '``.
+        :type index: int
+        """
+
         self.SetLabel(f'Branch {index}')
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`TransitionBranchControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the property fields and connect their signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: TransitionBranch | None = None
         super().__init__(parent, 'Branch')
 

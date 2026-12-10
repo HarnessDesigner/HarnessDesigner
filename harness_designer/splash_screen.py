@@ -1,6 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Splash screen rendering used during application startup."""
+"""
+Splash screen rendering used during application startup.
+"""
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -24,7 +26,14 @@ if TYPE_CHECKING:
 
 class _SplashSignals(QtCore.QObject):
     """
-    Signals must live on a QObject; we separate them so Splash stays clean.
+    Signals of the splash screen.
+
+    Signals must live on a ``QObject``; they are kept separate so that
+    :class:`Splash` stays clean.
+
+    Signals:
+
+    * ``refreshRequested``: Ask for the splash to be repainted.
     """
 
     refreshRequested: QtCore.SignalInstance = QtCore.Signal()
@@ -32,25 +41,30 @@ class _SplashSignals(QtCore.QObject):
 
 class Splash:
     """
-    Borderless, always-on-top splash screen that displays a splash image with a
-    status-text bar along the bottom.
+    Borderless, always on top splash screen with a status strip.
 
-    Public API is unchanged from the wx version:
-        SetText(text, log=True)
-        flush()
-        wait()
-        Destroy()
+    It shows the splash image with a status text bar along the bottom, which can
+    also serve as a progress bar.
+
+    Public attributes:
+
+    * ``logger``: Logger that status messages are written to.
+    * ``load_database``: Whether ``--load-database`` was on the command line.
+    * ``startup_args``: The command line arguments.
     """
 
     @_check_types.do
-    def __init__(self, args: list[str], logger: _Union["_logger.Log", types.ModuleType]):
-        """
-        Create and display the splash screen.
+    def __init__(self, args: list[str],
+                 logger: _Union["_logger.Log", types.ModuleType]):
 
-        :param args: Command-line arguments supplied to the application.
+        """
+        Create and show the splash screen. Main thread only.
+
+        :param args: Command line arguments of the application.
         :type args: list[str]
-        :param logger: Logger used for startup status messages.
-        :type logger: _logger.Log
+
+        :param logger: Logger for startup status messages.
+        :type logger: :class:`~harness_designer.logger.Log` | types.ModuleType
         """
 
         self.logger = logger
@@ -63,6 +77,7 @@ class Splash:
         # Status-strip progress bar. None means "plain text, no bar" --
         # see start_progress()/set_progress()/end_progress_bar().
         self._status_text = ''
+
         self._progress_max: int | None = None
         self._progress_value: int = 0
 
@@ -106,6 +121,7 @@ class Splash:
 
         self._window.setAttribute(
             QtCore.Qt.WidgetAttribute.WA_TranslucentBackground)
+
         self._window.setFixedSize(self._size[0], self._size[1])
 
         # Connect refresh signal so worker threads can trigger a repaint
@@ -140,7 +156,7 @@ class Splash:
         """
         Show or hide the splash window.
 
-        :param show: ``True`` to show the splash, ``False`` to hide it.
+        :param show: ``True`` to show it, ``False`` to hide it.
         :type show: bool
         """
 
@@ -152,13 +168,20 @@ class Splash:
     @_check_types.do
     def Destroy(self) -> None:
         """
-        Close and delete the splash window.
+        Restore the cursor, then close and delete the splash window.
+
+        Off the main thread the closing is passed to the main thread through
+        ``refreshRequested``.
         """
 
         QtWidgets.QApplication.restoreOverrideCursor()
 
         @_check_types.do
         def _do() -> None:
+            """
+            Close the window and schedule its deletion.
+            """
+
             with self._draw_lock:
                 self._window.close()
                 self._window.deleteLater()
@@ -172,11 +195,15 @@ class Splash:
     @_check_types.do
     def SetText(self, text: str, log: bool = True) -> None:
         """
-        Update the status text shown on the splash screen.
+        Update the status text.
+
+        Off the main thread the drawing is done by the main thread and waited
+        for, so that the caller does not get ahead of the screen.
 
         :param text: Status text to draw.
         :type text: str
-        :param log: Log the message through the application logger.
+
+        :param log: Also log the message.
         :type log: bool
         """
 
@@ -186,7 +213,9 @@ class Splash:
         self._status_text = text
 
         if threading.main_thread() != threading.current_thread():
-            # a QPixmap is drawn on the main thread only; waiting for it keeps the caller from getting ahead of the screen
+
+            # a QPixmap is drawn on the main thread only; waiting for it keeps
+            # the caller from getting ahead of the screen
             _task_threads.run_on_main(self._show_text, text)
         else:
             self.draw(text)
@@ -194,7 +223,16 @@ class Splash:
 
     @_check_types.do
     def _show_text(self, text: str) -> None:
-        """Main thread. No ``processEvents``: the caller is another thread, so the event loop is already running."""
+        """
+        Draw a status text and repaint the window. Main thread only.
+
+        No ``processEvents`` is needed: the caller is another thread, so
+        the event loop is already running.
+
+        :param text: Status text to draw.
+        :type text: str
+        """
+
         self.draw(text)
 
         with self._draw_lock:
@@ -204,7 +242,7 @@ class Splash:
     @_check_types.do
     def flush(self) -> None:  # NOQA
         """
-        Process pending Qt events for the splash screen.
+        Process the pending Qt events.
         """
 
         QtWidgets.QApplication.processEvents()
@@ -212,13 +250,15 @@ class Splash:
     @_check_types.do
     def start_progress(self, label: str, max_value: int) -> None:
         """
-        Switch the status strip into progress-bar mode, filling it
-        left-to-right as :meth:`set_progress` advances -- mirrors
-        MainFrame's own start_progress/set_progress/end_progress_bar
-        status-bar API.
+        Switch the status strip into progress bar mode.
+
+        The strip fills left to right as :meth:`set_progress` advances. It
+        mirrors the ``start_progress`` / ``set_progress`` / ``end_progress_bar``
+        status bar API of ``MainFrame``.
 
         :param label: Status text to show while the bar fills.
         :type label: str
+
         :param max_value: Number of steps the bar represents.
         :type max_value: int
         """
@@ -232,10 +272,10 @@ class Splash:
         """
         Advance the progress bar started by :meth:`start_progress`.
 
-        :param value: Current step, ``0..max_value``.
+        :param value: Current step, ``0`` to ``max_value``.
         :type value: int
-        :param label: Replacement status text; keeps the current text
-            if omitted.
+
+        :param label: Replacement status text; ``None`` keeps the current one.
         :type label: str | None
         """
 
@@ -250,6 +290,8 @@ class Splash:
     def end_progress_bar(self) -> None:
         """
         Return the status strip to plain text mode.
+
+        The strip is redrawn with the next status text.
         """
 
         self._progress_max = None
@@ -261,22 +303,19 @@ class Splash:
     @_check_types.do
     def _position_window(self) -> None:
         """
-        Center the splash over where the mainframe window is about to
-        open (``Config.mainframe.position``/``size``), rather than always
-        the primary display -- otherwise, once the splash stays up past
-        the mainframe's own show() (see ui/mainframe.py's
-        ``_open_project``), a splash centered on a different monitor than
-        the mainframe reads as broken.
+        Centre the splash where the main window is about to open.
 
-        Falls back to centering on the primary display outright when
-        ``position``/``size`` aren't set yet (first-ever launch -- the
-        mainframe's own default-geometry logic, in MainFrame.__init__,
-        hasn't run yet the first time this is called). The remaining
-        multi-monitor safety (falling back to whichever display holds the
-        most of the mainframe's own remembered rectangle when the exact
-        remembered position is no longer fully on-screen) is shared with
-        every other borderless window that centers itself the same way --
-        see ``utils/window_geometry.py``'s ``safe_center``.
+        It is centred over the rectangle of ``Config.mainframe.position`` and
+        ``size`` rather than always on the primary display: once the splash
+        stays up past the main window's own ``show()`` (see ``_open_project`` in
+        ``ui/mainframe.py``), a splash on another monitor reads as broken.
+
+        When position or size are not set yet (the first launch, before the
+        default geometry logic of ``MainFrame.__init__`` has run) it is centred
+        on the primary display. The remaining multi-monitor safety, falling back
+        to the display that holds most of the remembered rectangle when that is
+        no longer fully on screen, is shared with every borderless window that
+        centres itself this way, see :func:`~harness_designer.utils.safe_center`.
         """
 
         mf_config = _config.Config.mainframe
@@ -303,7 +342,9 @@ class Splash:
     @_check_types.do
     def draw(self, text: str) -> None:
         """
-        Render the splash image and current status text into a pixmap.
+        Render the splash image and status strip into the render pixmap.
+
+        The window is not updated here.
 
         :param text: Status text to draw.
         :type text: str
@@ -360,7 +401,9 @@ class Splash:
     @_check_types.do
     def _do_refresh(self) -> None:
         """
-        Must be called on the main thread.
+        Put the render pixmap on the window and repaint it. Main thread only.
+
+        Pending Qt events are processed afterwards.
         """
 
         with self._draw_lock:

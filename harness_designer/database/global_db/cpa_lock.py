@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``cpa_locks`` catalog table, its row class and the CPA lock editor.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 from PySide6 import QtWidgets
@@ -30,10 +34,10 @@ if TYPE_CHECKING:
 
 
 class CPALocksTable(TableBase):
-    """Represent a CPA locks table in :mod:`harness_designer.database.global_db.cpa_lock`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The catalog table of CPA locks.
+    """
+
     __table_name__ = 'cpa_locks'
 
     _control: "CPALockControl" = None
@@ -41,13 +45,15 @@ class CPALocksTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "CPALockControl":
-        """Return the control.
+        """
+        The property editor for rows of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created the first time it is asked for, and kept hidden until it is put somewhere.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The CPA lock editor.
         :rtype: :class:`CPALockControl`
         """
+
         if self._control is None:
             self._control = CPALockControl(self.db.mainframe)
             self._control.hide()
@@ -55,48 +61,47 @@ class CPALocksTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``cpa_locks`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import cpa_locks
 
         return cpa_locks.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``cpa_locks`` table.
+
+        :param splash: Splash screen. Not used here.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import cpa_locks
 
         cpa_locks.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``cpa_locks`` table.
+        """
+
         from ..create_database import cpa_locks
 
         cpa_locks.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["CPALock"]:
-        """Iterate over the available items.
+        """
+        Iterate over every CPA lock in the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['CPALock']
+        :returns: A generator that yields each CPA lock.
+        :rtype: Iterable[:class:`CPALock`]
         """
 
         for db_id in TableBase.__iter__(self):
@@ -104,17 +109,20 @@ class CPALocksTable(TableBase):
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "CPALock":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`CPALock`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return one CPA lock, looked up by row id or part number.
+
+        :param item: The row id (int or bytes), or the part number (str).
+        :type item: int | bytes | str
+
+        :returns: The CPA lock.
+        :rtype: :class:`CPALock`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When no row has that part number.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in CPALock or item in self:
                 return CPALock(self, item)
@@ -129,14 +137,14 @@ class CPALocksTable(TableBase):
 
     @_check_types.do
     def get_compat(self, housing: str | None = None) -> list[bytes]:
-        """Return the compat.
+        """
+        Return the ids of the CPA locks listed as compatible with a part.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param housing: Part number of a housing.
+        :type housing: str | None
 
-        :param housing: Value for ``housing``.
-        :type housing: str
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: The matching row ids; empty when no part number is given.
+        :rtype: list[bytes]
         """
 
         res = []
@@ -164,45 +172,61 @@ class CPALocksTable(TableBase):
                series_id: bytes, image_id: bytes, datasheet_id: bytes, cad_id: bytes, min_temp_id: bytes,
                max_temp_id: bytes, pins: str, color_id: bytes, length: float, width: float,
                height: float, terminal_size: float, weight: float) -> "CPALock":
-        """Execute the insert operation.
+        """
+        Add a CPA lock to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Id of the manufacturer.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Description of the part.
         :type description: str
-        :param family_id: Identifier for the family.
+
+        :param family_id: Id of the family.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Id of the series.
         :type series_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Id of the image.
         :type image_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Id of the datasheet.
         :type datasheet_id: bytes
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: Id of the CAD file.
         :type cad_id: bytes
-        :param min_temp_id: Identifier for the min temp.
+
+        :param min_temp_id: Id of the minimum temperature.
         :type min_temp_id: bytes
-        :param max_temp_id: Identifier for the max temp.
+
+        :param max_temp_id: Id of the maximum temperature.
         :type max_temp_id: bytes
-        :param pins: Value for ``pins``.
+
+        :param pins: Pin information.
         :type pins: str
-        :param color_id: Identifier for the color.
+
+        :param color_id: Id of the color.
         :type color_id: bytes
-        :param length: Value for ``length``.
+
+        :param length: Length in millimeters.
         :type length: float
-        :param width: Value for ``width``.
+
+        :param width: Width in millimeters.
         :type width: float
-        :param height: Value for ``height``.
+
+        :param height: Height in millimeters.
         :type height: float
-        :param terminal_size: Value for ``terminal_size``.
+
+        :param terminal_size: Terminal size.
         :type terminal_size: float
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight in grams.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`CPALock`
         """
 
@@ -217,13 +241,16 @@ class CPALocksTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Description of the columns this table can be searched and listed by.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        See :meth:`~harness_designer.database.global_db.bases.TableBase.search` for
+        the layout.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index mapped to that column description.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -298,9 +325,10 @@ class CPALocksTable(TableBase):
 class CPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, FamilyMixin,
               SeriesMixin, ResourceMixin, TemperatureMixin, WeightMixin,
               ColorMixin, DimensionMixin, Model3DMixin, CompatHousingsMixin):
-    """Represent a CPA lock in :mod:`harness_designer.database.global_db.cpa_lock`.
+    """
+    One CPA lock of the catalog.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Most of its properties come from the column mixins it inherits.
     """
 
     _table: CPALocksTable = None
@@ -310,13 +338,13 @@ class CPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def type(self) -> "_cpa_lock_type.CPALockType":
-        """Return the type.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_cpa_lock_type.CPALockType`
         """
+        The type of the CPA lock.
+
+        :returns: The type entry.
+        :rtype: :class:`~harness_designer.database.global_db.cpa_lock_type.CPALockType`
+        """
+
         if self._stored_type is DefaultStoredValue:
             type_id = self.type_id
             self._stored_type = self._table.db.cpa_lock_types_table[type_id]
@@ -328,13 +356,13 @@ class CPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @property
     @_check_types.do
     def type_id(self) -> bytes:
-        """Return the type ID.
+        """
+        The id of the CPA lock type.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The type row id.
         :rtype: bytes
         """
+
         if self._stored_type_id is DefaultStoredValue:
             self._stored_type_id = self._table.select('type_id', id=self._db_id)[0][0]
 
@@ -343,13 +371,13 @@ class CPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @type_id.setter
     @_check_types.do
     def type_id(self, value: bytes) -> None:
-        """Set the type ID.
+        """
+        Set the CPA lock type id and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in the ``cpa_lock_types`` table.
         :type value: bytes
         """
+
         self._stored_type_id = value
         self._stored_type = DefaultStoredValue
 
@@ -358,24 +386,33 @@ class CPALock(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
 
 class CPALockControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a CPA lock control in :mod:`harness_designer.database.global_db.cpa_lock`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Tabbed property editor for a catalog CPA lock.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: CPALock | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`CPALock`
         """
+        Show a CPA lock in the editor.
+
+        Only the visible tab is filled now; each other tab is filled when it is first
+        shown.
+
+        :param db_obj: The CPA lock to edit, or ``None`` to clear the editor.
+        :type db_obj: :class:`CPALock` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one tab from the current database object.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.part_number_ctrl.set_obj(self.db_obj)
@@ -402,13 +439,13 @@ class CPALockControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`CPALockControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tabs and controls of the editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: CPALock | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

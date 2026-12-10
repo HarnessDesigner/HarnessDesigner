@@ -4,6 +4,14 @@
 # discovered module compiles with identical flags (see builder/compiler.py),
 # so there's no per-module metadata to track here beyond a name and a path.
 
+"""
+Find the modules to compile and transpile them to C with Cython.
+
+setuptools is not involved. Every discovered module is compiled with the same
+flags (see :mod:`builder.compiler`), so a name and a source path are all that
+is tracked for each one.
+"""
+
 import os
 
 _IGNORE_DIRS = frozenset(['__pycache__'])
@@ -46,6 +54,18 @@ _HAND_WRITTEN_EXTENSIONS = (
 
 
 def _iter_py_files(pkg_root):
+    """
+    Walk a package folder and yield the Python files that get compiled.
+
+    ``__pycache__`` folders and ``__init__`` / ``__main__`` files are skipped.
+
+    :param pkg_root: Folder to walk.
+    :type pkg_root: str
+
+    :returns: A generator of the ``.py`` file paths, in sorted order.
+    :rtype: Iterator[str]
+    """
+
     for entry in sorted(os.listdir(pkg_root)):
         if entry in _IGNORE_DIRS:
             continue
@@ -61,6 +81,22 @@ def _iter_py_files(pkg_root):
 
 
 def _dotted_name(pkg_name, pkg_root, file_path):
+    """
+    Turn a source file path into its dotted module name.
+
+    :param pkg_name: Name of the top level package.
+    :type pkg_name: str
+
+    :param pkg_root: Folder of the top level package.
+    :type pkg_root: str
+
+    :param file_path: Source file inside ``pkg_root``.
+    :type file_path: str
+
+    :returns: The dotted module name.
+    :rtype: str
+    """
+
     rel = os.path.relpath(file_path, pkg_root)
     stem = os.path.splitext(rel)[0]
     parts = stem.split(os.sep)
@@ -68,13 +104,21 @@ def _dotted_name(pkg_name, pkg_root, file_path):
 
 
 def discover_modules(pkg_name):
-    """Return (dotted_name, relative_source_path) pairs to cythonize.
-
-    Paths are relative to the current directory (expected to be the repo
-    root) — Cython's cythonize(build_dir=...) silently has no effect on
-    absolute source paths, so callers must chdir to the repo root before
-    passing these to cythonize_to_c().
     """
+    List every module of a package that must be compiled.
+
+    That is every plain ``.py`` module plus the hand-written ``.pyx`` files in
+    ``_HAND_WRITTEN_EXTENSIONS``. Paths are relative to the current directory,
+    which should be the repo root: ``cythonize(build_dir=...)`` silently has no
+    effect on absolute source paths.
+
+    :param pkg_name: Package folder name, relative to the current directory.
+    :type pkg_name: str
+
+    :returns: ``(dotted_name, relative_source_path)`` pairs.
+    :rtype: list[tuple[str, str]]
+    """
+
     pkg_root = pkg_name
 
     modules = [
@@ -92,15 +136,34 @@ def discover_modules(pkg_name):
 
 
 def cythonize_to_c(modules, build_dir, nthreads=None):
-    """Transpile every (dotted_name, relative_source_path) pair to a .c file.
-
-    Returns {dotted_name: generated_c_path}. Must be called with cwd at the
-    repo root (see discover_modules docstring). Uses build_dir (instead of
-    --inplace) so generated .c files land in a build staging area instead of
-    next to the .py/.pyx sources in the repo tree — that staging area is then
-    walked below to find what cythonize actually produced, rather than
-    predicting the output path ourselves from the source path.
     """
+    Transpile every given module to a C file.
+
+    The current directory must be the repo root (see :func:`discover_modules`).
+    The C files go into ``build_dir`` and not beside the sources, and that folder
+    is then walked to find what Cython produced instead of predicting the paths.
+
+    Every module is declared ``freethreading_compatible``, because importing one
+    that does not declare it turns the GIL back on for the whole process, so a
+    new ``.pyx`` has to be safe without the GIL. ``force`` is used because Cython
+    only compares timestamps and would reuse a C file made with older directives.
+
+    :param modules: ``(dotted_name, relative_source_path)`` pairs.
+    :type modules: list[tuple[str, str]]
+
+    :param build_dir: Folder the C files are written to.
+    :type build_dir: str
+
+    :param nthreads: Number of parallel transpile jobs; ``None`` means one per
+                     CPU.
+    :type nthreads: int | None
+
+    :returns: Dotted module name to the path of its C file.
+    :rtype: dict[str, str]
+
+    :raises RuntimeError: A module did not produce a C file.
+    """
+
     from Cython.Build import cythonize
 
     # freethreading_compatible: importing a module that does not declare it

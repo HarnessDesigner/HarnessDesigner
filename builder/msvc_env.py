@@ -1,16 +1,24 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Activate the MSVC toolchain for the build process.
+"""
+
 import sys
 
 
 def activate():
-    """Locate and activate the MSVC toolchain for the current process.
-
-    No-op on non-Windows platforms. Must run before anything in this process
-    invokes a native compiler (cl.exe via Cython's build_ext, or cmake/ninja
-    for the assimp build) — pyMSVC mutates os.environ (PATH/INCLUDE/LIB), so
-    it only affects the process it runs in, not sibling CI steps.
     """
+    Locate the MSVC toolchain and set it up for the current process.
+
+    Does nothing on platforms other than Windows. It must run before anything in
+    this process invokes a native compiler (``cl.exe``, or CMake and Ninja for
+    the assimp build): pyMSVC changes ``PATH``, ``INCLUDE`` and ``LIB`` in
+    :data:`os.environ`, so only this process and its children see them. A
+    ``VARIANT_BOOL`` attribute that pyMSVC expects is patched into
+    :mod:`comtypes` before pyMSVC is imported.
+    """
+
     if not sys.platform.startswith('win'):
         return
 

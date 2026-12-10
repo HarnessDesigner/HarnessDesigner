@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``adhesives`` catalog table and its row class.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -9,73 +13,76 @@ from ... import check_types as _check_types
 
 
 class AdhesivesTable(TableBase):
-    """Represent an adhesives table in :mod:`harness_designer.database.global_db.adhesive`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The catalog table of adhesives.
+    """
+
     __table_name__ = 'adhesives'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``adhesives`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import adhesives
 
         return adhesives.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``adhesives`` table.
+
+        :param splash: Splash screen. Not used here.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import adhesives
 
         adhesives.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``adhesives`` table.
+        """
+
         from ..create_database import adhesives
 
         adhesives.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Adhesive"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Adhesive']
         """
+        Iterate over every adhesive in the table.
+
+        :returns: A generator that yields each adhesive.
+        :rtype: Iterable[:class:`Adhesive`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Adhesive(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Adhesive":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Adhesive`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return one adhesive, looked up by row id or adhesive code.
+
+        :param item: The row id (int or bytes), or the adhesive code (str).
+        :type item: int | bytes | str
+
+        :returns: The adhesive.
+        :rtype: :class:`Adhesive`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When no row has that adhesive code.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Adhesive or item in self:
                 return Adhesive(self, item)
@@ -89,26 +96,31 @@ class AdhesivesTable(TableBase):
 
     @_check_types.do
     def insert(self, code: str, description: str) -> "Adhesive":
-        """Execute the insert operation.
+        """
+        Add an adhesive to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param code: Value for ``code``.
+        :param code: Code that identifies the adhesive.
         :type code: str
-        :param description: Value for ``description``.
+
+        :param description: Description of the adhesive.
         :type description: str
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`Adhesive`
         """
+
         db_id = TableBase.insert(self, code=code, description=description)
         return Adhesive(self, db_id)
 
 
 class Adhesive(EntryBase, DescriptionMixin):
-    """Represent an adhesive in :mod:`harness_designer.database.global_db.adhesive`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One adhesive of the catalog.
+
+    It is identified by a code and can list the part numbers of the accessories
+    that go with it.
+    """
+
     _table: AdhesivesTable = None
 
     _stored_code: DefaultStoredValueType | str = DefaultStoredValue
@@ -116,13 +128,13 @@ class Adhesive(EntryBase, DescriptionMixin):
     @property
     @_check_types.do
     def code(self) -> str:
-        """Return the code.
+        """
+        The code that identifies the adhesive.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The code that identifies the adhesive.
         :rtype: str
         """
+
         if self._stored_code is DefaultStoredValue:
             self._stored_code = self._table.select('code', id=self._db_id)[0][0]
 
@@ -131,13 +143,13 @@ class Adhesive(EntryBase, DescriptionMixin):
     @code.setter
     @_check_types.do
     def code(self, value: str) -> None:
-        """Set the code.
+        """
+        Set the adhesive code and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new code.
         :type value: str
         """
+
         self._stored_code = value
         self._table.update(self._db_id, code=value)
         self._populate('code')
@@ -147,13 +159,13 @@ class Adhesive(EntryBase, DescriptionMixin):
     @property
     @_check_types.do
     def accessory_part_nums(self) -> list[str]:
-        """Return the accessory part nums.
+        """
+        The part numbers of the related accessories.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: A copy of the part number list. It holds one empty string when none are recorded.
         :rtype: list[str]
         """
+
         if self._stored_accessory_part_nums is DefaultStoredValue:
             part_nums = self._table.select('accessory_part_nums', id=self._db_id)[0][0]
             self._stored_accessory_part_nums = part_nums[1:-1].split(', ')
@@ -163,13 +175,13 @@ class Adhesive(EntryBase, DescriptionMixin):
     @accessory_part_nums.setter
     @_check_types.do
     def accessory_part_nums(self, value: list[str]) -> None:
-        """Set the accessory part nums.
+        """
+        Set the related accessory part numbers and save them.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new part numbers.
         :type value: list[str]
         """
+
         self._stored_accessory_part_nums = value
         self._stored_accessories = DefaultStoredValue
 
@@ -182,13 +194,13 @@ class Adhesive(EntryBase, DescriptionMixin):
     @property
     @_check_types.do
     def accessories(self) -> list["_accessory.Accessory"]:
-        """Return the accessories.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_accessory.Accessory']
         """
+        The related accessories.
+
+        :returns: A copy of the list. Part numbers with no row in the catalog are left out.
+        :rtype: list[:class:`~harness_designer.database.global_db.accessory.Accessory`]
+        """
+
         if self._stored_accessories is DefaultStoredValue:
             part_numbers = [pn for pn in self.accessory_part_nums if pn]
 

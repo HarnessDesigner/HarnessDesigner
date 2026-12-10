@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``colors`` lookup table.
+
+Each row is a colour name with its RGB value. The nil id row is "Black", which
+foreign keys default to.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -21,16 +28,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``colors`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``colors`` table any more, so this always
+    raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -41,26 +53,26 @@ def add_color(con: "_connector_base.ConnectorBase", name: str, rgb: int,  # NOQA
               id: int | None = None, commit: bool = True) -> bytes:  # NOQA
 
     """
-    Add a color.
+    Insert one colour into the ``colors`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param name: Name value.
+    :param name: Colour name.
     :type name: str
 
-    :param rgb: Value for ``rgb``.
+    :param rgb: Colour value stored in the ``rgb`` column.
     :type rgb: int
 
-    :param id: ``0`` from the catalog JSON stores the nil UUID
-               (the "none" row that unassigned foreign keys
-               default to) instead of a generated id; ``None`` generates one.
+    :param id: ``None`` generates a new row id. Any other value (the catalog
+               JSON uses ``0``) stores the nil UUID, the "none" row that
+               unassigned foreign keys default to.
     :type id: int | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: A value only when ``commit`` is true; ``None`` otherwise.
     :rtype: bytes
     """
 
@@ -83,21 +95,24 @@ def add_color(con: "_connector_base.ConnectorBase", name: str, rgb: int,  # NOQA
 def get_color_id(con: "_connector_base.ConnectorBase", name: str | None,
                  unset: bytes | None = None) -> bytes:
     """
-    Return the color ID.
+    Return the row id of a colour.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The name is looked up as given and then title cased. A name that is not in
+    the table is not added: a warning is logged and ``unset`` is returned.
 
-    :param name: Name value.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param name: Colour name. ``None`` or an empty string returns ``unset``.
     :type name: str | None
 
     :param unset: The id returned when no color is named or the name is not
                   known; the nil row ("Black") by default. A wire passes
-                  ``id_generator.NO_COLOR_UUID.bytes`` so that "not given"
-                  means no jacket / no stripe.
+                  ``id_generator.NO_COLOR_UUID.bytes`` so that "not given" means
+                  no jacket / no stripe.
     :type unset: bytes | None
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the colour row, or ``unset``.
     :rtype: bytes
     """
 

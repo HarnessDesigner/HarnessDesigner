@@ -1,5 +1,17 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Pooled bounding box and wire path storage, one set of pools per view.
+
+Exports :class:`~harness_designer.bounds.manager.Manager`,
+:class:`~harness_designer.bounds.manager.View`,
+:class:`~harness_designer.bounds.aabb.AABB`,
+:class:`~harness_designer.bounds.obb.OBB`,
+:class:`~harness_designer.bounds.segment_pool.SegmentPool` and the slot tag
+constants. Picking, frustum culling and wire routing read these pools
+directly.
+"""
+
 from . import manager as _manager
 from . import aabb as _aabb
 from . import obb as _obb

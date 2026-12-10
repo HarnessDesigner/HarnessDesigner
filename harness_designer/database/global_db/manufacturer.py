@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of part manufacturers.
+
+The ``manufacturers`` lookup table: :class:`ManufacturersTable` finds and
+adds rows and :class:`Manufacturer` wraps one of them.
+"""
+
 from typing import TYPE_CHECKING
 from typing import Iterable as _Iterable
 
@@ -13,56 +20,59 @@ if TYPE_CHECKING:
 
 
 class ManufacturersTable(TableBase):
-    """Represent a manufacturers table in :mod:`harness_designer.database.global_db.manufacturer`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``manufacturers`` rows.
+    """
+
     __table_name__ = 'manufacturers'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``manufacturers`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import manufacturers
 
         return manufacturers.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``manufacturers`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import manufacturers
 
         manufacturers.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``manufacturers`` table is missing.
+        """
+
         from ..create_database import manufacturers
 
         manufacturers.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Manufacturer"]:
-        """Iterate over the available items.
+        """
+        Iterate over every row of the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
 
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Manufacturer']
+        :returns: Yields one :class:`Manufacturer` per row.
+        :rtype: Iterable[:class:`Manufacturer`]
         """
 
         for db_id in TableBase.__iter__(self):
@@ -70,17 +80,23 @@ class ManufacturersTable(TableBase):
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Manufacturer":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Manufacturer`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Manufacturer` with the given row id or name.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id, or the value of the ``name`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Manufacturer`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``name``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Manufacturer or item in self:
                 return Manufacturer(self, item)
@@ -96,27 +112,34 @@ class ManufacturersTable(TableBase):
     @_check_types.do
     def insert(self, name: str, description: str, address: str, contact_person: str,
                phone: str, ext: str, email: str, website: str) -> "Manufacturer":
-        """Execute the insert operation.
+        """
+        Add a manufacturer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param name: Name value.
+        :param name: Company name.
         :type name: str
-        :param description: Value for ``description``.
+
+        :param description: Free text description.
         :type description: str
-        :param address: Value for ``address``.
+
+        :param address: Postal address.
         :type address: str
-        :param contact_person: Value for ``contact_person``.
+
+        :param contact_person: Name of the contact.
         :type contact_person: str
-        :param phone: Value for ``phone``.
+
+        :param phone: Phone number.
         :type phone: str
-        :param ext: Value for ``ext``.
+
+        :param ext: Phone extension.
         :type ext: str
-        :param email: Value for ``email``.
+
+        :param email: E-mail address.
         :type email: str
-        :param website: Value for ``website``.
+
+        :param website: Web site address.
         :type website: str
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Manufacturer`
         """
 
@@ -129,21 +152,26 @@ class ManufacturersTable(TableBase):
     @property
     @_check_types.do
     def choices(self) -> list[str]:
-        """Return the choices.
+        """
+        Return the names of all rows.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Queries the database on every access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The distinct values of the ``name`` column.
         :rtype: list[str]
         """
+
         return [row[0] for row in self.execute(f'SELECT DISTINCT name FROM {self.__table_name__};')]
 
 
 class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
-    """Represent a manufacturer in :mod:`harness_designer.database.global_db.manufacturer`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One row of the ``manufacturers`` table.
+
+    Name and description come from the mixins; this class adds the contact
+    information.
+    """
+
     _table: ManufacturersTable = None
 
     _stored_address: DefaultStoredValueType | str = DefaultStoredValue
@@ -151,13 +179,15 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @property
     @_check_types.do
     def address(self) -> str:
-        """Return the address.
+        """
+        Return the postal address.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``address`` column.
         :rtype: str
         """
+
         if self._stored_address is DefaultStoredValue:
             self._stored_address = self._table.select('address', id=self._db_id)[0][0]
 
@@ -166,13 +196,16 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @address.setter
     @_check_types.do
     def address(self, value: str) -> None:
-        """Set the address.
+        """
+        Set the postal address.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'address'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_address = value
         self._table.update(self._db_id, address=value)
         self._populate('address')
@@ -182,13 +215,15 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @property
     @_check_types.do
     def contact_person(self) -> str:
-        """Return the contact person.
+        """
+        Return the contact person.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``contact_person`` column.
         :rtype: str
         """
+
         if self._stored_contact_person is DefaultStoredValue:
             self._stored_contact_person = self._table.select('contact_person', id=self._db_id)[0][0]
 
@@ -197,13 +232,16 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @contact_person.setter
     @_check_types.do
     def contact_person(self, value: str) -> None:
-        """Set the contact person.
+        """
+        Set the contact person.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'contact_person'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_contact_person = value
         self._table.update(self._db_id, contact_person=value)
         self._populate('contact_person')
@@ -213,13 +251,15 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @property
     @_check_types.do
     def phone(self) -> str:
-        """Return the phone.
+        """
+        Return the phone number.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``phone`` column.
         :rtype: str
         """
+
         if self._stored_phone is DefaultStoredValue:
             self._stored_phone = self._table.select('phone', id=self._db_id)[0][0]
 
@@ -228,13 +268,16 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @phone.setter
     @_check_types.do
     def phone(self, value: str) -> None:
-        """Set the phone.
+        """
+        Set the phone number.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'phone'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_phone = value
         self._table.update(self._db_id, phone=value)
         self._populate('phone')
@@ -244,13 +287,15 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @property
     @_check_types.do
     def ext(self) -> str:
-        """Return the ext.
+        """
+        Return the phone extension.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``ext`` column.
         :rtype: str
         """
+
         if self._stored_ext is DefaultStoredValue:
             self._stored_ext = self._table.select('ext', id=self._db_id)[0][0]
 
@@ -259,13 +304,16 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @ext.setter
     @_check_types.do
     def ext(self, value: str) -> None:
-        """Set the ext.
+        """
+        Set the phone extension.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'ext'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_ext = value
         self._table.update(self._db_id, ext=value)
         self._populate('ext')
@@ -275,13 +323,15 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @property
     @_check_types.do
     def email(self) -> str:
-        """Return the email.
+        """
+        Return the e-mail address.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``email`` column.
         :rtype: str
         """
+
         if self._stored_email is DefaultStoredValue:
             self._stored_email = self._table.select('email', id=self._db_id)[0][0]
 
@@ -290,13 +340,16 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @email.setter
     @_check_types.do
     def email(self, value: str) -> None:
-        """Set the email.
+        """
+        Set the e-mail address.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'email'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_email = value
         self._table.update(self._db_id, email=value)
         self._populate('email')
@@ -306,13 +359,15 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @property
     @_check_types.do
     def website(self) -> str:
-        """Return the website.
+        """
+        Return the web site address.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``website`` column.
         :rtype: str
         """
+
         if self._stored_website is DefaultStoredValue:
             self._stored_website = self._table.select('website', id=self._db_id)[0][0]
 
@@ -321,13 +376,16 @@ class Manufacturer(EntryBase, NameMixin, DescriptionMixin):
     @website.setter
     @_check_types.do
     def website(self, value: str) -> None:
-        """Set the website.
+        """
+        Set the web site address.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Updates the cached value, writes the column and runs the callbacks bound
+        to ``'website'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: str
         """
+
         self._stored_website = value
         self._table.update(self._db_id, website=value)
         self._populate('website')

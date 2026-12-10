@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of harness transitions.
+
+The ``transitions`` table, the :class:`Transition` row wrapper and
+:class:`TransitionControl`, the property editor for a transition. The
+branches of a transition are rows of their own, see
+:mod:`~harness_designer.database.global_db.transition_branch`.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -32,10 +41,10 @@ if TYPE_CHECKING:
 
 
 class TransitionsTable(TableBase):
-    """Represent a transitions table in :mod:`harness_designer.database.global_db.transition`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``transitions`` rows.
+    """
+
     __table_name__ = 'transitions'
 
     _control: "TransitionControl" = None
@@ -43,13 +52,15 @@ class TransitionsTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "TransitionControl":
-        """Return the control.
+        """
+        Return the property editor of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created, hidden, with the main window as its parent on first access.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The one editor shared by all rows of the table.
         :rtype: :class:`TransitionControl`
         """
+
         if self._control is None:
             self._control = TransitionControl(self.db.mainframe)
             self._control.hide()
@@ -57,65 +68,75 @@ class TransitionsTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``transitions`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         from ..create_database import transitions
 
         return transitions.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``transitions`` table from its schema definition.
+
+        :param splash: Start-up splash screen; not used.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import transitions
 
         transitions.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``transitions`` table is missing.
+        """
+
         from ..create_database import transitions
 
         transitions.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Transition"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Transition']
         """
+        Iterate over every row of the table.
+
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`Transition` per row.
+        :rtype: Iterable[:class:`Transition`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Transition(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Transition":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Transition`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Transition` with the given row id or part number.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id, or the value of the ``part_number`` column.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Transition`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a string that matches no ``part_number``.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Transition or item in self:
                 return Transition(self, item)
@@ -134,45 +155,61 @@ class TransitionsTable(TableBase):
                shape_id: bytes, protection_ids: list[bytes], adhesive_ids: list[bytes],
                cad_id: bytes, datasheet_id: bytes, image_id: bytes, min_temp_id: bytes,
                max_temp_id: bytes, weight: float) -> "Transition":
-        """Execute the insert operation.
+        """
+        Add a transition.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Manufacturer row id.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Free text description.
         :type description: str
-        :param family_id: Identifier for the family.
+
+        :param family_id: Family row id.
         :type family_id: bytes
-        :param series_id: Identifier for the series.
+
+        :param series_id: Series row id.
         :type series_id: bytes
-        :param color_id: Identifier for the color.
+
+        :param color_id: Color row id.
         :type color_id: bytes
-        :param material_id: Identifier for the material.
+
+        :param material_id: Material row id.
         :type material_id: bytes
-        :param branch_count: Value for ``branch_count``.
+
+        :param branch_count: Number of branches.
         :type branch_count: int
-        :param shape_id: Identifier for the shape.
+
+        :param shape_id: Shape row id.
         :type shape_id: bytes
-        :param protection_ids: Identifier for the protection.
+
+        :param protection_ids: Protection row ids; stored as text.
         :type protection_ids: list[bytes]
-        :param adhesive_ids: Identifier for the adhesive.
+
+        :param adhesive_ids: Adhesive row ids; stored as text.
         :type adhesive_ids: list[bytes]
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: CAD file row id.
         :type cad_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Datasheet row id.
         :type datasheet_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Image row id.
         :type image_id: bytes
-        :param min_temp_id: Identifier for the min temp.
+
+        :param min_temp_id: Row id of the minimum temperature.
         :type min_temp_id: bytes
-        :param max_temp_id: Identifier for the max temp.
+
+        :param max_temp_id: Row id of the maximum temperature.
         :type max_temp_id: bytes
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight in grams.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`Transition`
         """
 
@@ -188,13 +225,15 @@ class TransitionsTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Return the column description used by the part search.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index to a dict with the label, value type and database
+                  fields of that column, in the form taken by
+                  ``TableBase.search``.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -264,9 +303,11 @@ class TransitionsTable(TableBase):
 class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyMixin,
                  ManufacturerMixin, DescriptionMixin, ColorMixin, ProtectionMixin, AdhesiveMixin,
                  ResourceMixin, TemperatureMixin, WeightMixin):
-    """Represent a transition in :mod:`harness_designer.database.global_db.transition`.
+    """
+    One row of the ``transitions`` table.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Most properties come from the mixins; this class adds the branch count,
+    the branches themselves and the shape.
     """
     
     _table: TransitionsTable = None
@@ -276,13 +317,15 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
     @property
     @_check_types.do
     def branch_count(self) -> int:
-        """Return the branch count.
+        """
+        Return the number of branches.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``branch_count`` column.
         :rtype: int
         """
+
         if self._stored_branch_count is DefaultStoredValue:
             self._stored_branch_count = self._table.select('branch_count', id=self._db_id)[0][0]
 
@@ -291,13 +334,16 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
     @branch_count.setter
     @_check_types.do
     def branch_count(self, value: int) -> None:
-        """Set the branch count.
+        """
+        Set the number of branches.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Writes the column, drops the cached branch list and runs the callbacks
+        bound to ``'branch_count'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: int
         """
+
         self._stored_branch_count = value
         self._stored_branches = DefaultStoredValue
         self._table.update(self._db_id, branch_count=value)
@@ -308,13 +354,20 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
     @property
     @_check_types.do
     def branches(self) -> list["_transition_branch.TransitionBranch"]:
-        """Return the branches.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_transition_branch.TransitionBranch']
         """
+        Return the branches in ``idx`` order.
+
+        The list is cached until :attr:`branch_count` is changed or
+        :meth:`invalidate_branches` is called. Consumers use the branches by
+        position, so each one is placed at its own ``idx`` (see
+        ``TRANSITION_DESIGN.md`` sections 6 and 7).
+
+        :returns: A new list of :attr:`branch_count` entries; position *n* holds
+                  the branch with ``idx`` *n* (0 based), ``None`` where there is
+                  no row.
+        :rtype: list[:class:`~harness_designer.database.global_db.transition_branch.TransitionBranch`]
+        """
+
         if self._stored_branches is DefaultStoredValue:
             from . import transition_branch as _transition_branch_module
 
@@ -342,16 +395,17 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
 
     @_check_types.do
     def invalidate_branches(self) -> None:
-        """Force the next ``branches`` access to re-query the database.
-
-        Branches are inserted/deleted directly through
-        ``TransitionBranchesTable`` (see
-        ``TransitionControl._on_branch_count``), not through a setter on
-        this class, so anything that adds or removes a branch row for this
-        transition must call this afterward to keep the cached list in
-        sync — including on a singleton reference obtained separately
-        from the one that performed the mutation.
         """
+        Force the next :attr:`branches` access to query the database again.
+
+        Branches are inserted and deleted directly through
+        ``TransitionBranchesTable`` (see ``TransitionControl._on_branch_count``),
+        not through a setter on this class, so anything that adds or removes a
+        branch row for this transition must call this afterward to keep the
+        cached list in sync, including on a singleton reference obtained
+        separately from the one that performed the change.
+        """
+
         self._stored_branches = DefaultStoredValue
 
     _stored_shape: _Union[DefaultStoredValueType, "_shape.Shape"] = DefaultStoredValue
@@ -359,13 +413,15 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
     @property
     @_check_types.do
     def shape(self) -> "_shape.Shape":
-        """Return the shape.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_shape.Shape`
         """
+        Return the shape of the transition.
+
+        Cached after the first read.
+
+        :returns: The shape row.
+        :rtype: :class:`~harness_designer.database.global_db.shape.Shape`
+        """
+
         if self._stored_shape is DefaultStoredValue:
             shape_id = self.shape_id
             from .shape import Shape
@@ -379,13 +435,15 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
     @property
     @_check_types.do
     def shape_id(self) -> bytes:
-        """Return the shape ID.
+        """
+        Return the shape id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Read from the database on first access and cached on this instance.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Row id in the ``shapes`` table.
         :rtype: bytes
         """
+
         if self._stored_shape_id is DefaultStoredValue:
             self._stored_shape_id = self._table.select('shape_id', id=self._db_id)[0][0]
 
@@ -394,13 +452,16 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
     @shape_id.setter
     @_check_types.do
     def shape_id(self, value: bytes) -> None:
-        """Set the shape ID.
+        """
+        Set the shape id.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Writes the column, drops the cached shape and runs the callbacks bound
+        to ``'shape_id'``.
 
-        :param value: Value to store or process.
+        :param value: New value for the column.
         :type value: bytes
         """
+
         self._stored_shape_id = value
         self._stored_shape = DefaultStoredValue
 
@@ -409,20 +470,31 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
 
 
 class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a transition control in :mod:`harness_designer.database.global_db.transition`.
+    """
+    Property editor for a :class:`Transition`.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A tab widget with one page per group of transition properties. A page is
+    filled in the first time it is shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`),
+    so only the visible tab queries the database.
+
+    The Branches page holds a nested tab widget with one
+    :class:`~harness_designer.database.global_db.transition_branch.TransitionBranchControl`
+    per branch.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: Transition | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Transition`
         """
+        Show a transition in the control.
+
+        The branch tabs of the previously shown transition are removed and their
+        controls hidden first. Only the current tab is loaded now.
+
+        :param db_obj: The transition to edit.
+        :type db_obj: :class:`Transition` | None
+        """
+
         if self.db_obj is not None:
             for i in range(self.branch_count_ctrl.GetValue()):
                 self.branch_page.removeTab(i)
@@ -434,6 +506,15 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill one tab page with the current part.
+
+        Loading the Branches page adds one branch editor tab per branch.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.part_number_ctrl.set_obj(self.db_obj)
@@ -471,13 +552,17 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_branch_count(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the branch count event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save the branch count entered in the editor.
+
+        Raising the count adds one branch tab, using the existing branch row for
+        the new index or inserting a default one. Lowering it removes the last
+        tab; the row stays in the database.
+
+        :param evt: Property change event that holds the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         new_value = evt.GetValue()
         old_value = self.db_obj.branch_count
 
@@ -511,13 +596,13 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`TransitionControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tab pages and connect their signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Transition | None = None
         self.branches = []
 

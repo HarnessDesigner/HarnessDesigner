@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Catalog table of part images.
+
+One row of the ``images`` table per image file or URL. The class
+:class:`ImagesTable` creates and looks up rows and :class:`Image` wraps a
+single row, including the background download of its file.
+"""
+
 from collections.abc import Callable
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
@@ -19,67 +27,77 @@ if TYPE_CHECKING:
 
 
 class ImagesTable(TableBase):
-    """Represent an images table in :mod:`harness_designer.database.global_db.image`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the ``images`` rows of the parts catalog.
+    """
+
     __table_name__ = 'images'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Report whether the ``images`` table is missing columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the existing table lacks a column of the current
+                  schema, so :meth:`_update_table_in_db` has to run.
         :rtype: bool
         """
+
         return _images.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, _: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Create the ``images`` table from its schema definition.
+
+        :param _: Start-up splash screen; not used.
+        :type _: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         _images.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the columns the existing ``images`` table is missing.
+        """
+
         _images.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Image"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['Image']
         """
+        Iterate over every row of the table.
+
+        The row ids are read with one query and each is wrapped as it is
+        yielded.
+
+        :returns: Yields one :class:`Image` per row.
+        :rtype: Iterable[:class:`Image`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield Image(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "Image":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Image`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the :class:`Image` with the given row id.
+
+        An id whose row wrapper is already alive is answered without querying
+        the database.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row wrapper (one shared instance per row).
+        :rtype: :class:`Image`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is not a row id (``int`` or ``bytes``).
+        """
+
         if isinstance(item, (int, bytes)):
             if item in Image or item in self:
                 return Image(self, item)
@@ -90,15 +108,23 @@ class ImagesTable(TableBase):
 
     @_check_types.do
     def insert(self, path: str) -> "Image":  # NOQA
-        """Execute the insert operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param path: Filesystem path.
-        :type path: str
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Image`
         """
+        Return the image row for a path, adding it if new.
+
+        An existing row with the same ``path`` is reused. Otherwise the row is
+        added by
+        :func:`~harness_designer.database.create_database.images.get_image_id`: a
+        URL (starting with ``http``) is only recorded, a local file is also
+        collected into the image folder.
+
+        :param path: File path or URL of the image.
+        :type path: str
+
+        :returns: The image row, or ``None`` when *path* is empty or the file
+                  could not be collected.
+        :rtype: :class:`Image` | None
+        """
+
         self._con.execute(f'SELECT id FROM images WHERE path="{path}";')
         rows = self._con.fetchall()
         if rows:
@@ -112,15 +138,29 @@ class ImagesTable(TableBase):
 
 
 class Image(EntryBase):
-    """Represent an image in :mod:`harness_designer.database.global_db.image`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One row of the ``images`` table.
+
+    Pending download callbacks are kept on the class, keyed by row id, so
+    they are shared by everything that asks for the same image.
+    """
+
     _table: ImagesTable = None
     _download_callbacks = {}
 
     @_check_types.do
     def download_complete(self) -> None:
+        """
+        Run the done callbacks of a finished download.
+
+        Does nothing when nobody is waiting on this image. The download ran on a
+        separate database connection, so the row cache and the cached columns
+        are reloaded first. When the file is there it is loaded into a
+        :class:`~PySide6.QtGui.QPixmap`, each done callback that is still alive
+        is called with ``(image, pixmap)``, and the callbacks of this image are
+        dropped.
+        """
+
         if self.db_id not in self._download_callbacks:
             return
 
@@ -151,6 +191,15 @@ class Image(EntryBase):
 
     @_check_types.do
     def set_progress(self, step: int) -> None:
+        """
+        Report a download step to the progress callbacks.
+
+        Does nothing when nobody is waiting on this image.
+
+        :param step: Progress value handed to each live callback as
+                     ``(image, step)``.
+        :type step: int
+        """
 
         if self.db_id not in self._download_callbacks:
             return
@@ -165,30 +214,37 @@ class Image(EntryBase):
     @_check_types.do
     def load(self, mfg: str, part_number: str, done_callback: Callable[..., None], progress_callback: Callable[..., None]) -> None:
         """
-        Load an image.
+        Load the image, downloading it first if needed.
 
-        This function schedules the loading to take place using a child process.
-        The reason why this is done is for multi seat environments and not
-        duplicating image downloads and also to provide a way to audit failed
-        downloads so a system administrator can fix what is wrong.
+        The download is done in the background so that in multi seat
+        environments an image is not downloaded twice, and so that failed
+        downloads can be audited and fixed by a system administrator.
+
+        When the file is already on disk the callbacks are registered and run
+        right away. Otherwise the ``resource_state`` row of this image is looked
+        up or created: if a retry is allowed the callbacks are registered and a
+        download is queued with the process manager, if not *progress_callback*
+        is called with ``-1``.
+
+        Both callbacks are held through :class:`weakref.WeakMethod`, so they must
+        be bound methods.
 
         :param mfg: Manufacturer of the part.
         :type mfg: str
 
-        :param part_number: Part number of part that uses this model.
+        :param part_number: Part number of the part that uses this image.
         :type part_number: str
 
-        :param done_callback: callback that takes :class:`Image` and
-                         :class:`QtGui.QPixmap` instances as parameters.
-        :type done_callback: callable
+        :param done_callback: Called with the :class:`Image` and a
+                              :class:`~PySide6.QtGui.QPixmap` once the file is
+                              there.
+        :type done_callback: Callable[..., None]
 
-        :param progress_callback: callback that takes :class:`Image` and `int`
-                                  as parameters.
-        :type progress_callback: callable
-
-        :returns: ``None``.
-        :rtype: None
+        :param progress_callback: Called with the :class:`Image` and an ``int``
+                                  progress step.
+        :type progress_callback: Callable[..., None]
         """
+
         file = self.data_path
 
         if file is None:
@@ -227,11 +283,11 @@ class Image(EntryBase):
     @property
     @_check_types.do
     def data_path(self) -> str | None:
-        """Return the data path.
+        """
+        Return the path of the image file on disk.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``<image_path>/<uuid[:2]>/<uuid>.png``, or ``None`` when the row
+                  has no ``uuid`` or the file does not exist.
         :rtype: str | None
         """
 
@@ -255,13 +311,15 @@ class Image(EntryBase):
     @property
     @_check_types.do
     def path(self) -> str:
-        """Return the path.
+        """
+        Return the source path or URL of the image.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Cached after the first read.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``path`` column.
         :rtype: str
         """
+
         if self._stored_path is DefaultStoredValue:
             self._stored_path = self._table.select('path', id=self._db_id)[0][0]
 
@@ -272,13 +330,15 @@ class Image(EntryBase):
     @property
     @_check_types.do
     def uuid(self) -> str | None:
-        """Return the uuid.
+        """
+        Return the uuid the image file is stored under.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Cached after the first read.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``uuid`` column, ``None`` until the file has been collected.
         :rtype: str | None
         """
+
         if self._stored_uuid is DefaultStoredValue:
             self._stored_uuid = self._table.select('uuid', id=self._db_id)[0][0]
 
@@ -289,13 +349,16 @@ class Image(EntryBase):
     @property
     @_check_types.do
     def file_type(self) -> "_file_types.FileType":
-        """Return the file type.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_file_types.FileType`
         """
+        Return the file type of the image.
+
+        Cached after the first read.
+
+        :returns: The file type row, or ``None`` when no file type is set.
+        :rtype: :class:`~harness_designer.database.global_db.file_types.FileType`
+                | None
+        """
+
         if self._stored_file_type is DefaultStoredValue:
             db_id = self.file_type_id
             if db_id is None:
@@ -310,13 +373,15 @@ class Image(EntryBase):
     @property
     @_check_types.do
     def file_type_id(self) -> bytes | None:
-        """Return the file type ID.
+        """
+        Return the file type id of the image.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Cached after the first read.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``file_type_id`` column.
         :rtype: bytes | None
         """
+
         if self._stored_file_type_id is DefaultStoredValue:
             self._stored_file_type_id = self._table.select('file_type_id', id=self._db_id)[0][0]
 
@@ -325,13 +390,16 @@ class Image(EntryBase):
     @file_type_id.setter
     @_check_types.do
     def file_type_id(self, value: bytes) -> None:
-        """Set the file type ID.
+        """
+        Set the file type id of the image.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Writes the column, drops the cached file type and runs the callbacks
+        bound to ``'file_type_id'``.
 
-        :param value: Value to store or process.
+        :param value: Row id in the ``file_types`` table.
         :type value: bytes
         """
+
         self._stored_file_type_id = value
         self._stored_file_type = DefaultStoredValue
 

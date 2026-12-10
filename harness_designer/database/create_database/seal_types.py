@@ -1,5 +1,21 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``seal_types`` lookup table.
+
+Each row has the manufacturer facing type name and a category code. The category
+is what a seal placement session branches on (see
+``add_handlers.editor_3d.seal``), whatever name a manufacturer's catalog uses.
+The codes are:
+
+* :data:`CATEGORY_SWS`: ``"SWS"``.
+* :data:`CATEGORY_MAT`: ``"MAT"``.
+* :data:`CATEGORY_PLUG`: ``"PLUG"``.
+* :data:`CATEGORY_ACC`: all other seals that do not fit the categories above. It
+                        is the default because snap target logic never treats it
+                        as cavity or terminal related.
+"""
+
 from typing import TYPE_CHECKING
 
 import json
@@ -43,16 +59,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``seal_types`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``seal_types`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -65,26 +86,26 @@ def add_seal_type(con: "_connector_base.ConnectorBase", name: str, category: str
     """
     Add a new row to ``seal_types``.
 
-    :param con: Database connection wrapper.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
     :param name: Manufacturer-facing type name (unique).
     :type name: str
 
-    :param category: One of :data:`CATEGORIES` -- what placement logic
-        actually branches on, independent of *name*.
+    :param category: One of :data:`CATEGORIES` -- what placement logic actually
+                     branches on, independent of *name*.
     :type category: str
 
-    :param id: ``0`` from the catalog JSON stores the nil UUID
-               (the "none" row that unassigned foreign keys
-               default to) instead of a generated id; ``None`` generates one.
+    :param id: ``None`` generates a new row id. Any other value (the catalog
+               JSON uses ``0``) stores the nil UUID, the "none" row that
+               unassigned foreign keys default to.
     :type id: int | None
 
     :param commit: Whether to commit immediately.
     :type commit: bool
 
-    :returns: The new row's id, or ``None`` when ``commit`` is ``False``
-        (the caller is batching, per :func:`add_records`).
+    :returns: A value only when ``commit`` is true; ``None`` when ``commit`` is
+              false (the caller is batching).
     :rtype: bytes | None
     """
 
@@ -110,31 +131,33 @@ def get_seal_type_id(con: "_connector_base.ConnectorBase", name: str | None,
                      category: str | None = None) -> bytes | None:
 
     """
-    Resolve *name* to its ``seal_types`` row id, auto-creating the row
-    if this is the first time *name* has been seen.
+    Resolve a seal type name to its ``seal_types`` row id.
 
-    :param con:
-    :type con: _connector_base.ConnectorBase
+    The row is created, and committed, if this is the first time the name has
+    been seen.
 
-    :param name: Type name to resolve. Falsy (unset) is a legitimate
-                 state for a housing's own seal type (which may genuinely have
-                 none) -- returns ``None`` (SQL NULL) in that case, never the old
-                 nil-UUID sentinel row, which no longer exists (there is no
-                 placeholder "None"/"Unknown" row in ``seal_types`` any more --
-                 an actual seal part's own type, unlike a housing's, is required
-                 and never reaches this branch with a falsy *name*).
+    A falsy name is a legitimate state for a housing's own seal type (it may
+    genuinely have none), so ``None`` (SQL ``NULL``) is returned, never the old
+    nil UUID sentinel row, which no longer exists (there is no placeholder
+    "None"/"Unknown" row in ``seal_types`` any more). An actual seal part's own
+    type, unlike a housing's, is required.
+
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param name: Type name to resolve.
     :type name: str | None
 
-    :param category: Category for a newly-created row (see
-                     :data:`CATEGORIES`). Only consulted when *name* doesn't already
-                     exist; falls back to :data:`_DEFAULT_CATEGORY` (logged) when not
-                     given, since most callers already know every name they'll ever
-                     pass (seeded from ``seal_types.json`` before any part/housing
-                     import runs) and only hit the auto-create path for a genuinely
-                     new, not-yet-classified manufacturer string.
+    :param category: Category for a newly created row (see :data:`CATEGORIES`).
+                     Only consulted when the name does not already exist; falls
+                     back to :data:`_DEFAULT_CATEGORY` (logged) when not given,
+                     since most callers already know every name they will ever
+                     pass (seeded from ``seal_types.json`` before any part or
+                     housing import runs) and only reach this for a new, not yet
+                     classified manufacturer string.
     :type category: str | None
 
-    :returns: The row id, or ``None`` when *name* is falsy.
+    :returns: The row id, or ``None`` when ``name`` is falsy.
     :rtype: bytes | None
     """
 

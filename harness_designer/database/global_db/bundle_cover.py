@@ -1,5 +1,10 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ``bundle_covers`` catalog table (heat-shrink tubing and similar bundle-wrap
+parts), its row class and its editor.
+"""
+
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -31,10 +36,10 @@ if TYPE_CHECKING:
 
 
 class BundleCoversTable(TableBase):
-    """Represent a bundle covers table in :mod:`harness_designer.database.global_db.bundle_cover`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The catalog table of bundle covers.
+    """
+
     __table_name__ = 'bundle_covers'
 
     _control: "BundleCoverControl" = None
@@ -42,13 +47,15 @@ class BundleCoversTable(TableBase):
     @property
     @_check_types.do
     def control(self) -> "BundleCoverControl":
-        """Return the control.
+        """
+        The property editor for rows of this table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Created the first time it is asked for, and kept hidden until it is put somewhere.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The bundle cover editor.
         :rtype: :class:`BundleCoverControl`
         """
+
         if self._control is None:
             self._control = BundleCoverControl(self.db.mainframe)
             self._control.hide()
@@ -56,65 +63,68 @@ class BundleCoversTable(TableBase):
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``bundle_covers`` table is missing any fields.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when fields have to be added.
         :rtype: bool
         """
+
         from ..create_database import bundle_covers
 
         return bundle_covers.table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self, splash: "_splash_screen.Splash") -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
         """
+        Create the ``bundle_covers`` table.
+
+        :param splash: Splash screen. Not used here.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
         from ..create_database import bundle_covers
 
         bundle_covers.table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add any missing fields to the ``bundle_covers`` table.
+        """
+
         from ..create_database import bundle_covers
 
         bundle_covers.table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["BundleCover"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['BundleCover']
         """
+        Iterate over every bundle cover in the table.
+
+        :returns: A generator that yields each bundle cover.
+        :rtype: Iterable[:class:`BundleCover`]
+        """
+
         for db_id in TableBase.__iter__(self):
             yield BundleCover(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "BundleCover":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`BundleCover`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return one bundle cover, looked up by row id or part number.
+
+        :param item: The row id (int or bytes), or the part number (str).
+        :type item: int | bytes | str
+
+        :returns: The bundle cover.
+        :rtype: :class:`BundleCover`
+
+        :raises IndexError: When there is no row with that id.
+
+        :raises KeyError: When no row has that part number.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in BundleCover or item in self:
                 return BundleCover(self, item)
@@ -132,51 +142,70 @@ class BundleCoversTable(TableBase):
                min_size: float, max_size: float, wall: str, shrink_ratio: str, protections: str,
                material_id: bytes, rigidity: str, shrink_temp_id: bytes, adhesives: list[str],
                weight: float) -> "BundleCover":
-        """Execute the insert operation.
+        """
+        Add a bundle cover to the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param part_number: Value for ``part_number``.
+        :param part_number: Part number.
         :type part_number: str
-        :param mfg_id: Identifier for the mfg.
+
+        :param mfg_id: Id of the manufacturer.
         :type mfg_id: bytes
-        :param description: Value for ``description``.
+
+        :param description: Description of the part.
         :type description: str
-        :param series_id: Identifier for the series.
+
+        :param series_id: Id of the series.
         :type series_id: bytes
-        :param image_id: Identifier for the image.
+
+        :param image_id: Id of the image.
         :type image_id: bytes
-        :param datasheet_id: Identifier for the datasheet.
+
+        :param datasheet_id: Id of the datasheet.
         :type datasheet_id: bytes
-        :param cad_id: Identifier for the cad.
+
+        :param cad_id: Id of the CAD file.
         :type cad_id: bytes
-        :param min_temp_id: Identifier for the min temp.
+
+        :param min_temp_id: Id of the minimum temperature.
         :type min_temp_id: bytes
-        :param max_temp_id: Identifier for the max temp.
+
+        :param max_temp_id: Id of the maximum temperature.
         :type max_temp_id: bytes
-        :param color_id: Identifier for the color.
+
+        :param color_id: Id of the color.
         :type color_id: bytes
-        :param min_size: Value for ``min_size``.
+
+        :param min_size: Minimum size of the cover.
         :type min_size: float
-        :param max_size: Value for ``max_size``.
+
+        :param max_size: Maximum size of the cover.
         :type max_size: float
-        :param wall: Value for ``wall``.
+
+        :param wall: Wall type.
         :type wall: str
-        :param shrink_ratio: Value for ``shrink_ratio``.
+
+        :param shrink_ratio: Shrink ratio.
         :type shrink_ratio: str
-        :param protections: Value for ``protections``.
+
+        :param protections: Protection the cover gives.
         :type protections: str
-        :param material_id: Identifier for the material.
+
+        :param material_id: Id of the material.
         :type material_id: bytes
-        :param rigidity: Value for ``rigidity``.
+
+        :param rigidity: Rigidity.
         :type rigidity: str
-        :param shrink_temp_id: Identifier for the shrink temp.
+
+        :param shrink_temp_id: Id of the shrink temperature.
         :type shrink_temp_id: bytes
-        :param adhesives: Value for ``adhesives``.
+
+        :param adhesives: Adhesive codes.
         :type adhesives: list[str]
-        :param weight: Value for ``weight``.
+
+        :param weight: Weight of the part.
         :type weight: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new entry.
         :rtype: :class:`BundleCover`
         """
         
@@ -193,13 +222,16 @@ class BundleCoversTable(TableBase):
     @property
     @_check_types.do
     def search_items(self) -> dict:
-        """Return the search items.
+        """
+        Description of the columns this table can be searched and listed by.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        See :meth:`~harness_designer.database.global_db.bases.TableBase.search` for
+        the layout.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: Column index mapped to that column description.
         :rtype: dict
         """
+
         ret = {
             0: {
                 'label': 'Part Number',
@@ -295,9 +327,10 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
                   ResourceMixin, TemperatureMixin, ColorMixin, SeriesMixin,
                   MaterialMixin, ProtectionMixin, AdhesiveMixin, WeightMixin,
                   FamilyMixin):
-    """Represent a bundle cover in :mod:`harness_designer.database.global_db.bundle_cover`.
+    """
+    One bundle cover of the catalog.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Adds the wall, shrink and diameter columns to those of its mixins.
     """
     
     _table: BundleCoversTable = None
@@ -307,13 +340,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @property
     @_check_types.do
     def rigidity(self) -> str:
-        """Return the rigidity.
+        """
+        The rigidity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The rigidity.
         :rtype: str
         """
+
         if self._stored_rigidity is DefaultStoredValue:
             self._stored_rigidity = self._table.select('rigidity', id=self._db_id)[0][0]
 
@@ -322,13 +355,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @rigidity.setter
     @_check_types.do
     def rigidity(self, value: str) -> None:
-        """Set the rigidity.
+        """
+        Set the rigidity and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new rigidity.
         :type value: str
         """
+
         self._stored_rigidity = value
         self._table.update(self._db_id, rigidity=value)
         self._populate('rigidity')
@@ -338,13 +371,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @property
     @_check_types.do
     def shrink_temp(self) -> "_temperature.Temperature":
-        """Return the shrink temp.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_temperature.Temperature`
         """
+        The temperature at which the cover shrinks.
+
+        :returns: The temperature entry.
+        :rtype: :class:`~harness_designer.database.global_db.temperature.Temperature`
+        """
+
         if self._stored_shrink_temp is DefaultStoredValue:
             shrink_temp_id = self.shrink_temp_id
             from .temperature import Temperature
@@ -358,13 +391,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @property
     @_check_types.do
     def shrink_temp_id(self) -> bytes:
-        """Return the shrink temp ID.
+        """
+        The id of the shrink temperature.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The temperature row id.
         :rtype: bytes
         """
+
         if self._stored_shrink_temp_id is DefaultStoredValue:
             self._stored_shrink_temp_id = self._table.select('shrink_temp_id', id=self._db_id)[0][0]
 
@@ -373,13 +406,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @shrink_temp_id.setter
     @_check_types.do
     def shrink_temp_id(self, value: bytes) -> None:
-        """Set the shrink temp ID.
+        """
+        Set the shrink temperature id and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Row id in the ``temperatures`` table.
         :type value: bytes
         """
+
         self._stored_shrink_temp_id = value
         self._stored_shrink_temp = DefaultStoredValue
 
@@ -391,13 +424,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @property
     @_check_types.do
     def shrink_ratio(self) -> str:
-        """Return the shrink ratio.
+        """
+        The shrink ratio.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The shrink ratio.
         :rtype: str
         """
+
         if self._stored_shrink_ratio is DefaultStoredValue:
             self._stored_shrink_ratio = self._table.select('shrink_ratio', id=self._db_id)[0][0]
 
@@ -406,13 +439,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @shrink_ratio.setter
     @_check_types.do
     def shrink_ratio(self, value: str) -> None:
-        """Set the shrink ratio.
+        """
+        Set the shrink ratio and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new shrink ratio.
         :type value: str
         """
+
         self._stored_shrink_ratio = value
         self._table.update(self._db_id, shrink_ratio=value)
         self._populate('shrink_ratio')
@@ -422,13 +455,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @property
     @_check_types.do
     def wall(self) -> str:
-        """Return the wall.
+        """
+        The wall type.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The wall type.
         :rtype: str
         """
+
         if self._stored_wall is DefaultStoredValue:
             self._stored_wall = self._table.select('wall', id=self._db_id)[0][0]
 
@@ -437,13 +470,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @wall.setter
     @_check_types.do
     def wall(self, value: str) -> None:
-        """Set the wall.
+        """
+        Set the wall type and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new wall type.
         :type value: str
         """
+
         self._stored_wall = value
         self._table.update(self._db_id, wall=value)
         self._populate('wall')
@@ -453,13 +486,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @property
     @_check_types.do
     def min_dia(self) -> float:
-        """Return the min dia.
+        """
+        The minimum diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The minimum diameter.
         :rtype: float
         """
+
         if self._stored_min_dia is DefaultStoredValue:
             self._stored_min_dia = self._table.select('min_dia', id=self._db_id)[0][0]
 
@@ -468,13 +501,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @min_dia.setter
     @_check_types.do
     def min_dia(self, value: float) -> None:
-        """Set the min dia.
+        """
+        Set the minimum diameter, rounded to 6 places, and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new minimum diameter.
         :type value: float
         """
+
         self._stored_min_dia = round(value, 6)
         self._table.update(self._db_id, min_dia=round(value, 6))
         self._populate('min_dia')
@@ -484,13 +517,13 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @property
     @_check_types.do
     def max_dia(self) -> float:
-        """Return the max dia.
+        """
+        The maximum diameter.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The maximum diameter.
         :rtype: float
         """
+
         if self._stored_max_dia is DefaultStoredValue:
             self._stored_max_dia = self._table.select('max_dia', id=self._db_id)[0][0]
 
@@ -499,37 +532,46 @@ class BundleCover(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixi
     @max_dia.setter
     @_check_types.do
     def max_dia(self, value: float) -> None:
-        """Set the max dia.
+        """
+        Set the maximum diameter, rounded to 6 places, and save it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new maximum diameter.
         :type value: float
         """
+
         self._stored_max_dia = round(value, 6)
         self._table.update(self._db_id, max_dia=round(value, 6))
         self._populate('max_dia')
 
 
 class BundleCoverControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a bundle cover control in :mod:`harness_designer.database.global_db.bundle_cover`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Tabbed property editor for a catalog bundle cover.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: BundleCover | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`BundleCover`
         """
+        Show a bundle cover in the editor.
+
+        Only the visible tab is filled now; each other tab is filled when it is first
+        shown.
+
+        :param db_obj: The bundle cover to edit, or ``None`` to clear the editor.
+        :type db_obj: :class:`BundleCover` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one tab from the current database object.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.part_number_ctrl.set_obj(self.db_obj)
@@ -587,73 +629,76 @@ class BundleCoverControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_rigidity(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the rigidity event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited rigidity to the cover.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.rigidity = value
 
     @_check_types.do
     def _on_shrink_ratio(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the shrink ratio event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited shrink ratio to the cover.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.shrink_ratio = value
 
     @_check_types.do
     def _on_wall(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the wall event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited wall type to the cover.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.wall = value
 
     @_check_types.do
     def _on_min_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the min dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited minimum diameter to the cover.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.min_dia = value
 
     @_check_types.do
     def _on_max_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the max dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Save an edited maximum diameter to the cover.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.max_dia = value
 
     @_check_types.do
     def _on_shrink_temp(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the shrink temp event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Apply the shrink temperature chosen or typed in the editor.
+
+        A name that is not in the ``temperatures`` table yet is added to it and to
+        the choices.
+
+        :param evt: Property change event holding the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.rigidity = value
 
@@ -678,13 +723,13 @@ class BundleCoverControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`BundleCoverControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tabs and controls of the editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: BundleCover | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

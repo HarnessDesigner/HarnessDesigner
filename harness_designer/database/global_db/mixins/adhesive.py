@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for a part's list of adhesives.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -14,9 +18,10 @@ if TYPE_CHECKING:
 
 
 class AdhesiveMixin(BaseMixin):
-    """Represent an adhesive mixin in :mod:`harness_designer.database.global_db.mixins.adhesive`.
+    """
+    Add the ``adhesive_ids`` column and the adhesives it refers to.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The column holds the text of a Python list of ``adhesives`` row ids.
     """
 
     _stored_adhesives: list["_adhesive.Adhesive"] | DefaultStoredValueType = DefaultStoredValue
@@ -24,13 +29,16 @@ class AdhesiveMixin(BaseMixin):
     @property
     @_check_types.do
     def adhesives(self) -> list["_adhesive.Adhesive"]:
-        """Return the adhesives.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_adhesive.Adhesive']
         """
+        The adhesive rows named by :attr:`adhesive_ids`.
+
+        All ids are checked with one query; an id with no row is left out. The result
+        keeps the order of the ids and is cached.
+
+        :returns: A new list of the adhesives.
+        :rtype: list[:class:`~harness_designer.database.global_db.adhesive.Adhesive`]
+        """
+
         if self._stored_adhesives is DefaultStoredValue:
             ids = self.adhesive_ids
 
@@ -57,13 +65,13 @@ class AdhesiveMixin(BaseMixin):
     @property
     @_check_types.do
     def adhesive_ids(self) -> list[str]:
-        """Return the adhesive IDs.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[str]
         """
+        The ids of the part's adhesives.
+
+        :returns: A new list holding the ids.
+        :rtype: list
+        """
+
         if self._stored_adhesive_ids is DefaultStoredValue:
             value = self._table.select('adhesive_ids', id=self._db_id)[0][0]
             self._stored_adhesive_ids = eval(value)
@@ -73,13 +81,13 @@ class AdhesiveMixin(BaseMixin):
     @adhesive_ids.setter
     @_check_types.do
     def adhesive_ids(self, value: list[str]) -> None:
-        """Set the adhesive IDs.
+        """
+        Set the adhesive ids, write them to the database and notify the callbacks.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Ids of the part's adhesives.
         :type value: list[str]
         """
+
         self._stored_adhesive_ids = value
         self._stored_adhesives = DefaultStoredValue
         self._table.update(self._db_id, adhesive_ids=str(value))
@@ -87,44 +95,43 @@ class AdhesiveMixin(BaseMixin):
 
 
 class AdhesiveControl(_prop_ctrls.ArrayStringProperty):
-    """Represent an adhesive control in :mod:`harness_designer.database.global_db.mixins.adhesive`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Array property editor for the adhesive ids of a part.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`AdhesiveControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Adhesives" array property.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: AdhesiveMixin = None
 
         super().__init__(parent, 'Adhesives')
 
     @_check_types.do
     def _on_adhesives(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the adhesives event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited adhesive id list on the row.
+
+        :param evt: Property change event carrying the new list.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.adhesive_ids = value
 
     @_check_types.do
     def set_obj(self, db_obj: AdhesiveMixin) -> None:
-        """Set the obj.
+        """
+        Show the adhesive ids of a row.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
+        :param db_obj: Row to edit.
         :type db_obj: :class:`AdhesiveMixin`
         """
+
         self.db_obj = db_obj
         self.SetValue(db_obj.adhesive_ids)

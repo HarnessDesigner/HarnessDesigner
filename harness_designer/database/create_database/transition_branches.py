@@ -1,5 +1,15 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for transition branches.
+
+Holds the table definition for the catalog table ``transition_branches`` and for
+the project table ``pjt_transition_branches``, whose rows are the placed
+instances of those parts, together with the functions that insert rows.
+
+A transition has one row per branch.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import transitions as _transitions
@@ -34,48 +44,51 @@ def add_transition_branch(
 ) -> bytes:
 
     """
-    Add a transition branch.
+    Insert one branch of a catalog transition.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param idx: Value for ``idx``.
+    :param idx: Position of the branch within the transition.
     :type idx: int
 
-    :param transition_id: Identifier for the transition.
+    :param transition_id: Row id of the transition in ``transitions``.
     :type transition_id: bytes
 
-    :param bulb_offset: Value for ``bulb_offset``.
+    :param bulb_offset: Offset ``[x, y, z]`` of the branch bulb. ``None`` stores
+                        ``NULL``.
     :type bulb_offset: list[float] | None
 
-    :param bulb_length: Value for ``bulb_length``.
+    :param bulb_length: Length of the bulb, or ``None``.
     :type bulb_length: float | None
 
-    :param min_dia: Value for ``min_dia``.
+    :param min_dia: Smallest diameter of the branch.
     :type min_dia: float
 
-    :param max_dia: Value for ``max_dia``.
+    :param max_dia: Largest diameter of the branch.
     :type max_dia: float
 
-    :param length: Value for ``length``.
+    :param length: Length of the branch.
     :type length: float
 
-    :param offset: Value for ``offset``.
+    :param offset: Offset ``[x, y, z]`` in mm. ``None`` stores all zeros.
     :type offset: list[float] | tuple[float, ...] | None
 
-    :param angle: Value for ``angle``.
+    :param angle: Euler angles in degrees about the X, Y and Z axes. ``None``
+                  stores all zeros.
     :type angle: list[float] | tuple[float, ...] | None
 
-    :param flange_height: Value for ``flange_height``.
+    :param flange_height: Height of the flange, or ``None``.
     :type flange_height: float | None
 
-    :param flange_width: Value for ``flange_width``.
+    :param flange_width: Width of the flange, or ``None``.
     :type flange_width: float | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 
@@ -121,27 +134,29 @@ def add_pjt_transition_branch(con: "_connector_base.ConnectorBase",
                               diameter: float = 0.0, branch_id: int = 0) -> None:
 
     """
-    Add a PJT transition branch.
+    Insert a placed transition branch and commit.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param project_id: Identifier for the project.
+    :param project_id: Id of the project the row belongs to; it is packed into
+                       the new row id.
     :type project_id: int
 
-    :param part_id: Identifier for the part.
+    :param part_id: Row id of the branch in ``transition_branches``.
     :type part_id: bytes
 
-    :param transition_id: Identifier for the transition.
+    :param transition_id: Row id of the placed transition in
+                          ``pjt_transitions``.
     :type transition_id: bytes
 
-    :param point3d_id: Identifier for the point 3D.
+    :param point3d_id: Row id of the branch's 3D position.
     :type point3d_id: bytes | None
 
-    :param diameter: Value for ``diameter``.
+    :param diameter: Diameter of the branch as placed.
     :type diameter: float
 
-    :param branch_id: Identifier for the branch.
+    :param branch_id: Number of the branch within the transition.
     :type branch_id: int
     """
 

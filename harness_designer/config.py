@@ -23,44 +23,91 @@ CONNECTOR_SQLITE = 0
 
 _lock = threading.RLock()
 
-# Settings changed and not saved yet: (table, key) -> (value, decode). Any thread adds to it; the database writer thread takes
-# what is there and leaves it empty. _pending_lock guards it, so only one thread at a time is in it.
+# Settings changed and not saved yet: (table, key) -> (value, decode).
+# Any thread adds to it; the database writer thread takes
+# what is there and leaves it empty. _pending_lock guards it, so only
+# one thread at a time is in it.
 _pending: dict[tuple[str, str], tuple[str, bool]] = {}
 _pending_lock = threading.Lock()
+
 # held while saving, so that what was taken first is saved first
 _saving = threading.Lock()
+
 # set while nothing is waiting to be saved
 _saved = threading.Event()
 _saved.set()
-# queues a call on the database writer thread (set_writer); None where settings are saved by the caller
-_writer: Callable | None = None
+
+# queues a call on the database writer thread (set_writer); None where settings
+# are saved by the caller
+_writer: Callable | None = None  # NOQA
+
 # the settings database file; None for the in-memory one
 _database_path: str | None = None
 
 
 @_check_types.do
-def set_writer(writer: Callable | None) -> None:
-    """Have settings saved by *writer* (``task_threads.write``) from now on, or by whoever changes them (``None``)."""
+def set_writer(writer: Callable | None) -> None:  # NOQA
+    """
+    Choose who saves changed settings from now on.
+
+    :param writer: Function that queues a call on the database writer thread
+                   (``task_threads.write``). ``None`` has settings saved by
+                   whoever changes them.
+    :type writer: collections.abc.Callable | None
+    """
+
     global _writer
 
     _writer = writer
 
 
 @_check_types.do
-def _save_row(con: sqlite3.Connection, name: str, key: str, value: str, decode: bool) -> None:
-    """Update one setting, adding it where it is not there yet. The caller commits."""
+def _save_row(con: sqlite3.Connection, name: str, key: str,
+              value: str, decode: bool) -> None:
+
+    """
+    Update one setting, adding it where it is not there yet.
+
+    The caller commits.
+
+    :param con: Open connection to the settings database.
+    :type con: sqlite3.Connection
+
+    :param name: Table name.
+    :type name: str
+
+    :param key: Setting name.
+    :type key: str
+
+    :param value: Serialised value.
+    :type value: str
+
+    :param decode: Whether ``value`` is hex encoded and has to be decoded
+                   when it is read.
+    :type decode: bool
+    """
+
     cur = con.cursor()
-    cur.execute(f'UPDATE [{name}] SET value = ?, decode = ? WHERE key = ?;', (value, int(decode), key))
+    cur.execute(f'UPDATE [{name}] SET value = ?, decode = ? '
+                f'WHERE key = ?;', (value, int(decode), key))
 
     if cur.rowcount == 0:
-        cur.execute(f'INSERT INTO [{name}] (key, value, decode) VALUES(?, ?, ?);', (key, value, int(decode)))
+        cur.execute(f'INSERT INTO [{name}] (key, value, decode) '
+                    f'VALUES(?, ?, ?);', (key, value, int(decode)))
 
     cur.close()
 
 
 @_check_types.do
 def _save_pending() -> None:
-    """Take the settings that are waiting, leaving none, and save them in one transaction on a connection of its own."""
+    """
+    Save all the settings that are waiting, leaving none.
+
+    They are taken from ``_pending`` and written in one transaction
+    on a connection of their own. The ``_saved`` event is set once
+    nothing is waiting.
+    """
+
     with _saving:
         with _pending_lock:
             items = list(_pending.items())
@@ -83,8 +130,33 @@ def _save_pending() -> None:
 
 
 @_check_types.do
-def _queue_setting(con: sqlite3.Connection, name: str, key: str, value: str, decode: bool) -> None:
-    """Save a changed setting: on the writer thread where there is one, else now, on *con*."""
+def _queue_setting(con: sqlite3.Connection, name: str, key: str,
+                   value: str, decode: bool) -> None:
+
+    """
+    Save a changed setting, on the writer thread where there is one.
+
+    Without a writer (or with the in-memory database) the setting is written
+    at once on ``con``. Otherwise it is added to ``_pending`` and the writer
+    is asked to save it; if the writer is already stopping, the pending settings
+    are saved here.
+
+    :param con: Open connection used when the setting is written at once.
+    :type con: sqlite3.Connection
+
+    :param name: Table name.
+    :type name: str
+
+    :param key: Setting name.
+    :type key: str
+
+    :param value: Serialised value.
+    :type value: str
+
+    :param decode: Whether ``value`` is hex encoded.
+    :type decode: bool
+    """
+
     if _writer is None or _database_path is None:
         _saved.wait()
 
@@ -107,6 +179,7 @@ def _queue_setting(con: sqlite3.Connection, name: str, key: str, value: str, dec
             # the writer is stopping
             _save_pending()
 
+
 DEBUG_CONFIG = False
 
 
@@ -115,8 +188,8 @@ def DEBUG(*args: tuple[Any]) -> None:
     """
     Print config debug output when :data:`DEBUG_CONFIG` is enabled.
 
-    :param args: Values to print.
-    :type args: tuple
+    :param args: Values to print, joined with spaces.
+    :type args: Any
     """
 
     if DEBUG_CONFIG:
@@ -126,16 +199,20 @@ def DEBUG(*args: tuple[Any]) -> None:
 
 class _ConfigTable:
     """
-    This class represents a table in the sqlite database.
+    One settings table of the SQLite database.
 
-    This class mimicks some of the features of a dictionary so the saved
-    entries are able to be accessed by using the attribute name as a key.
+    It mimics part of a dictionary, so the saved entries can be accessed
+    with the attribute name as the key.
+
+    Public attributes:
+
+    * ``name``: The table name.
     """
 
     @_check_types.do
     def __init__(self, con: sqlite3.Connection, name: str):
         """
-        Initialise a table wrapper.
+        Wrap a table of an open database.
 
         :param con: Open SQLite connection.
         :type con: sqlite3.Connection
@@ -152,7 +229,7 @@ class _ConfigTable:
         """
         Return whether a key exists in the table.
 
-        :param item: Setting key.
+        :param item: Setting name.
         :type item: str
 
         :returns: ``True`` when the key exists.
@@ -164,10 +241,15 @@ class _ConfigTable:
         with _lock:
             with self._con:
                 cur = self._con.cursor()
-                cur.execute(f'SELECT id FROM [{self.name}] WHERE key = "{item}";')
+
+                cur.execute(
+                    f'SELECT id FROM [{self.name}] WHERE key = "{item}";')
+
                 DEBUG('__contains__.SELECT:', self.name, item)
+
                 if cur.fetchall():
                     cur.close()
+
                     return True
 
                 cur.close()
@@ -177,13 +259,19 @@ class _ConfigTable:
     @_check_types.do
     def __getitem__(self, item: str) -> object:
         """
-        Fetch and deserialize a stored value.
+        Fetch and deserialise a stored value.
 
-        :param item: Setting key.
+        Pending saves are waited for first. The stored text is evaluated
+        back into a Python value; text that does not evaluate is returned
+        as the string it is.
+
+        :param item: Setting name.
         :type item: str
 
         :returns: Stored value.
-        :rtype: UNKNOWN
+        :rtype: object
+
+        :raises IndexError: If the key is not in the table.
         """
 
         _saved.wait()
@@ -192,10 +280,13 @@ class _ConfigTable:
             with self._con:
                 cur = self._con.cursor()
 
-                cur.execute(f'SELECT value, decode FROM [{self.name}] WHERE key = "{item}";')
+                cur.execute(f'SELECT value, decode FROM [{self.name}] '
+                            f'WHERE key = "{item}";')
+
                 value, decode = cur.fetchall()[0]
 
                 DEBUG('__getitem__.SELECT:', self.name, item, value)
+
                 cur.close()
 
             if decode:
@@ -204,6 +295,7 @@ class _ConfigTable:
 
             try:
                 return eval(value)
+
             except:  # NOQA
                 return value
 
@@ -212,11 +304,14 @@ class _ConfigTable:
         """
         Insert or update a stored value.
 
-        :param key: Setting key.
+        The value is saved as its ``str``. Text containing quote characters
+        is hex encoded.
+
+        :param key: Setting name.
         :type key: str
 
         :param value: Value to persist.
-        :type value: UNKNOWN
+        :type value: object
         """
 
         value = str(value)
@@ -229,6 +324,7 @@ class _ConfigTable:
             decode = False
 
         DEBUG('__setitem__:', self.name, key, value, decode)
+
         _queue_setting(self._con, self.name, key, value, decode)
 
     @_check_types.do
@@ -236,7 +332,7 @@ class _ConfigTable:
         """
         Delete a stored key from the table.
 
-        :param key: Setting key.
+        :param key: Setting name.
         :type key: str
         """
 
@@ -245,6 +341,7 @@ class _ConfigTable:
         with _lock:
             with self._con:
                 cur = self._con.cursor()
+
                 DEBUG('__delitem__.DELETE:', self.name, key)
 
                 cur.execute(f'DELETE FROM [{self.name}] WHERE key = "{key}"')
@@ -254,18 +351,17 @@ class _ConfigTable:
 
 class _ConfigDB:
     """
-    This class handles the actual connection to the sqlite database.
+    The connection to the settings database.
 
-    Handles what table in the database is to be accessed. The tables are
-    not cached because most of the information that is stored only gets loaded
-    when the application starts and data gets saved to the database if a value
-    gets modified and also when the application exits.
+    It hands out the table wrappers and creates tables on demand. Loaded values
+    are not cached here, since settings are mostly read when the application
+    starts and written when one changes and when the application exits.
     """
 
     @_check_types.do
     def __init__(self):
         """
-        Initialise the backing database wrapper.
+        Set up the wrapper without opening the database.
         """
 
         self._con: sqlite3.Connection | None = None
@@ -276,6 +372,14 @@ class _ConfigDB:
     def open(self) -> bool:
         """
         Open the configuration database file.
+
+        In a PyCharm skeleton generator worker an empty in-memory database
+        is used instead, so that the real file is neither created, read nor
+        written.
+
+        :returns: ``True`` when the database is new (or in memory) and so
+                  needs every default written into it.
+        :rtype: bool
 
         :raises RuntimeError: If the database is already open.
         """
@@ -291,7 +395,10 @@ class _ConfigDB:
         # somewhere to land. ``save_all`` is True because the database starts
         # empty.
         if multiprocessing.current_process().name == _utils.SKELETON_WORKER_NAME:
-            self._con = sqlite3.connect(':memory:', check_same_thread=False, cached_statements=0)
+
+            self._con = sqlite3.connect(
+                ':memory:', check_same_thread=False, cached_statements=0)
+
             return True
 
         path = os.path.join(_utils.get_appdata(), 'config.db')
@@ -300,8 +407,12 @@ class _ConfigDB:
 
         global _database_path
         _database_path = path
-        # no statement cache: threads share this connection (see the SQLite connector)
-        self._con = sqlite3.connect(path, check_same_thread=False, cached_statements=0)
+
+        # no statement cache: threads share this
+        # connection (see the SQLite connector)
+        self._con = sqlite3.connect(
+            path, check_same_thread=False, cached_statements=0)
+
         return save_all
 
     @_check_types.do
@@ -319,21 +430,36 @@ class _ConfigDB:
         with _lock:
             with self._con:
                 cur = self._con.cursor()
-                cur.execute('SELECT [name] FROM sqlite_master WHERE type="table";')
+
+                cur.execute(
+                    'SELECT [name] FROM sqlite_master WHERE type="table";')
+
                 tables = [row[0] for row in cur.fetchall()]
                 cur.close()
 
             ret = item in tables
+
             DEBUG('__contains__.table.SELECT:', item, ret)
 
             return ret
 
     @_check_types.do
     def __setitem__(self, key: str, value: object) -> None:
+        """
+        Create the table ``key`` if it does not exist.
+
+        :param key: Table name.
+        :type key: str
+
+        :param value: Ignored.
+        :type value: object
+        """
+
         with _lock:
             if key not in self:
                 with self._con:
                     cur = self._con.cursor()
+
                     DEBUG('__getitem__.table.CREATE:', key)
 
                     cur.execute(f'CREATE TABLE [{key}]('
@@ -342,6 +468,7 @@ class _ConfigDB:
                                 'value TEXT NOT NULL, '
                                 'decode INT NOT NULL'
                                 ');')
+
                     self._con.commit()
                     cur.close()
 
@@ -353,8 +480,8 @@ class _ConfigDB:
         :param item: Table name.
         :type item: str
 
-        :returns: Table wrapper for the requested table.
-        :rtype: _ConfigTable
+        :returns: Wrapper for the requested table.
+        :rtype: :class:`_ConfigTable`
         """
 
         if item in self._tables:
@@ -364,6 +491,7 @@ class _ConfigDB:
             if item not in self:
                 with self._con:
                     cur = self._con.cursor()
+
                     DEBUG('__getitem__.table.CREATE:', item)
 
                     cur.execute(f'CREATE TABLE [{item}]('
@@ -372,16 +500,18 @@ class _ConfigDB:
                                 'value TEXT NOT NULL, '
                                 'decode INT NOT NULL'
                                 ');')
+
                     self._con.commit()
                     cur.close()
 
             self._tables.add(item)
+
             return _ConfigTable(self._con, item)
 
     @_check_types.do
     def close(self) -> None:
         """
-        Close the configuration database connection.
+        Close the database connection, after any pending saves are done.
         """
 
         _saved.wait()
@@ -392,7 +522,19 @@ class _ConfigDB:
 
 class ConfigDB(type):
     """
-    Metaclass that persists class attributes to configuration tables.
+    Metaclass that makes a class's attributes persistent settings.
+
+    Each class using it owns a database table named after its ``__qualname__``
+    (without ``Config.``). Assigning a public attribute stores the value at
+    once, and an attribute the class does not define is looked up in its table.
+    Classes whose qualified name has a section starting with an underscore are
+    not persisted, see :attr:`__persisted__`.
+
+    Class attributes:
+
+    * ``__db__``: The shared :class:`_ConfigDB`.
+    * ``__classes__``: Every class created with this metaclass.
+    * ``__callbacks__``: Per class, the change callbacks of each setting.
     """
 
     __db__ = _ConfigDB()
@@ -402,7 +544,7 @@ class ConfigDB(type):
     @_check_types.do
     def __init__(cls, name: str, bases: tuple[type, ...], dct: dict):
         """
-        Register a configuration class with the metaclass registry.
+        Register a configuration class with the metaclass.
 
         :param name: Class name.
         :type name: str
@@ -421,12 +563,15 @@ class ConfigDB(type):
     @_check_types.do
     def bind(cls, callback: Callable, setting_name: str) -> None:
         """
-        Bind a callback to a persisted setting name.
+        Register a method to be called when a setting changes.
 
-        :param callback: Bound method notified when the setting changes.
+        Only a weak reference to the method is meant to be kept. It is called
+        with the configuration class and the setting name.
+
+        :param callback: Bound method to notify.
         :type callback: collections.abc.Callable
 
-        :param setting_name: Setting name to observe.
+        :param setting_name: Setting to observe.
         :type setting_name: str
         """
 
@@ -460,7 +605,14 @@ class ConfigDB(type):
     @_check_types.do
     def _load(cls, save_all: bool) -> None:
         """
-        Load persisted values back onto the configuration class
+        Load the persisted values onto the configuration class.
+
+        Does nothing for a class that is not persisted.
+
+        :param save_all: Write the class defaults for settings that have no
+                         stored value, creating the table first
+                         (a new database).
+        :type save_all: bool
         """
 
         if not cls.__persisted__:
@@ -479,13 +631,18 @@ class ConfigDB(type):
 
                 elif save_all:
                     value = getattr(cls, key)
-                    if type(value) is not ConfigDB and not inspect.isclass(value):
+                    if (
+                        type(value) is not ConfigDB and
+                        not inspect.isclass(value)
+                    ):
                         cls.__table__[key] = value
 
     @_check_types.do
     def _save(cls) -> None:
         """
-        Persist current class attributes to the database.
+        Write every public, non-callable attribute of the class to its table.
+
+        Does nothing for a class that is not persisted.
         """
 
         if not cls.__persisted__:
@@ -501,14 +658,16 @@ class ConfigDB(type):
                 continue
 
             cls.__table__[key] = value
-            DEBUG('_save:', cls.__name__, cls.__table_name__, key, repr(value), '\n\n')
+
+            DEBUG('_save:', cls.__name__,
+                  cls.__table_name__, key, repr(value), '\n\n')
 
     @_check_types.do
     def _process_change(cls, setting_name: str) -> None:
         """
-        Notify callbacks that a setting changed.
+        Notify the callbacks bound to a setting, dropping dead ones.
 
-        :param setting_name: Changed setting name.
+        :param setting_name: Setting that changed.
         :type setting_name: str
         """
 
@@ -524,24 +683,28 @@ class ConfigDB(type):
     @_check_types.do
     def __table_name__(cls) -> str:
         """
-        Return the SQLite table name for this configuration class.
+        Return the database table name of this configuration class.
 
-        :returns: Derived table name.
+        It is built from ``__qualname__``, the full nesting path, so that
+        nested classes with the same short name do not collide.
+
+        :returns: ``__qualname__`` without ``Config.``.
         :rtype: str
         """
 
         name = cls.__qualname__
         name = name.replace('Config.', '')
+
         return name
 
     @property
     @_check_types.do
     def __table__(cls) -> "_ConfigTable":
         """
-        Return the table wrapper for this configuration class.
+        Return the table wrapper of this configuration class.
 
-        :returns: Backing table wrapper.
-        :rtype: _ConfigTable
+        :returns: Backing table, created if it does not exist.
+        :rtype: :class:`_ConfigTable`
         """
 
         return ConfigDB.__db__[cls.__table_name__]
@@ -552,12 +715,14 @@ class ConfigDB(type):
         """
         Return whether this configuration class is stored in the database.
 
-        The ``__qualname__`` is split on the periods and every section of it is checked. If any
-        section starts with an underscore (the placeholder base classes that only exist for type
-        inference, and anything nested inside one) the whole class is skipped everywhere: no
-        table and no rows are made for it.
+        The ``__qualname__`` is split on the periods and every section of
+        it is checked. If any section starts with an underscore (the placeholder
+        base classes that only exist for type inference, and anything nested
+        inside one) the whole class is skipped everywhere: no table and no rows
+        are made for it.
 
-        :returns: ``False`` when any section of the qualified name starts with an underscore.
+        :returns: ``False`` when any section of the qualified name
+                  starts with an underscore.
         :rtype: bool
         """
 
@@ -570,16 +735,22 @@ class ConfigDB(type):
     @_check_types.do
     def __getitem__(cls, item: str) -> object:
         """
-        Return a configuration attribute by key.
+        Return a setting by name, as ``Config['name']``.
 
-        :param item: Setting name.
+        This is how a section can be reached from a list of names
+        (``Config['editor_3d']['floor']``).
+
+        :param item: Setting or section name.
         :type item: str
 
-        :returns: Stored attribute value.
-        :rtype: UNKNOWN
+        :returns: The attribute value.
+        :rtype: object
+
+        :raises AttributeError: If the attribute is not defined anywhere.
         """
 
         DEBUG('__getitem__:', cls.__table_name__, cls.__name__, item)
+
         value = getattr(cls, item)
 
         return value
@@ -587,15 +758,18 @@ class ConfigDB(type):
     @_check_types.do
     def __getattribute__(cls, item: str) -> object:
         """
-        Fetch an attribute, falling back to persisted table values.
+        Fetch an attribute, falling back to the stored values.
+
+        Names starting with an underscore are looked up normally and never
+        in the database.
 
         :param item: Attribute name.
         :type item: str
 
         :returns: Attribute value.
-        :rtype: UNKNOWN
+        :rtype: object
 
-        :raises AttributeError: If the attribute is not defined anywhere.
+        :raises AttributeError: If neither the class nor its table has the name.
         """
 
         if item.startswith('_'):
@@ -603,14 +777,20 @@ class ConfigDB(type):
 
         try:
             value = type.__getattribute__(cls, item)
-            DEBUG('type.__getattribute__:', cls.__table_name__, cls.__name__, item, repr(value), '\n')
+
+            DEBUG('type.__getattribute__:', cls.__table_name__,
+                  cls.__name__, item, repr(value), '\n')
+
             return value
+
         except AttributeError:
             pass
 
         if cls.__persisted__ and item in cls.__table__:
             value = cls.__table__[item]
-            DEBUG('__getattribute__:', cls.__table_name__, cls.__name__, item, repr(value), '\n')
+
+            DEBUG('__getattribute__:', cls.__table_name__,
+                  cls.__name__, item, repr(value), '\n')
 
             return value
 
@@ -619,36 +799,43 @@ class ConfigDB(type):
     @_check_types.do
     def __setitem__(cls, key: str, value: object) -> None:
         """
-        Assign a configuration attribute by key.
+        Assign a setting by name, as ``Config['name'] = value``.
 
         :param key: Setting name.
         :type key: str
 
         :param value: Value to store.
-        :type value: UNKNOWN
+        :type value: object
         """
 
-        DEBUG('__setitem__:', cls.__table_name__, cls.__name__, key, repr(value))
+        DEBUG('__setitem__:', cls.__table_name__,
+              cls.__name__, key, repr(value))
 
         setattr(cls, key, value)
 
     @_check_types.do
     def __setattr__(cls, key: str, value: object) -> None:
         """
-        Assign and persist a configuration attribute.
+        Assign a configuration attribute and store it.
+
+        A name starting with an underscore is only set on the class. Any other
+        is also written to the table (if the class is persisted) and the
+        callbacks bound to it are notified.
 
         :param key: Attribute name.
         :type key: str
 
         :param value: Value to store.
-        :type value: UNKNOWN
+        :type value: object
         """
 
         if key.startswith('_'):
             type.__setattr__(cls, key, value)
 
         else:
-            DEBUG('__setattr__:', cls.__table_name__, cls.__name__, key, repr(value), '\n')
+            DEBUG('__setattr__:', cls.__table_name__,
+                  cls.__name__, key, repr(value), '\n')
+
             type.__setattr__(cls, key, value)
 
             if cls.__persisted__:
@@ -659,7 +846,7 @@ class ConfigDB(type):
     @_check_types.do
     def __delitem__(cls, key: str) -> None:
         """
-        Delete a configuration attribute by key.
+        Delete a setting by name.
 
         :param key: Setting name.
         :type key: str
@@ -670,7 +857,7 @@ class ConfigDB(type):
     @_check_types.do
     def __delattr__(cls, item: str) -> None:
         """
-        Delete a configuration attribute and its persisted value.
+        Delete a configuration attribute and its stored value.
 
         :param item: Attribute name.
         :type item: str
@@ -685,10 +872,10 @@ class ConfigDB(type):
     @_check_types.do
     def open() -> None:
         """
-        Open the config database and load all registered classes.
+        Open the settings database and load every registered class.
         """
 
-        save_all = ConfigDB.__db__.open()
+        save_all = ConfigDB.__db__.open()  # NOQA
 
         for cls in ConfigDB.__classes__:
             cls._load(save_all)
@@ -697,7 +884,7 @@ class ConfigDB(type):
     @_check_types.do
     def close() -> None:
         """
-        Save all registered configuration classes and close the database.
+        Save every registered configuration class and close the database.
         """
 
         for cls in ConfigDB.__classes__:
@@ -724,10 +911,15 @@ class _ConfigEditorBase(metaclass=ConfigDB):
     """
     Everything the editor settings classes have in common.
 
-    These are placeholders. They are only here so type inference knows what each setting is
-    (and which sections and sub-sections every editor has); every editor class below overrides
-    them with its own values, and its sections and sub-sections build on the ones in here.
-    Nothing in this class is persisted.
+    These are placeholders. They are only here so type inference knows what each
+    setting is (and which sections and sub-sections every editor has); every
+    editor class below overrides them with its own values, and its sections and
+    sub-sections build on the ones in here. Nothing in this class is persisted.
+
+    Attributes:
+
+    * ``background_color``: RGBA background colour of the view.
+    * ``selected_color``: RGBA colour of the selection highlight.
     """
 
     background_color: list[float] = [0.0, 0.0, 0.0, 0.0]
@@ -736,6 +928,13 @@ class _ConfigEditorBase(metaclass=ConfigDB):
     class lighting(metaclass=ConfigDB):
         """
         Placeholder for the lighting settings every editor has.
+
+        Attributes:
+
+        * ``position``: Light position.
+        * ``ambient``: RGBA ambient colour.
+        * ``diffuse``: RGBA diffuse colour.
+        * ``specular``: RGBA specular colour.
         """
 
         position: list[float] = [0.0, 0.0, 0.0]
@@ -746,6 +945,8 @@ class _ConfigEditorBase(metaclass=ConfigDB):
     class renderer(metaclass=ConfigDB):
         """
         Placeholder for the renderer settings every editor has.
+
+        Each ``smooth_*`` flag turns smooth shading on for one type of object.
         """
 
         smooth_housings: bool = False
@@ -758,14 +959,25 @@ class _ConfigEditorBase(metaclass=ConfigDB):
 
     class drag_handler(metaclass=ConfigDB):
         """
-        Placeholder for the drag_handler settings every editor has.
+        Placeholder for the drag handler settings every editor has.
+
+        Attributes:
+
+        * ``mode``: Drag handler mode.
         """
 
         mode: str = ''
 
     class rotation_handler(metaclass=ConfigDB):
         """
-        Placeholder for the rotation_handler settings every editor has.
+        Placeholder for the rotation handler settings every editor has.
+
+        Attributes:
+
+        * ``diameter_scale``: Ring diameter as a multiple of the object's size.
+        * ``tube_diameter_scale``: Ring tube diameter as a fraction of the ring's.
+        * ``y_color``: RGBA colour of the Y axis ring.
+        * ``outer_ring_color``: RGBA colour of the outer protractor ring.
         """
 
         diameter_scale: float = 0.0
@@ -774,19 +986,57 @@ class _ConfigEditorBase(metaclass=ConfigDB):
         outer_ring_color: list[float] = [0.0, 0.0, 0.0, 0.0]
 
     class virtual_canvas(metaclass=ConfigDB):
+        """
+        Placeholder for the virtual canvas size every editor has.
+
+        Attributes:
+
+        * ``width``: Width in pixels.
+        * ``height``: Height in pixels.
+        """
+
         width: int = 0
         height: int = 0
 
     class floor(metaclass=ConfigDB):
+        """
+        Placeholder for the floor settings every editor has.
+
+        Attributes:
+
+        * ``enable``: Whether there is a floor.
+        * ``ground_height``: Height of the floor.
+        * ``enable_floor_lock``: Keep things from going below the floor.
+        """
+
         enable: bool = False
         ground_height: float = 0.0
         enable_floor_lock: bool = False
 
         class reflections:
+            """
+            Placeholder for the floor reflection settings.
+
+            Attributes:
+
+            * ``enable``: Whether the floor reflects.
+            * ``strength``: Reflection strength.
+            """
+
             enable: bool = False
             strength: float = 0.0
 
     class keyboard_settings(metaclass=ConfigDB):
+        """
+        Placeholder for the held key movement speed settings.
+
+        Attributes:
+
+        * ``max_speed_factor``: Upper limit of the speed factor.
+        * ``speed_factor_increment``: Amount the factor grows by each tick.
+        * ``start_speed_factor``: Factor a key press starts at.
+        """
+
         # Scaled down 2.5x from the old 10.0/0.1/1.0 to match
         # key_handler.KeyHandler._key_loop's own tick interval going
         # from 0.05s (20Hz) to 0.02s (50Hz) -- same overall start/
@@ -800,7 +1050,19 @@ class _ConfigEditorBase(metaclass=ConfigDB):
         start_speed_factor: float = 0.0
 
     class input(metaclass=ConfigDB):
+        """
+        Placeholder for the mouse and keyboard bindings every editor has.
+
+        Each sub-section binds one camera movement. ``mouse`` holds
+        the ``MOUSE_*`` bit flags of the button or wheel that drives it, the
+        ``*_key`` entries are key codes, and ``None`` means unused.
+        """
+
         class rotate:
+            """
+            Placeholder for the camera rotation bindings.
+            """
+
             mouse: int | None = MOUSE_NONE
             up_key: int | None = None
             down_key: int | None = None
@@ -809,6 +1071,10 @@ class _ConfigEditorBase(metaclass=ConfigDB):
             sensitivity: float = 0.0
 
         class pan_tilt:
+            """
+            Placeholder for the camera pan and tilt bindings.
+            """
+
             mouse: int | None = MOUSE_NONE
             up_key: int | None = None
             down_key: int | None = None
@@ -817,6 +1083,10 @@ class _ConfigEditorBase(metaclass=ConfigDB):
             sensitivity: float = 0.0
 
         class truck_pedestal:
+            """
+            Placeholder for the camera truck and pedestal bindings.
+            """
+
             mouse: int | None = MOUSE_NONE
             up_key: int | None = None
             down_key: int | None = None
@@ -826,6 +1096,10 @@ class _ConfigEditorBase(metaclass=ConfigDB):
             speed: float = 0.0
 
         class walk:
+            """
+            Placeholder for the camera walk bindings.
+            """
+
             mouse: int | None = MOUSE_NONE
             forward_key: int | None = None
             backward_key: int | None = None
@@ -835,41 +1109,70 @@ class _ConfigEditorBase(metaclass=ConfigDB):
             speed: float = 0.0
 
         class dolly:
+            """
+            Placeholder for the camera dolly bindings.
+            """
+
             mouse: int | None = MOUSE_NONE
             in_key: int | None = None
             out_key: int | None = None
             sensitivity: float = 0.0
 
         class zoom:
+            """
+            Placeholder for the camera zoom bindings.
+            """
+
             mouse: int | None = MOUSE_NONE
             in_key: int | None = None
             out_key: int | None = None
             sensitivity: float = 0.0
 
         class reset:
+            """
+            Placeholder for the camera reset binding.
+            """
+
             key: int | None = None
             mouse: int | None = MOUSE_NONE
 
 
 class Config(metaclass=ConfigDB):
     """
-    Root container for persisted application settings.
+    Root container for the persisted application settings.
+
+    Settings are nested classes, so they are read and written as, for example,
+    ``Config.logging.save_path``. Writing one changes the user's stored settings
+    at once (see :class:`ConfigDB`).
     """
 
     class ray_trace(metaclass=ConfigDB):
         """
-        Ray-tracing renderer defaults and quality presets.
+        Ray tracing renderer defaults and quality presets.
+
+        Attributes:
+
+        * ``enable_reflections``: Render reflections.
+        * ``enable_depth_of_field``: Render depth of field.
+        * ``match_viewport``: Use the 3D editor's background colour and floor
+                              instead of the background settings here.
+        * ``samples``: Passes per pixel, averaged to anti-alias.
+        * ``resolutions``: Selectable output sizes, each with ``label``,
+                           ``width`` and ``height``.
+        * ``default_resolution``: Label of the resolution selected by default.
         """
 
         enable_reflections = True
         enable_depth_of_field = True
 
-        # Render the 3D editor's own background colour and floor instead of the background settings
-        # below (which then apply to nothing but reflections' fallback).
+        # Render the 3D editor's own background colour and floor instead of
+        # the background settings below
+        # (which then apply to nothing but reflections' fallback).
         match_viewport = True
 
-        # Passes per pixel. Each looks through a different point inside the pixel and the passes are
-        # averaged, which anti-aliases edges and evens out the floor; 1 is a single pass at the pixel centre.
+        # Passes per pixel. Each looks through a different point inside the
+        # pixel and the passes are averaged, which anti-aliases edges and evens
+        # out the floor; 1 is a single pass at the pixel centre.
         samples = 4
         resolutions = [
             {'label': '640x360 (360p LD) (16:9)', 'width': 640, 'height': 360},
@@ -920,6 +1223,12 @@ class Config(metaclass=ConfigDB):
         class background:
             """
             Background colour and gradient settings for ray tracing.
+
+            Attributes:
+
+            * ``color1``: First RGB colour.
+            * ``color2``: Second RGB colour.
+            * ``enable_gradient``: Blend the two colours as a gradient.
             """
 
             color1 = [0.18, 0.20, 0.22]
@@ -929,7 +1238,13 @@ class Config(metaclass=ConfigDB):
 
         class environment_map(metaclass=ConfigDB):
             """
-            Environment-map settings for ray tracing.
+            Environment map settings for ray tracing.
+
+            Attributes:
+
+            * ``enable``: Use an environment map.
+            * ``generate``: Generate the map.
+            * ``path``: Path of a map file.
             """
 
             enable = True
@@ -939,6 +1254,11 @@ class Config(metaclass=ConfigDB):
         class shadows(metaclass=ConfigDB):
             """
             Shadow settings for ray tracing.
+
+            Attributes:
+
+            * ``enable``: Render shadows.
+            * ``softness``: Shadow softness.
             """
 
             enable = True
@@ -947,6 +1267,12 @@ class Config(metaclass=ConfigDB):
         class ambient_occlusion(metaclass=ConfigDB):
             """
             Ambient occlusion settings for ray tracing.
+
+            Attributes:
+
+            * ``enable``: Render ambient occlusion.
+            * ``samples``: Number of samples.
+            * ``radius``: Occlusion radius.
             """
 
             enable = False
@@ -956,34 +1282,58 @@ class Config(metaclass=ConfigDB):
         class lighting(metaclass=ConfigDB):
             """
             Light source defaults for ray tracing.
+
+            Attributes:
+
+            * ``ambient_intensity``: Strength of the ambient light.
+            * ``camera_light``: Add a white light at the camera, in addition to
+                                ``lights``.
+            * ``lights``: Light dicts with ``position``,
+                          ``intensity`` and ``color``.
             """
 
             ambient_intensity = 0.2
 
-            # A white light at the camera, in addition to ``lights``. The default light below sits at
-            # the origin, which is usually inside or under the model and leaves everything dark.
+            # A white light at the camera, in addition to ``lights``.
+            # The default light below sits at the origin, which is usually
+            # inside or under the model and leaves everything dark.
             camera_light = True
-            lights = [
-                {
-                    'position': [0.0, 0.0, 0.0],
-                    'intensity': 1.0,
-                    'color': [1.0, 1.0, 1.0],
-                }
-            ]
+            lights = [{'position': [0.0, 0.0, 0.0],
+                       'intensity': 1.0,
+                       'color': [1.0, 1.0, 1.0]}]
 
     class editor_schematic(_ConfigEditorBase):
+        """
+        Settings of the 2D schematic editor.
+
+        Attributes:
+
+        * ``background_color``: RGBA background colour of the view.
+        * ``selected_color``: RGBA colour of the selection highlight.
+        """
+
         # Selection highlight material color -- mirrors
         # Config.editor_3d.selected_color's role exactly.
         background_color = [0.60, 0.60, 0.60, 1.0]
         selected_color = [0.2, 0.6, 0.2, 0.25]
 
         class lighting(_ConfigEditorBase.lighting):
+            """
+            Lighting of the schematic view.
+
+            See :class:`_ConfigEditorBase.lighting` for the settings.
+            """
+
             position = [100.0, 100.0, 100.0]
             ambient = [0.6, 0.6, 0.6, 1.0]
             diffuse = [0.8, 0.8, 0.8, 1.0]
             specular = [1.0, 1.0, 1.0, 1.0]
 
         class renderer(_ConfigEditorBase.renderer):
+            """
+            Which object types are smooth shaded in the schematic view.
+            """
+
             smooth_housings = False
             smooth_wires = True
             smooth_terminals = False
@@ -994,8 +1344,19 @@ class Config(metaclass=ConfigDB):
 
         class layout(metaclass=ConfigDB):
             """
-            Orthogonal auto-router geometry (mm) --
-            wire_routing.routing/reroute, objects_schematic.auto_arrange.
+            Orthogonal auto-router geometry, in mm.
+
+            Used by ``wire_routing.routing`` / ``reroute`` and
+            ``objects_schematic.auto_arrange``.
+
+            Attributes:
+
+            * ``housing_spacing``: Clearance between a routed path and a
+                                   housing's footprint.
+            * ``routing_grid``: Grid pitch used when jogging around obstacles.
+            * ``wire_spacing``: Minimum gap between two parallel wires.
+            * ``terminal_stub_length``: Minimum straight run of a wire out of
+                                        a terminal before its first bend.
             """
 
             # Clearance kept between a routed path and a housing's own
@@ -1020,9 +1381,28 @@ class Config(metaclass=ConfigDB):
             terminal_stub_length = 2.0
 
         class drag_handler(_ConfigEditorBase.drag_handler):
+            """
+            Drag handler settings of the schematic view.
+            """
+
             mode = ''
 
         class rotation_handler(_ConfigEditorBase.rotation_handler):
+            """
+            Rotation ring settings of the schematic view.
+
+            Attributes:
+
+            * ``diameter_scale``: Ring diameter as a multiple of the object's
+                                  AABB space diagonal.
+            * ``tube_diameter_scale``: Ring tube diameter as a fraction
+                                       of the ring's.
+            * ``y_color``: RGBA ring colour.
+            * ``outer_ring_color``: RGBA colour of the outer protractor.
+            * ``ring_height``: Height above the flat plane the ring is drawn at.
+            * ``snap_angle``: Rotation increment in degrees; always applied here.
+            """
+
             # Ring diameter as a multiple of the object's AABB space diagonal
             # (the largest distance between two corners of the bounding box).
             # Needs enough headroom above the protractor gizmo's own inner
@@ -1070,10 +1450,29 @@ class Config(metaclass=ConfigDB):
             snap_angle = 90.0
 
         class virtual_canvas(_ConfigEditorBase.virtual_canvas):
+            """
+            Virtual canvas size of the schematic view, in pixels.
+            """
+
             width = 1920
             height = 1080
 
         class floor(_ConfigEditorBase.floor):
+            """
+            Floor and grid dot settings of the schematic view.
+
+            Attributes:
+
+            * ``enable``: Whether there is a floor.
+            * ``ground_height``: Height of the floor.
+            * ``enable_floor_lock``: Keep things from going below the floor.
+            * ``snap``: Snap to the grid.
+            * ``target_dot_pixel_spacing``: Wanted screen spacing of
+                                            the grid dots.
+            * ``dot_color``: RGBA colour of the grid dots.
+            * ``manual_snap_spacing``: Fixed snap spacing, ``None`` for none.
+            """
+
             enable = True
             ground_height = 0.0
             enable_floor_lock = True
@@ -1086,10 +1485,18 @@ class Config(metaclass=ConfigDB):
             manual_snap_spacing = None
 
             class reflections(_ConfigEditorBase.floor.reflections):
+                """
+                Floor reflection settings of the schematic view.
+                """
+
                 enable = False
                 strength = 50.0
 
         class keyboard_settings(_ConfigEditorBase.keyboard_settings):
+            """
+            Held key movement speed settings of the schematic view.
+            """
+
             # Scaled down 2.5x from the old 10.0/0.1/1.0 to match
             # key_handler.KeyHandler._key_loop's own tick interval going
             # from 0.05s (20Hz) to 0.02s (50Hz) -- same overall start/
@@ -1103,7 +1510,15 @@ class Config(metaclass=ConfigDB):
             start_speed_factor = 0.4
 
         class input(_ConfigEditorBase.input):
+            """
+            Mouse and keyboard bindings of the schematic view.
+            """
+
             class rotate(_ConfigEditorBase.input.rotate):
+                """
+                Camera rotation bindings; unused in this view.
+                """
+
                 mouse = None
                 up_key = None
                 down_key = None
@@ -1112,6 +1527,10 @@ class Config(metaclass=ConfigDB):
                 sensitivity = 0.0
 
             class pan_tilt(_ConfigEditorBase.input.pan_tilt):
+                """
+                Camera pan and tilt bindings; unused in this view.
+                """
+
                 mouse = None
                 up_key = None
                 down_key = None
@@ -1119,7 +1538,13 @@ class Config(metaclass=ConfigDB):
                 right_key = None
                 sensitivity = 0.0
 
-            class truck_pedestal(_ConfigEditorBase.input.truck_pedestal, metaclass=ConfigDB):
+            class truck_pedestal(_ConfigEditorBase.input.truck_pedestal,
+                                 metaclass=ConfigDB):
+
+                """
+                Camera truck and pedestal bindings of the schematic view.
+                """
+
                 mouse = MOUSE_LEFT | MOUSE_REVERSE_X_AXIS
                 up_key = ord('8')
                 down_key = ord('2')
@@ -1129,6 +1554,10 @@ class Config(metaclass=ConfigDB):
                 speed = 1.0
 
             class walk(_ConfigEditorBase.input.walk):
+                """
+                Camera walk bindings; unused in this view.
+                """
+
                 mouse = None
                 forward_key = None
                 backward_key = None
@@ -1138,24 +1567,48 @@ class Config(metaclass=ConfigDB):
                 speed = 0.0
 
             class dolly(_ConfigEditorBase.input.dolly):
+                """
+                Camera dolly bindings; unused in this view and not stored.
+                """
+
                 mouse = None
                 in_key = None
                 out_key = None
                 sensitivity = 0.0
 
             class zoom(_ConfigEditorBase.input.zoom, metaclass=ConfigDB):
+                """
+                Camera zoom bindings of the schematic view.
+                """
+
                 mouse = MOUSE_WHEEL  # | MOUSE_REVERSE_WHEEL_AXIS
                 in_key = 16777235
                 out_key = 16777237
                 sensitivity = 8.0
 
             class reset(_ConfigEditorBase.input.reset, metaclass=ConfigDB):
+                """
+                Camera reset binding of the schematic view.
+                """
+
                 key = 16777232
                 mouse = MOUSE_NONE
 
         class colors(metaclass=ConfigDB):
             """
-            Part colours for the 2D schematic editor.
+            Part colours of the 2D schematic editor, as RGBA lists.
+
+            Attributes:
+
+            * ``housing``: Housing fill.
+            * ``housing_outline``: Housing outline.
+            * ``selected``: Selection highlight.
+            * ``label``: Label text.
+            * ``splice``: Splice.
+            * ``wire_junction``: Junction sphere of a terminal
+                                 with more than one wire.
+            * ``free_terminal``: Ring glyph of a terminal that
+                                 is not in a cavity.
             """
 
             housing = [0.55, 0.75, 0.95, 1.0]
@@ -1179,8 +1632,22 @@ class Config(metaclass=ConfigDB):
             free_terminal = [0.05, 0.05, 0.05, 1.0]
 
         class object_sizes(metaclass=ConfigDB):
+            """
+            Drawing sizes of the objects in the 2D schematic editor.
+            """
 
             class terminal(metaclass=ConfigDB):
+                """
+                Terminal sizing.
+
+                Attributes:
+
+                * ``name_font_size``: Maximum name font size. A housing's cavity
+                                      height is derived from it; a terminal may
+                                      render smaller to fit its name in that
+                                      slot.
+                """
+
                 # Maximum -- a housing's own cavity_height (see
                 # objects_schematic/housing.py's Housing.__init__) is
                 # always derived from this value, but an individual
@@ -1190,10 +1657,15 @@ class Config(metaclass=ConfigDB):
 
             class free_terminal(metaclass=ConfigDB):
                 """
-                Fixed size of the ring glyph a free-standing (not in a
-                cavity) terminal is drawn as in the 2D schematic editor --
-                one shared flat ring mesh (shapes/torus.py's
-                create_flat_ring_vbo), the same for every such terminal.
+                Size of the ring glyph of a terminal that is not in a cavity.
+
+                One shared flat ring mesh (``create_flat_ring_vbo`` in
+                ``shapes/torus.py``) is used, the same size for every such
+                terminal.
+
+                Attributes:
+
+                * ``diameter``: Outer diameter in mm.
                 """
 
                 # Outer diameter, mm.
@@ -1201,36 +1673,49 @@ class Config(metaclass=ConfigDB):
 
             class splice(metaclass=ConfigDB):
                 """
-                Fixed splice sizing for the 2D schematic editor -- a
-                splice renders as the same shared sphere mesh
-                objects_3d/splice.py's Splice uses (schematic2d's shader
-                already does the full 3D lighting/transform before
-                projecting to 2D, so there's no need for a flat-only mesh
-                here).
+                Splice sizing of the 2D schematic editor.
+
+                A splice is the same shared sphere mesh the 3D ``Splice`` uses:
+                the schematic shader already does the full 3D lighting before
+                projecting to 2D, so no flat-only mesh is needed.
+
+                Attributes:
+
+                * ``diameter``: Sphere diameter.
                 """
 
                 diameter = 2.0
 
             class wire(metaclass=ConfigDB):
                 """
-                Fixed diameter (mm) for both the 2D wire itself and its
-                own WireLayout drag handle -- objects_schematic/wire.py's
-                Wire and objects_schematic/wire_layout.py's WireLayout both
-                read this SAME value (never two separate sizes), regardless
-                of the wire part's real od_mm.
+                Fixed diameter of a wire in the 2D schematic editor, in mm.
+
+                ``objects_schematic/wire.py`` and
+                ``objects_schematic/wire_layout.py``
+                read this same value for the wire and its drag handle
+                (never two separate sizes), whatever the wire part's
+                real ``od_mm``.
+
+                Attributes:
+
+                * ``diameter``: Wire and wire layout handle diameter.
                 """
 
                 diameter = 1.0
 
             class cavity(metaclass=ConfigDB):
                 """
-                Cavity sizing for the 2D schematic editor. Cavities are
-                never individually drawn as boxes -- only their own name
-                label. The cavity slot height itself is no longer a fixed
-                config value -- see ``objects_schematic/housing.py``'s
-                ``Housing.__init__``, which derives it from
-                ``Config.object_sizes.terminal.name_font_size`` (the
-                driving/tallest label in a slot) instead.
+                Cavity sizing of the 2D schematic editor.
+
+                Cavities are never drawn as boxes, only their name label.
+                The slot height is not a setting: ``Housing.__init__``
+                (``objects_schematic/housing.py``) derives it from the terminal
+                ``name_font_size``, the tallest label in a slot.
+
+                Attributes:
+
+                * ``name_font_size``: Font size of the cavity name.
+                * ``padding``: Space in mm around text when it drives box sizing.
                 """
 
                 name_font_size = 1.5
@@ -1243,9 +1728,16 @@ class Config(metaclass=ConfigDB):
 
             class housing(metaclass=ConfigDB):
                 """
-                Fixed housing rectangle sizing for the 2D schematic editor
-                -- width is constant regardless of cavity count or terminal-
-                name length; height is ``num_pins * Config.editor2d.cavity.height``.
+                Housing rectangle sizing of the 2D schematic editor.
+
+                The width is the same whatever the cavity count or name lengths;
+                the height follows the number of pins.
+
+                Attributes:
+
+                * ``width``: Rectangle width in mm.
+                * ``font_size``: Font size of the name, part number and
+                                 manufacturer block.
                 """
 
                 # mm
@@ -1255,6 +1747,16 @@ class Config(metaclass=ConfigDB):
                 font_size = 1.5
 
     class editor_pegboard(_ConfigEditorBase):
+        """
+        Settings of the peg board editor.
+
+        Attributes:
+
+        * ``background_color``: RGBA background colour of the view.
+        * ``selected_color``: RGBA colour of the selection highlight.
+        * ``wire_highlight_color``: RGBA glow of everything the wire selected
+                                    in a wire table touches.
+        """
 
         # Selection highlight material color -- mirrors
         # Config.editor_3d.selected_color's role exactly.
@@ -1266,12 +1768,22 @@ class Config(metaclass=ConfigDB):
         wire_highlight_color = [0.2, 0.5, 1.0, 1.0]
 
         class lighting(_ConfigEditorBase.lighting):
+            """
+            Lighting of the peg board view.
+
+            See :class:`_ConfigEditorBase.lighting` for the settings.
+            """
+
             position = [100.0, 100.0, 100.0]
             ambient = [0.6, 0.6, 0.6, 1.0]
             diffuse = [0.8, 0.8, 0.8, 1.0]
             specular = [1.0, 1.0, 1.0, 1.0]
 
         class renderer(_ConfigEditorBase.renderer):
+            """
+            Which object types are smooth shaded in the peg board view.
+            """
+
             smooth_boots = True
             smooth_housings = True
             smooth_wires = True
@@ -1284,17 +1796,39 @@ class Config(metaclass=ConfigDB):
             smooth_wire_markers = True
 
         class drag_handler(_ConfigEditorBase.drag_handler):
+            """
+            Drag handler settings of the peg board view.
+            """
+
             mode = ''
 
         class rope_pull(metaclass=ConfigDB):
+            """
+            Settings of the peg board rope pull solver.
+
+            Attributes:
+
+            * ``enabled``: Master switch. Off, a drag is limited only by each
+                           touching chain's own 3D length: nothing else is
+                           pulled and no waypoints are added, removed or
+                           re-solved.
+            * ``trace``: Log one line for every decision the solver makes.
+                         A drag runs the solver many times a frame.
+            * ``zigzag_length_factor``: A span gets at most one zig-zag per this
+                                        many diameters of its straight length
+                                        (never fewer than one).
+            * ``threshold_factor``: Height in diameters every zig-zag must reach
+                                    before another is made.
+            """
+
             # Master switch for the peg-board rope-pull solver. Off, a drag
             # is limited only by each touching chain's own 3D length
             # (the older per-edge budget clamp) -- nothing else is pulled
             # and no waypoints are added, removed or re-solved.
             enabled = True
 
-            # Write one log line for every decision the solver makes (which chain,
-            # which end, pulled / pushed / bends, which node
+            # Write one log line for every decision the solver makes
+            # (which chain, which end, pulled / pushed / bends, which node
             # moved and by how much, why a move was refused). Off by default:
             # a drag runs the solver many times a frame.
             trace = False
@@ -1311,6 +1845,20 @@ class Config(metaclass=ConfigDB):
             threshold_factor = 1.0
 
         class rotation_handler(_ConfigEditorBase.rotation_handler):
+            """
+            Rotation ring settings of the peg board view.
+
+            Attributes:
+
+            * ``diameter_scale``: Ring diameter as a multiple of the object's
+                                  AABB space diagonal.
+            * ``tube_diameter_scale``: Ring tube diameter as a fraction
+                                       of the ring's.
+            * ``y_color``: RGBA ring colour.
+            * ``outer_ring_color``: RGBA colour of the outer protractor.
+            * ``ring_height``: Height above the flat plane the ring is drawn at.
+            """
+
             # Ring diameter as a multiple of the object's AABB space diagonal
             # (the largest distance between two corners of the bounding box).
             # Needs enough headroom above the protractor gizmo's own inner
@@ -1339,10 +1887,29 @@ class Config(metaclass=ConfigDB):
             ring_height = 50.0
 
         class virtual_canvas(_ConfigEditorBase.virtual_canvas):
+            """
+            Virtual canvas size of the peg board view, in pixels.
+            """
+
             width = 1920
             height = 1080
 
         class floor(_ConfigEditorBase.floor):
+            """
+            Floor and grid dot settings of the peg board view.
+
+            Attributes:
+
+            * ``enable``: Whether there is a floor.
+            * ``ground_height``: Height of the floor.
+            * ``enable_floor_lock``: Keep things from going below the floor.
+            * ``snap``: Snap to the grid.
+            * ``target_dot_pixel_spacing``: Wanted screen spacing of the
+                                            grid dots.
+            * ``dot_color``: RGBA colour of the grid dots.
+            * ``manual_snap_spacing``: Fixed snap spacing, ``None`` for none.
+            """
+
             enable = True
             ground_height = 0.0
             enable_floor_lock = True
@@ -1355,10 +1922,18 @@ class Config(metaclass=ConfigDB):
             manual_snap_spacing = None
 
             class reflections(_ConfigEditorBase.floor.reflections):
+                """
+                Floor reflection settings of the peg board view.
+                """
+
                 enable = False
                 strength = 50.0
 
         class keyboard_settings(_ConfigEditorBase.keyboard_settings):
+            """
+            Held key movement speed settings of the peg board view.
+            """
+
             # Scaled down 2.5x from the old 10.0/0.1/1.0 to match
             # key_handler.KeyHandler._key_loop's own tick interval going
             # from 0.05s (20Hz) to 0.02s (50Hz) -- same overall start/
@@ -1372,8 +1947,15 @@ class Config(metaclass=ConfigDB):
             start_speed_factor = 0.4
 
         class input(_ConfigEditorBase.input):
+            """
+            Mouse and keyboard bindings of the peg board view.
+            """
 
             class rotate(_ConfigEditorBase.input.rotate):
+                """
+                Camera rotation bindings; unused in this view.
+                """
+
                 mouse = None
                 up_key = None
                 down_key = None
@@ -1382,6 +1964,10 @@ class Config(metaclass=ConfigDB):
                 sensitivity = 0.0
 
             class pan_tilt(_ConfigEditorBase.input.pan_tilt):
+                """
+                Camera pan and tilt bindings; unused in this view.
+                """
+
                 mouse = None
                 up_key = None
                 down_key = None
@@ -1389,7 +1975,13 @@ class Config(metaclass=ConfigDB):
                 right_key = None
                 sensitivity = 0.0
 
-            class truck_pedestal(_ConfigEditorBase.input.truck_pedestal, metaclass=ConfigDB):
+            class truck_pedestal(_ConfigEditorBase.input.truck_pedestal,
+                                 metaclass=ConfigDB):
+
+                """
+                Camera truck and pedestal bindings of the peg board view.
+                """
+
                 mouse = MOUSE_LEFT | MOUSE_REVERSE_X_AXIS
                 up_key = ord('8')
                 down_key = ord('2')
@@ -1399,6 +1991,10 @@ class Config(metaclass=ConfigDB):
                 speed = 1.0
 
             class walk(_ConfigEditorBase.input.walk):
+                """
+                Camera walk bindings; unused in this view.
+                """
+
                 mouse = None
                 forward_key = None
                 backward_key = None
@@ -1408,24 +2004,45 @@ class Config(metaclass=ConfigDB):
                 speed = 0.0
 
             class dolly(_ConfigEditorBase.input.dolly):
+                """
+                Camera dolly bindings; unused in this view and not stored.
+                """
+
                 mouse = None
                 in_key = None
                 out_key = None
                 sensitivity = 0.0
 
             class zoom(_ConfigEditorBase.input.zoom, metaclass=ConfigDB):
+                """
+                Camera zoom bindings of the peg board view.
+                """
+
                 mouse = MOUSE_WHEEL  # | MOUSE_REVERSE_WHEEL_AXIS
                 in_key = 16777235
                 out_key = 16777237
                 sensitivity = 8.0
 
             class reset(_ConfigEditorBase.input.reset, metaclass=ConfigDB):
+                """
+                Camera reset binding of the peg board view.
+                """
+
                 key = 16777232
                 mouse = MOUSE_NONE
 
         class table(metaclass=ConfigDB):
             """
-            Excel-like wire-table overlay settings.
+            Settings of the spreadsheet-like wire table overlay.
+
+            Attributes:
+
+            * ``default_width``: Default width in world units.
+            * ``default_height``: Default height in world units.
+            * ``base_font_size``: Font size in world units, scaled by
+                                  zoom when drawn.
+            * ``min_font_px``: Smallest font size in pixels.
+            * ``max_font_px``: Largest font size in pixels.
             """
 
             # world units
@@ -1441,16 +2058,35 @@ class Config(metaclass=ConfigDB):
             max_font_px = 48
 
     class editor_3d(_ConfigEditorBase):
+        """
+        Settings of the 3D editor.
+
+        Attributes:
+
+        * ``background_color``: RGBA background colour of the view.
+        * ``selected_color``: RGBA colour of the selection highlight.
+        """
+
         background_color = [0.20, 0.20, 0.20, 1.0]
         selected_color = [0.2, 0.6, 0.2, 0.25]
 
         class lighting(_ConfigEditorBase.lighting):
+            """
+            Lighting of the 3D view.
+
+            See :class:`_ConfigEditorBase.lighting` for the settings.
+            """
+
             position = [100.0, 100.0, 100.0]
             ambient = [0.4, 0.4, 0.4, 1.0]
             diffuse = [0.8, 0.8, 0.8, 1.0]
             specular = [1.0, 1.0, 1.0, 1.0]
 
         class renderer(_ConfigEditorBase.renderer):
+            """
+            Which object types are smooth shaded in the 3D view.
+            """
+
             smooth_covers = True
             smooth_boots = True
             smooth_housings = True
@@ -1466,14 +2102,48 @@ class Config(metaclass=ConfigDB):
             smooth_wire_markers = True
 
         class focal_target(metaclass=ConfigDB):
+            """
+            The marker showing the camera's focal point in the 3D view.
+
+            Attributes:
+
+            * ``enable``: Show the marker.
+            * ``color``: RGBA colour.
+            * ``radius``: Radius of the marker.
+            """
+
             enable = True
             color = [1.0, 0.4, 0.4, 1.0]
             radius = 0.5
 
         class drag_handler(_ConfigEditorBase.drag_handler):
+            """
+            Drag handler settings of the 3D view.
+            """
+
             mode = ''
 
         class rotation_handler(_ConfigEditorBase.rotation_handler):
+            """
+            Rotation ring settings of the 3D view.
+
+            Attributes:
+
+            * ``diameter_scale``: Ring diameter as a multiple of the object's
+                                  AABB space diagonal.
+            * ``tube_diameter_scale``: Ring tube diameter as a fraction
+                                       of the ring's.
+            * ``x_color``: RGBA colour of the X axis ring.
+            * ``y_color``: RGBA colour of the Y axis ring.
+            * ``z_color``: RGBA colour of the Z axis ring.
+            * ``outer_ring_color``: RGBA colour of the outer protractor.
+            * ``snap_enable``: Snap ring drag rotation to `
+                               `snap_angle`` increments.
+            * ``snap_angle``: Increment in degrees. At most 2 decimal places
+                              and an even division of 360, otherwise snapping
+                              is disabled.
+            """
+
             # Ring diameter as a multiple of the object's AABB space diagonal
             # (the largest distance between two corners of the bounding box).
             # Needs enough headroom above the protractor gizmo's own inner
@@ -1505,16 +2175,51 @@ class Config(metaclass=ConfigDB):
             snap_angle = 15.0
 
         class virtual_canvas(_ConfigEditorBase.virtual_canvas):
+            """
+            Virtual canvas size of the 3D view, in pixels.
+            """
+
             width = 1920
             height = 1080
 
         class floor(_ConfigEditorBase.floor):
+            """
+            Floor settings of the 3D view.
+
+            Attributes:
+
+            * ``enable``: Whether there is a floor.
+            * ``ground_height``: Height of the floor.
+            * ``size``: Size of the floor.
+            * ``enable_floor_lock``: Keep things from going below the floor.
+            """
+
             enable = True
             ground_height = 0.0
             size = 2000
             enable_floor_lock = True
 
             class grid(metaclass=ConfigDB):
+                """
+                Appearance of the floor grid of the 3D view.
+
+                Attributes:
+
+                * ``primary_color``: RGBA colour of one set of tiles.
+                * ``secondary_color``: RGBA colour of the other set of tiles.
+                * ``primary_line_color``: RGBA colour of the main grid lines.
+                * ``secondary_line_color``: RGBA colour of the lines
+                                            inside a tile.
+                * ``primary_line_width``: Width of the main lines.
+                * ``secondary_line_width``: Width of the inner lines.
+                * ``secondary_lines_per_tile``: Number of inner lines per tile.
+                * ``secondary_line_pattern``: 32 bit dash pattern of the
+                                              inner lines.
+                * ``secondary_line_shift``: Shift setting of the dash pattern.
+                * ``size``: Tile size.
+                * ``enable``: Draw the grid.
+                """
+
                 primary_color = [0.2039, 0.2549, 0.2902, 0.8]
                 secondary_color = [0.2925, 0.3430, 0.3430, 0.8]
 
@@ -1532,11 +2237,26 @@ class Config(metaclass=ConfigDB):
                 size = 80
                 enable = True
 
-            class reflections(_ConfigEditorBase.floor.reflections, metaclass=ConfigDB):
+            class reflections(_ConfigEditorBase.floor.reflections,
+                              metaclass=ConfigDB):
+
+                """
+                Floor reflection settings of the 3D view.
+
+                Attributes:
+
+                * ``enable``: Whether the floor reflects.
+                * ``strength``: Reflection strength.
+                """
+
                 enable = True
                 strength = 50.0
 
         class keyboard_settings(_ConfigEditorBase.keyboard_settings):
+            """
+            Held key movement speed settings of the 3D view.
+            """
+
             # Scaled down 2.5x from the old 10.0/0.1/1.0 to match
             # key_handler.KeyHandler._key_loop's own tick interval going
             # from 0.05s (20Hz) to 0.02s (50Hz) -- same overall start/
@@ -1550,8 +2270,15 @@ class Config(metaclass=ConfigDB):
             start_speed_factor = 0.4
 
         class input(_ConfigEditorBase.input):
+            """
+            Mouse and keyboard bindings of the 3D view.
+            """
 
             class rotate(_ConfigEditorBase.input.rotate, metaclass=ConfigDB):
+                """
+                Camera rotation bindings of the 3D view.
+                """
+
                 mouse = MOUSE_MIDDLE
                 up_key = ord('w')
                 down_key = ord('s')
@@ -1559,7 +2286,13 @@ class Config(metaclass=ConfigDB):
                 right_key = ord('d')
                 sensitivity = 0.4
 
-            class pan_tilt(_ConfigEditorBase.input.pan_tilt, metaclass=ConfigDB):
+            class pan_tilt(_ConfigEditorBase.input.pan_tilt,
+                           metaclass=ConfigDB):
+
+                """
+                Camera pan and tilt bindings of the 3D view.
+                """
+
                 mouse = MOUSE_LEFT
                 up_key = ord('o')
                 down_key = ord('l')
@@ -1567,7 +2300,13 @@ class Config(metaclass=ConfigDB):
                 right_key = ord(';')
                 sensitivity = 0.2
 
-            class truck_pedestal(_ConfigEditorBase.input.truck_pedestal, metaclass=ConfigDB):
+            class truck_pedestal(_ConfigEditorBase.input.truck_pedestal,
+                                 metaclass=ConfigDB):
+
+                """
+                Camera truck and pedestal bindings of the 3D view.
+                """
+
                 mouse = MOUSE_RIGHT
                 up_key = ord('8')
                 down_key = ord('2')
@@ -1577,7 +2316,14 @@ class Config(metaclass=ConfigDB):
                 speed = 1.0
 
             class walk(_ConfigEditorBase.input.walk, metaclass=ConfigDB):
-                mouse = MOUSE_WHEEL | MOUSE_REVERSE_X_AXIS | MOUSE_REVERSE_Y_AXIS
+                """
+                Camera walk bindings of the 3D view.
+                """
+
+                mouse = (MOUSE_WHEEL |
+                         MOUSE_REVERSE_X_AXIS |
+                         MOUSE_REVERSE_Y_AXIS)
+
                 forward_key = 16777235
                 backward_key = 16777237
                 left_key = 16777234
@@ -1586,24 +2332,43 @@ class Config(metaclass=ConfigDB):
                 speed = 5.0
 
             class dolly(_ConfigEditorBase.input.dolly, metaclass=ConfigDB):
+                """
+                Camera dolly bindings of the 3D view.
+                """
+
                 mouse = MOUSE_WHEEL
                 in_key = None
                 out_key = None
                 sensitivity = 5.0
 
             class zoom(_ConfigEditorBase.input.zoom, metaclass=ConfigDB):
+                """
+                Camera zoom bindings of the 3D view.
+                """
+
                 mouse = MOUSE_NONE  # | MOUSE_REVERSE_WHEEL_AXIS
                 in_key = 43
                 out_key = 45
                 sensitivity = 5.0
 
             class reset(_ConfigEditorBase.input.reset, metaclass=ConfigDB):
+                """
+                Camera reset binding of the 3D view.
+                """
+
                 key = 16777232
                 mouse = MOUSE_NONE
 
         class headlight(metaclass=ConfigDB):
             """
-            Headlight settings for the 3D editor camera.
+            Headlight of the 3D editor camera.
+
+            Attributes:
+
+            * ``enable``: Whether the headlight is on.
+            * ``cutoff``: Cut-off of the light cone.
+            * ``dissipate``: Dissipation of the light.
+            * ``color``: RGBA colour.
             """
 
             enable = True
@@ -1613,7 +2378,13 @@ class Config(metaclass=ConfigDB):
 
         class axis_overlay(metaclass=ConfigDB):
             """
-            Axis overlay visibility and placement settings.
+            Visibility and placement of the axis overlay.
+
+            Attributes:
+
+            * ``is_visible``: Show the overlay.
+            * ``size``: Saved size, ``None`` until one is set.
+            * ``position``: Saved position, ``None`` until one is set.
             """
 
             is_visible = True
@@ -1622,9 +2393,18 @@ class Config(metaclass=ConfigDB):
 
     class bundle(metaclass=ConfigDB):
         """
-        Bundle diameter calculation -- shared by both the 3D and
-        peg-board views (a bundle's own physical diameter is a single
-        project fact, not a per-view rendering choice).
+        Bundle diameter calculation.
+
+        Shared by the 3D and peg board views, since a bundle's physical
+        diameter is a fact of the project, not a rendering choice of one view.
+
+        Attributes:
+
+        * ``unorganized_pack_fudge_factor``: Factor on the zero-gap diameter
+                                             (``sqrt(sum(od**2))``) of a bundle
+                                             that has no concentric twist
+                                             packing, to allow for the gaps
+                                             between loose wires.
         """
 
         # A bundle with no concentric (organized-twist) packing falls
@@ -1637,15 +2417,20 @@ class Config(metaclass=ConfigDB):
 
         class routing(metaclass=ConfigDB):
             """
-            Shared floor for the two skeleton-routing standoff distances
-            that BUNDLE_DESIGN.md 2.7 says use "the same floor logic":
-            a wire guard's distance from the bundle end it is attached
-            to, and a housing's breakout point's distance from the back
-            of the housing. Both are the larger of guard_distance_min_mm
-            and a bundle's own diameter times guard_distance_diameter_
-            multiple -- see handlers.wire_routing_handler.guard_distance.
-            Placeholder values, not yet tuned against a real project
-            (same caveat as editor_pegboard.rope_pull's own placeholders).
+            Standoff distances of the skeleton routing.
+
+            A wire guard's distance from its bundle end and a housing's
+            breakout point's distance from the back of the housing use the
+            same floor logic (``BUNDLE_DESIGN.md`` 2.7): the larger of
+            ``guard_distance_min_mm`` and the bundle diameter times
+            ``guard_distance_diameter_multiple``, see
+            ``handlers.wire_routing_handler.guard_distance``.
+            Both values are placeholders not yet tuned against a real project.
+
+            Attributes:
+
+            * ``guard_distance_min_mm``: Smallest distance in mm.
+            * ``guard_distance_diameter_multiple``: Distance in bundle diameters.
             """
 
             guard_distance_min_mm = 10.0
@@ -1653,7 +2438,21 @@ class Config(metaclass=ConfigDB):
 
     class logging(metaclass=ConfigDB):
         """
-        Logging destinations and verbosity settings.
+        Logging destinations and verbosity.
+
+        Attributes:
+
+        * ``save_path``: Directory the log files go in.
+        * ``num_archives``: Number of log archives kept.
+        * ``num_logfiles``: Number of log files.
+        * ``max_logfile_size``: Size limit of a log file in bytes.
+        * ``log_notice``: Log notices.
+        * ``log_warning``: Log warnings.
+        * ``log_debug``: Log debug messages.
+        * ``log_traceback``: Log tracebacks.
+        * ``log_error``: Log errors.
+        * ``log_database``: Log database messages.
+        * ``log_file_transfers``: Log file transfers.
         """
 
         save_path = os.path.join(_utils.get_appdata(), 'log')
@@ -1670,12 +2469,25 @@ class Config(metaclass=ConfigDB):
 
     class graphics(metaclass=ConfigDB):
         """
-        How the OpenGL surfaces are created (``gl/surface_format.py``);
-        edited in Preferences > Graphics.
+        How the OpenGL surfaces are created.
 
-        Every one of these is read once, when the application starts and
-        builds the default ``QSurfaceFormat`` (``App._init``) or when a
-        canvas is created (``texture_format``): a change needs a restart.
+        Used by ``gl/surface_format.py`` and edited in Preferences > Graphics.
+        These are read once, when the application starts and builds the default
+        ``QSurfaceFormat`` (``App._init``) or when a canvas is created
+        (``texture_format``), so a change needs a restart.
+
+        Attributes:
+
+        * ``vsync``: Wait for the monitor's vertical blank when
+                     a window is flushed.
+        * ``msaa_samples``: Anti-aliasing samples per pixel, 0 is off.
+        * ``buffering``: ``'default'``, ``'single'``, ``'double'``
+                         or ``'triple'``.
+        * ``texture_format``: ``'RGBA8'``, ``'RGB10_A2'`` or ``'RGBA16F'``.
+        * ``srgb``: Render into an sRGB framebuffer (experimental).
+        * ``update_behavior``: ``'no_partial'`` or ``'partial'``.
+        * ``high_dpi_policy``: Rounding of a fractional display scale.
+        * ``scale_factor``: Extra interface scale, 0 leaves it to the system.
         """
 
         # Wait for the monitor's vertical blank when a window is flushed
@@ -1723,12 +2535,37 @@ class Config(metaclass=ConfigDB):
 
     class interface(metaclass=ConfigDB):
         """
-        Qt-level interface behaviour, edited in Preferences > Appearance and
-        Preferences > Pointer and Touch; applied by ``qt_settings.py``.
+        Qt-level interface behaviour.
 
-        What is read once, before the Qt application object exists, is
-        marked (startup): a change needs a restart. Everything else is
-        applied again as soon as Preferences is closed with OK or Apply.
+        Edited in Preferences > Appearance and Preferences > Pointer and Touch,
+        and applied by ``qt_settings.py``. What is read once, before the Qt
+        application object exists, is marked (startup) below and needs a
+        restart; the rest is applied again when Preferences is closed with
+        OK or Apply.
+
+        Attributes:
+
+        * ``font_family``: Application font, ``''`` keeps the system's.
+        * ``font_size``: Font size, 0 keeps the system's.
+        * ``style``: Qt widget style, ``''`` keeps the platform's.
+        * ``color_scheme``: ``'system'``, ``'light'`` or ``'dark'``.
+        * ``toolbar_icon_size``: Icon size of the main window toolbars in pixels.
+        * ``toolbar_button_style``: ``'icon'``, ``'text'``, ``'text_beside'``
+                                    or ``'text_under'``.
+        * ``dock_animated``: Animate dock widgets.
+        * ``dock_vertical_tabs``: Use vertical dock tabs.
+        * ``dock_grouped_dragging``: Drag tabbed docks together.
+        * ``wheel_scroll_lines``: Lines per wheel step, 0 keeps the system's.
+        * ``drag_distance``: Drag start distance, 0 keeps the system's.
+        * ``drag_time``: Drag start time, 0 keeps the system's.
+        * ``double_click_interval``: 0 keeps the system's.
+        * ``compress_tablet_events``: Pen setting (startup).
+        * ``touch_to_mouse``: Synthesise mouse events from touch (startup).
+        * ``windows_dark_mode``: ``'default'``, ``'off'`` or ``'frames'``;
+                                 Windows only (startup).
+        * ``windows_font_engine``: ``'default'``, ``'directwrite'``,
+                                   ``'freetype'`` or ``'native'``;
+                                   Windows only (startup).
         """
 
         # Application font. '' / 0 keep the system's.
@@ -1778,7 +2615,13 @@ class Config(metaclass=ConfigDB):
 
         class functions(metaclass=ConfigDB):
             """
-            Function-call debug logging settings.
+            Function call debug logging,
+            see :func:`~harness_designer.debug.logfunc`.
+
+            Attributes:
+
+            * ``log_args``: Include the arguments of each call.
+            * ``log_duration``: Time each call.
             """
 
             log_args = False
@@ -1786,42 +2629,57 @@ class Config(metaclass=ConfigDB):
 
         class database(metaclass=ConfigDB):
             """
-            SQL query profiling toggle.
+            SQL query profiling.
 
-            When enabled, ``SQLConnector`` accumulates per-statement call
-            counts and timing (keyed by normalized SQL text, literals
-            stripped) instead of doing nothing extra per query. Read it back
-            with ``connector.dump_query_profile()``.
+            Attributes:
+
+            * ``profile_queries``: ``SQLConnector`` accumulates call counts
+                                   and timing per statement (keyed by the SQL
+                                   text with literals stripped). Read it back
+                                   with ``connector.dump_query_profile()``.
             """
+
             profile_queries = False
 
         class memory(metaclass=ConfigDB):
             """
-            Live memory-diagnostics toggle.
+            Live memory diagnostics.
 
-            When enabled, starts ``tracemalloc`` at process launch plus a
-            localhost-only debug listener (see
-            :mod:`harness_designer.memory_diagnostics`) that answers
-            on-demand queries from an external client: current Python
-            allocation sites (``tracemalloc``), a live object census by type
-            (``pympler``), object-count growth since the last query
-            (``objgraph``), every live thread's current call stack
-            (``stacks``), OS-reported process memory vs what tracemalloc can
-            actually see (``rss``), a heap snapshot saved to
-            ``snapshot_dir`` for later offline diffing (``heap_snapshot``),
-            and known application cache sizes (VBO arenas, etc). Left off,
-            this is a single boolean check at startup and costs nothing
-            else.
+            When enabled, ``tracemalloc`` starts at process launch together
+            with a localhost-only debug listener
+            (:mod:`harness_designer.memory_diagnostics`) that answers queries
+            from an external client: allocation sites, a live object census,
+            object count growth, thread stacks, process memory, heap snapshots
+            and application cache sizes. Left off, it is one boolean check
+            at startup.
+
+            Attributes:
+
+            * ``enabled``: Turn the diagnostics on.
+            * ``tracemalloc_frames``: Stack frames kept per allocation.
+            * ``listener_port``: Port of the listener.
+            * ``snapshot_dir``: Directory heap snapshots are saved to.
             """
+
             enabled = False
             tracemalloc_frames = 25
             listener_port = 47441
-            snapshot_dir = os.path.join(_utils.get_appdata(), 'memory_snapshots')
+
+            snapshot_dir = os.path.join(
+                _utils.get_appdata(), 'memory_snapshots')
 
         class performance(metaclass=ConfigDB):
             """
-            Render-performance HUD shown in the upper right corner of every
-            GL canvas (see ``gl/canvas_base/stats_overlay.py``).
+            Render performance display of the GL canvases.
+
+            See ``gl/canvas_base/stats_overlay.py``.
+
+            Attributes:
+
+            * ``show_stats``: Show frames per second and objects drawn in the
+                              upper right corner of every canvas.
+            * ``profile_events``: Log which Qt event types the GUI thread spends
+                                  its time on, every 2 s.
             """
 
             # Frames per second (paint to paint, so it includes everything
@@ -1836,6 +2694,13 @@ class Config(metaclass=ConfigDB):
         class qt(metaclass=ConfigDB):
             """
             Qt's own diagnostics.
+
+            Attributes:
+
+            * ``logging_rules``: Qt logging filter rules, one per line or
+                                 separated by ``;``. Applied at startup and
+                                 when Debug Settings is closed with OK; the
+                                 messages go to the application log.
             """
 
             # Qt logging filter rules, one per line or separated by ';'
@@ -1848,6 +2713,12 @@ class Config(metaclass=ConfigDB):
         class opengl(metaclass=ConfigDB):
             """
             OpenGL driver diagnostics.
+
+            Attributes:
+
+            * ``debug_context``: Create debug OpenGL contexts and log the
+                                 driver's own messages. Read once at startup,
+                                 so a change needs a restart.
             """
 
             # Create the OpenGL contexts as debug contexts and send the
@@ -1859,7 +2730,35 @@ class Config(metaclass=ConfigDB):
             debug_context = False
 
         class rendering3d(metaclass=ConfigDB):
-            """3D debug rendering overlays and colours."""
+            """
+            3D debug rendering overlays and their colours.
+
+            Attributes:
+
+            * ``draw_obb``: Draw oriented bounding boxes.
+            * ``draw_aabb``: Draw axis aligned bounding boxes.
+            * ``draw_normals``: Draw normals.
+            * ``draw_edges``: Draw mesh edges.
+            * ``draw_vertices``: Draw vertices.
+            * ``draw_faces``: Draw faces.
+            * ``show_mesh_stats``: Show vertex and triangle counts in the part
+                                   orientation canvas.
+            * ``show_depth``: Show each fragment's depth value as grayscale.
+            * ``edge_color_dark``: Edge colour for dark materials.
+            * ``edge_color_light``: Edge colour for light materials.
+            * ``edge_luminance_threshold``: Brightness separating dark
+                                            from light.
+            * ``vertices_color``: Vertex colour.
+            * ``normals_color``: Normal line colour.
+            * ``aabb_color``: RGBA colour of AABBs.
+            * ``obb_color``: RGBA colour of OBBs.
+            * ``floor_projection_color``: RGBA of the outline a selected object
+                                          casts on the floor.
+            * ``floor_projection_width``: Width of that outline in mm.
+            * ``box_edge_diameter``: Diameter of the box edge cylinders and
+                                     corner spheres in mm.
+            """
+
             draw_obb = False
             draw_aabb = False
             draw_normals = False
@@ -1900,22 +2799,50 @@ class Config(metaclass=ConfigDB):
             # green (selection highlight color)
             obb_color = [0.3, 0.5, 1.0, 0.12]
 
-            # RGBA, the outline a selected wire / bundle / cable casts on the floor (gl/floor_outline.py), and a
+            # RGBA, the outline a selected wire / bundle / cable casts on the
+            # floor (gl/floor_outline.py), and a
             # selected object's footprint rectangle
             floor_projection_color = [1.0, 0.4, 0.4, 0.8]
 
-            # Width (mm) of the line of that outline: fixed, whatever the diameter of the wire / bundle / cable
+            # Width (mm) of the line of that outline: fixed, whatever the
+            # diameter of the wire / bundle / cable
             floor_projection_width = 0.5
 
             # Diameter (mm) of the AABB/OBB edge cylinders and corner spheres
             box_edge_diameter = 0.1
 
     class colors(metaclass=ConfigDB):
-        """Colour customisation settings."""
+        """
+        Colour customisation settings.
+
+        Attributes:
+
+        * ``custom_colors``: Stored custom colours.
+        """
+
         custom_colors = ''
 
         class add_object(metaclass=ConfigDB):
-            """Highlight colours used while adding objects."""
+            """
+            Highlight colours used while adding objects, as RGBA lists.
+
+            Attributes:
+
+            * ``preview_color``: The object being placed.
+            * ``terminal_highlight``: Terminal snap target.
+            * ``housing_highlight``: Housing snap target.
+            * ``transition_highlight``: Transition snap target.
+            * ``bundle_highlight``: Bundle snap target.
+            * ``wire_highlight``: Wire snap target.
+            * ``cavity_highlight``: Cavity snap target.
+            * ``splice_highlight``: Splice snap target.
+            * ``snap_capable_highlight``: Dim tier on every wire compatible
+                                          terminal and splice during a wire
+                                          placement or drag.
+            * ``seal_size_mismatch_highlight``: Terminal whose seal opening does
+                                                not fit the wire seated in it.
+            """
+
             preview_color = [0.5, 0.85, 1.0, 0.45]
 
             terminal_highlight = [1.0, 0.8, 0.0, 0.6]
@@ -1944,22 +2871,70 @@ class Config(metaclass=ConfigDB):
             seal_size_mismatch_highlight = [1.0, 0.1, 0.1, 0.6]
 
     class resources(metaclass=ConfigDB):
+        """
+        Settings for resource processing.
+
+        Attributes:
+
+        * ``model_watchdog_timeout``: Model processing watchdog timeout.
+        """
+
         model_watchdog_timeout = 120
 
     class database(metaclass=ConfigDB):
-        """Database backend selection and connection defaults."""
+        """
+        Database backend selection and connection defaults.
+
+        Attributes:
+
+        * ``connector``: Backend to use (:data:`CONNECTOR_SQLITE`).
+        """
+
         connector = CONNECTOR_SQLITE
 
         class maintenance(metaclass=ConfigDB):
-            """Database maintenance batch settings."""
+            """
+            Database maintenance batch settings.
+
+            Attributes:
+
+            * ``point_batch_size``: Number of points per batch.
+            """
+
             point_batch_size = 50
 
         class sqlite(metaclass=ConfigDB):
-            """SQLite backend settings."""
-            database_path = os.path.join(_utils.get_appdata(), 'harness_designer.db')
+            """
+            SQLite backend settings.
+
+            Attributes:
+
+            * ``database_path``: Path of the application database.
+            """
+
+            database_path = os.path.join(
+                _utils.get_appdata(), 'harness_designer.db')
 
         class mysql(metaclass=ConfigDB):
-            """MySQL backend connection settings."""
+            """
+            MySQL backend connection settings.
+
+            Attributes:
+
+            * ``host``: Server host name.
+            * ``port``: Server port.
+            * ``ssl_*``: SSL switches and the paths of the key, certificate and
+                         certificate authority files.
+            * ``tls_versions``: Allowed TLS versions.
+            * ``write_timeout`` / ``read_timeout`` / ``connection_timeout``: Timeouts.
+            * ``extra_client_flags``: ``pymysql.constants.CLIENT`` flags added
+                                      to the ones PyMySQL always sets.
+            * ``sql_mode``: SQL modes.
+            * ``database_name``: Schema name.
+            * ``recent_projects``: Recently used projects.
+            * ``recent_users``: Recently used user names.
+            """
+
             host = 'local_host'
             port = 3306
             ssl_verify_identity = False
@@ -1979,7 +2954,8 @@ class Config(metaclass=ConfigDB):
             read_timeout = None
             connection_timeout = None
 
-            # optional pymysql.constants.CLIENT flags, on top of the ones PyMySQL always sets
+            # optional pymysql.constants.CLIENT flags,
+            # on top of the ones PyMySQL always sets
             extra_client_flags = 0
             sql_mode = []
 
@@ -1988,12 +2964,32 @@ class Config(metaclass=ConfigDB):
             recent_users = []
 
             class settings_dialog(metaclass=ConfigDB):
-                """Window geometry for the MySQL settings dialog."""
+                """
+                Window geometry of the MySQL settings dialog.
+
+                Attributes:
+
+                * ``size``: Dialog size.
+                * ``pos``: Dialog position.
+                """
+
                 size = (950, 950)
                 pos = (0, 0)
 
     class mainframe(metaclass=ConfigDB):
-        """Main window geometry and docking layout settings."""
+        """
+        Main window geometry and docking layout.
+
+        Attributes:
+
+        * ``theme``: Theme name.
+        * ``position``: Saved window position.
+        * ``size``: Saved window size.
+        * ``tab_location``: Position of the dock tabs.
+        * ``tab_shape``: ``QTabWidget.TabShape`` value (0 rounded, 1 triangular).
+        * ``ui_perspective``: Saved dock and toolbar layout of the main window.
+        """
+
         theme = 'Dark'
         position = None
         size = None
@@ -2061,32 +3057,68 @@ class Config(metaclass=ConfigDB):
             b'\xFF\x00\x00\x00\x00\x00\x00\x00\x00')
 
     class project(metaclass=ConfigDB):
-        """Project-level defaults such as recent locations."""
+        """
+        Project level defaults.
+
+        Attributes:
+
+        * ``last_project``: The last project.
+        * ``model_dir``: Directory for models, the documents folder by default.
+        """
+
         last_project = None
         model_dir = _utils.get_documents()
 
     class part_search(metaclass=ConfigDB):
-        """Search-history for ui/dialogs/part_search.py's
-        SearchDialog. `history` is a dict of table name -> list of past
-        search-box strings (most-recent-last, capped at 50, no
-        duplicates -- see part_search.py's record_search())."""
+        """
+        Search history of the part search dialog.
+
+        Attributes:
+
+        * ``history``: Table name to the past search box strings
+                       (most recent last, at most 50, no duplicates),
+                       see ``record_search()`` in `ui/dialogs/part_search.py``.
+        """
+
         history = {}
 
     class plugins(metaclass=ConfigDB):
-        """Which plugins the user turned on in Settings > Plugins, by plugin id
-        (the plugin's folder name). Read and written by
-        plugins/manager.py's PluginManager; a plugin that is turned on is
-        loaded (and its libraries installed) at start-up. `settings` is
-        plugin id -> that plugin's own settings dict (plugins/storage.py);
-        never a secret: API keys stay in the system credential store."""
+        """
+        Which plugins are turned on, and their settings.
+
+        Read and written by the ``PluginManager`` in ``plugins/manager.py``.
+        A plugin that is turned on is loaded (and its libraries installed)
+        at start-up.
+
+        Attributes:
+
+        * ``enabled``: Ids (folder names) of the plugins turned on.
+        * ``settings``: Plugin id to that plugin's settings dict
+                        (``plugins/storage.py``). Never a secret: API keys
+                        stay in the system credential store.
+        * ``defaults_applied``: On-by-default plugins already turned on once.
+        """
+
         enabled = []
         settings = {}
         # the on-by-default plugins that have been turned on once already
         defaults_applied = []
 
     class model_processing(metaclass=ConfigDB):
-        """Settings for the STEP/IGES/mesh import pipeline
-        (process/model_process.py)."""
+        """
+        Settings of the STEP / IGES / mesh import pipeline.
+
+        See ``process/model_process.py``.
+
+        Attributes:
+
+        * ``max_triangle_count``: Above this a freshly tessellated STEP model is
+                                  tessellated again from the BREP with the loose
+                                  settings (this is not mesh decimation).
+        * ``loose_lin_deflection``: Linear deflection of the loose pass.
+        * ``loose_is_relative``: Whether that deflection is relative to face size.
+        * ``loose_ang_deflection``: Angular deflection of the loose pass.
+        """
 
         # Above this raw triangle count, a freshly-tessellated STEP model
         # is re-tessellated from the original BREP using the coarser
@@ -2138,4 +3170,5 @@ else:
     ConfigEditorSchematicType = ConfigDB
     ConfigEditorPegboardType = ConfigDB
 
-Config.open()
+
+Config.open()  # NOQA

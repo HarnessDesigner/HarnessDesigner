@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Placed splices (``pjt_splices``) and their property editor.
+
+A splice joins wires at its start, stop and branch points. A row can also be
+the solder sleeve that finishes a shielded cable's end.
+"""
+
 # TODO: Rewrite the splices so they accept models and a set number
 #       of splice points. It also needs to be written so there can be a
 #       single splice point and the number of connected wires would be
@@ -46,10 +53,13 @@ if TYPE_CHECKING:
 
 
 class PJTSplicesTable(PJTTableBase):
-    """Represent a PJT splices table in :mod:`harness_designer.database.project_db.pjt_splice`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the project's placed splices (``pjt_splices``).
+
+    It also holds the one property-editor control that all splice rows share (see
+    :meth:`start_control`).
+    """
+
     __table_name__ = 'pjt_splices'
 
     _control: "PJTSpliceControl" = None
@@ -57,14 +67,15 @@ class PJTSplicesTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTSpliceControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTSpliceControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Return the shared splice property-editor control.
+
+        :returns: The control created by :meth:`start_control`.
+        :rtype: :class:`PJTSpliceControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called yet.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -73,74 +84,77 @@ class PJTSplicesTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the shared splice property-editor control, hidden.
+
+        :param mainframe: Main application window, used as the control's parent.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         cls._control = PJTSpliceControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the table is out of step with its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import splices
 
         return splices.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_splices`` table in the database.
+        """
+
         from ..create_database import splices
 
         splices.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the existing table's fields up to the current schema.
+        """
+
         from ..create_database import splices
 
         splices.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTSplice"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTSplice']
         """
+        Iterate over the splices of the open project.
+
+        :returns: Yields one :class:`PJTSplice` per row.
+        :rtype: Iterable[PJTSplice]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTSplice(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTSplice":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTSplice`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the splice row with the given database id.
+
+        :param item: Row id to look up. A ``str`` is always rejected.
+        :type item: int | bytes | str
+
+        :returns: The matching row.
+        :rtype: :class:`PJTSplice`
+
+        :raises KeyError: ``item`` is not an ``int`` or ``bytes``.
+
+        :raises IndexError: No row has that id.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTSplice or item in self:
                 return PJTSplice(self, item)
@@ -152,23 +166,35 @@ class PJTSplicesTable(PJTTableBase):
     @_check_types.do
     def insert(self, part_id: bytes, name: str, start_point3d_id: bytes, stop_point3d_id: bytes,
                branch_point3d_id: bytes, point2d_id: bytes, circuit_id: bytes | None) -> "PJTSplice":
-        """Execute the insert operation.
+        """
+        Add a placed splice to the project.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        It starts visible in every view, with no peg-board points, scale, notes,
+        operating temperature or shield ring. The circuit it joins is told its
+        members changed.
 
-        :param part_id: Identifier for the part.
+        :param part_id: Catalog splice id.
         :type part_id: bytes
-        :param start_point3d_id: Identifier for the start point 3D.
+
+        :param name: Name of the placed splice.
+        :type name: str
+
+        :param start_point3d_id: 3D point row id of the start point.
         :type start_point3d_id: bytes
-        :param stop_point3d_id: Identifier for the stop point 3D.
+
+        :param stop_point3d_id: 3D point row id of the stop point.
         :type stop_point3d_id: bytes
-        :param branch_point3d_id: Identifier for the branch point 3D.
+
+        :param branch_point3d_id: 3D point row id of the branch point.
         :type branch_point3d_id: bytes
-        :param point2d_id: Identifier for the point 2D.
+
+        :param point2d_id: Schematic point row id.
         :type point2d_id: bytes
-        :param circuit_id: Identifier for the circuit.
-        :type circuit_id: bytes
-        :returns: Return value. UNKNOWN details.
+
+        :param circuit_id: Circuit the splice belongs to, or ``None``.
+        :type circuit_id: bytes | None
+
+        :returns: The new row.
         :rtype: :class:`PJTSplice`
         """
 
@@ -194,20 +220,24 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
                 Visible3DMixin, Visible2DMixin, VisiblePegboardMixin,
                 NameMixin, NotesMixin, SmoothMixin, Scale3DMixin, ScalePegboardMixin,
                 OperatingTempMixin):
-    """Represent a PJT splice in :mod:`harness_designer.database.project_db.pjt_splice`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    One splice placed in a project.
     """
 
     _table: PJTSplicesTable = None
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this splice row -- cascading first to its own
-        peg-board data-table overlay row, if it has one (Phase 4 of the
-        point-safety-check rollout, 2026-09-02, see TODO.md and
-        ``TablePositionPegMixin.delete_table_overlay``'s own docstring).
         """
+        Delete this splice row.
+
+        Cascades first to its own peg-board data-table overlay row, if it has one
+        (Phase 4 of the point-safety-check rollout, 2026-09-02, see TODO.md and
+        ``TablePositionPegMixin.delete_table_overlay``'s own docstring). A solder
+        sleeve that finishes a cable's shield is also cleared from that cable's
+        column, which references this row. The circuit is told its members changed.
+        """
+
         circuit_id = self.circuit_id
 
         self.delete_table_overlay()
@@ -226,26 +256,56 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @property
     @_check_types.do
     def ring_size(self) -> float:
-        """The shield ring's semi-long axis in the schematic's units (0.0 = not placed yet); see ``create_database/splices.py``."""
+        """
+        Return the shield ring's semi-long axis, in the schematic's units.
+
+        ``0.0`` means the ring is not placed yet; see ``create_database/splices.py``.
+
+        :returns: The semi-long axis.
+        :rtype: float
+        """
+
         return float(self._table.select('ring_size', id=self._db_id)[0][0] or 0.0)
 
     @ring_size.setter
     @_check_types.do
     def ring_size(self, value: float) -> None:
-        """Set the shield ring's semi-long axis."""
+        """
+        Store the shield ring's semi-long axis.
+
+        :param value: The semi-long axis, in the schematic's units.
+        :type value: float
+        """
+
         self._table.update(self._db_id, ring_size=float(value))
         self._populate('ring_size')
 
     @property
     @_check_types.do
     def ring_dir(self) -> int:
-        """The direction from the shield ring's connected narrow end to the far one: 0 +X, 1 +Z, 2 -X, 3 -Z."""
+        """
+        Return the direction the shield ring runs from its connected narrow end.
+
+        The direction points to the far end: 0 +X, 1 +Z, 2 -X, 3 -Z.
+
+        :returns: The direction code.
+        :rtype: int
+        """
+
         return int(self._table.select('ring_dir', id=self._db_id)[0][0] or 0)
 
     @ring_dir.setter
     @_check_types.do
     def ring_dir(self, value: int) -> None:
-        """Set the shield ring's direction (0 +X, 1 +Z, 2 -X, 3 -Z)."""
+        """
+        Store the shield ring's direction (0 +X, 1 +Z, 2 -X, 3 -Z).
+
+        :param value: The direction code.
+        :type value: int
+
+        :raises ValueError: ``value`` is not 0, 1, 2 or 3.
+        """
+
         if value not in (0, 1, 2, 3):
             raise ValueError(f'ring_dir must be 0, 1, 2 or 3, got {value!r}')
 
@@ -255,24 +315,44 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @property
     @_check_types.do
     def ring_hard(self) -> bool:
-        """Whether the user placed or sized the shield ring by hand (the automatic placement then leaves it alone)."""
+        """
+        Return whether the user placed or sized the shield ring by hand.
+
+        The automatic placement leaves such a ring alone.
+
+        :returns: ``True`` when the ring is hard set.
+        :rtype: bool
+        """
+
         return bool(self._table.select('ring_hard', id=self._db_id)[0][0])
 
     @ring_hard.setter
     @_check_types.do
     def ring_hard(self, value: bool) -> None:
-        """Set whether the shield ring is hard set."""
+        """
+        Store whether the shield ring is hard set.
+
+        :param value: ``True`` when the user's placement must be kept.
+        :type value: bool
+        """
+
         self._table.update(self._db_id, ring_hard=int(bool(value)))
         self._populate('ring_hard')
 
     @property
     @_check_types.do
     def shield_cable(self) -> tuple | None:
-        """The cable this splice is the solder sleeve of, as ``(the cable's row, True for its start end / False for its stop end)``;
-        ``None`` for a splice that is not a sleeve on a cable (``pjt_cables.start_shield_splice_id`` / ``stop_shield_splice_id``).
+        """
+        Return the cable this splice is the solder sleeve of.
 
+        Found through ``pjt_cables.start_shield_splice_id`` /
+        ``stop_shield_splice_id``.
+
+        :returns: ``(the cable's row, True for its start end / False for its stop
+                  end)``, or ``None`` for a splice that is not a sleeve on a cable.
         :rtype: tuple | None
         """
+
         cables_table = self._table.db.pjt_cables_table
 
         for start, column in ((True, 'start_shield_splice_id'), (False, 'stop_shield_splice_id')):
@@ -285,13 +365,13 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
 
     @_check_types.do
     def get_object(self) -> "_splice_obj.Splice":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_splice_obj.Splice`
         """
+        Return the live scene object of this splice.
+
+        :returns: The scene object, or ``None`` when none is registered.
+        :rtype: :class:`~harness_designer.objects.splice.Splice` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -299,24 +379,27 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been garbage collected.
+
+        :param _: The dead weak reference (unused).
+        :type _: weakref.ref
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_splice_obj.Splice") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_splice_obj.Splice`
         """
+        Register the live scene object of this splice.
+
+        Only a weak reference is kept, and the row's pending callbacks are bound to
+        the object.
+
+        :param obj: Scene object, or ``None`` to clear it.
+        :type obj: :class:`~harness_designer.objects.splice.Splice`
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -326,26 +409,29 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @property
     @_check_types.do
     def table(self) -> PJTSplicesTable:
-        """Return the table.
+        """
+        Return the table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The owning table.
         :rtype: :class:`PJTSplicesTable`
         """
+
         return self._table
 
     @property
     @dump_property(severity=1)
     @_check_types.do
     def wires(self) -> list[list["_pjt_wire.PJTWire"], list["_pjt_wire.PJTWire"], list["_pjt_wire.PJTWire"]]:
-        """Return the wires.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[list['_pjt_wire.PJTWire'], list['_pjt_wire.PJTWire'], list['_pjt_wire.PJTWire']]
         """
+        Return the wires that end on this splice, grouped by splice point.
+
+        A wire is listed under a point when its start or stop 3D point is that point.
+
+        :returns: Three lists: the wires on the start point, on the stop point and on
+                  the branch point.
+        :rtype: list[list[:class:`~harness_designer.database.project_db.pjt_wire.PJTWire`]]
+        """
+
         start_db_ids1 = self._table.db.pjt_wires_table.select('id', stop_point3d_id=self.start_position3d_id)
         start_db_ids2 = self._table.db.pjt_wires_table.select('id', start_point3d_id=self.start_position3d_id)
 
@@ -357,15 +443,16 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
 
         @_check_types.do
         def _get_wires(rows: list[tuple]) -> list["_pjt_wire.PJTWire"]:
-            """Return the wires.
-
-            UNKNOWN details are inferred from the callable name and signature.
-
-            :param rows: Value for ``rows``.
-            :type rows: UNKNOWN
-            :returns: Return value. UNKNOWN details.
-            :rtype: UNKNOWN
             """
+            Turn selected id rows into wire row objects.
+
+            :param rows: ``select('id', ...)`` result rows from ``pjt_wires``.
+            :type rows: list[tuple]
+
+            :returns: One wire row per id, in order.
+            :rtype: list[:class:`~harness_designer.database.project_db.pjt_wire.PJTWire`]
+            """
+
             ret_ = []
             for row in rows:
                 ret_.append(self._table.db.pjt_wires_table[row[0]])
@@ -388,13 +475,16 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @property
     @_check_types.do
     def branch_position3d(self) -> _point.Point:
-        """Return the branch position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the live 3D point of the splice's branch.
+
+        The point row is cached, and the scene object (when there is one) is
+        registered with it.
+
+        :returns: The branch point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_branch_position3d is DefaultStoredValue:
             point_id = self.branch_position3d_id
             self._stored_branch_position3d = self._table.db.pjt_points3d_table[point_id]
@@ -408,13 +498,15 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @dump_property(severity=2)
     @_check_types.do
     def branch_position3d_id(self) -> bytes:
-        """Return the branch position 3D ID.
+        """
+        Return the 3D point row id of the branch point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When the column is empty a point is created at the origin and stored first.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The ``pjt_points3d`` row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('branch_point3d_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -428,13 +520,13 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @branch_position3d_id.setter
     @_check_types.do
     def branch_position3d_id(self, value: bytes) -> None:
-        """Set the branch position 3D ID.
+        """
+        Store the 3D point row id of the branch point and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_branch_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, branch_point3d_id=value)
@@ -445,11 +537,15 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @property
     @_check_types.do
     def branch_position_pegboard(self) -> _point.Point:
-        """Peg-board mirror of :attr:`branch_position3d`.
-
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
         """
+        Return the live peg-board point of the splice's branch.
+
+        Peg-board mirror of :attr:`branch_position3d`.
+
+        :returns: The branch point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_branch_position_pegboard is DefaultStoredValue:
             point_id = self.branch_position_pegboard_id
             self._stored_branch_position_pegboard = self._table.db.pjt_points_pegboard_table[point_id]
@@ -463,13 +559,16 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @dump_property(severity=2)
     @_check_types.do
     def branch_position_pegboard_id(self) -> bytes:
-        """Return the ``pjt_points_pegboard`` row id for the peg-board
-        mirror of :attr:`branch_position3d_id`, lazily creating and
-        persisting it (at the origin) on first access.
+        """
+        Return the peg-board point row id of the branch point.
 
-        :returns: Property value.
+        The peg-board mirror of :attr:`branch_position3d_id`; when the column is
+        empty a point is lazily created at the origin and stored first.
+
+        :returns: The ``pjt_points_pegboard`` row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('branch_point_pegboard_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -483,11 +582,13 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @branch_position_pegboard_id.setter
     @_check_types.do
     def branch_position_pegboard_id(self, value: bytes) -> None:
-        """Set the peg-board mirror of :attr:`branch_position3d_id`.
+        """
+        Store the peg-board point row id of the branch and drop the cached point.
 
-        :param value: Value to store or process.
+        :param value: The ``pjt_points_pegboard`` row id.
         :type value: bytes
         """
+
         self._stored_branch_position_pegboard = DefaultStoredValue
 
         self._table.update(self._db_id, branch_point_pegboard_id=value)
@@ -497,37 +598,41 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @dump_property(severity=2)
     @_check_types.do
     def circuit(self) -> _pjt_circuit.PJTCircuit:
-        """Return the circuit.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_circuit.PJTCircuit`
         """
+        Return the circuit this splice belongs to.
+
+        :returns: The circuit row looked up from :attr:`circuit_id`.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
+        """
+
         return self._table.db.pjt_circuits_table[self.circuit_id]
 
     @property
     @_check_types.do
     def circuit_id(self) -> bytes | None:
-        """Return the circuit ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Return the id of the circuit this splice belongs to.
+
+        :returns: The circuit row id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('circuit_id', id=self._db_id)[0][0]
 
     @circuit_id.setter
     @_check_types.do
     def circuit_id(self, value: bytes | None) -> None:
-        """Set the circuit ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: bytes
         """
+        Put the splice in a circuit, or take it out.
+
+        The old and new circuits are told their members changed. A circuit that is
+        added or changes reaches every connected object (see
+        ``PJTCircuitsTable.propagate``).
+
+        :param value: The circuit row id, or ``None``.
+        :type value: bytes | None
+        """
+
         old_circuit_id = self.circuit_id
 
         self._table.update(self._db_id, circuit_id=value)
@@ -543,28 +648,31 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @property
     @_check_types.do
     def resistance(self) -> float:
-        """Return the resistance.
+        """
+        Return the splice's resistance, taken from its catalog part.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The resistance.
         :rtype: float
         """
+
         return self.part.resistance
 
     @property
     @_check_types.do
     def load(self) -> float:
-        """The current, in amps, that flows through this splice: what every
-        load terminal beyond it draws, at the voltage that actually reaches
-        them (the voltage terminal's voltage less the drop up to here).
-        Everything between the voltage terminal and this splice is not part of
-        the number. ``0.0`` when it is in no circuit, or its circuit has no
-        voltage terminal.
+        """
+        Return the current, in amps, that flows through this splice.
+
+        This is what every load terminal beyond it draws, at the voltage that
+        actually reaches them (the voltage terminal's voltage less the drop up to
+        here). Everything between the voltage terminal and this splice is not part of
+        the number. ``0.0`` when it is in no circuit, or its circuit has no voltage
+        terminal.
 
         :returns: The current in amps.
         :rtype: float
         """
+
         circuit_id = self.circuit_id
         if circuit_id is None:
             return 0.0
@@ -577,13 +685,13 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
     @dump_property(severity=2)
     @_check_types.do
     def part(self) -> _splice.Splice:
-        """Return the part.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_splice.Splice`
         """
+        Return the catalog splice of this placed splice, cached after first use.
+
+        :returns: The catalog part, or ``None`` when the row has no part id.
+        :rtype: :class:`~harness_designer.database.global_db.splice.Splice` | None
+        """
+
         if self._stored_part is DefaultStoredValue:
             part_id = self.part_id
 
@@ -596,24 +704,34 @@ class PJTSplice(PJTEntryBase, PartMixin, StartStopPosition3DMixin, Position2DMix
 
 
 class PJTSpliceControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT splice control in :mod:`harness_designer.database.project_db.pjt_splice`.
+    """
+    Tabbed property editor for a placed splice.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The pages are General, Position, Visible, Circuit and Part. A page's controls
+    are only filled when the page is first shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`).
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTSplice | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTSplice`
         """
+        Show a splice in the editor, or clear the editor.
+
+        :param db_obj: The row to edit, or ``None``.
+        :type db_obj: :class:`PJTSplice` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current row and mark it loaded.
+
+        :param index: Index of the page to fill.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.name_ctrl.set_obj(self.db_obj)
@@ -637,13 +755,13 @@ class PJTSpliceControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTSpliceControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: PJTSplice | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

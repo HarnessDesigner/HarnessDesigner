@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for CPA (connector position assurance) locks.
+
+Holds the table definition for the catalog table ``cpa_locks`` and for the
+project table ``pjt_cpa_locks``, whose rows are the placed instances of those
+parts, together with the functions that insert rows.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -43,75 +51,90 @@ def add_cpa_lock(con: "_connector_base.ConnectorBase", part_number: str,
                  commit: bool = True) -> bytes:
 
     """
-    Add a CPA lock.
+    Insert one CPA lock into the ``cpa_locks`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Names for the manufacturer and other lookup values are turned into row ids,
+    adding lookup rows where needed. The manufacturer, family and series names
+    are first cleaned up with
+    :func:`~harness_designer.database.create_database.manufacturers.inspect_mfg_fam_series`.
+    When ``description`` is empty one is built from the manufacturer, family,
+    series and colour.
 
-    :param part_number: Value for ``part_number``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param part_number: Part number, unique within the table.
     :type part_number: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the part. Built from the other values
+                        when empty.
     :type description: str
 
-    :param mfg: Value for ``mfg``.
+    :param mfg: Manufacturer name; the manufacturer row is added when it is
+                missing.
     :type mfg: str | None
 
-    :param family: Value for ``family``.
+    :param family: Product family of that manufacturer, added when missing.
     :type family: str | None
 
-    :param series: Value for ``series``.
+    :param series: Product series of that manufacturer, added when missing.
     :type series: str | None
 
-    :param color: Value for ``color``.
+    :param color: Colour name looked up in ``colors``. A name that is not there
+                  is logged and stored as the nil id.
     :type color: str | None
 
-    :param image: Value for ``image``.
+    :param image: Image URL or local file, see
+                  :func:`~harness_designer.database.create_database.images.get_image_id`.
     :type image: str | None
 
-    :param datasheet: Value for ``datasheet``.
+    :param datasheet: Datasheet URL or local file.
     :type datasheet: str | None
 
-    :param cad: Value for ``cad``.
+    :param cad: CAD file URL or local file.
     :type cad: str | None
 
-    :param min_temp: Value for ``min_temp``.
+    :param min_temp: Minimum temperature such as ``"-40°C"``; the temperature
+                     row is added when missing.
     :type min_temp: str | None
 
-    :param max_temp: Value for ``max_temp``.
+    :param max_temp: Maximum temperature such as ``"+125°C"``; the temperature
+                     row is added when missing.
     :type max_temp: str | None
 
-    :param model3d: Value for ``model3d``.
+    :param model3d: 3D model URL or local file.
     :type model3d: str | None
 
-    :param type: Value for ``type``.
+    :param type: Name of the CPA lock type, added when missing.
     :type type: str | None
 
-    :param length: Value for ``length``.
+    :param length: Length of the part.
     :type length: float
 
-    :param width: Value for ``width``.
+    :param width: Width of the part.
     :type width: float
 
-    :param height: Value for ``height``.
+    :param height: Height of the part.
     :type height: float
 
-    :param weight: Value for ``weight``.
+    :param weight: Weight of the part.
     :type weight: float
 
-    :param pins: Value for ``pins``.
+    :param pins: Number of pins of the lock.
     :type pins: int
 
-    :param terminal_size: Value for ``terminal_size``.
+    :param terminal_size: Terminal size of the lock.
     :type terminal_size: float
 
-    :param compat_housings: Value for ``compat_housings``.
+    :param compat_housings: Compatible housings, stored as one comma separated
+                            string. ``None`` means none.
     :type compat_housings: list[str] | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 
@@ -173,12 +196,16 @@ def add_cpa_locks(con: "_connector_base.ConnectorBase",
                   data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a CPA locks.
+    Add several CPA locks to the ``cpa_locks`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Calls :func:`add_cpa_lock` once per entry, so each row is committed by
+    itself.
 
-    :param data: Data payload.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param data: One dict of keyword arguments for :func:`add_cpa_lock` per row,
+                 without ``con``.
     :type data: tuple[dict] | list[dict]
     """
 
@@ -191,16 +218,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``cpa_locks`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``cpa_locks`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError

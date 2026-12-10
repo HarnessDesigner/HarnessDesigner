@@ -52,19 +52,44 @@ RULES_VERSION = 1
 
 
 def _round_mm(value: float) -> float:
+    """
+    Round a millimetre value to three decimals.
+
+    :param value: The value.
+    :type value:  float
+
+    :returns: The rounded value.
+    :rtype: float
+    """
+
     return round(float(value), 3)
 
 
 def make_signature(diameters: list[float] | None = None, *, kinds: dict[str, int] | None = None,
                    numbers: dict[str, float] | None = None, flags: dict[str, str] | None = None) -> dict[str, Any]:
-    """Build the signature of a situation.
-
-    :param diameters: Overall diameter in mm of every wire (a cable is one wire) the situation is about.
-    :param kinds: How many of each element kind (``'wire'``, ``'cable'``, ...).
-    :param numbers: Free numbers, such as ``{'layer': 2, 'left_over': 3, 'core_wires': 4}``.
-    :param flags: Categorical values, such as ``{'direction': 'left'}``.
-    :returns: A JSON-ready dictionary.
     """
+    Build the signature of a situation.
+
+    A part that is empty or not given is left out of the signature.
+
+    :param diameters: Overall diameter in mm of every wire (a cable is one wire)
+                      the situation is about.
+    :type diameters:  list[float] | None
+
+    :param kinds: How many of each element kind (``'wire'``, ``'cable'``, ...).
+    :type kinds:  dict[str, int] | None
+
+    :param numbers: Free numbers, such as
+                    ``{'layer': 2, 'left_over': 3, 'core_wires': 4}``.
+    :type numbers:  dict[str, float] | None
+
+    :param flags: Categorical values, such as ``{'direction': 'left'}``.
+    :type flags:  dict[str, str] | None
+
+    :returns: A JSON-ready dictionary.
+    :rtype: dict[str, Any]
+    """
+
     signature: dict[str, Any] = {}
 
     if diameters:
@@ -83,11 +108,23 @@ def make_signature(diameters: list[float] | None = None, *, kinds: dict[str, int
 
 
 def _sizes_distance(a: list[float], b: list[float]) -> float:
-    """The distance between two multisets of wire diameters: 0 = the same wires, 1 = nothing in common.
-
-    Both lists are sorted largest first and compared pair by pair; the shorter one is padded with zeros, so a missing
-    wire costs its whole diameter.
     """
+    Distance between two multisets of wire diameters.
+
+    0 means the same wires and 1 nothing in common. Both lists are sorted
+    largest first and compared pair by pair; the shorter one is padded with
+    zeros, so a missing wire costs its whole diameter.
+
+    :param a: Diameters of the first situation.
+    :type a:  list[float]
+
+    :param b: Diameters of the second situation.
+    :type b:  list[float]
+
+    :returns: The distance, from 0 to 1.
+    :rtype: float
+    """
+
     if not a and not b:
         return 0.0
 
@@ -106,7 +143,21 @@ def _sizes_distance(a: list[float], b: list[float]) -> float:
 
 
 def _count_distance(a: dict[str, Any], b: dict[str, Any]) -> float:
-    """Mean relative difference of two ``{name: number}`` dictionaries; a name only one side has counts as 1."""
+    """
+    Mean relative difference of two ``{name: number}`` dictionaries.
+
+    A name only one side has counts as 1.
+
+    :param a: First dictionary.
+    :type a:  dict[str, Any]
+
+    :param b: Second dictionary.
+    :type b:  dict[str, Any]
+
+    :returns: The distance, 0 when identical or both empty.
+    :rtype: float
+    """
+
     names = set(a) | set(b)
 
     if not names:
@@ -127,6 +178,19 @@ def _count_distance(a: dict[str, Any], b: dict[str, Any]) -> float:
 
 
 def _flag_distance(a: dict[str, Any], b: dict[str, Any]) -> float:
+    """
+    Fraction of flag names whose values differ.
+
+    :param a: First flags.
+    :type a:  dict[str, Any]
+
+    :param b: Second flags.
+    :type b:  dict[str, Any]
+
+    :returns: The distance, 0 when identical or both empty.
+    :rtype: float
+    """
+
     names = set(a) | set(b)
 
     if not names:
@@ -136,11 +200,24 @@ def _flag_distance(a: dict[str, Any], b: dict[str, Any]) -> float:
 
 
 def distance(a: dict[str, Any], b: dict[str, Any]) -> float:
-    """The distance between two signatures: 0 = identical, 1 = nothing in common.
-
-    Four parts, each worth the same fraction of the result, counted only when at least one signature has the part:
-    the wire sizes, the element kinds, the free numbers and the flags.
     """
+    Distance between two signatures.
+
+    0 means identical and 1 nothing in common. There are four parts, each worth
+    the same fraction of the result and counted only when at least one signature
+    has the part: the wire sizes, the element kinds, the free numbers and the
+    flags.
+
+    :param a: First signature, see :func:`make_signature`.
+    :type a:  dict[str, Any]
+
+    :param b: Second signature.
+    :type b:  dict[str, Any]
+
+    :returns: The distance.
+    :rtype: float
+    """
+
     parts = []
 
     if 'sizes' in a or 'sizes' in b:
@@ -163,11 +240,15 @@ def distance(a: dict[str, Any], b: dict[str, Any]) -> float:
 
 @dataclasses.dataclass(frozen=True)
 class Situation:
-    """What the packer could not settle.
+    """
+    What the packer could not settle.
 
-    :ivar kind: The unresolved kind (``'core_tradeoff'``, ``'direction_exception'``, ``'branch_grouping'``, ...).
-    :ivar signature: See :func:`make_signature`.
-    :ivar text: What the user is shown, in words.
+    Attributes:
+
+    * kind: The unresolved kind (``'core_tradeoff'``, ``'direction_exception'``,
+            ``'branch_grouping'``, ...).
+    * signature: See :func:`make_signature`.
+    * text: What the user is shown, in words.
     """
 
     kind: str
@@ -177,7 +258,25 @@ class Situation:
 
 @dataclasses.dataclass(frozen=True)
 class Decision:
-    """One saved question and answer."""
+    """
+    One saved question and answer.
+
+    Attributes:
+
+    * id: Row id of the saved decision.
+    * user_id: The user who owns it.
+    * kind: Kind of the situation it answered.
+    * signature: Signature of that situation.
+    * situation: The situation in words.
+    * question: The question asked.
+    * options: The options offered.
+    * answer: The answer given.
+    * reason: Why, possibly empty.
+    * source: ``SOURCE_USER``, ``SOURCE_ACCEPTED_AI`` or
+              ``SOURCE_CORRECTED_AI``.
+    * rules_version: ``RULES_VERSION`` at the time it was saved.
+    * created_at: UTC time as ``YYYY-MM-DDTHH:MM:SS``.
+    """
 
     id: bytes
     user_id: int
@@ -195,46 +294,178 @@ class Decision:
 
 @dataclasses.dataclass(frozen=True)
 class Precedent:
-    """A saved decision and how far it is from the situation it was looked up for (0 = identical)."""
+    """
+    A saved decision and how far it is from the situation looked up.
+
+    Attributes:
+
+    * decision: The saved decision.
+    * distance: Distance to the situation, 0 meaning identical.
+    """
 
     decision: Decision
     distance: float
 
     @property
     def similarity(self) -> float:
+        """
+        One minus the distance.
+
+        :returns: 1.0 for an identical situation.
+        :rtype: float
+        """
+
         return 1.0 - self.distance
 
 
 class _Rows(Protocol):
-    """What :class:`DecisionStore` needs from the place the rows live (the same four-plus methods as the table class)."""
+    """
+    What :class:`DecisionStore` needs from the place the rows live.
 
-    def add(self, **columns: Any) -> bytes: ...
+    The table class and :class:`MemoryRows` both provide these methods.
+    """
 
-    def records(self, user_id: int, kind: str | None = None) -> list[dict[str, Any]]: ...
+    def add(self, **columns: Any) -> bytes:
+        """
+        Add a row.
 
-    def change(self, user_id: int, db_id: bytes, **columns: Any) -> bool: ...
+        :param columns: Column values of the new row.
+        :type columns:  Any
 
-    def remove(self, user_id: int, db_id: bytes) -> bool: ...
+        :returns: Id of the new row.
+        :rtype: bytes
+        """
 
-    def remove_all(self, user_id: int) -> int: ...
+        ...
+
+    def records(self, user_id: int, kind: str | None = None) -> list[dict[str, Any]]:
+        """
+        Return the rows of a user.
+
+        :param user_id: Owner of the rows.
+        :type user_id:  int
+
+        :param kind: Only this situation kind, or None for all.
+        :type kind:  str | None
+
+        :returns: One dictionary per row.
+        :rtype: list[dict[str, Any]]
+        """
+
+        ...
+
+    def change(self, user_id: int, db_id: bytes, **columns: Any) -> bool:
+        """
+        Change columns of one row of a user.
+
+        :param user_id: Owner of the row.
+        :type user_id:  int
+
+        :param db_id: Id of the row.
+        :type db_id:  bytes
+
+        :param columns: New column values.
+        :type columns:  Any
+
+        :returns: True when the row exists.
+        :rtype: bool
+        """
+
+        ...
+
+    def remove(self, user_id: int, db_id: bytes) -> bool:
+        """
+        Delete one row of a user.
+
+        :param user_id: Owner of the row.
+        :type user_id:  int
+
+        :param db_id: Id of the row.
+        :type db_id:  bytes
+
+        :returns: True when the row existed.
+        :rtype: bool
+        """
+
+        ...
+
+    def remove_all(self, user_id: int) -> int:
+        """
+        Delete every row of a user.
+
+        :param user_id: Owner of the rows.
+        :type user_id:  int
+
+        :returns: How many rows were deleted.
+        :rtype: int
+        """
+
+        ...
 
 
 class MemoryRows:
-    """Rows kept in memory: for a throwaway run and for checking the store without a database."""
+    """
+    Rows kept in memory.
+
+    For a throwaway run and for checking the store without a database.
+    """
 
     def __init__(self):
+        """
+        Start with no rows.
+        """
+
         self._rows: list[dict[str, Any]] = []
 
     def add(self, **columns: Any) -> bytes:
+        """
+        Add a row under a new random id.
+
+        :param columns: Column values of the new row.
+        :type columns:  Any
+
+        :returns: Id of the new row.
+        :rtype: bytes
+        """
+
         row = dict(columns)
         row['id'] = uuid.uuid4().bytes
         self._rows.append(row)
         return row['id']
 
     def records(self, user_id: int, kind: str | None = None) -> list[dict[str, Any]]:
+        """
+        Return copies of a user's rows, in the order they were added.
+
+        :param user_id: Owner of the rows.
+        :type user_id:  int
+
+        :param kind: Only this situation kind, or None for all.
+        :type kind:  str | None
+
+        :returns: One dictionary per row.
+        :rtype: list[dict[str, Any]]
+        """
+
         return [dict(r) for r in self._rows if r['user_id'] == user_id and (kind is None or r['kind'] == kind)]
 
     def change(self, user_id: int, db_id: bytes, **columns: Any) -> bool:
+        """
+        Change columns of one row of a user.
+
+        :param user_id: Owner of the row.
+        :type user_id:  int
+
+        :param db_id: Id of the row.
+        :type db_id:  bytes
+
+        :param columns: New column values.
+        :type columns:  Any
+
+        :returns: True when the row exists.
+        :rtype: bool
+        """
+
         for row in self._rows:
             if row['id'] == db_id and row['user_id'] == user_id:
                 row.update(columns)
@@ -243,6 +474,19 @@ class MemoryRows:
         return False
 
     def remove(self, user_id: int, db_id: bytes) -> bool:
+        """
+        Delete one row of a user.
+
+        :param user_id: Owner of the row.
+        :type user_id:  int
+
+        :param db_id: Id of the row.
+        :type db_id:  bytes
+
+        :returns: True when the row existed.
+        :rtype: bool
+        """
+
         for row in self._rows:
             if row['id'] == db_id and row['user_id'] == user_id:
                 self._rows.remove(row)
@@ -251,6 +495,16 @@ class MemoryRows:
         return False
 
     def remove_all(self, user_id: int) -> int:
+        """
+        Delete every row of a user.
+
+        :param user_id: Owner of the rows.
+        :type user_id:  int
+
+        :returns: How many rows were deleted.
+        :rtype: int
+        """
+
         keep = [r for r in self._rows if r['user_id'] != user_id]
         count = len(self._rows) - len(keep)
         self._rows = keep
@@ -258,7 +512,32 @@ class MemoryRows:
 
 
 def _decision(row: dict[str, Any]) -> Decision:
+    """
+    Build a :class:`Decision` from a stored row.
+
+    Signature or options text that cannot be parsed becomes empty.
+
+    :param row: Column values of the row.
+    :type row:  dict[str, Any]
+
+    :returns: The decision.
+    :rtype: :class:`Decision`
+    """
+
     def loads(text: Any, fallback: Any) -> Any:
+        """
+        Parse JSON text, with a fallback.
+
+        :param text: The stored text.
+        :type text:  Any
+
+        :param fallback: Returned when *text* cannot be parsed.
+        :type fallback:  Any
+
+        :returns: The parsed value or *fallback*.
+        :rtype: Any
+        """
+
         try:
             return json.loads(text)
         except (TypeError, ValueError):
@@ -277,36 +556,79 @@ def _decision(row: dict[str, Any]) -> Decision:
 
 
 def _now() -> str:
+    """
+    Current UTC time as stored in ``created_at``.
+
+    :returns: ``YYYY-MM-DDTHH:MM:SS``.
+    :rtype: str
+    """
+
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S')
 
 
 class DecisionStore:
-    """The saved decisions of ONE user (rows of another user are never read, changed or deleted)."""
+    """
+    The saved decisions of ONE user.
+
+    Rows of another user are never read, changed or deleted.
+    """
 
     def __init__(self, rows: _Rows, user_id: int):
         """
+        Open the decision memory of a user.
+
         :param rows: Where the rows live: the table class, or :class:`MemoryRows`.
-        :param user_id: The user the decisions belong to (see :func:`current_user_id`).
+        :type rows:  :class:`_Rows`
+
+        :param user_id: The user the decisions belong to (see
+                        :func:`current_user_id`).
+        :type user_id:  int
         """
+
         self._rows = rows
         self._user_id = user_id
 
     @property
     def user_id(self) -> int:
+        """
+        The user the decisions belong to.
+
+        :returns: The user id.
+        :rtype: int
+        """
+
         return self._user_id
 
     def record(self, situation: Situation, question: str, options: list[str], answer: str, reason: str = '',
                source: str = SOURCE_USER) -> Decision:
-        """Save an answer.
+        """
+        Save an answer.
 
         :param situation: What was unresolved.
+        :type situation:  :class:`Situation`
+
         :param question: The question as the user saw it.
+        :type question:  str
+
         :param options: The options as they were offered.
+        :type options:  list[str]
+
         :param answer: The chosen option, or the user's own words.
+        :type answer:  str
+
         :param reason: Why (optional).
-        :param source: ``SOURCE_USER``, ``SOURCE_ACCEPTED_AI`` or ``SOURCE_CORRECTED_AI``.
+        :type reason:  str
+
+        :param source: ``SOURCE_USER``, ``SOURCE_ACCEPTED_AI`` or
+                       ``SOURCE_CORRECTED_AI``.
+        :type source:  str
+
         :returns: The saved decision.
+        :rtype: :class:`Decision`
+
+        :raises ValueError: The source is unknown or the situation has no kind.
         """
+
         if source not in (SOURCE_USER, SOURCE_ACCEPTED_AI, SOURCE_CORRECTED_AI):
             raise ValueError(f'unknown decision source {source!r}')
 
@@ -322,11 +644,37 @@ class DecisionStore:
         return next(d for d in self.all() if d.id == db_id)
 
     def all(self, kind: str | None = None) -> list[Decision]:
-        """Every saved decision of the user, oldest first (what the viewer lists)."""
+        """
+        Return every saved decision of the user.
+
+        :param kind: Only this situation kind, or None for all.
+        :type kind:  str | None
+
+        :returns: The decisions, oldest first (what the viewer lists).
+        :rtype: list[:class:`Decision`]
+        """
+
         return [_decision(r) for r in self._rows.records(self._user_id, kind)]
 
     def edit(self, decision_id: bytes, *, answer: str | None = None, reason: str | None = None) -> bool:
-        """Change the answer and/or reason of a saved decision (the viewer's edit). ``True`` when it exists."""
+        """
+        Change the answer and/or reason of a saved decision.
+
+        This is the viewer's edit. An argument left at None is not changed.
+
+        :param decision_id: Id of the decision.
+        :type decision_id:  bytes
+
+        :param answer: New answer.
+        :type answer:  str | None
+
+        :param reason: New reason.
+        :type reason:  str | None
+
+        :returns: True when the decision exists.
+        :rtype: bool
+        """
+
         columns = {}
 
         if answer is not None:
@@ -338,23 +686,49 @@ class DecisionStore:
         return self._rows.change(self._user_id, decision_id, **columns)
 
     def delete(self, decision_id: bytes) -> bool:
-        """Delete one decision. ``True`` when it existed."""
+        """
+        Delete one decision.
+
+        :param decision_id: Id of the decision.
+        :type decision_id:  bytes
+
+        :returns: True when it existed.
+        :rtype: bool
+        """
+
         return self._rows.remove(self._user_id, decision_id)
 
     def forget_everything(self) -> int:
-        """Delete every decision of the user. Returns how many."""
+        """
+        Delete every decision of the user.
+
+        :returns: How many were deleted.
+        :rtype: int
+        """
+
         return self._rows.remove_all(self._user_id)
 
     def similar(self, situation: Situation, limit: int = MAX_PRECEDENTS,
                 max_distance: float = MAX_DISTANCE) -> list[Precedent]:
-        """The saved decisions that resemble ``situation``, the closest first.
+        """
+        Return the saved decisions that resemble a situation, closest first.
 
-        Only decisions of the same kind count; a tie in distance goes to the more recent decision.
+        Only decisions of the same kind count; a tie in distance goes to the more
+        recent decision.
 
         :param situation: The new situation.
+        :type situation:  :class:`Situation`
+
         :param limit: At most this many are returned.
+        :type limit:  int
+
         :param max_distance: Decisions farther than this are not precedents.
+        :type max_distance:  float
+
+        :returns: The precedents.
+        :rtype: list[:class:`Precedent`]
         """
+
         found = []
 
         for decision in self.all(situation.kind):
@@ -367,13 +741,35 @@ class DecisionStore:
         return found[:max(0, limit)]
 
     def default_for(self, situation: Situation) -> Precedent | None:
-        """The precedent close enough to be OFFERED as the default answer (never applied silently), if any."""
+        """
+        Return the precedent close enough to be offered as the default.
+
+        The default is never applied silently.
+
+        :param situation: The new situation.
+        :type situation:  :class:`Situation`
+
+        :returns: The closest precedent within ``NEAR_DISTANCE``, or None.
+        :rtype: :class:`Precedent` | None
+        """
+
         found = self.similar(situation, limit=1, max_distance=NEAR_DISTANCE)
         return found[0] if found else None
 
 
 def _newest_first(created_at: str) -> tuple[int, ...]:
-    """A sort key that puts the newest first among equal distances (ISO strings compare as text)."""
+    """
+    Sort key that puts the newest time first.
+
+    ISO time strings compare as text, so each character code is negated.
+
+    :param created_at: A ``created_at`` value.
+    :type created_at:  str
+
+    :returns: The key.
+    :rtype: tuple[int, ...]
+    """
+
     return tuple(-ord(c) for c in created_at)
 
 
@@ -385,10 +781,18 @@ _SOURCE_WORDS = {
 
 
 def precedent_text(precedents: list[Precedent]) -> str:
-    """The text of the precedents as the AI is told them (generated from the records, so the user can read it).
-
-    :returns: An empty string when there are no precedents.
     """
+    Write the precedents as the AI is told them.
+
+    The text is generated from the records, so the user can read it.
+
+    :param precedents: The precedents, closest first.
+    :type precedents:  list[:class:`Precedent`]
+
+    :returns: The text, empty when there are no precedents.
+    :rtype: str
+    """
+
     if not precedents:
         return ''
 
@@ -417,13 +821,21 @@ def precedent_text(precedents: list[Precedent]) -> str:
 
 
 def current_user_id(connector: Any) -> int:
-    """The id of the user the application is running as.
+    """
+    Return the id of the user the application is running as.
 
-    The user id is embedded in every global row id (``database/id_generator.py``; on MySQL the server chooses it), so
-    the user is read from a freshly generated one; that works on both backends and never depends on a project.
+    The user id is embedded in every global row id
+    (``database/id_generator.py``; on MySQL the server chooses it), so it is read
+    from a freshly generated one; that works on both backends and never depends
+    on a project.
 
     :param connector: The active database connector.
+    :type connector:  Any
+
+    :returns: The user id.
+    :rtype: int
     """
+
     from ..database import id_generator as _id_generator
 
     return _id_generator.unpack_user_id(_id_generator.generate_global_row_id(connector).bytes)

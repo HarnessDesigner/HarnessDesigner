@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Row mixin and editor control for the range of wire sizes a part accepts.
+"""
+
 from typing import TYPE_CHECKING
 
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
@@ -14,9 +18,12 @@ if TYPE_CHECKING:
 
 
 class WireSizeMixin(BaseMixin):
-    """Represent a wire size mixin in :mod:`harness_designer.database.global_db.mixins.wire_size`.
+    """
+    Add the minimum and maximum wire size columns of a part.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Each end of the range is stored three ways: diameter (mm), cross section (mm²)
+    and AWG gauge. Setting any one of the three also converts it and writes the
+    other two. The columns can be ``NULL``.
     """
 
     _stored_wire_size_dia_min: float | None | DefaultStoredValueType = DefaultStoredValue
@@ -24,13 +31,13 @@ class WireSizeMixin(BaseMixin):
     @property
     @_check_types.do
     def wire_size_dia_min(self) -> float | None:
-        """Return the wire size dia min.
+        """
+        The diameter of the smallest wire the part accepts.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The value in mm, or ``None`` when it is not set.
         :rtype: float | None
         """
+
         if self._stored_wire_size_dia_min is DefaultStoredValue:
             self._stored_wire_size_dia_min = self._table.select('wire_size_dia_min', id=self._db_id)[0][0]
 
@@ -39,13 +46,15 @@ class WireSizeMixin(BaseMixin):
     @wire_size_dia_min.setter
     @_check_types.do
     def wire_size_dia_min(self, value: float) -> None:
-        """Set the wire size dia min.
+        """
+        Set the diameter of the smallest wire and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The cross section and gauge are worked out from it and written too.
 
-        :param value: Value to store or process.
+        :param value: The diameter in mm.
         :type value: float
         """
+
         self._stored_wire_size_dia_min = value
         self._stored_wire_size_cross_min = _utils.d_mm_to_mm2(value)
         self._stored_wire_size_awg_min = _utils.d_mm_to_awg(value)
@@ -60,13 +69,13 @@ class WireSizeMixin(BaseMixin):
     @property
     @_check_types.do
     def wire_size_dia_max(self) -> float | None:
-        """Return the wire size dia max.
+        """
+        The diameter of the largest wire the part accepts.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The value in mm, or ``None`` when it is not set.
         :rtype: float | None
         """
+
         if self._stored_wire_size_dia_max is DefaultStoredValue:
             self._stored_wire_size_dia_max = self._table.select('wire_size_dia_max', id=self._db_id)[0][0]
 
@@ -75,13 +84,15 @@ class WireSizeMixin(BaseMixin):
     @wire_size_dia_max.setter
     @_check_types.do
     def wire_size_dia_max(self, value: float) -> None:
-        """Set the wire size dia max.
+        """
+        Set the diameter of the largest wire and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The cross section and gauge are worked out from it and written too.
 
-        :param value: Value to store or process.
+        :param value: The diameter in mm.
         :type value: float
         """
+
         self._stored_wire_size_dia_max = value
         self._stored_wire_size_cross_max = _utils.d_mm_to_mm2(value)
         self._stored_wire_size_awg_max = _utils.d_mm_to_awg(value)
@@ -96,13 +107,13 @@ class WireSizeMixin(BaseMixin):
     @property
     @_check_types.do
     def wire_size_cross_min(self) -> float | None:
-        """Return the wire size cross min.
+        """
+        The cross section of the smallest wire the part accepts.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The value in mm², or ``None`` when it is not set.
         :rtype: float | None
         """
+
         if self._stored_wire_size_cross_min is DefaultStoredValue:
             self._stored_wire_size_cross_min = self._table.select('wire_size_cross_min', id=self._db_id)[0][0]
 
@@ -111,13 +122,15 @@ class WireSizeMixin(BaseMixin):
     @wire_size_cross_min.setter
     @_check_types.do
     def wire_size_cross_min(self, value: float) -> None:
-        """Set the wire size cross min.
+        """
+        Set the cross section of the smallest wire and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The diameter and gauge are worked out from it and written too.
 
-        :param value: Value to store or process.
+        :param value: The cross section in mm².
         :type value: float
         """
+
         self._stored_wire_size_cross_min = value
         self._stored_wire_size_dia_min = _utils.mm2_to_d_mm(value)
         self._stored_wire_size_awg_min = _utils.mm2_to_awg(value)
@@ -132,13 +145,13 @@ class WireSizeMixin(BaseMixin):
     @property
     @_check_types.do
     def wire_size_cross_max(self) -> float | None:
-        """Return the wire size cross max.
+        """
+        The cross section of the largest wire the part accepts.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The value in mm², or ``None`` when it is not set.
         :rtype: float | None
         """
+
         if self._stored_wire_size_cross_max is DefaultStoredValue:
             self._stored_wire_size_cross_max = self._table.select('wire_size_cross_max', id=self._db_id)[0][0]
 
@@ -147,13 +160,15 @@ class WireSizeMixin(BaseMixin):
     @wire_size_cross_max.setter
     @_check_types.do
     def wire_size_cross_max(self, value: float) -> None:
-        """Set the wire size cross max.
+        """
+        Set the cross section of the largest wire and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The diameter and gauge are worked out from it and written too.
 
-        :param value: Value to store or process.
+        :param value: The cross section in mm².
         :type value: float
         """
+
         self._stored_wire_size_cross_max = value
         self._stored_wire_size_dia_max = _utils.mm2_to_d_mm(value)
         self._stored_wire_size_awg_max = _utils.mm2_to_awg(value)
@@ -168,13 +183,13 @@ class WireSizeMixin(BaseMixin):
     @property
     @_check_types.do
     def wire_size_awg_min(self) -> int | None:
-        """Return the wire size awg min.
+        """
+        The gauge of the smallest wire the part accepts.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The value in AWG, or ``None`` when it is not set.
         :rtype: int | None
         """
+
         if self._stored_wire_size_awg_min is DefaultStoredValue:
             self._stored_wire_size_awg_min = self._table.select('wire_size_awg_min', id=self._db_id)[0][0]
 
@@ -183,13 +198,15 @@ class WireSizeMixin(BaseMixin):
     @wire_size_awg_min.setter
     @_check_types.do
     def wire_size_awg_min(self, value: int) -> None:
-        """Set the wire size awg min.
+        """
+        Set the gauge of the smallest wire and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The diameter and cross section are worked out from it and written too.
 
-        :param value: Value to store or process.
+        :param value: The gauge in AWG.
         :type value: int
         """
+
         self._stored_wire_size_awg_min = value
         self._stored_wire_size_dia_min = _utils.awg_to_d_mm(value)
         self._stored_wire_size_cross_min = _utils.awg_to_mm2(value)
@@ -204,13 +221,13 @@ class WireSizeMixin(BaseMixin):
     @property
     @_check_types.do
     def wire_size_awg_max(self) -> int | None:
-        """Return the wire size awg max.
+        """
+        The gauge of the largest wire the part accepts.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The value in AWG, or ``None`` when it is not set.
         :rtype: int | None
         """
+
         if self._stored_wire_size_awg_max is DefaultStoredValue:
             self._stored_wire_size_awg_max = self._table.select('wire_size_awg_max', id=self._db_id)[0][0]
 
@@ -219,13 +236,15 @@ class WireSizeMixin(BaseMixin):
     @wire_size_awg_max.setter
     @_check_types.do
     def wire_size_awg_max(self, value: int) -> None:
-        """Set the wire size awg max.
+        """
+        Set the gauge of the largest wire and write it to the database.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The diameter and cross section are worked out from it and written too.
 
-        :param value: Value to store or process.
+        :param value: The gauge in AWG.
         :type value: int
         """
+
         self._stored_wire_size_awg_max = value
         self._stored_wire_size_dia_max = _utils.awg_to_d_mm(value)
         self._stored_wire_size_cross_max = _utils.awg_to_mm2(value)
@@ -237,20 +256,24 @@ class WireSizeMixin(BaseMixin):
 
 
 class WireSizeControl(_prop_ctrls.Category):
-    """Represent a wire size control in :mod:`harness_designer.database.global_db.mixins.wire_size`.
+    """
+    Property category that edits a part's wire size range.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It has minimum and maximum fields for cross section, AWG and diameter that are
+    kept in step with each other.
     """
 
     @_check_types.do
     def set_obj(self, db_obj: WireSizeMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`WireSizeMixin`
         """
+        Show the wire size range of a row.
+
+        With no row the fields show the smallest size and are disabled.
+
+        :param db_obj: Row to edit, or ``None``.
+        :type db_obj: :class:`WireSizeMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:
@@ -292,13 +315,13 @@ class WireSizeControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_min_mm2(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the min mm 2 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited minimum cross section and update the AWG and diameter fields.
+
+        :param evt: Property change event carrying the cross section.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         mm2 = evt.GetValue()
 
         self.db_obj.wire_size_cross_min = mm2
@@ -307,13 +330,13 @@ class WireSizeControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_max_mm2(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the max mm 2 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited maximum cross section and update the AWG and diameter fields.
+
+        :param evt: Property change event carrying the cross section.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         mm2 = evt.GetValue()
 
         self.db_obj.wire_size_cross_max = mm2
@@ -322,13 +345,13 @@ class WireSizeControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_min_awg(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the min awg event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited minimum gauge and update the cross section and diameter fields.
+
+        :param evt: Property change event carrying the gauge.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         awg = evt.GetValue()
 
         self.db_obj.wire_size_awg_min = awg
@@ -337,13 +360,13 @@ class WireSizeControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_max_awg(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the max awg event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited maximum gauge and update the cross section and diameter fields.
+
+        :param evt: Property change event carrying the gauge.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         awg = evt.GetValue()
         
         self.db_obj.wire_size_awg_max = awg
@@ -353,13 +376,13 @@ class WireSizeControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_min_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the min dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited minimum diameter and update the AWG and cross section fields.
+
+        :param evt: Property change event carrying the diameter.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         dia = evt.GetValue()
 
         self.db_obj.wire_size_dia_min = dia
@@ -368,13 +391,13 @@ class WireSizeControl(_prop_ctrls.Category):
 
     @_check_types.do
     def _on_max_dia(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the max dia event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the edited maximum diameter and update the AWG and cross section fields.
+
+        :param evt: Property change event carrying the diameter.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         dia = evt.GetValue()
 
         self.db_obj.wire_size_dia_max = dia
@@ -383,13 +406,13 @@ class WireSizeControl(_prop_ctrls.Category):
     
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`WireSizeControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the six wire size fields and connect their change signals.
+
+        :param parent: Parent widget.
+        :type parent: PySide6.QtWidgets.QWidget
+        """
+
         self.db_obj: WireSizeMixin | None = None
 
         super().__init__(parent, 'Wire Sizes')

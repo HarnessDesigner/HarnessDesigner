@@ -55,11 +55,13 @@ if TYPE_CHECKING:
 
 
 class Wire(_editor_pegboard.DragHandlerPegboard, _wire_drag_base.WireDragMixin):
-    """Segment-local drag for a Wire in the peg-board editor -- see the
-    module docstring. All planning/drag/snap mechanics come from
-    :class:`~harness_designer.handlers.wire_drag_base.WireDragMixin`;
-    this class only supplies the peg-board-specific accessors it
-    requires plus its own explicit ``__init__``/``delete``.
+    """
+    Segment-local drag for a Wire in the peg-board editor.
+
+    All planning, drag and snap mechanics come from
+    :class:`~harness_designer.handlers.wire_drag_base.WireDragMixin`; this class only
+    supplies the peg-board accessors the mixin requires, its own explicit
+    ``__init__``/``delete``/``__call__`` and the Y lock. See the module docstring.
     """
 
     _SnapProbeSet = _wire_snap.SnapProbeSet
@@ -67,66 +69,203 @@ class Wire(_editor_pegboard.DragHandlerPegboard, _wire_drag_base.WireDragMixin):
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_wire_object.Wire") -> "_base_pegboard.BasePegboard":
+        """
+        Return the peg-board view object of a wire.
+
+        :param obj: The wire.
+        :type obj: :class:`~harness_designer.objects.wire.Wire`
+
+        :returns: The wire's peg-board view object.
+        :rtype: :class:`~harness_designer.objects.objects_pegboard.base_pegboard.BasePegboard`
+        """
+
         return obj.objpegboard
 
     @staticmethod
     @_check_types.do
     def _get_editor(mainframe: "_ui.MainFrame") -> "_canvas.Canvas":
+        """
+        Return the peg board's inner GL canvas.
+
+        :param mainframe: The application's main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :returns: The peg board's canvas.
+        :rtype: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+        """
+
         return mainframe.editor_pegboard.editor._canvas  # NOQA
 
     @staticmethod
     @_check_types.do
     def _points_table(project: "_project.Project") -> "_pjt_point_pegboard.PJTPointsPegboardTable":
+        """
+        Return the table that stores this view's points.
+
+        :param project: The project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
+        :returns: The project's peg-board points table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
+        """
+
         return project.ptables.pjt_points_pegboard_table
 
     @staticmethod
     @_check_types.do
     def _waypoints(wire_db_obj: "_pjt_wire.PJTWire") -> list["_pjt_point_pegboard.PJTPointPegboard"]:
+        """
+        Return a wire's interior waypoints on the peg board.
+
+        :param wire_db_obj: The wire's database row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :returns: The peg-board waypoint points, in route order.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointPegboard`]
+        """
+
         return wire_db_obj.waypoints_pegboard
 
     @staticmethod
     @_check_types.do
     def _wire_position_id_raw(obj: _Union["_wire_object.Wire", "_pjt_cavity.PJTCavity", "_pjt_terminal.PJTTerminal"]) -> bytes | None:
+        """
+        Return the stored peg-board wire-routing point id of an object.
+
+        :param obj: A wire, cavity or terminal.
+        :type obj: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` | :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
+
+        :returns: The ``wire_position_pegboard_id_raw`` value.
+        :rtype: bytes | None
+        """
+
         return obj.wire_position_pegboard_id_raw
 
     @staticmethod
     @_check_types.do
     def _attach_position_id_raw(obj: _Union["_wire_object.Wire", "_pjt_cavity.PJTCavity", "_pjt_terminal.PJTTerminal"]) -> bytes | None:
+        """
+        Return the stored peg-board attach point id of an object.
+
+        :param obj: A wire, cavity or terminal.
+        :type obj: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` | :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
+
+        :returns: The ``attach_position_pegboard_id_raw`` value.
+        :rtype: bytes | None
+        """
+
         return obj.attach_position_pegboard_id_raw
 
     @staticmethod
     @_check_types.do
     def _get_start_position_id(wire_db_obj: "_pjt_wire.PJTWire") -> bytes | None:
+        """
+        Return the point id of a wire's start on the peg board.
+
+        :param wire_db_obj: The wire's database row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :returns: The start point id.
+        :rtype: bytes | None
+        """
+
         return wire_db_obj.start_position_pegboard_id
 
     @staticmethod
     @_check_types.do
     def _set_start_position_id(wire_db_obj: "_pjt_wire.PJTWire", value: bytes | None) -> None:
+        """
+        Set the point id of a wire's start on the peg board.
+
+        :param wire_db_obj: The wire's database row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :param value: The new start point id.
+        :type value: bytes | None
+        """
+
         wire_db_obj.start_position_pegboard_id = value
 
     @staticmethod
     @_check_types.do
     def _get_stop_position_id(wire_db_obj: "_pjt_wire.PJTWire") -> bytes | None:
+        """
+        Return the point id of a wire's stop on the peg board.
+
+        :param wire_db_obj: The wire's database row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :returns: The stop point id.
+        :rtype: bytes | None
+        """
+
         return wire_db_obj.stop_position_pegboard_id
 
     @staticmethod
     @_check_types.do
     def _set_stop_position_id(wire_db_obj: "_pjt_wire.PJTWire", value: bytes | None) -> None:
+        """
+        Set the point id of a wire's stop on the peg board.
+
+        :param wire_db_obj: The wire's database row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :param value: The new stop point id.
+        :type value: bytes | None
+        """
+
         wire_db_obj.stop_position_pegboard_id = value
 
     @staticmethod
     @_check_types.do
     def _layout_position_id(layout_db_obj: "_pjt_wire_layout.PJTWireLayout") -> bytes | None:
+        """
+        Return the peg-board point id of a wire layout.
+
+        :param layout_db_obj: The wire layout's database row.
+        :type layout_db_obj: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayout`
+
+        :returns: The layout's peg-board point id.
+        :rtype: bytes | None
+        """
+
         return layout_db_obj.position_pegboard_id
 
     @staticmethod
     @_check_types.do
     def _is_in_view(obj: "_wire_object.Wire") -> bool:
+        """
+        Tell whether a wire is shown on the peg board.
+
+        :param obj: The wire.
+        :type obj: :class:`~harness_designer.objects.wire.Wire`
+
+        :returns: The wire's ``is_in_pegboardview`` flag.
+        :rtype: bool
+        """
+
         return obj.is_in_pegboardview
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: _wire_drag_base._WireOrCable,  # NOQA
                  plan: _wire_drag_base.WireDragPlan):
+        """
+        Arm a peg-board wire drag.
+
+        Both bases are initialised by name, never through ``super()`` (see
+        :mod:`~harness_designer.handlers.wire_drag_base`), so the result does not depend
+        on the base-class order.
+
+        :param canvas: The peg-board canvas window the drag happens on.
+        :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas_window.CanvasWindow`
+
+        :param target: The wire or cable being dragged.
+        :type target: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.cable.Cable`
+
+        :param plan: What the click drags.
+        :type plan: :class:`~harness_designer.handlers.wire_drag_base.WireDragPlan`
+        """
+
         # Explicit, never super() -- see handlers.wire_drag_base's own
         # module docstring on why: a bare super() call here would only
         # stay correct for as long as DragHandlerPegboard and
@@ -146,6 +285,15 @@ class Wire(_editor_pegboard.DragHandlerPegboard, _wire_drag_base.WireDragMixin):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the drag.
+
+        Releases the mixin's drag state and then the base handler. When any part of the
+        wire's peg-board route runs through a bundle, the release frame reconciles the
+        length change for real (not as an overlay), so the bundle's bends get their
+        layouts.
+        """
+
         self._disarm_drag()
         _editor_pegboard.DragHandlerPegboard.delete(self)
 
@@ -159,6 +307,20 @@ class Wire(_editor_pegboard.DragHandlerPegboard, _wire_drag_base.WireDragMixin):
 
     @_check_types.do
     def __call__(self, delta: "_point.Point", mouse_pos: "_point.Point") -> None:
+        """
+        Apply one mouse move through the shared wire drag.
+
+        The mixin is called by name on purpose: ``DragHandlerBase.__call__`` (which only
+        raises ``NotImplementedError``) comes before ``WireDragMixin`` in the MRO, so
+        plain inheritance would find the wrong one.
+
+        :param delta: The screen-space mouse movement for this event.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: The current screen-space cursor position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # Explicit, never a bare inherited lookup -- DragHandlerPegboard's
         # own ancestor DragHandlerBase also defines __call__ (as an
         # unconditional NotImplementedError, meant to be overridden per
@@ -174,29 +336,36 @@ class Wire(_editor_pegboard.DragHandlerPegboard, _wire_drag_base.WireDragMixin):
     @_check_types.do
     def _move_delta(self, anchor: "_point.Point", last_pos: "_point.Point",
                      delta: "_point.Point", aabb: np.ndarray) -> "_point.Point":
-        """Hard-lock Y to exactly 0, every frame -- do NOT rely on the
-        peg-board's locked top-down ortho camera to keep it there on its
-        own via :meth:`WireDragMixin._raw_move_delta`'s round trip
-        through ``CameraBase.ProjectPoint``/``UnprojectPoint``: those
-        share the same screen-space depth channel 3D's perspective
-        camera uses, and X/Z (screen-plane) and Y (this camera's own
-        viewing axis) are only decoupled there for a mathematically
-        perfect top-down camera -- any float32 imprecision in that
-        shared depth channel bleeds into world-space Y specifically, and
-        because ``WireDragMixin.__call__`` accumulates ``move_delta``
-        into ``self.anchor`` every frame (re-deriving depth fresh from
-        THAT anchor next frame), an un-clamped Y drift compounds across
-        a drag instead of staying a one-frame rounding error -- confirmed
-        2026-09-13 as the actual mechanism behind a live bug report
-        ("portions of the wire drop below the floor... extending to the
-        opposite side of the layout, following the dragged point")—not a
-        wrong-points-moved bug. This was the original, explicit design
-        requirement for this view from the very start of this feature
-        ("the Y axis will be locked to zero") -- the module docstring's
-        claim that peg-board "needs no axis lock at all" undersold this:
-        no *choice-of-axis* lock the way 3D needs, but Y still needs a
-        hard floor against precision drift.
         """
+        Return this frame's world movement with Y locked to exactly 0.
+
+        Do NOT rely on the peg board's locked top-down orthographic camera to keep Y at
+        0 through the ``ProjectPoint``/``UnprojectPoint`` round trip of
+        ``_raw_move_delta``. Those share the screen-space depth channel that the 3D
+        perspective camera uses, and X/Z (screen plane) and Y (the camera's viewing
+        axis) are only decoupled there for a mathematically perfect top-down camera, so
+        float32 imprecision bleeds into world Y. The mixin accumulates the delta into
+        its anchor and re-derives depth from that anchor on the next frame, so an
+        unclamped drift compounds over a drag (the cause of a "wire drops below the
+        floor" report). Locking Y to zero was a design requirement for this view from
+        the start: no choice-of-axis lock is needed, but Y still needs a hard floor.
+
+        :param anchor: The point the drag is anchored to.
+        :type anchor: :class:`~harness_designer.geometry.point.Point`
+
+        :param last_pos: The anchor's position after the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param delta: The screen-space mouse movement for this event.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param aabb: Bounding box of the dragged object. Not used here.
+        :type aabb: np.ndarray
+
+        :returns: The world-space movement, with Y set to 0.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         raw_delta = self._raw_move_delta(anchor, last_pos, delta)
         raw_delta.y = 0.0
         return raw_delta

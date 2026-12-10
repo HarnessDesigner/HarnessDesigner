@@ -72,7 +72,13 @@ TERMINAL_POINT_COLUMNS = frozenset(name for name, _ in _TERMINAL_POINT_COLUMNS)
 
 
 class HousingSlotsSchematic(_base.SlotsBase):
-    """The schematic slots of one housing: its blocks, which row is bound to which slot, and the vector move / rotate."""
+    """
+    The schematic slots of one housing.
+
+    It holds the housing's blocks, which row is bound to which slot, and the vector
+    move and rotate. The shared behaviour comes from
+    :class:`~harness_designer.database.project_db.housing_slots_base.SlotsBase`.
+    """
 
     FIXED_POINTS = FIXED_POINTS
     POINTS_PER_CAVITY = POINTS_PER_CAVITY
@@ -83,7 +89,9 @@ class HousingSlotsSchematic(_base.SlotsBase):
 
     @_check_types.do
     def _bind_fixed(self) -> None:
-        """Bind the housing's own point."""
+        """
+        Bind the housing's own ``point2d_id`` row to the fixed block.
+        """
 
         row = self._db.pjt_housings_table.select('point2d_id', id=self._id)[0]
 
@@ -91,7 +99,9 @@ class HousingSlotsSchematic(_base.SlotsBase):
 
     @_check_types.do
     def _bind_cavities(self) -> None:
-        """Bind every cavity's point and its terminal's two points."""
+        """
+        Bind every cavity's point and, where it has a terminal, the terminal's two.
+        """
 
         db = self._db
         rows = db.pjt_cavities_table.select('id', 'point2d_id', housing_id=self._id)
@@ -111,13 +121,14 @@ class HousingSlotsSchematic(_base.SlotsBase):
     @_check_types.do
     def column_changed(self, table_name: str, row_id: bytes, columns: dict[str, bytes | None]) -> None:
         """
-        A point-id column of the housing, a cavity or a terminal was written: rebind the slot that
-        column belongs to.
+        Rebind the slot of a point-id column that was just written.
 
         :param table_name: ``pjt_housings``, ``pjt_cavities`` or ``pjt_terminals``.
         :type table_name: str
+
         :param row_id: The row that was written.
         :type row_id: bytes
+
         :param columns: The point-id columns that were written and their new values.
         :type columns: dict[str, bytes | None]
         """
@@ -145,8 +156,9 @@ class HousingSlotsSchematic(_base.SlotsBase):
     @_check_types.do
     def move(self, delta: np.ndarray) -> None:
         """
-        Move every point of the housing except its own by ``delta``, bring the database cache up to
-        date and fire the callbacks.
+        Move every point of the housing except its own by ``delta``.
+
+        The database cache is brought up to date and the callbacks are fired.
 
         :param delta: The move, ``(3,)``.
         :type delta: :class:`numpy.ndarray`
@@ -163,17 +175,23 @@ class HousingSlotsSchematic(_base.SlotsBase):
     def rotate(self, housing: "_pjt_housing.PJTHousing", delta: np.ndarray, center: np.ndarray,
                from_180: bool, to_180: bool) -> None:
         """
-        Rotate every point of the housing about ``center`` by ``delta`` (a unit quaternion
-        ``(w, x, y, z)``), bring the database cache up to date and fire the callbacks.
+        Rotate every point of the housing's cavity block about ``center``.
 
-        :param housing: The housing's row object (its cavity geometry gives the 180 degree corrections).
-        :type housing: :class:`_pjt_housing.PJTHousing`
-        :param delta: The rotation, ``(4,)``.
+        The database cache is brought up to date and the callbacks are fired.
+
+        :param housing: The housing's row object; its cavity geometry gives the 180
+                        degree corrections.
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :param delta: The rotation as a unit quaternion ``(w, x, y, z)``, ``(4,)``.
         :type delta: :class:`numpy.ndarray`
+
         :param center: The housing's position, ``(3,)``.
         :type center: :class:`numpy.ndarray`
+
         :param from_180: The rotation starts from exactly 180 degrees.
         :type from_180: bool
+
         :param to_180: The rotation ends at exactly 180 degrees.
         :type to_180: bool
         """
@@ -199,11 +217,14 @@ class HousingSlotsSchematic(_base.SlotsBase):
     @_check_types.do
     def _z_shifts(self, housing: "_pjt_housing.PJTHousing") -> np.ndarray:
         """
-        The Z correction of every cavity-block slot at exactly 180 degrees (``CavityGeometry.z_shift_at_180``):
-        the cavity's name anchor, the end of the terminal's wire stub and the terminal's own point.
+        Return the Z correction of every cavity-block slot at exactly 180 degrees.
+
+        The corrections come from ``CavityGeometry.z_shift_at_180`` for the cavity's
+        name anchor, the end of the terminal's wire stub and the terminal's own point.
 
         :param housing: The housing's row object.
-        :type housing: :class:`_pjt_housing.PJTHousing`
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
         :returns: One value per slot of the cavity block, float32.
         :rtype: :class:`numpy.ndarray`
         """
@@ -227,8 +248,10 @@ class HousingSlotsSchematic(_base.SlotsBase):
     @_check_types.do
     def _fire_point_callbacks(self) -> None:
         """
-        Fire the callbacks of every pooled point that has an object, cavity by cavity in the order
-        cavity point, terminal wire point, terminal point.
+        Fire the callbacks of every pooled cavity point that has an object.
+
+        They run cavity by cavity in the order cavity point, terminal wire point,
+        terminal point.
         """
 
         fixed, cavity = self._members()
@@ -250,13 +273,26 @@ class SlotPoolsSchematic(_base.PoolsBase):
 
     @_check_types.do
     def points_table(self) -> "_pjt_bases.PJTTableBase":
-        """The ``pjt_points2d`` table."""
+        """
+        Return the ``pjt_points2d`` table.
+
+        :returns: The schematic points table of the loaded project.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+        """
 
         return self.db.pjt_points2d_table
 
     @_check_types.do
     def new_slots(self, housing_id: bytes) -> HousingSlotsSchematic:
-        """Build the slots of a housing."""
+        """
+        Build the slots of a housing.
+
+        :param housing_id: Row id of the housing.
+        :type housing_id: bytes
+
+        :returns: The new, not yet bound, slots of the housing.
+        :rtype: :class:`HousingSlotsSchematic`
+        """
 
         return HousingSlotsSchematic(housing_id, self)
 

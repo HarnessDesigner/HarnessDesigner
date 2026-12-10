@@ -14,6 +14,19 @@
 # build-time dependency of this project, for its own wheel-tag computation
 # in builder/wheel_build.py) — no setuptools anywhere in this path.
 
+"""
+PyInstaller flags for the third-party modules the application depends on.
+
+The ``--collect-all`` / ``--hidden-import`` flags are resolved from the
+installed dependency metadata of ``harness_designer`` itself instead of a
+hand-maintained list of import names. A PyPI distribution name (for example
+``beautifulsoup4``) is often not its import name (``bs4``), and a wrong or
+forgotten entry makes PyInstaller silently leave the module out, which only
+shows up as a ``ModuleNotFoundError`` in the frozen app.
+
+Only the stdlib and ``packaging`` are used, so setuptools is not needed.
+"""
+
 import functools
 import importlib.metadata
 import importlib.util
@@ -47,25 +60,22 @@ _EXCLUDED_DISTRIBUTIONS = frozenset({
 
 def _distribution_to_import_names():
     """
-    {canonical_distribution_name: [import_name, ...]} for every installed
-    package.
+    Map every installed distribution to the import names it provides.
 
-    importlib.metadata.packages_distributions() gives the reverse mapping
-    (import name -> distributions that provide it); this inverts it once.
-    A single distribution can provide more than one import name (e.g.
-    PyYAML provides both `yaml` and the compiled `_yaml` helper, and VTK's
-    wheel provides `vtk`, `vtkmodules`, and a pile of flat `vtkXxxPython`
-    compiled modules) — this catches those correctly rather than assuming
-    a 1:1 mapping.
+    This inverts :func:`importlib.metadata.packages_distributions`. One
+    distribution can provide several import names (PyYAML provides ``yaml`` and
+    ``_yaml``; VTK provides ``vtk``, ``vtkmodules`` and many flat modules), so a
+    one to one mapping cannot be assumed.
 
-    Keys are run through canonicalize_name() (PEP 503: lowercased, '_'/'.'
-    collapsed to '-') because distribution names as reported here preserve
-    their original PyPI casing (e.g. "PyOpenGL"), but names discovered by
-    walking Requires-Dist strings must be compared case-insensitively to
-    match up correctly — a plain dict keyed by raw casing silently misses
-    on anything not written in exactly the same case it happens to appear
-    in some other package's metadata.
+    Keys are canonicalized (PEP 503: lowercased, ``_`` and ``.`` collapsed to
+    ``-``). Distribution names are reported here with their original casing
+    (``PyOpenGL``), while names found by walking requirement strings must match
+    them case-insensitively; a dict keyed by the raw names silently misses.
+
+    :returns: Canonical distribution name to its list of import names.
+    :rtype: dict[str, list[str]]
     """
+
     forward = {}
     for import_name, dist_names in importlib.metadata.packages_distributions().items():
         for dist_name in dist_names:
@@ -76,20 +86,21 @@ def _distribution_to_import_names():
 
 def _walk_distributions(name, seen):
     """
-    Recursively resolve every distribution name in name's dependency
-    graph.
+    Add a distribution and its whole dependency graph to ``seen``.
 
-    Only follows requirements whose environment marker applies to the
-    current platform (e.g. skips an `apple_smi; sys_platform == "darwin"`
-    dependency when not running on macOS) and that are actually installed
-    here — anything not installed (a platform-conditional dependency for a
-    different OS, or an extras-gated dependency nothing requested) is
-    skipped silently, not treated as an error.
+    Only requirements whose environment marker applies to this platform are
+    followed. A requirement that is not installed (a dependency for another OS,
+    or one behind an extra nobody asked for) is skipped silently. The
+    distributions in ``_EXCLUDED_DISTRIBUTIONS`` are recorded but not walked.
 
-    `seen` collects canonicalized distribution names (see
-    _distribution_to_import_names for why canonicalization matters here
-    too) and doubles as both the recursion guard and the final result set.
+    :param name: Distribution name to start from.
+    :type name: str
+
+    :param seen: Canonical names found so far. It is both the recursion guard and
+                 the result, and is modified in place.
+    :type seen: set[str]
     """
+
     key = canonicalize_name(name)
     if key in seen:
         return
@@ -115,16 +126,21 @@ def _walk_distributions(name, seen):
 @functools.cache
 def _resolve_import_names():
     """
-    Every import name reachable from harness_designer's own installed
-    dependency graph.
+    Find every import name reachable from harness_designer's dependencies.
 
-    Walking from harness_designer itself (rather than re-parsing
-    pyproject.toml separately) pulls in every dependency declared there
-    automatically, plus everything those depend on in turn — harness_designer's
-    own installed METADATA already records exactly that dependency list, via
-    the Requires-Dist lines builder/wheel_build.py writes from pyproject.toml
-    at build time.
+    Walking from the installed ``harness_designer`` distribution picks up every
+    dependency declared in ``pyproject.toml`` (recorded as ``Requires-Dist``
+    lines by :mod:`builder.wheel_build`) plus everything those depend on. A
+    distribution with no known import name is assumed to be imported under its
+    own name with ``-`` replaced by ``_``. Type stub packages (names ending in
+    ``-stubs``) are left out because nothing imports them.
+
+    The result is cached.
+
+    :returns: The import names.
+    :rtype: set[str]
     """
+
     distributions = set()
     _walk_distributions('harness_designer', distributions)
 
@@ -158,6 +174,20 @@ def _resolve_import_names():
 
 
 def get_modules():
+    """
+    Build the PyInstaller flags that bundle the third-party dependencies.
+
+    Every resolved name is imported to decide the flag: ``--collect-all`` for a
+    package and ``--hidden-import`` for a plain module. A name that raises
+    something other than ``ModuleNotFoundError`` on import (typically a driver
+    probe with no matching hardware on the build machine) is still bundled,
+    since that says nothing about the end user's machine. Logging is disabled
+    while importing, and a summary of the results is printed.
+
+    :returns: The command line flags.
+    :rtype: list[str]
+    """
+
     import_names = _resolve_import_names()
 
     res = []
@@ -242,15 +272,17 @@ def get_modules():
 
 def get_test_excludes():
     """
-    Walk every resolved import name and return ``--exclude-module`` flags for
-    every submodule whose dotted name contains a test component ('test', 'tests',
-    '_test', '_tests', 'testing').
+    Build ``--exclude-module`` flags for the test packages of the dependencies.
 
-    PyInstaller has no wildcard support for --exclude-module, so this function
-    enumerates them all via a pure file-system scan (no imports).  The generated
-    flags cover both top-level test packages (e.g. pandas.tests) and every
-    individual module inside them (e.g. pandas.tests.frame.test_api) so that
-    explicit hidden-import requests from built-in hooks are also suppressed.
+    A dotted name is excluded when one of its components is ``test``, ``tests``,
+    ``_test``, ``_tests`` or ``testing``. PyInstaller has no wildcards, so the
+    package folders are scanned on disk (nothing is imported) and every test
+    package and every module inside it is listed, which also suppresses explicit
+    hidden-import requests from built-in hooks. Names containing ``IPython`` are
+    left in the bundle.
+
+    :returns: The flags, sorted by module name.
+    :rtype: list[str]
     """
 
     _TEST_COMPONENTS = frozenset(['test', 'tests', '_test', '_tests', 'testing'])
@@ -259,7 +291,13 @@ def get_test_excludes():
 
     def _add_all(dir_path, prefix):
         """
-        Add every module and sub-package under an already-identified test dir.
+        Add every module and sub-package under an identified test folder.
+
+        :param dir_path: Test folder to list.
+        :type dir_path: str
+
+        :param prefix: Dotted name of ``dir_path`` with a trailing ``.``.
+        :type prefix: str
         """
 
         try:
@@ -283,8 +321,17 @@ def get_test_excludes():
 
     def _scan(dir_path, prefix):
         """
-        Recurse into a package directory, stopping at test sub-directories.
+        Walk a package folder looking for test sub-folders.
+
+        Only sub-folders that have an ``__init__.py`` are descended into.
+
+        :param dir_path: Package folder to scan.
+        :type dir_path: str
+
+        :param prefix: Dotted name of the package with a trailing ``.``.
+        :type prefix: str
         """
+
         try:
             entries = os.scandir(dir_path)
         except OSError:

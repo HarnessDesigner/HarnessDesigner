@@ -5,6 +5,15 @@
 # discovered modules into it, then hand the tree to wheel.wheelfile.WheelFile
 # (which computes RECORD hashes and writes the archive for us).
 
+"""
+Assemble the harness_designer wheel and sdist without setuptools.
+
+A build folder mirroring the final package layout is staged, the discovered
+modules are cythonized and compiled into it, and the tree is handed to
+:class:`wheel.wheelfile.WheelFile`, which computes the ``RECORD`` hashes and
+writes the archive.
+"""
+
 import os
 import shutil
 
@@ -16,6 +25,15 @@ _IGNORE_DIRS = frozenset(['__pycache__'])
 
 
 def _load_project_metadata():
+    """
+    Read the ``[project]`` table of ``pyproject.toml``.
+
+    ``tomli`` is used where :mod:`tomllib` is not available.
+
+    :returns: The table.
+    :rtype: dict
+    """
+
     try:
         import tomllib
     except ImportError:
@@ -28,13 +46,18 @@ def _load_project_metadata():
 
 
 def _stage_assets(build_lib):
-    """Copy __init__.py/__main__.py + every non-source asset into build_lib.
-
-    Modules that get compiled (.py, excluding __init__/__main__) and
-    hand-written extensions (.pyx) are skipped here — _compile_modules()
-    places their compiled output instead. .pyi/.c are build-time-only
-    artifacts, never shipped.
     """
+    Copy the package files that are shipped as they are into the build folder.
+
+    That is ``__init__.py``, ``__main__.py`` and every non-source asset. Modules
+    that get compiled and hand-written ``.pyx`` files are skipped because
+    :func:`_compile_modules` puts their output there instead; ``.pyi`` and ``.c``
+    files are build time only and never shipped.
+
+    :param build_lib: Staging folder of the wheel.
+    :type build_lib: str
+    """
+
     src_root = os.path.join(_REPO_ROOT, _PKG_NAME)
 
     for root, dirs, files in os.walk(src_root):
@@ -55,6 +78,24 @@ def _stage_assets(build_lib):
 
 
 def _compile_modules(build_lib, cythonize_enabled):
+    """
+    Cythonize and compile the modules into the staging folder.
+
+    With ``cythonize_enabled`` false (the fast development path) the discovered
+    ``.py`` files are copied as they are and only the hand-written ``.pyx``
+    extensions, which have no plain Python fallback, are compiled. The C and
+    object files go under ``build`` in the repo root, and the working directory
+    is changed to the repo root.
+
+    :param build_lib: Staging folder of the wheel.
+    :type build_lib: str
+
+    :param cythonize_enabled: Compile the plain ``.py`` modules too.
+    :type cythonize_enabled: bool
+
+    :raises RuntimeError: Transpiling or compiling a module failed.
+    """
+
     modules = cython_build.discover_modules(_PKG_NAME)
 
     if not cythonize_enabled:
@@ -93,6 +134,13 @@ def _compile_modules(build_lib, cythonize_enabled):
 
 
 def _wheel_tag():
+    """
+    Return the wheel compatibility tag of this interpreter and platform.
+
+    :returns: ``<interpreter>-<abi>-<platform>`` of the most specific tag.
+    :rtype: str
+    """
+
     import packaging.tags
 
     tag = next(iter(packaging.tags.sys_tags()))
@@ -100,6 +148,19 @@ def _wheel_tag():
 
 
 def _write_metadata(dist_info_dir, project):
+    """
+    Write the ``METADATA`` file of the wheel.
+
+    The readme named in ``pyproject.toml``, if it exists, becomes the body. The
+    ``Requires-Dist`` lines are what :mod:`builder.collect_modules` later walks.
+
+    :param dist_info_dir: ``.dist-info`` folder of the staged wheel.
+    :type dist_info_dir: str
+
+    :param project: The ``[project]`` table of ``pyproject.toml``.
+    :type project: dict
+    """
+
     lines = [
         'Metadata-Version: 2.1',
         f'Name: {project["name"]}',
@@ -133,6 +194,16 @@ def _write_metadata(dist_info_dir, project):
 
 
 def _write_wheel_file(dist_info_dir, tag):
+    """
+    Write the ``WHEEL`` file of the wheel.
+
+    :param dist_info_dir: ``.dist-info`` folder of the staged wheel.
+    :type dist_info_dir: str
+
+    :param tag: Compatibility tag from :func:`_wheel_tag`.
+    :type tag: str
+    """
+
     content = (
         'Wheel-Version: 1.0\n'
         'Generator: harness_designer_backend\n'
@@ -144,6 +215,22 @@ def _write_wheel_file(dist_info_dir, tag):
 
 
 def build_wheel(wheel_directory, config_settings=None):
+    """
+    Build the wheel into a folder.
+
+    The staging folder ``build/wheel`` is emptied first.
+
+    :param wheel_directory: Folder the wheel is written to.
+    :type wheel_directory: str
+
+    :param config_settings: PEP 517 settings. ``cythonize=false`` skips compiling
+                            the plain ``.py`` modules.
+    :type config_settings: dict | None
+
+    :returns: File name of the wheel.
+    :rtype: str
+    """
+
     config_settings = config_settings or {}
     cythonize_enabled = str(config_settings.get('cythonize', 'true')).lower() != 'false'
 
@@ -176,6 +263,22 @@ def build_wheel(wheel_directory, config_settings=None):
 
 
 def build_sdist(sdist_directory, config_settings=None):
+    """
+    Build the source distribution ``.tar.gz``.
+
+    The files tracked by git are packed. If git cannot be run, everything in the
+    repo except ``.git``, ``__pycache__`` and ``build`` folders is.
+
+    :param sdist_directory: Folder the archive is written to.
+    :type sdist_directory: str
+
+    :param config_settings: PEP 517 settings; not used.
+    :type config_settings: dict | None
+
+    :returns: File name of the archive.
+    :rtype: str
+    """
+
     import subprocess
     import tarfile
 

@@ -16,6 +16,22 @@
 # re-specified here — cl.exe/link.exe auto-search the INCLUDE/LIB
 # environment variables, which builder.msvc_env.activate() already sets.
 
+"""
+Per-platform compile and link of the C files Cython generates.
+
+Every file gets the same arguments; the hand-written extensions need nothing
+the auto-discovered modules do not also get (numpy's include directory and
+API macro are harmless on files that do not use numpy's C API).
+
+POSIX flags come from :mod:`sysconfig`, which already holds the platform
+recipe (``-fPIC`` on Linux, the ``-arch`` flags of a universal2 build on
+macOS). Windows has no equivalent, so its flags are the stable hardcoded
+recipe distutils used. Both were checked against real compile and link lines
+from this project's CI. The MSVC and Windows SDK search paths are not given
+here: ``cl.exe`` and ``link.exe`` read ``INCLUDE`` and ``LIB``, which
+:func:`builder.msvc_env.activate` sets.
+"""
+
 import concurrent.futures
 import os
 import sys
@@ -27,49 +43,88 @@ _DEFINES = [('NPY_NO_DEPRECATED_API', 'NPY_1_7_API_VERSION')]
 
 
 def ext_suffix():
+    """
+    Return the file name suffix of an extension module on this interpreter.
+
+    :returns: The ``EXT_SUFFIX`` config variable, for example
+              ``.cp311-win_amd64.pyd``.
+    :rtype: str
+    """
+
     return sysconfig.get_config_var('EXT_SUFFIX')
 
 
 def python_include_dir():
+    """
+    Return the folder that holds the CPython headers.
+
+    :returns: Path of the include folder.
+    :rtype: str
+    """
+
     return sysconfig.get_paths()['include']
 
 
 def _module_init_name(dotted_name):
+    """
+    Return the last component of a dotted module name.
+
+    It is the name used in the exported ``PyInit_<name>`` symbol.
+
+    :param dotted_name: Dotted module name.
+    :type dotted_name: str
+
+    :returns: The part after the last ``.``.
+    :rtype: str
+    """
+
     return dotted_name.rsplit('.', 1)[-1]
 
 
 def _quote(arg):
+    """
+    Wrap a command line argument in double quotes if it contains a space.
+
+    :param arg: Argument to quote.
+    :type arg: str
+
+    :returns: The argument, quoted if needed.
+    :rtype: str
+    """
+
     return f'"{arg}"' if ' ' in arg else arg
 
 
 def _run(cmd_parts, expected_output):
-    """Run a command via spawn.spawn() and verify it actually produced
-    expected_output.
-
-    Every subprocess in this codebase goes through spawn.spawn() — its
-    stdout/stderr collection loop is the one working way to read both pipes
-    from a child process on Windows without deadlocking (Windows has no
-    equivalent of POSIX's non-blocking-pipe-fd trick), so its internals are
-    off limits here regardless of what else changes.
-
-    spawn.spawn()'s own returncode isn't trustworthy for detecting failure
-    though — it pipes cmd into a bare shell's stdin rather than running it
-    directly (`cmd.exe`/`bash` with no `/c`/`-c`), and on Windows a bare
-    `cmd.exe` fed a command this way exits 0 on natural EOF regardless of
-    that command's own exit status. So failure is decided here instead, from
-    what spawn.spawn() returns: a nonzero returncode, a missing expected
-    output file, or stderr text that doesn't look like a warning all raise.
-    Checking for "warning" (lowercased first, so casing can't dodge the
-    check) rather than "error" is deliberate — Cython-generated C is full of
-    identifiers containing "error" as a plain substring (its own goto-label
-    exception-propagation convention names things like __pyx_L1_error,
-    __PYX_ERR), which GCC/Clang echo back verbatim as source-code context
-    on plain warnings, giving false positives on an "error" check that have
-    nothing to do with diagnostic severity. Neither compiler generates
-    identifiers containing "warning", so it's the reliable signal here.
-
-    Returns the captured stderr text (empty string if none) on success.
     """
+    Run a compiler command and verify that it produced its output file.
+
+    Every subprocess goes through :func:`builder.spawn.spawn`, whose read loop is
+    the one working way found to drain both pipes of a child on Windows without
+    deadlocking, so its internals are off limits.
+
+    Its return code cannot be trusted: it pipes the command into a bare shell,
+    and a bare ``cmd.exe`` fed this way exits 0 whatever the command did. So a
+    failure is also a missing output file, or stderr text that does not contain
+    "warning" (case-insensitive). Looking for "warning" and not "error" is
+    deliberate: Cython's C is full of identifiers containing "error", which GCC
+    and Clang echo back as source context on plain warnings.
+
+    The old output file is removed first so that a leftover from an earlier build
+    cannot make a failure look like success.
+
+    :param cmd_parts: Command and arguments; arguments with spaces get quoted.
+    :type cmd_parts: list[str]
+
+    :param expected_output: File the command must create.
+    :type expected_output: str
+
+    :returns: The captured stderr text, empty if there was none.
+    :rtype: str
+
+    :raises RuntimeError: The command failed, as described above.
+    """
+
     # Remove any stale output from a previous run first — otherwise a
     # leftover file from an earlier successful build could make this run's
     # failure look like a success purely because the file already existed.
@@ -94,6 +149,27 @@ def _run(cmd_parts, expected_output):
 
 
 def _posix_compile_cmd(c_path, obj_path, include_dirs):
+    """
+    Build the command that compiles one C file on Linux or macOS.
+
+    ``CCSHARED`` (``-fPIC`` on Linux) is added to ``CFLAGS`` as distutils does
+    for shared objects; without it the Linux link fails. On Linux
+    ``-Wno-maybe-uninitialized`` silences a gcc false positive in Cython's own
+    ctuple conversion helpers.
+
+    :param c_path: C source file.
+    :type c_path: str
+
+    :param obj_path: Object file to write.
+    :type obj_path: str
+
+    :param include_dirs: Header search folders.
+    :type include_dirs: list[str]
+
+    :returns: The command and its arguments.
+    :rtype: list[str]
+    """
+
     cmd = sysconfig.get_config_var('CC').split()
     cmd += sysconfig.get_config_var('CFLAGS').split()
 
@@ -131,12 +207,45 @@ def _posix_compile_cmd(c_path, obj_path, include_dirs):
 
 
 def _posix_link_cmd(obj_path, out_path):
+    """
+    Build the command that links one object file into a shared object.
+
+    :param obj_path: Object file to link.
+    :type obj_path: str
+
+    :param out_path: Extension module to write.
+    :type out_path: str
+
+    :returns: The command and its arguments.
+    :rtype: list[str]
+    """
+
     cmd = sysconfig.get_config_var('LDSHARED').split()
     cmd += [obj_path, '-o', out_path]
     return cmd
 
 
 def _windows_compile_cmd(c_path, obj_path, include_dirs):
+    """
+    Build the ``cl.exe`` command that compiles one C file.
+
+    On a free-threaded interpreter ``Py_GIL_DISABLED`` is defined here, since one
+    ``pyconfig.h`` serves both Windows builds of CPython; it also selects the
+    ``python3XXt.lib`` to link.
+
+    :param c_path: C source file.
+    :type c_path: str
+
+    :param obj_path: Object file to write.
+    :type obj_path: str
+
+    :param include_dirs: Header search folders.
+    :type include_dirs: list[str]
+
+    :returns: The command and its arguments.
+    :rtype: list[str]
+    """
+
     cmd = ['cl.exe', '/c', '/nologo', '/O2', '/W3', '/GL', '/DNDEBUG', '/MD']
 
     # One pyconfig.h serves both Windows builds of CPython, so a free-threaded
@@ -155,6 +264,26 @@ def _windows_compile_cmd(c_path, obj_path, include_dirs):
 
 
 def _windows_link_cmd(obj_path, out_path, dotted_name):
+    """
+    Build the ``link.exe`` command that makes a ``.pyd`` from an object file.
+
+    ``/LTCG`` is required by the ``/GL`` compile flag and rules out incremental
+    linking. The import library (and the ``.exp`` written beside it) is placed
+    next to the object file so it never ends up in the staged wheel tree.
+
+    :param obj_path: Object file to link.
+    :type obj_path: str
+
+    :param out_path: ``.pyd`` file to write.
+    :type out_path: str
+
+    :param dotted_name: Dotted module name, which gives the exported symbol.
+    :type dotted_name: str
+
+    :returns: The command and its arguments.
+    :rtype: list[str]
+    """
+
     libs_dir = os.path.join(sys.base_prefix, 'libs')
     init_name = _module_init_name(dotted_name)
     # /GL (compile step) requires /LTCG at link time, and /INCREMENTAL:NO
@@ -175,18 +304,35 @@ def _windows_link_cmd(obj_path, out_path, dotted_name):
 
 
 def compile_one(dotted_name, c_path, output_path, obj_dir, include_dirs):
-    """Compile one Cython-generated .c file into its final .pyd/.so.
-
-    Intermediate artifacts (.obj/.o, and on Windows the .lib/.exp
-    import-library byproducts) are written to obj_dir — a scratch directory
-    entirely separate from output_path's directory, which is the staging
-    tree that gets zipped into the wheel. Naming the object file after
-    dotted_name (globally unique) rather than mirroring the package
-    directory structure means obj_dir doesn't need subdirectories at all.
-
-    Returns this module's combined warning text (empty string if none).
-    Raises if either step fails outright — see _run().
     """
+    Compile and link one Cython generated C file into an extension module.
+
+    Intermediate files are written to ``obj_dir``, kept apart from the folder of
+    ``output_path``, which is the staging tree that gets zipped into the wheel.
+    The object file is named after the unique dotted name, so ``obj_dir`` needs
+    no sub-folders.
+
+    :param dotted_name: Dotted module name.
+    :type dotted_name: str
+
+    :param c_path: C source file.
+    :type c_path: str
+
+    :param output_path: Extension module to write.
+    :type output_path: str
+
+    :param obj_dir: Scratch folder for intermediate files.
+    :type obj_dir: str
+
+    :param include_dirs: Header search folders.
+    :type include_dirs: list[str]
+
+    :returns: The warning text of both steps, empty if there was none.
+    :rtype: str
+
+    :raises RuntimeError: Compiling or linking failed.
+    """
+
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     os.makedirs(obj_dir, exist_ok=True)
 
@@ -204,16 +350,23 @@ def compile_one(dotted_name, c_path, output_path, obj_dir, include_dirs):
 
 
 def compile_all(jobs, max_workers=None):
-    """jobs: iterable of (dotted_name, c_path, output_path, obj_dir, include_dirs).
-
-    Every job runs to completion regardless of whether earlier ones failed
-    or warned — both are collected, not acted on immediately, so a single
-    bad or noisy file doesn't cut the batch short and hide whatever else is
-    also wrong. Warnings are printed together (grouped by module) once
-    everything's done, so they're easy to review and address, but they
-    don't fail the build. Errors are also reported together, and if there
-    are any, the build fails after every job has finished and been reported.
     """
+    Compile many modules in parallel and report the problems together.
+
+    Every job runs to completion even if earlier ones failed or warned, so one
+    bad file does not hide whatever else is wrong. Warnings are printed grouped
+    by module after all jobs finish and do not fail the build.
+
+    :param jobs: Tuples of ``(dotted_name, c_path, output_path, obj_dir,
+                 include_dirs)``, the arguments of :func:`compile_one`.
+    :type jobs: Iterable[tuple[str, str, str, str, list[str]]]
+
+    :param max_workers: Number of threads; ``None`` means one per CPU.
+    :type max_workers: int | None
+
+    :raises RuntimeError: One or more modules failed to compile.
+    """
+
     max_workers = max_workers or os.cpu_count()
 
     failures = []

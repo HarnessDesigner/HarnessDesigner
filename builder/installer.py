@@ -10,6 +10,20 @@
 #   --version   Override the version string (default: from harness_designer/__version__.py).
 #   --sign      (macOS only) Codesign and notarize the .pkg.
 
+"""
+Package the built application into a platform specific installer.
+
+Run after ``python -m builder`` as
+``python -m builder.installer [--version X.Y.Z] [--sign]``:
+
+* ``--version``: version string; default from
+                 ``harness_designer/__version__.py``
+* ``--sign``: macOS only, codesign and notarize the ``.pkg``
+
+Windows gets an Inno Setup installer, macOS a ``.pkg`` and Linux both a
+``.tar.gz`` with an install script and a ``.deb``.
+"""
+
 import argparse
 import importlib.util
 import io
@@ -36,7 +50,16 @@ print('BASE_PATH:', BASE_PATH)
 
 
 def _read_version():
-    """Read the version string from harness_designer/__version__.py."""
+    """
+    Read the version string from ``harness_designer/__version__.py``.
+
+    The file is loaded on its own, so the ``harness_designer`` package is not
+    imported.
+
+    :returns: The version string.
+    :rtype: str
+    """
+
     path = os.path.join(BASE_PATH, 'harness_designer', '__version__.py')
     spec = importlib.util.spec_from_file_location('__version__', path)
     mod = importlib.util.module_from_spec(spec)
@@ -45,7 +68,15 @@ def _read_version():
 
 
 def _check_build_outputs():
-    """Abort with a clear message if any expected build output is missing."""
+    """
+    Exit with a clear message if an expected build output is missing.
+
+    The application folder and the icon are required everywhere. The
+    ``dep_installer`` binary is required except on Linux, which does not build
+    one because the application's own ``bootstrap.py`` shows the PySide6 license
+    on first launch.
+    """
+
     errors = []
 
     if sys.platform.startswith('darwin'):
@@ -86,7 +117,15 @@ def _check_build_outputs():
 
 
 def _find_iscc():
-    """Locate the Inno Setup compiler (ISCC.exe)."""
+    """
+    Locate the Inno Setup compiler ``ISCC.exe``.
+
+    The ``PATH`` is searched first, then the default Inno Setup 6 folders.
+
+    :returns: Path of the compiler, or ``None`` if it was not found.
+    :rtype: str | None
+    """
+
     iscc = shutil.which('iscc')
     if iscc:
         return iscc
@@ -100,7 +139,13 @@ def _find_iscc():
 
 
 def _ensure_icon_ico():
-    """Convert icon_256x256.png to icon_256x256.ico; return the .ico path."""
+    """
+    Make sure ``icon_256x256.ico`` exists, converting the PNG if needed.
+
+    :returns: Path of the ``.ico`` file.
+    :rtype: str
+    """
+
     ico = os.path.join(BASE_PATH, 'harness_designer', 'image', 'icon_256x256.ico')
     if os.path.isfile(ico):
         return ico
@@ -118,7 +163,17 @@ def _ensure_icon_ico():
 
 
 def build_windows(version):
-    """Compile installer_scripts/windows/harness_designer.iss into a setup .exe."""
+    """
+    Compile the Inno Setup script into a Windows setup program.
+
+    The icon and bitmap assets the script needs are generated first. The process
+    exits if ``ISCC.exe`` or the ``LICENSE`` file is missing or the compiler
+    fails.
+
+    :param version: Application version, passed to the script as ``AppVersion``.
+    :type version: str
+    """
+
     iscc = _find_iscc()
     if not iscc:
         print('Error: Inno Setup compiler (ISCC.exe) not found.')
@@ -154,7 +209,18 @@ def build_windows(version):
 
 
 def build_macos(version, sign):
-    """Run installer_scripts/macos/build_pkg.sh to produce a signed .pkg."""
+    """
+    Run ``installer_scripts/macos/build_pkg.sh`` to produce the ``.pkg``.
+
+    The process exits if the script is missing or fails.
+
+    :param version: Application version.
+    :type version: str
+
+    :param sign: Pass ``--sign`` to the script to codesign and notarize.
+    :type sign: bool
+    """
+
     script = os.path.join(INSTALLER_SCRIPTS_DIR, 'macos', 'build_pkg.sh')
     if not os.path.isfile(script):
         print(f'Error: macOS build script not found: {script}')
@@ -180,31 +246,34 @@ def build_macos(version, sign):
 
 def build_linux(version):
     """
-    Bundle the compiled app into a self-contained .tar.gz for Linux.
+    Bundle the built application into a self-contained ``.tar.gz``.
 
-    The archive mirrors the relative directory structure that install.sh
-    expects (it computes REPO_ROOT as two levels above its own location).
+    The archive mirrors the folder structure that ``install.sh`` expects, since
+    it takes the repo root to be two levels above its own location. No
+    ``dep_installer`` is included: Linux has no install time GUI step, and the
+    application's own ``bootstrap.py`` shows the PySide6 license screen (through
+    ``builder/scripts/license_screen.py``) the first time PySide6 cannot be
+    imported.
 
-    No separate dep_installer binary is bundled -- Linux has no install-time
-    GUI step; the main app's own bootstrap.py shows the PySide6 license
-    screen itself (in process, via builder/scripts/license_screen.py) the
-    first time it finds PySide6 not importable at launch.
-
-    Archive layout:
+    Archive layout::
 
         harness_designer-{version}/
-        ├── install.sh                          ← convenience root launcher
+        ├── install.sh                       convenience root launcher
         ├── installer_scripts/
         │   └── linux/
-        │       └── install.sh                  ← patched copy of original
+        │       └── install.sh               copy of the original
         ├── builder/
         │   └── scripts/
         │       └── dist/
-        │           └── harness_designer/       ← main app (PyInstaller onedir)
+        │           └── harness_designer/    main app (PyInstaller onedir)
         └── harness_designer/
             └── image/
                 └── icon_256x256.png
+
+    :param version: Application version, used in the folder and archive names.
+    :type version: str
     """
+
     app_src = os.path.join(BUILD_DIR, 'harness_designer')
     install_sh_path = os.path.join(INSTALLER_SCRIPTS_DIR, 'linux', 'install.sh')
 
@@ -227,6 +296,22 @@ exec "$DIR/installer_scripts/linux/install.sh" "$@"
 '''
 
     def _add_text(tar, arcname, text, mode=0o755):
+        """
+        Add a file to the archive from a string.
+
+        :param tar: Open archive being written.
+        :type tar: tarfile.TarFile
+
+        :param arcname: Path of the file inside the archive.
+        :type arcname: str
+
+        :param text: File content, stored as UTF-8.
+        :type text: str
+
+        :param mode: Permission bits of the file.
+        :type mode: int
+        """
+
         data = text.encode('utf-8')
         ti = tarfile.TarInfo(name=arcname)
         ti.size = len(data)
@@ -234,7 +319,21 @@ exec "$DIR/installer_scripts/linux/install.sh" "$@"
         tar.addfile(ti, io.BytesIO(data))
 
     def _walk_dir(src_dir, arc_prefix):
-        """Yield (abs_path, arcname) for every file under src_dir."""
+        """
+        Yield every file below a folder with the name it gets in the archive.
+
+        The folder's own name is kept as part of the archive path.
+
+        :param src_dir: Folder to walk.
+        :type src_dir: str
+
+        :param arc_prefix: Archive path the folder is placed under.
+        :type arc_prefix: str
+
+        :returns: A generator of ``(absolute_path, arcname)`` pairs.
+        :rtype: Iterator[tuple[str, str]]
+        """
+
         parent = os.path.dirname(src_dir)
         for dirpath, _, filenames in os.walk(src_dir):
             for fname in filenames:
@@ -386,6 +485,19 @@ exit 0
 
 
 def _control_file(pkg_version, arch):
+    """
+    Build the text of the Debian ``control`` file.
+
+    :param pkg_version: Package version including the Debian revision.
+    :type pkg_version: str
+
+    :param arch: Debian architecture name, for example ``amd64``.
+    :type arch: str
+
+    :returns: The file content.
+    :rtype: str
+    """
+
     depends = ', '.join(_DEB_DEPENDS)
     return (
         'Package: harness-designer\n'
@@ -407,6 +519,19 @@ def _control_file(pkg_version, arch):
 
 
 def _write_text(path, text, mode):
+    """
+    Write a text file with Unix line endings and set its permissions.
+
+    :param path: File to write.
+    :type path: str
+
+    :param text: File content.
+    :type text: str
+
+    :param mode: Permission bits passed to :func:`os.chmod`.
+    :type mode: int
+    """
+
     with open(path, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write(text)
     os.chmod(path, mode)
@@ -414,14 +539,22 @@ def _write_text(path, text, mode):
 
 def build_deb(version):
     """
-    Package the compiled app as a real, installable .deb (Debian/Ubuntu).
+    Package the built application as an installable ``.deb``.
 
-    This is in addition to build_linux()'s .tar.gz, which install.sh (and
-    Fedora/RHEL/Arch users) still rely on -- see its docstring for why a
-    plain zip-of-tar.gz CI artifact gets flagged as malware by some
-    browsers/SmartScreen, which a real .deb (a standardized, recognized
-    container format) does not.
+    This is in addition to the ``.tar.gz`` of :func:`build_linux`, which
+    ``install.sh`` (and Fedora, RHEL and Arch users) still rely on. A ``.deb`` is
+    a recognized container format, while a plain zip of a ``.tar.gz`` CI
+    artifact gets flagged as malware by some browsers and by SmartScreen.
+
+    The files are staged in a temporary folder and built with ``dpkg-deb``. The
+    process exits if the machine architecture is not in ``_DEB_ARCH`` or
+    ``dpkg-deb`` fails.
+
+    :param version: Application version; ``-1`` is appended as the Debian
+                    revision.
+    :type version: str
     """
+
     app_src = os.path.join(BUILD_DIR, 'harness_designer')
 
     machine = platform.machine().lower()
@@ -493,6 +626,13 @@ def build_deb(version):
 
 
 def main():
+    """
+    Parse the command line and build the installer for this platform.
+
+    Linux builds both the ``.tar.gz`` and the ``.deb``. The process exits on an
+    unsupported platform.
+    """
+
     parser = argparse.ArgumentParser(
         description='Build a platform-specific installer for Harness Designer.',
         epilog='Prerequisite:  python -m builder',

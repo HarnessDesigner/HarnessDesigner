@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The axis-aligned bounding box pool.
+"""
+
 import numpy as np
 
 from . import array_pool as _array_pool
@@ -8,25 +12,32 @@ from .. import check_types as _check_types
 
 class AABB(_array_pool.ArrayPool):
     """
-    Axis-aligned bounding box pool -- each row is a ``(2, 3)`` array,
-    ``row[0]`` the min corner and ``row[1]`` the max corner.
+    Pool of axis-aligned bounding boxes.
+
+    Each row is a ``(2, 3)`` array, ``row[0]`` the min corner and ``row[1]`` the
+    max corner.
     """
 
     @_check_types.do
     def __init__(self):
+        """
+        Create an empty pool whose released rows are all zeros.
+        """
+
         super().__init__([[0.0] * 3] * 2)
 
     @_check_types.do
     def extent(self) -> tuple[np.ndarray, np.ndarray] | None:
         """
-        The box enclosing every live box in the pool: the outermost
-        min and max corner on each axis, as float64 ``(3,)`` arrays.
+        Return the box enclosing every live box in the pool.
 
-        ``None`` if the pool holds nothing usable. Skips non-finite
-        rows, and all-zero rows -- an object with no real geometry in
-        this view (e.g. a placeholder) still owns a slot, but its row is
-        never written, so it would otherwise drag the extent to the
-        origin.
+        Non-finite rows are skipped, and so are all-zero rows: an object with no
+        real geometry in this view (e.g. a placeholder) still owns a slot, but its
+        row is never written, so it would otherwise drag the extent to the origin.
+
+        :returns: The outermost min and max corner on each axis as float64 ``(3,)``
+                  arrays, or None if the pool holds nothing usable.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] | None
         """
 
         rows = self.snapshot_live().astype(np.float64)
@@ -52,9 +63,29 @@ class AABB(_array_pool.ArrayPool):
     ) -> tuple[np.ndarray, np.ndarray]:
 
         """
-        Vectorized slab test -- same math as
-        ``gl.object_picker._ray_intersect_aabb``, batched over every row
-        in *rows* at once instead of looping in Python.
+        Slab test of a ray against many axis-aligned boxes at once.
+
+        The math is that of ``gl.object_picker._ray_intersect_aabb``, batched over
+        every row instead of looping in Python.
+
+        :param rows: ``(N, 2, 3)`` array of boxes.
+        :type rows:  :class:`numpy.ndarray`
+
+        :param origin: Ray origin in world space.
+        :type origin:  :class:`numpy.ndarray`
+
+        :param direc: Ray direction in world space.
+        :type direc:  :class:`numpy.ndarray`
+
+        :param t0: Minimum accepted distance along the ray.
+        :type t0:  float
+
+        :param t1: Maximum accepted distance along the ray.
+        :type t1:  float
+
+        :returns: ``(hit_mask, t_vals)``, both of shape ``(N,)``; *t_vals* is only
+                  meaningful where *hit_mask* is True.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
         """
 
         n = rows.shape[0]

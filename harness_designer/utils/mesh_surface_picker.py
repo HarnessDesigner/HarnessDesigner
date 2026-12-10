@@ -56,13 +56,29 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _points_in_triangles(p: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np.ndarray:
-    """Vectorized point-in-triangle test.
-
-    ``a``, ``b``, ``c`` are (T, 3) arrays of triangle vertices; ``p`` is a
-    single point broadcast against every triangle. Returns a (T,) boolean
-    mask — same barycentric test as the scalar version this replaces, just
-    evaluated for every triangle in one shot instead of a Python loop.
     """
+    Test one point against many triangles at once.
+
+    A barycentric test evaluated for every triangle in a single numpy pass, with a
+    small tolerance on the edges.  Degenerate triangles never contain the point.
+
+    :param p: ``(T, 3)`` array repeating the point to test, one row per
+              triangle.
+    :type p: :class:`numpy.ndarray`
+
+    :param a: ``(T, 3)`` array of first triangle corners.
+    :type a: :class:`numpy.ndarray`
+
+    :param b: ``(T, 3)`` array of second triangle corners.
+    :type b: :class:`numpy.ndarray`
+
+    :param c: ``(T, 3)`` array of third triangle corners.
+    :type c: :class:`numpy.ndarray`
+
+    :returns: ``(T,)`` boolean mask, True where the triangle holds the point.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     v0 = c - a
     v1 = b - a
     v2 = p - a
@@ -93,33 +109,22 @@ class MeshSurfacePicker:
     """
     Mesh surface picker that works entirely in model-local space.
 
-    Parameters
-    ----------
-    obj3d:
-        The 3-D scene object.  Must expose:
-            .position  – Point (x, y, z) with .bind() / .unbind()
-            .angle     – Angle with .as_matrix_numpy, .bind(), .unbind()
-            .scale     – Point (x, y, z) with .bind() / .unbind()
-            ._vbo      – VBO with .vertices and .face_normals flat arrays
-    canvas3d:
-        The Canvas3D wrapper for the scene.  The inner ``._canvas``
-        (QOpenGLWidget) is extracted and used for camera access,
-        DPR queries, and the frameSwapped signal.
+    The mesh is never copied into world space.  A picking ray is transformed into
+    the model's own space with the inverse of the object's position, rotation and
+    scale, which the picker keeps cached and refreshes from change callbacks.
 
-    Attributes
-    ----------
-    vertices : np.ndarray  shape (N, 3) float64
-        Raw VBO vertices in model-local space.  Read-only after __init__;
-        replaced wholesale by update_vbo().
+    Coplanar surfaces are computed from the local vertices and only rebuilt when
+    the mesh itself changes.
 
-    normals : np.ndarray  shape (N, 3) float64
-        Per-vertex face normals, same indexing as vertices.
+    Only one picker in the whole scene has a highlighted surface at a time.
 
-    selected_surf_idx : int | None
-        Index into _surfaces of the currently highlighted surface, or None.
+    Public attributes:
 
-    overlay_color : tuple[int, int, int, int]
-        RGBA (0-255) for the overlay highlight.  Default: blue 110/255 alpha.
+    * ``vertices``: ``(N, 3)`` ``float64`` model-local vertices, replaced as a
+                    whole by :meth:`update_vbo`.
+    * ``normals``: ``(N, 3)`` ``float64`` face normal of each vertex.
+    * ``selected_surf_idx``: Index of the highlighted surface, or None.
+    * ``overlay_color``: RGBA (0-255) of the highlight.
     """
 
     # Only one picker may have an active highlight at a time across all
@@ -130,30 +135,80 @@ class MeshSurfacePicker:
     @property
     @_check_types.do
     def camera(self) -> "_camera.Camera":
+        """
+        The camera of the scene being picked.
+
+        :returns: The camera.
+        :rtype: :class:`~harness_designer.gl.canvas_3d.camera.Camera`
+        """
+
         return self._camera
 
     @property
     @_check_types.do
     def rot_mat(self) -> np.ndarray:
+        """
+        Row-vector rotation matrix taking local points to world space.
+
+        :returns: ``(3, 3)`` matrix.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._rot_mat
 
     @property
     @_check_types.do
     def inv_rot(self) -> np.ndarray:
+        """
+        Row-vector rotation matrix taking world points to local space.
+
+        :returns: ``(3, 3)`` matrix.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._inv_rot
 
     @property
     @_check_types.do
     def scale_arr(self) -> np.ndarray:
+        """
+        The object's current scale.
+
+        :returns: ``(3,)`` array.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._scale_arr
 
     @property
     @_check_types.do
     def pos_arr(self) -> np.ndarray:
+        """
+        The object's current position.
+
+        :returns: ``(3,)`` array.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._pos_arr
 
     @_check_types.do
     def __init__(self, obj3d: "_base_3d.Base3D", canvas3d: "_Canvas3D"):
+        """
+        Build a picker for one object's current mesh.
+
+        Binds to the object's position, angle and scale, copies its vertices and
+        normals, and computes the surfaces.
+
+        :param obj3d: Object to pick on.  Must provide ``position``, ``angle``,
+                      ``scale`` and ``_vbo``.
+        :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+
+        :param canvas3d: Canvas wrapper of the scene.  Its inner ``_canvas`` widget
+                         supplies the camera.
+        :type canvas3d: :class:`~harness_designer.gl.canvas_3d.Canvas3D`
+        """
+
         self._obj3d = obj3d
         self._gl_widget = canvas3d._canvas  # NOQA
         self._camera = self._gl_widget.camera
@@ -194,11 +249,15 @@ class MeshSurfacePicker:
     @_check_types.do
     def _refresh_transform_cache(self) -> None:
         """
-        Snapshot angle/position/scale into plain numpy arrays.
+        Snapshot angle, position and scale into plain numpy arrays.
 
-        Called once at init and again whenever any of the three change.
-        Hot paths (ray transform, overlay projection) read the cached
-        arrays directly – no Angle/Point overhead per pick or per frame.
+        Used at start up and when the mesh is replaced, so that picking never pays
+        the overhead of :class:`~harness_designer.geometry.angle.Angle` and
+        :class:`~harness_designer.geometry.point.Point`.
+
+        ``Angle.as_matrix_numpy`` is a column-vector matrix ``R`` while numpy ``@``
+        here uses row vectors, so the forward transform stores ``R.T`` and the inverse
+        stores ``R``.
         """
 
         rot = self._angle.as_matrix_numpy.astype(np.float64)
@@ -212,38 +271,53 @@ class MeshSurfacePicker:
 
     @_check_types.do
     def _on_position(self, position: "_point.Point") -> None:
+        """
+        Update the cached position after the object has moved.
+
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._pos_arr = position.as_numpy.astype(np.float64)
 
     @_check_types.do
     def _on_angle(self, angle: "_angle.Angle") -> None:
+        """
+        Update the cached rotation matrices after the object has rotated.
+
+        :param angle: The new angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         rot = angle.as_matrix_numpy.astype(np.float64)
         self._rot_mat = rot.T
         self._inv_rot = rot
 
     @_check_types.do
     def _on_scale(self, scale: "_point.Point") -> None:
+        """
+        Update the cached scale after the object has been resized.
+
+        :param scale: The new scale.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._scale_arr = scale.as_numpy.astype(np.float64)
 
     @_check_types.do
     def update_vbo(self, surfaces: list | None = None) -> None:
         """
-        Reload local vertices from the object's current VBO.
+        Reload the local vertices from the object's current mesh.
 
-        Call this after the object's mesh has been replaced (e.g. after the
-        real 3-D model finishes loading over the placeholder box).  Rebinds
-        transform callbacks in case position / angle / scale objects changed.
+        Call this after the mesh has been replaced, for example when the real model
+        finishes loading over the placeholder box.  The position, angle and scale
+        callbacks are bound again in case those objects were replaced.
 
-        :param surfaces: Already-computed surface list to install directly,
-            skipping :meth:`_build_surfaces`'s coplanar-grouping + connected-
-            components work entirely. Vertex/normal arrays are still
-            refreshed as usual (every placement needs its own local copy
-            for ray-casting), only the surface computation is skipped. For
-            callers that reuse the same mesh across many placements of the
-            same catalog part -- see ``objects.objects_3d.housing.Housing.
-            match_cavity_surfaces``, which caches this on the shared global
-            part object since the surface list is purely a function of
-            mesh geometry, identical for every placement.
-        :type surfaces: list | None
+        :param surfaces: Surfaces already computed for this mesh.  They are used as
+                         they are and the grouping work is skipped, which suits many
+                         placements of one catalog part, as the surfaces depend only
+                         on the mesh.
+        :type surfaces: list[:class:`~harness_designer.utils.mesh_surface.Surface`] | None
         """
 
         # Unbind old callbacks.
@@ -287,20 +361,17 @@ class MeshSurfacePicker:
 
     @_check_types.do
     def _weld_vertices(self) -> np.ndarray:
-        """Assign an integer id to every triangle corner in the whole mesh
-        (shape ``(3*n_tris,)``) such that two corners share an id iff
-        they're at the same position after rounding to 4 decimals --
-        vectorized equivalent of the old per-corner ``_pos_key`` position
-        hash, computed once per VBO update instead of once per corner per
-        surface group. This is what actually costs real time (a Python
-        ``tuple(np.round(...))`` call per triangle corner, over the whole
-        mesh) -- everything downstream of it is cheap by comparison, so
-        there's no need to reach for numpy/scipy per surface group (that
-        was tried and made things *worse*: real housing meshes apparently
-        have many small coplanar surface groups, and scipy's per-call
-        overhead -- sparse matrix construction, Python-level dispatch --
-        dominated when paid once per small group instead of once overall).
         """
+        Give every triangle corner an integer id shared by corners at the same place.
+
+        Positions are compared after rounding to 4 decimals.  This is done once for
+        the whole mesh, because hashing positions corner by corner was the expensive
+        part of splitting surfaces.
+
+        :returns: ``(3 * triangle count,)`` array of ids.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         verts = self._verticesf32.reshape(-1, 3).astype(np.float64)
         rounded = np.round(verts, 4)
         _, welded = np.unique(rounded, axis=0, return_inverse=True)
@@ -309,7 +380,22 @@ class MeshSurfacePicker:
     @_check_types.do
     def compute_surfaces(self, normal_tol: float = 0.02, dist_tol: float = 0.5) -> list:
         """
-        Group triangle indices into coplanar surface groups.
+        Group the triangles of the mesh into coplanar surfaces.
+
+        Normals are flipped to a canonical direction, so opposite facing triangles on
+        one plane fall into the same group.  Groups are returned in the order their
+        first triangle appears.  That order matters: a surface's index is what gets
+        saved as a terminal or wire surface index, so changing it would repoint saved
+        indices at the wrong surface.
+
+        :param normal_tol: Quantization step used to compare normals.
+        :type normal_tol: float
+
+        :param dist_tol: Quantization step used to compare plane distances.
+        :type dist_tol: float
+
+        :returns: One surface per plane.  Its islands are not yet separated.
+        :rtype: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
         """
 
         verts = self._verticesf32
@@ -368,17 +454,17 @@ class MeshSurfacePicker:
     @_check_types.do
     def split_into_components(self, surface: _mesh_surface.Surface) -> list:
         """
-        Split a surface into topologically connected triangle islands.
+        Split a surface into islands of triangles that share edges.
 
-        Deliberately plain Python (dict/set/BFS), same structure as the
-        original -- this runs once per raw coplanar group, and a real
-        housing can have many small groups, so anything with meaningful
-        per-call setup cost (numpy array construction, scipy sparse
-        matrices) ends up slower here than doing simple work in native
-        Python. The only change from the original is using the
-        pre-welded integer vertex ids (see _weld_vertices) as edge keys
-        instead of rebuilding a rounded-position tuple per corner --
-        that per-corner hashing was the actual bottleneck.
+        Written in plain Python on purpose.  It runs once per coplanar group and a
+        housing can have many small groups, where the setup cost of numpy or scipy
+        calls is higher than the work itself.
+
+        :param surface: Surface to split.
+        :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+        :returns: One surface per island; *surface* itself if it is already one piece.
+        :rtype: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
         """
 
         welded = self._welded_vertex_ids
@@ -432,6 +518,25 @@ class MeshSurfacePicker:
     @staticmethod
     @_check_types.do
     def _coplanar(s: _mesh_surface.Surface, ref: _mesh_surface.Surface, normal_tol: float, dist_tol: float) -> bool:
+        """
+        Test whether two surfaces lie on the same plane.
+
+        :param s: Surface to test.
+        :type s: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+        :param ref: Surface compared against.
+        :type ref: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+        :param normal_tol: Largest allowed difference of the normal dot product from 1.
+        :type normal_tol: float
+
+        :param dist_tol: Largest allowed difference in plane distance.
+        :type dist_tol: float
+
+        :returns: True if both normals and distances are within tolerance.
+        :rtype: bool
+        """
+
         return (float(np.dot(s.normal, ref.normal)) > 1.0 - normal_tol and
                 abs(s.plane_dist - ref.plane_dist) < dist_tol)
 
@@ -444,7 +549,22 @@ class MeshSurfacePicker:
         dist_tol: float = 0.5,
     ) -> list:
         """
-        Return every surface in all_surfaces on the same plane as reference.
+        Return every surface lying on the same plane as a reference surface.
+
+        :param reference: Surface defining the plane.
+        :type reference: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+        :param all_surfaces: Surfaces to search.
+        :type all_surfaces: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
+
+        :param normal_tol: Largest allowed difference of the normal dot product from 1.
+        :type normal_tol: float
+
+        :param dist_tol: Largest allowed difference in plane distance.
+        :type dist_tol: float
+
+        :returns: The matching surfaces, including *reference* if it is in the list.
+        :rtype: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
         """
 
         return [s for s in all_surfaces
@@ -453,7 +573,13 @@ class MeshSurfacePicker:
     @_check_types.do
     def surface_centroid(self, surface: _mesh_surface.Surface) -> np.ndarray:
         """
-        Return the mean world-space position of all vertices belonging to surface.
+        Return the mean world-space position of the corners of a surface.
+
+        :param surface: Surface to measure.
+        :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+        :returns: ``(3,)`` world position.
+        :rtype: :class:`numpy.ndarray`
         """
 
         verts = self.vertices.reshape(-1, 3)
@@ -465,13 +591,10 @@ class MeshSurfacePicker:
     @_check_types.do
     def _build_surfaces(self) -> None:
         """
-        Group local vertices into coplanar surface islands.
+        Group the local vertices into coplanar surface islands.
 
-        Uses the same analysis used by the housing editor dialog, so the
-        groupings are consistent between the two contexts.
-
-        This only needs to run when the VBO changes, not on every
-        position/angle/scale update.
+        The housing editor uses the same analysis, so surface indices mean the same
+        thing in both places.  Only needed when the mesh changes.
         """
 
         self._welded_vertex_ids = self._weld_vertices()
@@ -482,9 +605,12 @@ class MeshSurfacePicker:
 
     @_check_types.do
     def _set_surfaces(self, surfaces: list) -> None:
-        """Install an already-computed surface list (either just built by
-        :meth:`_build_surfaces`, or a cached one reused from elsewhere --
-        see :meth:`update_vbo`'s ``surfaces`` parameter).
+        """
+        Install a surface list and cache its plane normals and distances.
+
+        :param surfaces: Surfaces just built, or reused from another picker of the
+                         same mesh.
+        :type surfaces: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
         """
 
         self._surfaces = surfaces
@@ -502,7 +628,10 @@ class MeshSurfacePicker:
     @_check_types.do
     def surfaces(self) -> list[_mesh_surface.Surface]:
         """
-        Read-only view of the computed surface list.
+        The computed surfaces.  Treat the list as read only.
+
+        :returns: The surface list.
+        :rtype: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
         """
 
         return self._surfaces
@@ -512,10 +641,18 @@ class MeshSurfacePicker:
         self, px: int, py: int
     ) -> tuple[np.ndarray, np.ndarray] | tuple[None, None]:
         """
-        Compute a world-space ray from pixel (px, py).
+        Build a world-space ray through a point on the canvas.
 
-        Returns (origin, unit_direction) in world space, or (None, None)
-        if the camera matrices are not yet available.
+        :param px: Cursor x in logical pixels.
+        :type px: int
+
+        :param py: Cursor y in logical pixels.
+        :type py: int
+
+        :returns: Ray origin and unit direction, or ``(None, None)`` if the camera
+                  matrices are not available yet.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] |
+                tuple[None, None]
         """
 
         camera = self._camera
@@ -559,17 +696,19 @@ class MeshSurfacePicker:
         """
         Transform a world-space ray into model-local space.
 
-        The forward transform is:   world = (local * S) @ R + P
-        The inverse is therefore:   local = ((world - P) @ R^T) / S
+        The direction is not translated, and is normalised again after the inverse
+        scale so that distances along it are in local units.
 
-        Both origin and direction are transformed.  Direction does not
-        include the translation step (vectors are not affected by
-        translations).  After the inverse scale, the direction is
-        renormalised so that the parametric t returned from intersection
-        tests is in local-space units.
+        :param origin_world: Ray origin in world space.
+        :type origin_world: :class:`numpy.ndarray`
 
-        Returns (origin_local, direction_local) or (None, None) if the
-        scale has a near-zero component.
+        :param direction_world: Ray direction in world space.
+        :type direction_world: :class:`numpy.ndarray`
+
+        :returns: Local origin and unit direction, or ``(None, None)`` if the scale
+                  has a zero component.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] |
+                tuple[None, None]
         """
 
         scale = self._scale_arr
@@ -591,16 +730,21 @@ class MeshSurfacePicker:
         self, px: int, py: int, candidate_indices: _Iterable[int] | None = None
     ) -> tuple[int, np.ndarray | None]:
         """
-        Ray-cast at pixel (px, py).
+        Return the surface under the cursor.
 
-        ``candidate_indices``, if given, restricts the test to that subset
-        of surface indices (into ``self.surfaces``) instead of every surface
-        in the mesh — e.g. only the surfaces a caller has already matched to
-        a cavity, rather than the whole housing shell.
+        :param px: Cursor x in logical pixels.
+        :type px: int
 
-        Returns (surf_idx, world_hit_point) where surf_idx is the index
-        into self.surfaces of the closest intersected surface, or -1 on
-        miss.  world_hit_point is the 3-D intersection in world space.
+        :param py: Cursor y in logical pixels.
+        :type py: int
+
+        :param candidate_indices: Surface indices to test, or None to test
+                                  every surface.  Used to limit a pick to one cavity.
+        :type candidate_indices: Iterable[int] | None
+
+        :returns: Index into :attr:`surfaces` and the world-space hit point, or
+                  ``(-1, None)`` on a miss.
+        :rtype: tuple[int, :class:`numpy.ndarray` | None]
         """
 
         origin_w, direction_w = self.compute_ray_world(px, py)
@@ -618,15 +762,24 @@ class MeshSurfacePicker:
         candidate_indices: _Iterable[int] | None = None,
     ) -> tuple[int, np.ndarray | None]:
         """
-        Ray-cast with a pre-computed world-space ray.
+        Return the closest surface hit by a world-space ray.
 
-        Useful when the caller already has the ray (e.g. from another
-        picker or from a cached value).
+        Planes are tested nearest first, and the first whose triangles hold the hit
+        point is the answer.
 
-        ``candidate_indices``, if given, restricts the test to that subset
-        of surface indices instead of every surface in the mesh.
+        :param origin_world: Ray origin in world space.
+        :type origin_world: :class:`numpy.ndarray`
 
-        Returns (surf_idx, world_hit_point) or (-1, None) on miss.
+        :param direction_world: Ray direction in world space.
+        :type direction_world: :class:`numpy.ndarray`
+
+        :param candidate_indices: Surface indices to test, or None to test
+                                  every surface.  Used to limit a pick to one cavity.
+        :type candidate_indices: Iterable[int] | None
+
+        :returns: Index into :attr:`surfaces` and the world-space hit point, or
+                  ``(-1, None)`` on a miss.
+        :rtype: tuple[int, :class:`numpy.ndarray` | None]
         """
 
         if not self._surfaces or self.vertices is None:
@@ -699,7 +852,7 @@ class MeshSurfacePicker:
     @_check_types.do
     def _set_active(self) -> None:
         """
-        Make this picker the scene-wide active one, clearing any other.
+        Make this the scene-wide active picker, clearing any other highlight.
         """
 
         if (
@@ -713,7 +866,10 @@ class MeshSurfacePicker:
     @_check_types.do
     def select(self, surf_idx: int) -> None:
         """
-        Highlight surface surf_idx.
+        Highlight a surface.
+
+        :param surf_idx: Index into :attr:`surfaces`.
+        :type surf_idx: int
         """
 
         self._set_active()
@@ -733,7 +889,9 @@ class MeshSurfacePicker:
     @_check_types.do
     def cleanup(self) -> None:
         """
-        Unbind transform callbacks.
+        Unbind the transform callbacks.
+
+        Call this when the object is deleted.
         """
 
         if MeshSurfacePicker._active is self:

@@ -29,13 +29,76 @@ TOL = 1e-4
 
 def build(a, b, a_free=True, b_free=True, e_free=(True, True), split=(22.0, 22.0), free_length=44.0,
           bundle_length=20.0, e0=(0.0, 0.0), e1=(20.0, 0.0), g=5.0):
+    """
+    Make a two ended bundle with one wire passing through it.
+
+    The bundle's ends point away from each other along the x axis.
+
+    :param a: Position of wire end A.
+    :type a: tuple[float, float]
+
+    :param b: Position of wire end B.
+    :type b: tuple[float, float]
+
+    :param a_free: Wire end A may be moved.
+    :type a_free: bool
+
+    :param b_free: Wire end B may be moved.
+    :type b_free: bool
+
+    :param e_free: Whether each of the two bundle ends may be moved.
+    :type e_free: tuple[bool, bool]
+
+    :param split: Wire length allotted to the stretch at end A and at end B.
+    :type split: tuple[float, float]
+
+    :param free_length: Length of wire outside the bundle.
+    :type free_length: float
+
+    :param bundle_length: Length of the bundle.
+    :type bundle_length: float
+
+    :param e0: Position of the first bundle end.
+    :type e0: tuple[float, float]
+
+    :param e1: Position of the second bundle end.
+    :type e1: tuple[float, float]
+
+    :param g: Guard distance, the length of the stub at each bundle end.
+    :type g: float
+
+    :returns: The assembly of the wire and the bundle.
+    :rtype: bundle_wire_model.Assembly
+    """
+
     bundle = m.BundleModel([e0, e1], bundle_length, e_free, ((-1.0, 0.0), (1.0, 0.0)), g)
     wire = m.WireModel(a, b, a_free, b_free, free_length, split, a_end=0)
     return m.Assembly(wire, bundle)
 
 
 def check(asm, plan, held):
-    """Invariants every FEASIBLE plan keeps. Returns an error string or ''."""
+    """
+    Test the invariants every feasible move plan has to keep.
+
+    The bundle is not longer than its length, anchored ends do not move, a stub
+    keeps its length and its bundle end's direction, the wire is not longer than
+    its free length or allotted stretches, and a held wire end only moves in the
+    final clamp step.
+
+    :param asm: Assembly before the move.
+    :type asm: bundle_wire_model.Assembly
+
+    :param plan: Plan computed for that assembly.
+    :type plan: bundle_wire_model.MovePlan
+
+    :param held: ``'a'`` or ``'b'`` for the wire end being dragged, or ``None``.
+    :type held: str | None
+
+    :returns: A description of the first broken invariant, or an empty string. An
+              infeasible plan gives an empty string.
+    :rtype: str
+    """
+
     if not plan.feasible:
         return ''
 
@@ -75,6 +138,22 @@ def check(asm, plan, held):
 
 
 def scenario(name, asm, held):
+    """
+    Plan one named scenario, print the result and check it.
+
+    :param name: Heading printed for the scenario.
+    :type name: str
+
+    :param asm: Assembly to plan.
+    :type asm: bundle_wire_model.Assembly
+
+    :param held: ``'a'``, ``'b'`` or ``None``, the wire end being dragged.
+    :type held: str | None
+
+    :returns: The plan and the error string of :func:`check`.
+    :rtype: tuple[bundle_wire_model.MovePlan, str]
+    """
+
     plan = asm.plan(held)
     err = check(asm, plan, held)
     print(f'{name}\n    {plan.describe()}')
@@ -87,9 +166,36 @@ def scenario(name, asm, held):
 
 
 def run_scenarios():
+    """
+    Run every named scenario.
+
+    :returns: ``(scenario_name, error_text)`` for each failure.
+    :rtype: list[tuple[str, str]]
+    """
+
     errors = []
 
     def run(name, asm, held, expect=None):
+        """
+        Run one scenario and record any failure.
+
+        :param name: Heading of the scenario.
+        :type name: str
+
+        :param asm: Assembly to plan.
+        :type asm: bundle_wire_model.Assembly
+
+        :param held: ``'a'``, ``'b'`` or ``None``, the wire end being dragged.
+        :type held: str | None
+
+        :param expect: Step kinds the plan must consist of, or ``None`` to not check
+                       them.
+        :type expect: list[str] | None
+
+        :returns: The computed plan.
+        :rtype: bundle_wire_model.MovePlan
+        """
+
         plan, err = scenario(name, asm, held)
         if err:
             errors.append((name, err))
@@ -116,6 +222,22 @@ def run_scenarios():
 
 
 def run_random(count=5000, seed=7):
+    """
+    Check the invariants on random assemblies.
+
+    The summary line is printed. Length overruns are only counted as errors when
+    the random starting state was itself valid.
+
+    :param count: Number of random cases.
+    :type count: int
+
+    :param seed: Seed of the random generator, so a run can be repeated.
+    :type seed: int
+
+    :returns: ``('random', error_text)`` for each failure.
+    :rtype: list[tuple[str, str]]
+    """
+
     rng = random.Random(seed)
     errors = []
     infeasible = 0
@@ -162,6 +284,20 @@ def run_random(count=5000, seed=7):
 
 
 def _unit_pair(e0, e1):
+    """
+    Return the outward directions of the two ends of a straight bundle.
+
+    :param e0: Position of the first end.
+    :type e0: tuple[float, float]
+
+    :param e1: Position of the second end.
+    :type e1: tuple[float, float]
+
+    :returns: Unit vector pointing away from ``e1`` at ``e0``, then the one
+              pointing away from ``e0`` at ``e1``.
+    :rtype: tuple[tuple[float, float], tuple[float, float]]
+    """
+
     d = (e1[0] - e0[0], e1[1] - e0[1])
     n = math.hypot(*d) or 1.0
     u = (d[0] / n, d[1] / n)

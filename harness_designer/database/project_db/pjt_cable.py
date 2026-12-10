@@ -49,7 +49,14 @@ if TYPE_CHECKING:
 
 
 class PJTCablesTable(PJTTableBase):
-    """Table of placed cables (``pjt_cables``)."""
+    """
+    The table of placed cables (``pjt_cables``).
+
+    Public attributes:
+
+    * BG_SATURATION: HSV saturation of the cables' row colours, 0 to 1.
+    * BG_VALUE: HSV value of the cables' row colours, 0 to 1.
+    """
 
     __table_name__ = 'pjt_cables'
 
@@ -58,11 +65,17 @@ class PJTCablesTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTCableControl":
-        """The property control the object editor shows for a cable (one for the whole session, see ``start_control``).
-
-        :rtype: :class:`PJTCableControl`
-        :raises RuntimeError: Raised when ``start_control`` has not run.
         """
+        The property editor the object editor shows for a cable.
+
+        There is one for the whole session, see :meth:`start_control`.
+
+        :returns: The editor.
+        :rtype: :class:`PJTCableControl`
+
+        :raises RuntimeError: :meth:`start_control` has not run.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -71,35 +84,45 @@ class PJTCablesTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Make the cable property control (called once, as the main frame is built).
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
         """
+        Make the cable property editor. Called once, as the main window is built.
+
+        :param mainframe: The main window, used as the editor's parent.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         cls._control = PJTCableControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Return whether the table is missing any schema fields.
+        """
+        Return whether the ``pjt_cables`` table lacks any field of its schema.
 
-        :returns: ``True`` when the table is missing a defined field.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
+
         from ..create_database import cables
 
         return cables.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Create the ``pjt_cables`` table in the database."""
+        """
+        Create the ``pjt_cables`` table.
+        """
+
         from ..create_database import cables
 
         cables.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Add any missing fields to the ``pjt_cables`` table."""
+        """
+        Add the missing fields to the ``pjt_cables`` table.
+        """
+
         from ..create_database import cables
 
         cables.pjt_table.update_fields(self)
@@ -111,10 +134,17 @@ class PJTCablesTable(PJTTableBase):
 
     @_check_types.do
     def next_bg_color(self) -> int:
-        """A dark background colour no other cable of the project has, as ``0xRRGGBB``.
+        """
+        Return a dark background colour no other cable of the project has.
 
+        The colours of the cables' rows in the peg-board wire tables are DARK (they sit
+        on a dark theme). Hues are spread by the golden angle, so each new cable lands
+        far from the ones before it, at :attr:`BG_SATURATION` and :attr:`BG_VALUE`.
+
+        :returns: The colour as ``0xRRGGBB``.
         :rtype: int
         """
+
         used = {row[0] for row in self.select('bg_color') if row[0] is not None}
         index = len(used)
 
@@ -130,25 +160,31 @@ class PJTCablesTable(PJTTableBase):
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTCable"]:
-        """Iterate over every cable of the open project.
-
-        :returns: An iterator of :class:`PJTCable` rows.
-        :rtype: _Iterable['PJTCable']
         """
+        Iterate over every cable of the open project.
+
+        :returns: A generator that yields one :class:`PJTCable` per row.
+        :rtype: Iterable[PJTCable]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTCable(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTCable":
-        """Return the cable with the given database id.
-
-        :param item: Row id to look up.
-        :type item: int | bytes | str
-        :returns: The matching row.
-        :rtype: :class:`PJTCable`
-        :raises KeyError: Raised when ``item`` is not an ``int`` or ``bytes``.
-        :raises IndexError: Raised when no row with that id exists.
         """
+        Return the cable with a given row id.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row.
+        :rtype: :class:`PJTCable`
+
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTCable or item in self:
                 return PJTCable(self, item)
@@ -161,33 +197,46 @@ class PJTCablesTable(PJTTableBase):
     def insert(self, part_id: bytes, name: str, start_point3d_id: bytes | None, stop_point3d_id: bytes | None,
                start_point_pegboard_id: bytes | None, stop_point_pegboard_id: bytes | None,
                is_visible3d: bool, is_visible_pegboard: bool) -> "PJTCable":
-        """Insert a cable row. Its conductors are not made here: see ``PJTCableConductorsTable.insert``.
+        """
+        Insert a cable row. Its conductors are not made here.
 
-        Both ends start out unsplit (``start_split_mm`` and ``stop_split_mm`` are 0.0).
+        Both ends start out unsplit (``start_split_mm`` and ``stop_split_mm`` are 0.0)
+        and the row gets its own background colour.
 
-        Conductors are made later, by ``PJTCableConductorsTable.insert_for_cable``, once the cable's end points are
-        final: each conductor's end points are children of the cable's, so they must not be made while the cable is
-        still being placed (its end point is replaced every time a waypoint is committed).
+        Conductors are made later, by
+        ``PJTCableConductorsTable.insert_for_cable``, once the cable's end points are
+        final: each conductor's end points are children of the cable's, so they must not
+        be made while the cable is still being placed (its end point is replaced every
+        time a waypoint is committed).
 
         :param part_id: The catalog wire (``Wire.is_cable`` is true for it).
         :type part_id: bytes
+
         :param name: The cable's name.
         :type name: str
+
         :param start_point3d_id: 3D point of the start end.
         :type start_point3d_id: bytes | None
+
         :param stop_point3d_id: 3D point of the stop end.
         :type stop_point3d_id: bytes | None
+
         :param start_point_pegboard_id: Peg-board point of the start end.
         :type start_point_pegboard_id: bytes | None
+
         :param stop_point_pegboard_id: Peg-board point of the stop end.
         :type stop_point_pegboard_id: bytes | None
+
         :param is_visible3d: Whether the cable shows in the 3D editor.
         :type is_visible3d: bool
+
         :param is_visible_pegboard: Whether the cable shows on the peg board.
         :type is_visible_pegboard: bool
+
         :returns: The new row.
         :rtype: :class:`PJTCable`
         """
+
         db_id = PJTTableBase.insert(
             self, part_id=part_id, name=name, bundle_id=None, transition_id=None,
             start_point3d_id=start_point3d_id, stop_point3d_id=stop_point3d_id,
@@ -202,16 +251,30 @@ class PJTCablesTable(PJTTableBase):
 @capturable()
 class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositionPegboardMixin,
                Visible3DMixin, VisiblePegboardMixin, NameMixin, NotesMixin, SmoothMixin):
-    """A placed cable (``pjt_cables``)."""
+    """
+    A placed cable (``pjt_cables``).
+
+    It is routed like a wire in the 3D view and on the peg board and holds the
+    split distances, the ribbon roll, the row colour and the shield finishing of
+    its two ends. Its conductors are separate rows, see :attr:`conductors`.
+
+    Public attributes:
+
+    * SHIELD_CLIPPED_START: Bit of :attr:`shield_clipped` for the start end.
+    * SHIELD_CLIPPED_STOP: Bit of :attr:`shield_clipped` for the stop end.
+    """
 
     _table: PJTCablesTable = None
 
     @_check_types.do
     def get_object(self) -> "_cable_obj.Cable":
-        """Return the live cable object this row is bound to; ``None`` while there is none.
-
-        :rtype: :class:`_cable_obj.Cable`
         """
+        Return the live scene object of this cable.
+
+        :returns: The object, or ``None`` when none is bound.
+        :rtype: :class:`~harness_designer.objects.cable.Cable` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -219,20 +282,27 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Forget the cable object once it has been garbage collected.
+        """
+        Forget the scene object once it has been collected.
 
-        :param _: The dead reference.
+        :param _: The dead weak reference. Unused.
         :type _: weakref.ref
         """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_cable_obj.Cable") -> None:
-        """Bind the live cable object to this row (weakly), and tell whoever waited for it.
-
-        :param obj: The object, or ``None`` to unbind.
-        :type obj: :class:`_cable_obj.Cable`
         """
+        Bind the live scene object, keeping only a weak reference to it.
+
+        Binding an object also runs the callbacks waiting on
+        :meth:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase.bind_object`.
+
+        :param obj: The scene object, or ``None`` to unbind.
+        :type obj: :class:`~harness_designer.objects.cable.Cable` | None
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -242,39 +312,50 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @property
     @_check_types.do
     def table(self) -> PJTCablesTable:
-        """Return the cables table.
+        """
+        The table this row belongs to.
 
+        :returns: The table.
         :rtype: :class:`PJTCablesTable`
         """
+
         return self._table
 
     @property
     @_check_types.do
     def part(self) -> "_wire.Wire":
-        """Return the catalog wire this cable was placed from.
-
-        :rtype: :class:`_wire.Wire`
         """
+        The catalog wire this cable was placed from.
+
+        :returns: The wire part.
+        :rtype: :class:`~harness_designer.database.global_db.wire.Wire`
+        """
+
         return self._table.db.global_db.wires_table[self.part_id]
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def start_split_mm(self) -> float:
-        """How far from the start end the conductors are split apart; 0.0 while that end is not split.
+        """
+        How far from the start end the conductors are split apart.
 
+        :returns: The distance in mm; 0.0 while that end is not split.
         :rtype: float
         """
+
         return self._table.select('start_split_mm', id=self._db_id)[0][0]
 
     @start_split_mm.setter
     @_check_types.do
     def start_split_mm(self, value: float) -> None:
-        """Set how far from the start end the conductors are split apart.
+        """
+        Set how far from the start end the conductors are split apart.
 
         :param value: Distance in mm; 0.0 for an end that is not split.
         :type value: float
         """
+
         self._table.update(self._db_id, start_split_mm=value)
         self._populate('start_split_mm')
 
@@ -282,20 +363,25 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @dump_property(severity=2)
     @_check_types.do
     def stop_split_mm(self) -> float:
-        """How far from the stop end the conductors are split apart; 0.0 while that end is not split.
+        """
+        How far from the stop end the conductors are split apart.
 
+        :returns: The distance in mm; 0.0 while that end is not split.
         :rtype: float
         """
+
         return self._table.select('stop_split_mm', id=self._db_id)[0][0]
 
     @stop_split_mm.setter
     @_check_types.do
     def stop_split_mm(self, value: float) -> None:
-        """Set how far from the stop end the conductors are split apart.
+        """
+        Set how far from the stop end the conductors are split apart.
 
         :param value: Distance in mm; 0.0 for an end that is not split.
         :type value: float
         """
+
         self._table.update(self._db_id, stop_split_mm=value)
         self._populate('stop_split_mm')
 
@@ -303,31 +389,41 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @dump_property(severity=2)
     @_check_types.do
     def roll_deg(self) -> float:
-        """How far a ribbon cable's flat side is turned about the trunk's axis at the start, degrees.
+        """
+        How far a ribbon cable's flat side is turned about the trunk's axis at the start.
 
+        :returns: The angle in degrees.
         :rtype: float
         """
+
         return self._table.select('roll_deg', id=self._db_id)[0][0]
 
     @roll_deg.setter
     @_check_types.do
     def roll_deg(self, value: float) -> None:
-        """Set the roll of a ribbon cable.
+        """
+        Set the roll of a ribbon cable.
 
         :param value: Degrees.
         :type value: float
         """
+
         self._table.update(self._db_id, roll_deg=value)
         self._populate('roll_deg')
 
     @property
     @_check_types.do
     def bg_color(self) -> int:
-        """The background colour of this cable's rows in the peg-board wire tables, ``0xRRGGBB``. A cable that has none yet (made
-        before the column existed) is given a dark one no other cable has, which is stored, so it stays the same.
+        """
+        The background colour of this cable's rows in the peg-board wire tables.
 
+        A cable that has none yet (made before the column existed) is given a dark
+        one no other cable has, which is stored, so it stays the same.
+
+        :returns: The colour as ``0xRRGGBB``.
         :rtype: int
         """
+
         value = self._table.select('bg_color', id=self._db_id)[0][0]
 
         if value is None:
@@ -339,51 +435,63 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @bg_color.setter
     @_check_types.do
     def bg_color(self, value: int) -> None:
-        """Set the background colour of this cable's rows in the peg-board wire tables.
+        """
+        Set the background colour of this cable's rows in the peg-board wire tables.
 
-        :param value: ``0xRRGGBB``.
+        :param value: ``0xRRGGBB``; higher bits are dropped.
         :type value: int
         """
+
         self._table.update(self._db_id, bg_color=int(value) & 0xFFFFFF)
         self._populate('bg_color')
 
     @property
     @_check_types.do
     def start_shield_splice_id(self) -> bytes | None:
-        """The solder sleeve (``pjt_splices`` row id) that finishes the shield at the cable's start end; ``None`` for none.
+        """
+        The solder sleeve that finishes the shield at the cable's start end.
 
+        :returns: A ``pjt_splices`` row id, or ``None``.
         :rtype: bytes | None
         """
+
         return self._table.select('start_shield_splice_id', id=self._db_id)[0][0]
 
     @start_shield_splice_id.setter
     @_check_types.do
     def start_shield_splice_id(self, value: bytes | None) -> None:
-        """Set (or clear) the solder sleeve of the start end.
+        """
+        Set (or clear) the solder sleeve of the start end.
 
         :param value: A ``pjt_splices`` row id, or ``None``.
         :type value: bytes | None
         """
+
         self._table.update(self._db_id, start_shield_splice_id=value)
         self._populate('start_shield_splice_id')
 
     @property
     @_check_types.do
     def stop_shield_splice_id(self) -> bytes | None:
-        """The solder sleeve (``pjt_splices`` row id) that finishes the shield at the cable's stop end; ``None`` for none.
+        """
+        The solder sleeve that finishes the shield at the cable's stop end.
 
+        :returns: A ``pjt_splices`` row id, or ``None``.
         :rtype: bytes | None
         """
+
         return self._table.select('stop_shield_splice_id', id=self._db_id)[0][0]
 
     @stop_shield_splice_id.setter
     @_check_types.do
     def stop_shield_splice_id(self, value: bytes | None) -> None:
-        """Set (or clear) the solder sleeve of the stop end.
+        """
+        Set (or clear) the solder sleeve of the stop end.
 
         :param value: A ``pjt_splices`` row id, or ``None``.
         :type value: bytes | None
         """
+
         self._table.update(self._db_id, stop_shield_splice_id=value)
         self._populate('stop_shield_splice_id')
 
@@ -394,20 +502,27 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @property
     @_check_types.do
     def shield_clipped(self) -> int:
-        """Which ends have the shield clipped off: 0 = neither, 1 = the start end, 2 = the stop end, 3 = both.
+        """
+        Which ends have the shield clipped off.
 
+        :returns: 0 = neither, 1 = the start end, 2 = the stop end, 3 = both.
         :rtype: int
         """
+
         return int(self._table.select('shield_clipped', id=self._db_id)[0][0] or 0)
 
     @shield_clipped.setter
     @_check_types.do
     def shield_clipped(self, value: int) -> None:
-        """Set which ends have the shield clipped off.
+        """
+        Set which ends have the shield clipped off.
 
         :param value: 0 neither, 1 start, 2 stop, 3 both.
         :type value: int
+
+        :raises ValueError: The value is not 0, 1, 2 or 3.
         """
+
         if value not in (0, 1, 2, 3):
             raise ValueError(f'shield_clipped must be 0, 1, 2 or 3, got {value!r}')
 
@@ -416,23 +531,31 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
 
     @_check_types.do
     def shield_end_clipped(self, start: bool) -> bool:
-        """Whether the shield is clipped off at one end.
+        """
+        Return whether the shield is clipped off at one end.
 
         :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
+        :returns: ``True`` when it is clipped there.
+        :rtype: bool
         """
+
         bit = self.SHIELD_CLIPPED_START if start else self.SHIELD_CLIPPED_STOP
         return bool(self.shield_clipped & bit)
 
     @_check_types.do
     def set_shield_end_clipped(self, start: bool, clipped: bool) -> None:
-        """Clip off, or put back, the shield at one end; the other end is left as it is.
+        """
+        Clip off, or put back, the shield at one end. The other end is left as it is.
 
         :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
         :param clipped: Whether the shield is clipped at that end.
         :type clipped: bool
         """
+
         bit = self.SHIELD_CLIPPED_START if start else self.SHIELD_CLIPPED_STOP
         value = self.shield_clipped
 
@@ -440,23 +563,30 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
 
     @_check_types.do
     def shield_splice_id(self, start: bool) -> bytes | None:
-        """The solder sleeve of one end.
+        """
+        Return the solder sleeve of one end.
 
         :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
+        :returns: A ``pjt_splices`` row id, or ``None``.
         :rtype: bytes | None
         """
+
         return self.start_shield_splice_id if start else self.stop_shield_splice_id
 
     @_check_types.do
     def set_shield_splice_id(self, start: bool, value: bytes | None) -> None:
-        """Set (or clear) the solder sleeve of one end.
+        """
+        Set (or clear) the solder sleeve of one end.
 
         :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
         :param value: A ``pjt_splices`` row id, or ``None``.
         :type value: bytes | None
         """
+
         if start:
             self.start_shield_splice_id = value
         else:
@@ -465,19 +595,27 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @property
     @_check_types.do
     def conductors(self) -> list["_pjt_cable_conductor.PJTCableConductor"]:
-        """Every conductor of the cable, then its shield if it has one, in ``idx`` order.
-
-        :rtype: list[:class:`_pjt_cable_conductor.PJTCableConductor`]
         """
+        Every conductor of the cable, then its shield if it has one.
+
+        :returns: The rows in ``idx`` order.
+        :rtype: list[PJTCableConductor]
+        """
+
         return self._table.db.pjt_cable_conductors_table.for_cable(self._db_id)
 
     @property
     @_check_types.do
     def waypoints3d(self) -> list["_pjt_point3d.PJTPoint3D"]:
-        """Every interior 3D waypoint of the cable's trunk, in order (the start and stop ends are not included).
-
-        :rtype: list[:class:`_pjt_point3d.PJTPoint3D`]
         """
+        Every interior 3D waypoint of the cable's trunk, in order.
+
+        The start and stop ends are not included.
+
+        :returns: The 3D point rows.
+        :rtype: list[PJTPoint3D]
+        """
+
         points_table = self._table.db.pjt_points3d_table
         point_ids = self._table.db.pjt_cable_paths_table.point_ids(self.db_id, '3d')
 
@@ -486,10 +624,15 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @property
     @_check_types.do
     def waypoints_pegboard(self) -> list["_pjt_point_pegboard.PJTPointPegboard"]:
-        """Every interior peg-board waypoint of the cable's trunk, in order. Independent of :attr:`waypoints3d`.
-
-        :rtype: list[:class:`_pjt_point_pegboard.PJTPointPegboard`]
         """
+        Every interior peg-board waypoint of the cable's trunk, in order.
+
+        Independent of :attr:`waypoints3d`.
+
+        :returns: The peg-board point rows.
+        :rtype: list[PJTPointPegboard]
+        """
+
         points_table = self._table.db.pjt_points_pegboard_table
         point_ids = self._table.db.pjt_cable_paths_table.point_ids(self.db_id, 'pegboard')
 
@@ -498,10 +641,16 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @property
     @_check_types.do
     def length_mm(self) -> float:
-        """The length of the whole cable in mm: every stretch from the start, through each interior waypoint, to the stop.
+        """
+        The length of the whole cable.
 
+        It is every 3D stretch from the start, through each interior waypoint, to
+        the stop.
+
+        :returns: The length in mm.
         :rtype: float
         """
+
         points = [self.start_position3d, *(p.point for p in self.waypoints3d), self.stop_position3d]
 
         total = 0.0
@@ -513,45 +662,61 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
     @property
     @_check_types.do
     def length_m(self) -> float:
-        """The length in metres.
+        """
+        The length of the cable in metres.
 
+        :returns: The length.
         :rtype: float
         """
+
         return self.length_mm / 1000.0
 
     @property
     @_check_types.do
     def length_ft(self) -> float:
-        """The length in feet.
+        """
+        The length of the cable in feet.
 
+        :returns: The length.
         :rtype: float
         """
+
         return self.length_m * 3.28084
 
     @property
     @_check_types.do
     def weight_g(self) -> float:
-        """The cable's weight in grams: the whole cable, every conductor in it.
+        """
+        The cable's weight, every conductor in it.
 
+        :returns: The weight in grams.
         :rtype: float
         """
+
         return self.part.weight_g_m * self.length_m
 
     @property
     @_check_types.do
     def weight_lb(self) -> float:
-        """The cable's weight in pounds.
+        """
+        The cable's weight, every conductor in it.
 
+        :returns: The weight in pounds.
         :rtype: float
         """
+
         return self.part.weight_lb_ft * self.length_ft
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete the cable, its conductors, its route and the layout markers at its waypoints.
-
-        The waypoint point rows are left alone, as for a wire (a point can be shared; the orphan sweep removes them).
         """
+        Delete the cable with its conductors, route and waypoint layout markers.
+
+        The solder sleeves of its shield are deleted too. The waypoint point rows are
+        left alone, as for a wire (a point can be shared; the orphan sweep removes
+        them).
+        """
+
         layouts_table = self._table.db.pjt_wire_layouts_table
 
         for point in self.waypoints3d:
@@ -580,17 +745,32 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
 
 
 class PJTCableControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """The property control of a placed cable: name, notes, position, visibility, length and weight, how it is split and the
-    catalog part it was placed from. Its conductors have a control of their own (``PJTCableConductorControl``)."""
+    """
+    The property editor of a placed cable.
+
+    The pages are General (name, notes, smoothing), Info (read-only length, weight,
+    conductor count, split distances and ribbon roll), Position, Visible and Part
+    (the catalog wire). The splits are changed from the cable's right-click menu.
+    Selecting one of its conductors shows the wire editor instead.
+    """
 
     @_check_types.do
     def _update_position3d(self, _: "_point.Point") -> None:
-        """Show the length and weight again after an end of the cable moved."""
+        """
+        Show the length and weight again after an end of the cable moved.
+
+        :param _: The point that moved. Unused.
+        :type _: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._show_info()
 
     @_check_types.do
     def _show_info(self) -> None:
-        """Fill the Info page from the cable (or empty it)."""
+        """
+        Fill the Info page from the cable, or empty it when there is none.
+        """
+
         db_obj = self.db_obj
 
         if db_obj is None:
@@ -616,11 +796,16 @@ class PJTCableControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def set_obj(self, db_obj: "PJTCable | None") -> None:
-        """Show *db_obj* (``None`` clears the control and lets go of the cable).
-
-        :param db_obj: The cable's row.
-        :type db_obj: :class:`PJTCable`
         """
+        Point the editor at a cable row, or clear it.
+
+        The callbacks bound to the previous cable's 3D end points are removed first.
+
+        :param db_obj: The cable's row; ``None`` clears the editor and lets go of the
+                       cable.
+        :type db_obj: :class:`PJTCable` | None
+        """
+
         if self.db_obj is not None:
             self.db_obj.start_position3d.unbind(self._update_position3d)
             self.db_obj.stop_position3d.unbind(self._update_position3d)
@@ -629,6 +814,16 @@ class PJTCableControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current cable.
+
+        Loading the Position page also binds to the cable's end points so the Info page
+        follows them.
+
+        :param index: Index of the page to load.
+        :type index: int
+        """
+
         page = self.widget(index)
 
         if page is self._general_page:
@@ -654,11 +849,13 @@ class PJTCableControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTCableControl` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Build the editor pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         self.db_obj: PJTCable | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

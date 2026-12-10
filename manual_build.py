@@ -33,6 +33,19 @@
 # subprocesses a step spawns underneath. This also gives a fully reliable
 # return code, which spawn() cannot (see its own header comment).
 
+"""
+Full local release build, from a clean tree to the platform installer.
+
+Run with the interpreter that should do the build; there are no arguments.
+It removes the build output directories, uninstalls any existing
+``harness_designer``, reinstalls it from this repo (``pip install .``),
+freezes it with ``python -m builder`` and packages the installer with
+``python -m builder.installer``. The header comment explains why the steps
+are run without capturing their output.
+
+``builder.build_native_deps`` (assimp from source) is not run here.
+"""
+
 import os
 import shutil
 import subprocess
@@ -51,10 +64,23 @@ _CLEAN_DIRS = (
 
 
 def _banner(text):
+    """
+    Print a step heading, set off by blank lines, and flush it immediately.
+
+    :param text: Heading text, shown between ``===`` markers.
+    :type text: str
+    """
+
     print(f'\n=== {text} ===\n', flush=True)
 
 
 def clean():
+    """
+    Remove every build output directory listed in ``_CLEAN_DIRS``.
+
+    Errors while removing are ignored.
+    """
+
     _banner('Cleaning build directories')
     for rel in _CLEAN_DIRS:
         path = os.path.join(REPO_ROOT, rel)
@@ -66,6 +92,17 @@ def clean():
 
 
 def _harness_designer_importable():
+    """
+    Check that the installed ``harness_designer`` package imports cleanly.
+
+    The import runs in a child process whose working directory is the system temp
+    directory, so the repo's own source folder cannot stand in for a failed
+    install.
+
+    :returns: ``True`` if the child process exited with status 0.
+    :rtype: bool
+    """
+
     # cwd=tempdir, not REPO_ROOT -- `python -c` puts cwd on sys.path, and
     # REPO_ROOT contains a real harness_designer/ source directory that
     # would shadow the installed (possibly cythonized) copy, making a
@@ -78,6 +115,16 @@ def _harness_designer_importable():
 
 
 def _onedir_output_exists():
+    """
+    Check that the PyInstaller step left its output behind.
+
+    Looks in ``builder/scripts/dist`` for the ``dep_installer`` executable and at
+    least one other entry.
+
+    :returns: ``True`` if both are present.
+    :rtype: bool
+    """
+
     dist_dir = os.path.join(REPO_ROOT, 'builder', 'scripts', 'dist')
     dep_installer = 'dep_installer.exe' if sys.platform.startswith('win') else 'dep_installer'
     return (
@@ -91,6 +138,13 @@ def _onedir_output_exists():
 
 
 def _installer_output_exists():
+    """
+    Check that the installer step wrote at least one file under ``dist``.
+
+    :returns: ``True`` if any file exists anywhere below ``dist``.
+    :rtype: bool
+    """
+
     dist_dir = os.path.join(REPO_ROOT, 'dist')
     if not os.path.isdir(dist_dir):
         return False
@@ -101,6 +155,23 @@ def _installer_output_exists():
 
 
 def run_step(cmd_parts, verify=None):
+    """
+    Run one build command in the repo root and stop the build if it fails.
+
+    The child's output is deliberately not captured; see the header comment of
+    this file.
+
+    :param cmd_parts: Command and arguments, passed to :func:`subprocess.run`.
+    :type cmd_parts: list[str]
+
+    :param verify: Optional check run after a zero exit status. It must return
+                   ``True`` for the step to count as successful.
+    :type verify: Callable[[], bool] | None
+
+    :raises RuntimeError: The command exited with a non-zero status, or ``verify``
+                          returned ``False``.
+    """
+
     _banner('Running: ' + ' '.join(cmd_parts))
     result = subprocess.run(cmd_parts, cwd=REPO_ROOT)
 
@@ -112,6 +183,15 @@ def run_step(cmd_parts, verify=None):
 
 
 def main():
+    """
+    Run the whole build: clean, uninstall, install, freeze and package.
+
+    The elapsed time is printed when the build finishes. A failing uninstall is
+    ignored because it only means nothing was installed.
+
+    :raises RuntimeError: One of the three build steps failed.
+    """
+
     started = time.monotonic()
 
     clean()

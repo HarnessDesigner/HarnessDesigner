@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Shared base class for the project row mixins.
+
+Defines :class:`BaseMixin` and re-exports ``DefaultStoredValue`` /
+``DefaultStoredValueType``, the "not read yet" marker of the cached columns.
+"""
+
 from ..pjt_bases import (PJTTableBase, PJTEntryBase,
                          DefaultStoredValue as _DefaultStoredValue,
                          DefaultStoredValueType as _DefaultStoredValueType)
@@ -11,10 +18,13 @@ DefaultStoredValueType = _DefaultStoredValueType
 
 
 class BaseMixin:
-    """Represent a base mixin in :mod:`harness_designer.database.project_db.mixins.base`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Base class of the project row mixins.
+
+    It declares what every mixin expects the row class to provide: ``_table``,
+    ``_db_id`` and ``_obj`` (the weak reference to the live scene object).
+    """
+
     _table: PJTTableBase = None
     _db_id: int | bytes | None = None
     _obj = None
@@ -22,22 +32,22 @@ class BaseMixin:
     @property
     @_check_types.do
     def table(self) -> PJTTableBase:
-        """Return the table.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The table this row belongs to.
+
+        :returns: The project table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+        """
+
         return self._table
 
     @_check_types.do
     def _populate(self, tag: str) -> None:
-        """Execute the populate operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param tag: Value for ``tag``.
-        :type tag: UNKNOWN
         """
+        Notify the callbacks bound to a tag on this row.
+
+        :param tag: The tag, usually the name of the value that changed.
+        :type tag: str
+        """
+
         PJTEntryBase._populate(self, tag)  # NOQA

@@ -1,10 +1,30 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+PyInstaller flags that bundle the Python standard library.
+
+The frozen app runs pip and loads plugins, so the stdlib is bundled whether
+or not the application itself imports a given module.
+"""
+
 import os
 import sys
 
 
 def get_modules():
+    """
+    Build the PyInstaller flags for every standard library module.
+
+    The stdlib folder is the first ``sys.path`` entry ending in ``Lib``, or the
+    folder of :mod:`os` otherwise. Top level ``.py`` files become
+    ``--hidden-import`` and folders become ``--collect-all``. Test, IDE, demo,
+    ``venv``, ``site-packages`` and ``config-*`` entries are skipped; ``tkinter``
+    is deliberately kept because PyInstaller's tkinter runtime hook needs its
+    data at startup.
+
+    :returns: The command line flags.
+    :rtype: list[str]
+    """
 
     for item in sys.path:
         if item.endswith('Lib'):

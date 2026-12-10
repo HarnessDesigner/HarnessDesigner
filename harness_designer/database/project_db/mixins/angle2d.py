@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The schematic view angle of a project row and its editor control.
+
+Defines :class:`Angle2DMixin` (the ``quat2d`` / ``angle2d`` columns) and
+:class:`Angle2DControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 import math
@@ -16,22 +23,29 @@ if TYPE_CHECKING:
 
 
 class Angle2DMixin(BaseMixin):
-    """Represent an angle 2dmixin in :mod:`harness_designer.database.project_db.mixins.angle2d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The schematic view rotation of a project row.
+
+    The angle is stored twice, as a quaternion (``quat2d``) and as Euler angles
+    (``angle2d``) in text columns of the row's own table, and is exposed as one
+    live, bindable :class:`~harness_designer.geometry.angle.Angle`.
+    """
+
     _angle2d_db_id: bytes | None = None
     _stored_angle2d: _angle.Angle | DefaultStoredValueType = DefaultStoredValue
 
     @_check_types.do
     def _update_angle2d(self, angle: _angle.Angle) -> None:
-        """Update the angle 2D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Write a changed angle back to the row.
+
+        Bound to the angle object, so it runs on every change. Nothing is written
+        when any component is NaN.
+
+        :param angle: The changed angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         quat = str(list(angle.as_quat_float))
         euler = str(list(angle.as_euler_float))
 
@@ -45,12 +59,14 @@ class Angle2DMixin(BaseMixin):
     @property
     @_check_types.do
     def angle2d(self) -> _angle.Angle:
-        """Return the angle 2D.
+        """
+        The schematic view angle of this row.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Built on first use and then cached, with :meth:`_update_angle2d` bound to it so
+        that changes are saved.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_angle.Angle`
+        :returns: The live angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
         """
         
         if self._stored_angle2d is DefaultStoredValue:
@@ -71,33 +87,32 @@ class Angle2DMixin(BaseMixin):
 
 
 class Angle2DControl(_prop_ctrls.AngleProperty):
-    """Represent an angle 2dcontrol in :mod:`harness_designer.database.project_db.mixins.angle2d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Angle property editor for :attr:`Angle2DMixin.angle2d`, labelled "Schematic Angle".
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`Angle2DControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Schematic Angle" editor, not yet showing any object.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Angle2DMixin | None = None
 
         super().__init__(parent, 'Schematic Angle', axes='y')
 
     @_check_types.do
     def set_obj(self, db_obj: Angle2DMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Angle2DMixin`
         """
+        Show the schematic view angle of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`Angle2DMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(None)

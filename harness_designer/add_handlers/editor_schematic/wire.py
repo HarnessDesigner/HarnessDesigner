@@ -83,13 +83,45 @@ _BLOCKED_MESSAGES = {
 
 
 class Wire(_base.AddHandlerBase):
-    """Interactive wire placement session -- see the module docstring."""
+    """
+    Interactive wire placement session in the schematic editor.
+
+    The wire already exists with its start attached to a terminal or splice.
+    The user places orthogonal waypoints with left clicks and finishes on a
+    terminal or splice; the module docstring describes the interaction.
+
+    Public attributes:
+
+    * mainframe: The application main frame.
+    * camera: Camera of the schematic canvas; every position handled here is a
+              2D schematic point.
+    """
 
     @_check_types.do
     def __init__(
         self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase", part: "_glb_wire.Wire",
         stop_point2d: "_pjt_point2d.PJTPoint2D", start_obj: _terminal.Terminal | _splice.Splice
     ):
+        """
+        Set up the placement session state, highlight materials and overlay.
+
+        :param canvas: Schematic canvas wrapper the session runs on.
+        :type canvas:  :class:`~harness_designer.gl.canvas_schematic.canvas.Canvas`
+
+        :param target: The wire being placed.
+        :type target:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param part: The global wire part, used for compatibility checks.
+        :type part:  :class:`~harness_designer.database.global_db.wire.Wire`
+
+        :param stop_point2d: Row of the wire's loose schematic stop point, moved to
+                             preview the next segment.
+        :type stop_point2d:  :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`
+
+        :param start_obj: Terminal or splice the wire starts on.
+        :type start_obj:  :class:`~harness_designer.objects.terminal.Terminal` | :class:`~harness_designer.objects.splice.Splice`
+        """
+
         super().__init__(canvas, target)
 
         self.mainframe = canvas.mainframe
@@ -130,11 +162,28 @@ class Wire(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: True once the session no longer accepts events.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_schematic.BaseSchematic":
+        """
+        Return the schematic view object of a wrapper object.
+
+        :param obj: Wrapper object.
+        :type obj:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :returns: The schematic view object of *obj*.
+        :rtype: :class:`~harness_designer.objects.objects_schematic.base_schematic.BaseSchematic`
+        """
+
         return obj.objschematic
 
     # ------------------------------------------------------------------
@@ -143,10 +192,15 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def begin(self) -> None:
-        """Called by ``Wire.start_add`` once the start end is attached: a
-        terminal's exit stub becomes the first waypoint, so the first run
-        leaves the terminal in the direction it faces and the user's own
-        first point is measured from the end of it."""
+        """
+        Place the automatic first waypoint, if the start needs one.
+
+        Called by ``Wire.start_add`` once the start end is attached: a terminal's
+        exit stub becomes the first waypoint, so the first run leaves the terminal
+        in the direction it faces and the user's own first point is measured from
+        the end of it. That waypoint cannot be taken back with a right click.
+        """
+
         stub = _wire_reroute._terminal_exit_stub_point(self.target, 'start')  # NOQA
 
         if stub is not None:
@@ -163,6 +217,34 @@ class Wire(_base.AddHandlerBase):
         interaction_type: _interaction.MouseInteraction,
         clicked_object: _Union["_objects.ObjectBase", None]
     ) -> bool:
+        """
+        Handle one mouse event of the placement session.
+
+        A move updates the preview, a left click without drag places a waypoint or
+        finishes the wire, a right click without drag takes the last waypoint back
+        and a cancel event aborts the session.
+
+        :param last_pos: Previous mouse position; not used.
+        :type last_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position on the canvas.
+        :type current_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True if the mouse was dragged since the button went down;
+                           such a release does nothing here.
+        :type had_motion:  bool
+
+        :param interaction_type: The kind of mouse event.
+        :type interaction_type:  :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse as picked by the canvas; not
+                               used, the session does its own picking.
+        :type clicked_object:  :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the session consumed the event.
+        :rtype: bool
+        """
+
         if self._finalized:
             return False
 
@@ -192,12 +274,26 @@ class Wire(_base.AddHandlerBase):
     @property
     @_check_types.do
     def _start_xz(self) -> tuple[float, float]:
+        """
+        Schematic position of the wire's start point.
+
+        :returns: ``(x, z)``.
+        :rtype: tuple[float, float]
+        """
+
         start = self.target.db_obj.start_position2d
         return float(start.x), float(start.z)
 
     @property
     @_check_types.do
     def _last_xz(self) -> tuple[float, float]:
+        """
+        Position of the last waypoint, or of the start when there is none.
+
+        :returns: ``(x, z)``.
+        :rtype: tuple[float, float]
+        """
+
         if self._placed:
             return self._placed[-1]
 
@@ -205,16 +301,33 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _own_segments(self) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+        """
+        List the segments of the wire placed so far.
+
+        :returns: ``((x1, z1), (x2, z2))`` pairs from the start through every
+                  waypoint.
+        :rtype: list[tuple[tuple[float, float], tuple[float, float]]]
+        """
+
         path = [self._start_xz] + self._placed
         return list(zip(path, path[1:]))
 
     @_check_types.do
     def _cursor_xz(self, mouse_pos: _point.Point) -> tuple[float, float]:
-        """Where the next waypoint would go for a cursor at *mouse_pos*: the
-        cursor's position squared onto a horizontal or vertical run from the
-        last waypoint -- along whichever axis it is furthest along. A run
-        that would go straight back over the previous one takes the other axis
-        instead."""
+        """
+        Work out where the next waypoint would go for a cursor position.
+
+        The cursor is squared onto a horizontal or vertical run from the last
+        waypoint, along whichever axis it is furthest along. A run that would go
+        straight back over the previous one takes the other axis instead.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``(x, z)`` of the candidate waypoint.
+        :rtype: tuple[float, float]
+        """
+
         world_pos = self.camera.screen_to_world(mouse_pos)
         cx = float(world_pos.x)
         cz = float(world_pos.z)
@@ -243,21 +356,50 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _blocked(self, xz: tuple[float, float]) -> str | None:
-        """Why a segment from the last waypoint to *xz* isn't allowed
-        (``'housing'`` / ``'wire'``), or ``None`` if it is."""
+        """
+        Tell why a segment from the last waypoint is not allowed.
+
+        :param xz: ``(x, z)`` end of the candidate segment.
+        :type xz:  tuple[float, float]
+
+        :returns: The reason, a key of ``_BLOCKED_MESSAGES``, or None when the
+                  segment is allowed.
+        :rtype: str | None
+        """
+
         return _routing.free_segment_blocked(
             self.mainframe.project, self._last_xz, xz, ignore_wire=self.target,
             own_segments=self._own_segments())
 
     @_check_types.do
     def _too_short(self, xz: tuple[float, float]) -> bool:
+        """
+        Whether a segment from the last waypoint is too short to place.
+
+        :param xz: ``(x, z)`` end of the candidate segment.
+        :type xz:  tuple[float, float]
+
+        :returns: True when it is shorter than half the lane spacing.
+        :rtype: bool
+        """
+
         last = self._last_xz
         return math.hypot(xz[0] - last[0], xz[1] - last[1]) < _routing._lane_spacing() / 2.0  # NOQA
 
     @_check_types.do
     def _pick_end(self, mouse_pos: _point.Point) -> _terminal.Terminal | _splice.Splice | None:
-        """The terminal or splice under the cursor that this wire could end
-        on, else ``None`` (its own start end doesn't count)."""
+        """
+        Find a terminal or splice under the cursor that the wire could end on.
+
+        The wire's own start object does not count.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The terminal or splice, or None.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal` | :class:`~harness_designer.objects.splice.Splice` | None
+        """
+
         picked = _object_picker.find_object(mouse_pos, self.camera, self.camera.canvas)
         picked = _wire_snap.resolve_picked(picked)
 
@@ -275,6 +417,13 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _set_hover(self, obj: _terminal.Terminal | _splice.Splice | None) -> None:
+        """
+        Move the highlight to a new end candidate.
+
+        :param obj: Terminal or splice under the cursor, or None.
+        :type obj:  :class:`~harness_designer.objects.terminal.Terminal` | :class:`~harness_designer.objects.splice.Splice` | None
+        """
+
         if obj is self._hover_obj:
             return
 
@@ -291,8 +440,13 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _ghost_to(self, xz: tuple[float, float]) -> None:
-        """Move the wire's loose end to *xz* -- the live preview of the next
-        segment."""
+        """
+        Move the wire's loose end to preview the next segment.
+
+        :param xz: ``(x, z)`` to move the end to.
+        :type xz:  tuple[float, float]
+        """
+
         stop = self._stop_point2d.point
 
         with stop:
@@ -307,10 +461,21 @@ class Wire(_base.AddHandlerBase):
     @staticmethod
     @_check_types.do
     def _snap_point(picked: _terminal.Terminal | _splice.Splice) -> tuple[float, float]:
-        """Where a wire actually attaches on *picked* -- a terminal's own
-        ``wire_position2d`` (the far end of its exit-stub cylinder; its name
-        label, which is all that can be clicked to pick it, is elsewhere),
-        a splice's own ``position2d`` (its single attach point)."""
+        """
+        Where a wire actually attaches on a terminal or splice.
+
+        A terminal's attach point is its ``wire_position2d`` (the far end of its
+        exit stub cylinder; its name label, which is all that can be clicked to
+        pick it, is elsewhere). A splice's is its own ``position2d``, its single
+        attach point.
+
+        :param picked: The terminal or splice.
+        :type picked:  :class:`~harness_designer.objects.terminal.Terminal` | :class:`~harness_designer.objects.splice.Splice`
+
+        :returns: ``(x, z)`` of the attach point.
+        :rtype: tuple[float, float]
+        """
+
         if isinstance(picked, _terminal.Terminal):
             point = picked.db_obj.wire_position2d
         else:
@@ -320,13 +485,18 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _preview_route_to(self, xz: tuple[float, float]) -> None:
-        """Preview the route from the last placed waypoint to *xz* -- a snap
-        target's own attach point -- the same one :meth:`_finish` would
-        actually lay out if the wire ended there right now. Nothing here
-        writes a waypoint row; :meth:`objects_schematic.wire.Wire.set_preview`
-        is a display-only overlay on top of the wire's real, already-placed
-        path.
         """
+        Preview the route from the last waypoint to a snap target.
+
+        The route is the same one :meth:`_finish` would actually lay out if the
+        wire ended there right now. No waypoint row is written;
+        ``objects_schematic.wire.Wire.set_preview`` is a display-only overlay on
+        top of the wire's real, already placed path.
+
+        :param xz: ``(x, z)`` of the target's attach point.
+        :type xz:  tuple[float, float]
+        """
+
         own = self._own_segments()
 
         start_anchor = None
@@ -344,6 +514,17 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Update the preview, highlight and message for the mouse position.
+
+        Over a terminal or splice the whole route to it is previewed and any
+        compatibility message shown. Elsewhere the next orthogonal segment is
+        previewed, with a message when it would be blocked.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._last_mouse = mouse_pos
 
         picked = self._pick_end(mouse_pos)
@@ -383,6 +564,16 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _commit(self, x: float, z: float) -> None:
+        """
+        Write a waypoint row and remember it as placed.
+
+        :param x: X coordinate of the waypoint.
+        :type x:  float
+
+        :param z: Z coordinate of the waypoint.
+        :type z:  float
+        """
+
         point = _wire_reroute.add_waypoint(self.mainframe.project, self.target, x, z, len(self._placed))
 
         self._points.append(point)
@@ -394,8 +585,24 @@ class Wire(_base.AddHandlerBase):
     @staticmethod
     @_check_types.do
     def _straight(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> bool:
-        """Whether ``a -> b -> c`` is one straight horizontal or vertical run,
-        so that *b* is not a bend."""
+        """
+        Whether three points form one straight horizontal or vertical run.
+
+        When they do, the middle point is not a bend.
+
+        :param a: ``(x, z)`` of the first point.
+        :type a:  tuple[float, float]
+
+        :param b: ``(x, z)`` of the middle point.
+        :type b:  tuple[float, float]
+
+        :param c: ``(x, z)`` of the last point.
+        :type c:  tuple[float, float]
+
+        :returns: True when all three share x or share z.
+        :rtype: bool
+        """
+
         if abs(a[1] - b[1]) < 1e-6 and abs(b[1] - c[1]) < 1e-6:
             return True
 
@@ -403,8 +610,20 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _place(self, x: float, z: float) -> None:
-        """Put a waypoint at ``(x, z)`` -- first taking away the previous one if
-        this makes it pointless (see the module docstring)."""
+        """
+        Put a waypoint down for the user.
+
+        The previous waypoint is removed first if the new one makes it pointless,
+        see the module docstring; what was removed is remembered so that
+        :meth:`_undo` can restore it.
+
+        :param x: X coordinate of the waypoint.
+        :type x:  float
+
+        :param z: Z coordinate of the waypoint.
+        :type z:  float
+        """
+
         removed = None
 
         if self._placed:
@@ -430,6 +649,16 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _click(self, mouse_pos: _point.Point) -> None:
+        """
+        Handle a left click: finish on a target, else place a waypoint.
+
+        A segment that is too short is ignored and a blocked one only shows its
+        message.
+
+        :param mouse_pos: Mouse position of the click.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         picked = self._pick_end(mouse_pos)
 
         if picked is not None:
@@ -451,8 +680,12 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _undo(self) -> None:
-        """Take back the last waypoint the user placed; with none left to take
-        back, cancel the wire."""
+        """
+        Take back the last waypoint the user placed.
+
+        With none left to take back the wire is cancelled.
+        """
+
         if len(self._placed) <= self._locked:
             self._finalized = True
             self.cancel()
@@ -483,9 +716,19 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _attach_splice(self, splice_obj: _splice.Splice, end: str) -> None:
-        """Attach this wire's *end* ('start' or 'stop') to *splice_obj*'s
-        branch point -- sets both 2D and 3D position, same as the
-        original handler's own ``_attach_splice``."""
+        """
+        Attach one end of the wire to a splice's branch point.
+
+        Both the 3D and the schematic position are set, the now unused 3D point row
+        is deleted and the wire is registered with the splice.
+
+        :param splice_obj: Splice to attach to.
+        :type splice_obj:  :class:`~harness_designer.objects.splice.Splice`
+
+        :param end: ``'start'`` or ``'stop'``.
+        :type end:  str
+        """
+
         if end == 'start':
             stale3d_id = self.target.obj3d.start_position.db_id[:-2]
             self.target.obj3d.set_start_position(splice_obj.obj3d.wire_position)
@@ -509,9 +752,17 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _finish(self, picked: _terminal.Terminal | _splice.Splice) -> None:
-        """End the wire on *picked* (a terminal or splice): attach it, and let
-        the router lay out everything after the last waypoint the user placed
-        -- attaching is what triggers that route, see ``Wire.route_prefix``."""
+        """
+        End the wire on a terminal or splice and add it to the project.
+
+        The wire is attached and the router lays out everything after the last
+        waypoint the user placed; attaching is what triggers that route, see
+        ``Wire.route_prefix``. An incompatible part asks the user to confirm first.
+
+        :param picked: Terminal or splice the wire ends on.
+        :type picked:  :class:`~harness_designer.objects.terminal.Terminal` | :class:`~harness_designer.objects.splice.Splice`
+        """
+
         if isinstance(picked, _terminal.Terminal):
             ok, block_msg, _warning_msg = _wire_snap.check_terminal_compat(picked, self._part)
         else:
@@ -564,6 +815,10 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def _cleanup(self) -> None:
+        """
+        Remove the highlight, route preview and message overlay.
+        """
+
         self._set_hover(None)
 
         if self.target is not None:
@@ -576,6 +831,10 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the placed waypoints and the wire.
+        """
+
         project = self.mainframe.project
 
         for point in reversed(self._points):
@@ -592,6 +851,10 @@ class Wire(_base.AddHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Tear down the session, cancelling it first if it is still running.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

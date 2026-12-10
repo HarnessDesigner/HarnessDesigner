@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for terminals.
+
+Holds the table definition for the catalog table ``terminals`` and for the
+project table ``pjt_terminals``, whose rows are the placed instances of those
+parts, together with the functions that insert rows.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -58,118 +66,136 @@ def add_terminal(con: "_connector_base.ConnectorBase", part_number: str,
                  commit: bool = True) -> bytes:
 
     """
-    Add a terminal.
+    Insert one terminal into the ``terminals`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Names for the manufacturer and other lookup values are turned into row ids,
+    adding lookup rows where needed. The manufacturer, family and series names
+    are first cleaned up with
+    :func:`~harness_designer.database.create_database.manufacturers.inspect_mfg_fam_series`.
+    When ``description`` is empty one is built from the manufacturer, series,
+    gender, blade size, plating and wire cross section range.
 
-    :param part_number: Value for ``part_number``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param part_number: Part number, unique within the table.
     :type part_number: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the part. Built from the other values
+                        when empty.
     :type description: str
 
-    :param mfg: Value for ``mfg``.
+    :param mfg: Manufacturer name; the manufacturer row is added when it is
+                missing.
     :type mfg: str | None
 
-    :param family: Value for ``family``.
+    :param family: Product family of that manufacturer, added when missing.
     :type family: str | None
 
-    :param series: Value for ``series``.
+    :param series: Product series of that manufacturer, added when missing.
     :type series: str | None
 
-    :param color: Value for ``color``.
+    :param color: Colour name looked up in ``colors``. A name that is not there
+                  is logged and stored as the nil id.
     :type color: str | None
 
-    :param image: Value for ``image``.
+    :param image: Image URL or local file, see
+                  :func:`~harness_designer.database.create_database.images.get_image_id`.
     :type image: str | None
 
-    :param datasheet: Value for ``datasheet``.
+    :param datasheet: Datasheet URL or local file.
     :type datasheet: str | None
 
-    :param cad: Value for ``cad``.
+    :param cad: CAD file URL or local file.
     :type cad: str | None
 
-    :param min_temp: Value for ``min_temp``.
+    :param min_temp: Minimum temperature such as ``"-40°C"``; the temperature
+                     row is added when missing.
     :type min_temp: str | None
 
-    :param max_temp: Value for ``max_temp``.
+    :param max_temp: Maximum temperature such as ``"+125°C"``; the temperature
+                     row is added when missing.
     :type max_temp: str | None
 
-    :param model3d: Value for ``model3d``.
+    :param model3d: 3D model URL or local file.
     :type model3d: str | None
 
-    :param plating: Value for ``plating``.
+    :param plating: Plating, see
+                    :func:`~harness_designer.database.create_database.platings.get_plating_id`.
     :type plating: str | None
 
-    :param gender: Value for ``gender``.
+    :param gender: Gender name, added when missing.
     :type gender: str | None
 
-    :param cavity_lock: Value for ``cavity_lock``.
+    :param cavity_lock: Cavity lock name, added when missing.
     :type cavity_lock: str | None
 
-    :param sealing: Value for ``sealing``.
+    :param sealing: Whether the terminal is sealed, stored as an integer.
     :type sealing: int
-
-    :param blade_size: Value for ``blade_size``.
-    :type blade_size: float
-
-    :param resistance: Value for ``resistance``.
-    :type resistance: float
 
     :param round_terminal: 1 for a pin / socket contact (``blade_size`` is then
                            its mating diameter), 0 for a blade.
     :type round_terminal: int
 
-    :param mating_cycles: Value for ``mating_cycles``.
+    :param blade_size: Blade width, or mating diameter of a round contact, in
+                       mm.
+    :type blade_size: float
+
+    :param resistance: Contact resistance.
+    :type resistance: float
+
+    :param mating_cycles: Number of mating cycles it is rated for.
     :type mating_cycles: int
 
-    :param max_vibration_g: Value for ``max_vibration_g``.
+    :param max_vibration_g: Highest vibration it is rated for, in g.
     :type max_vibration_g: int
 
-    :param max_current_ma: Value for ``max_current_ma``.
+    :param max_current_ma: Highest current it is rated for, in mA.
     :type max_current_ma: int
 
-    :param wire_size_awg_min: Value for ``wire_size_awg_min``.
+    :param wire_size_awg_min: Smallest wire gauge accepted, AWG.
     :type wire_size_awg_min: int | None
 
-    :param wire_size_awg_max: Value for ``wire_size_awg_max``.
+    :param wire_size_awg_max: Largest wire gauge accepted, AWG.
     :type wire_size_awg_max: int | None
 
-    :param wire_size_dia_min: Value for ``wire_size_dia_min``.
+    :param wire_size_dia_min: Smallest wire diameter accepted, in mm.
     :type wire_size_dia_min: float | None
 
-    :param wire_size_dia_max: Value for ``wire_size_dia_max``.
+    :param wire_size_dia_max: Largest wire diameter accepted, in mm.
     :type wire_size_dia_max: float | None
 
-    :param wire_size_cross_min: Value for ``wire_size_cross_min``.
+    :param wire_size_cross_min: Smallest wire cross section accepted, in mm².
     :type wire_size_cross_min: float | None
 
-    :param wire_size_cross_max: Value for ``wire_size_cross_max``.
+    :param wire_size_cross_max: Largest wire cross section accepted, in mm².
     :type wire_size_cross_max: float | None
 
-    :param length: Value for ``length``.
+    :param length: Length of the part.
     :type length: float
 
-    :param width: Value for ``width``.
+    :param width: Width of the part. ``blade_size`` is used when this is zero.
     :type width: float
 
-    :param height: Value for ``height``.
+    :param height: Height of the part. ``blade_size`` is used when this is zero.
     :type height: float
 
-    :param weight: Value for ``weight``.
+    :param weight: Weight of the part.
     :type weight: float
 
-    :param compat_housings: Value for ``compat_housings``.
+    :param compat_housings: Compatible housings, stored as one comma separated
+                            string. ``None`` means none.
     :type compat_housings: list[str] | None
 
-    :param compat_seals: Value for ``compat_seals``.
+    :param compat_seals: Compatible seals, stored as one comma separated string.
+                         ``None`` means none.
     :type compat_seals: list[str] | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 
@@ -274,69 +300,74 @@ def add_pjt_terminal(con: "_connector_base.ConnectorBase", project_id: int,
                      is_visible2d: int = 0) -> None:
 
     """
-    Add a PJT terminal.
+    Insert a placed terminal into ``pjt_terminals`` and commit.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param project_id: Identifier for the project.
+    :param project_id: Id of the project the row belongs to; it is packed into
+                       the new row id.
     :type project_id: int
 
-    :param part_id: Identifier for the part.
+    :param part_id: Row id of the terminal in ``terminals``.
     :type part_id: bytes
 
-    :param cavity_id: Identifier for the cavity.
+    :param cavity_id: Row id of the cavity it sits in.
     :type cavity_id: bytes | None
 
-    :param circuit_id: Identifier for the circuit.
+    :param circuit_id: Row id of the circuit it is in.
     :type circuit_id: bytes | None
 
-    :param wire_point3d_id: Identifier for the wire point 3D.
+    :param wire_point3d_id: Row id of the 3D wire point.
     :type wire_point3d_id: bytes | None
 
-    :param point3d_id: Identifier for the point 3D.
+    :param point3d_id: Row id of its 3D position.
     :type point3d_id: bytes | None
 
-    :param point2d_id: Identifier for the point 2D.
+    :param point2d_id: Row id of its schematic position.
     :type point2d_id: bytes | None
 
-    :param wire_point2d_id: Identifier for the wire point 2D.
+    :param wire_point2d_id: Row id of the schematic wire point.
     :type wire_point2d_id: bytes | None
 
-    :param name: Name value.
+    :param name: Display name.
     :type name: str
 
-    :param notes: Value for ``notes``.
+    :param notes: Free text notes.
     :type notes: str
 
-    :param quat3d: Value for ``quat3d``.
+    :param quat3d: Orientation quaternion ``[w, x, y, z]`` in the 3D view.
+                   ``None`` stores the identity.
     :type quat3d: list[float] | None
 
-    :param angle3d: Value for ``angle3d``.
+    :param angle3d: Euler angles ``[x, y, z]`` in the 3D view. ``None`` stores
+                    all zeros.
     :type angle3d: list[float] | None
 
-    :param quat2d: Value for ``quat2d``.
+    :param quat2d: Schematic orientation quaternion ``[w, x, y, z]``. ``None``
+                   stores the identity.
     :type quat2d: list[float] | None
 
-    :param angle2d: Value for ``angle2d``.
+    :param angle2d: Schematic Euler angles ``[x, y, z]``. ``None`` stores all
+                    zeros.
     :type angle2d: list[float] | None
 
-    :param is_start: Boolean flag for whether start.
+    :param is_start: ``1`` when this terminal is the start of its circuit.
     :type is_start: int
 
-    :param volts: Value for ``volts``.
+    :param volts: Voltage at the terminal.
     :type volts: float
 
-    :param load: Value for ``load``.
+    :param load: Electrical load at the terminal.
     :type load: float
 
-    :param voltage_drop: Value for ``voltage_drop``.
+    :param voltage_drop: Voltage drop at the terminal.
     :type voltage_drop: float
 
-    :param is_visible3d: Boolean flag for whether visible 3D.
+    :param is_visible3d: ``1`` to show it in the 3D view, ``0`` to hide it.
     :type is_visible3d: int
 
-    :param is_visible2d: Boolean flag for whether visible 2D.
+    :param is_visible2d: ``1`` to show it in the schematic, ``0`` to hide it.
     :type is_visible2d: int
     """
 
@@ -372,12 +403,16 @@ def add_terminals(con: "_connector_base.ConnectorBase",
                   data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a terminals.
+    Add several terminals to the ``terminals`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Calls :func:`add_terminal` once per entry, so each row is committed by
+    itself.
 
-    :param data: Data payload.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param data: One dict of keyword arguments for :func:`add_terminal` per row,
+                 without ``con``.
     :type data: tuple[dict] | list[dict]
     """
 
@@ -390,16 +425,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``terminals`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``terminals`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError

@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``protections`` lookup table.
+
+One row per kind of protection, referenced by the ``protection_id`` column of
+``transitions``.
+"""
+
 from typing import TYPE_CHECKING
 
 from .. import db_connectors as _con
@@ -18,16 +25,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", _: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``protections`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``protections`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param _: Value for ``_``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param _: Not used.
     :type _: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -38,21 +50,21 @@ def add_protection(con: "_connector_base.ConnectorBase", name: str,  # NOQA
                    id: bytes | None = None, commit: bool = True) -> bytes | None:  # NOQA
 
     """
-    Add a protection.
+    Insert one protection into the ``protections`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param name: Name value.
+    :param name: Name of the protection.
     :type name: str
 
-    :param id: Identifier for the ID.
+    :param id: Row id to use; one is generated when it is ``None``.
     :type id: bytes | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The id of the new row, or ``None`` when ``commit`` is false.
     :rtype: bytes | None
     """
 
@@ -74,15 +86,21 @@ def add_protection(con: "_connector_base.ConnectorBase", name: str,  # NOQA
 @_check_types.do
 def get_protection_id(con: "_connector_base.ConnectorBase", name: str) -> bytes:
     """
-    Return the protection ID.
+    Return the row id of a protection, adding the row when it is missing.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Looks the name up in the ``protections`` table. When no row has it, a new
+    row is inserted and committed.
 
-    :param name: Name value.
+    ``None`` or an empty string returns the nil id without touching the
+    database.
+
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param name: Name of the protection.
     :type name: str
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the protection row.
     :rtype: bytes
     """
 

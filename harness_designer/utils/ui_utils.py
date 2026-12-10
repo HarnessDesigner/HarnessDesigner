@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Small Qt helpers and the file-dialog filter strings.
+
+* ``IMAGE_FILE_WILDCARDS``: Filter string for choosing an image file.
+* ``MODEL_FILE_WILDCARDS``: Filter string for choosing a 3D model file.
+"""
+
 from PySide6 import QtWidgets
 
 from .. import check_types as _check_types
@@ -77,16 +84,19 @@ MODEL_FILE_WILDCARDS = (
 @_check_types.do
 def HSizer(parent: QtWidgets.QWidget, label: str, ctrl: QtWidgets.QWidget) -> QtWidgets.QHBoxLayout:
     """
-    Create a horizontal layout containing a label and control.
+    Create a horizontal layout holding a text label and a control.
 
-    :param parent: Parent widget for the label.
-    :type parent: PySide6.QtWidgets.QWidget
-    :param label: Label text.
+    :param parent: Parent widget of the label.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+    :param label: Text of the label.
     :type label: str
-    :param ctrl: Control widget added beside the label.
-    :type ctrl: PySide6.QtWidgets.QWidget
-    :returns: Populated horizontal layout.
-    :rtype: QHBoxLayout
+
+    :param ctrl: Control placed to the right of the label.
+    :type ctrl: :class:`~PySide6.QtWidgets.QWidget`
+
+    :returns: The populated layout.
+    :rtype: :class:`~PySide6.QtWidgets.QHBoxLayout`
     """
 
     layout = QtWidgets.QHBoxLayout()

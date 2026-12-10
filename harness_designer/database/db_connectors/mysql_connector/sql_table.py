@@ -47,6 +47,19 @@ _EXPRESSION_DEFAULT_TYPES = ('LONGTEXT', 'TEXT', 'LONGBLOB', 'BLOB')
 
 @_check_types.do
 def _get_column_names(db_cursor: "_connector_base.ConnectorBase", table_name: str) -> list:
+    """
+    Return the column names of a table, read from ``information_schema``.
+
+    :param db_cursor: Object whose ``_con`` connector runs the statements.
+    :type db_cursor: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param table_name: Table to look at, in the connector's database.
+    :type table_name: str
+
+    :returns: The column names.
+    :rtype: list
+    """
+
     db_cursor._con.execute(
         f"SELECT COLUMN_NAME FROM information_schema.COLUMNS "
         f"WHERE TABLE_SCHEMA = '{db_cursor._con.db_name}' AND TABLE_NAME = '{table_name}';"
@@ -56,30 +69,44 @@ def _get_column_names(db_cursor: "_connector_base.ConnectorBase", table_name: st
 
 class SQLTable:
 
-    """Describe a SQL table definition for the MySQL connector.
     """
+    Table definition for the MySQL connector.
+
+    Can create the table and add the columns an existing table is missing.
+
+    Public attributes:
+
+    * name: Table name.
+    * fields: Tuple of :class:`SQLField` column definitions.
+    """
+
     @_check_types.do
     def __init__(self, name: str, *fields: "SQLField"):
-        """Initialize the table definition.
-
-        :param name: Table name to represent.
-        :type name: str
-        :param *fields: Field definitions that belong to the table.
-        :type *fields: 'SQLField'
         """
+        Store the table name and its columns.
+
+        :param name: Table name.
+        :type name: str
+
+        :param fields: Column definitions of the table, in column order.
+        :type fields: :class:`SQLField`
+        """
+
         self.name = name
         self.fields = fields
 
     @_check_types.do
     def is_in_db(self, db_cursor: "_connector_base.ConnectorBase") -> bool:
-        """Return whether the table already exists in the database.
+        """
+        Return whether the table exists in the database.
 
-        :param db_cursor: Database cursor or connector wrapper used to execute SQL.
-        :type db_cursor: UNKNOWN
+        :param db_cursor: Object whose ``_con`` connector runs the statements.
+        :type db_cursor: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-        :returns: ``True`` when the table exists; otherwise ``False``.
+        :returns: ``True`` when the table exists.
         :rtype: bool
         """
+
         db_cursor._con.execute(
             f"SELECT TABLE_NAME FROM information_schema.TABLES "
             f"WHERE TABLE_SCHEMA = '{db_cursor._con.db_name}';"
@@ -90,14 +117,23 @@ class SQLTable:
 
     @_check_types.do
     def is_ok(self, db_cursor: _Union["_connector_base.ConnectorBase", "_glb_bases.TableBase", "_pjt_bases.PJTTableBase"]) -> bool:
-        """Return whether the existing table still needs field updates.
+        """
+        Return whether the existing table is missing columns.
 
-        :param db_cursor: Database cursor or connector wrapper used to execute SQL.
-        :type db_cursor: UNKNOWN
+        Note the sense of the result: it is true when the table needs updating.
 
-        :returns: ``True`` when the table requires updates; otherwise ``False``.
+        :param db_cursor: Object whose ``_con`` connector runs the statements.
+        :type db_cursor: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+                         |
+                         :class:`~harness_designer.database.global_db.bases.TableBase`
+                         |
+                         :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+
+        :returns: ``True`` when at least one defined column is not in the table,
+                  otherwise ``False``.
         :rtype: bool
         """
+
         column_names = _get_column_names(db_cursor, self.name)
 
         for field in self.fields:
@@ -108,14 +144,19 @@ class SQLTable:
 
     @_check_types.do
     def update_fields(self, db_cursor: _Union["_connector_base.ConnectorBase", "_glb_bases.TableBase", "_pjt_bases.PJTTableBase"]) -> None:
-        """Add any missing fields to an existing table.
-
-        :param db_cursor: Database cursor or connector wrapper used to execute SQL.
-        :type db_cursor: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Add the defined columns that an existing table is missing.
+
+        Columns are only added, never changed or removed.
+
+        :param db_cursor: Object whose ``_con`` connector runs the statements.
+        :type db_cursor: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+                         |
+                         :class:`~harness_designer.database.global_db.bases.TableBase`
+                         |
+                         :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+        """
+
         column_names = _get_column_names(db_cursor, self.name)
 
         for field in self.fields:
@@ -124,14 +165,19 @@ class SQLTable:
 
     @_check_types.do
     def add_to_db(self, db_cursor: _Union["_connector_base.ConnectorBase", "_glb_bases.TableBase", "_pjt_bases.PJTTableBase"]) -> None:
-        """Create the table in the database.
-
-        :param db_cursor: Database cursor or connector wrapper used to execute SQL.
-        :type db_cursor: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Create the table in the database and commit.
+
+        Foreign key clauses are moved behind the column definitions.
+
+        :param db_cursor: Object whose ``_con`` connector runs the statements.
+        :type db_cursor: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+                         |
+                         :class:`~harness_designer.database.global_db.bases.TableBase`
+                         |
+                         :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+        """
+
         fields = [str(field) for field in self.fields]
 
         for i, field in enumerate(fields[:]):
@@ -150,21 +196,37 @@ class SQLTable:
 
 class SQLFieldReference:
 
-    """Represent a foreign-key reference for a SQL field.
     """
+    Foreign key reference of a column to a column of another table.
+
+    Public attributes:
+
+    * table: Referenced :class:`SQLTable`.
+    * field: Referenced :class:`SQLField` in it.
+    * on_delete: ``ON DELETE`` action.
+    * on_update: ``ON UPDATE`` action.
+    """
+
     @_check_types.do
     def __init__(self, table: SQLTable, field: "SQLField", on_delete: str = REFERENCE_DEFAULT, on_update: str = REFERENCE_DEFAULT):
-        """Initialize the foreign-key reference metadata.
-
-        :param table: Referenced parent table.
-        :type table: SQLTable
-        :param field: Referenced field in the parent table.
-        :type field: 'SQLField'
-        :param on_delete: Action applied when the referenced row is deleted.
-        :type on_delete: UNKNOWN
-        :param on_update: Action applied when the referenced row is updated.
-        :type on_update: UNKNOWN
         """
+        Store what is referenced and the referential actions.
+
+        :param table: Referenced table.
+        :type table: :class:`SQLTable`
+
+        :param field: Referenced column of that table.
+        :type field: :class:`SQLField`
+
+        :param on_delete: Action when the referenced row is deleted, one of the
+                          ``REFERENCE_*`` constants.
+        :type on_delete: str
+
+        :param on_update: Action when the referenced row is updated, one of the
+                          ``REFERENCE_*`` constants.
+        :type on_update: str
+        """
+
         self.table = table
         self.field = field
         self.on_delete = on_delete
@@ -172,14 +234,16 @@ class SQLFieldReference:
 
     @_check_types.do
     def format(self, field_name: str) -> str:
-        """Return the SQL fragment for the foreign-key constraint.
+        """
+        Return the ``FOREIGN KEY`` clause for a column.
 
-        :param field_name: Name of the field being formatted for SQL output.
-        :type field_name: UNKNOWN
+        :param field_name: Name of the column that holds the reference.
+        :type field_name: str
 
-        :returns: The formatted foreign-key clause.
+        :returns: The clause.
         :rtype: str
         """
+
         return (f'FOREIGN KEY ({field_name}) '
                 f'REFERENCES {self.table.name}({self.field.name}) '
                 f'ON DELETE {self.on_delete} '
@@ -188,35 +252,59 @@ class SQLFieldReference:
 
 class SQLField:
 
-    """Represent a single SQL field definition.
     """
+    Definition of one column.
+
+    Converting it to a string gives the column definition for SQL, followed by
+    its foreign key clause when it has one.
+
+    Public attributes:
+
+    * name, type: Column name and SQL data type.
+    * default: Default SQL literal, or ``None``.
+    * no_null, is_unique, is_primary, autoincrement: Column flags.
+    * references: :class:`SQLFieldReference`, or ``None``.
+    * parent: ``None`` when created.
+    """
+
     @_check_types.do
     def __init__(self, name: str, data_type: str, no_null: bool = False,
                  is_unique: bool = False, default: str | None = None,
                  references: SQLFieldReference | None = None, is_primary: bool = False,
                  autoincrement: bool = True):
 
-        """Initialize the SQL field metadata.
+        """
+        Store the column definition.
 
-        :param name: Field name.
+        :param name: Column name.
         :type name: str
-        :param data_type: SQL data type string.
+
+        :param data_type: SQL data type.
         :type data_type: str
-        :param no_null: Whether the field forbids ``NULL`` values.
+
+        :param no_null: Whether ``NULL`` is refused.
         :type no_null: bool
-        :param is_unique: Whether the field must be unique.
+
+        :param is_unique: Whether the values must be unique.
         :type is_unique: bool
-        :param default: Default SQL literal for the field.
+
+        :param default: SQL literal used as the default, if any.
         :type default: str | None
-        :param references: Optional foreign-key reference metadata.
-        :type references: SQLFieldReference | None
-        :param is_primary: Whether the field is the primary key.
+
+        :param references: Foreign key reference of the column, if any.
+        :type references: :class:`SQLFieldReference` | None
+
+        :param is_primary: Whether the column is the primary key.
         :type is_primary: bool
-        :param autoincrement: Whether a primary-key field is engine-generated
-            (``AUTO_INCREMENT``). Ignored unless ``is_primary`` is ``True`` --
-            client-generated primary keys (e.g. UUIDField) set this ``False``.
+
+        :param autoincrement: Whether a primary key is generated by the engine
+                              (``AUTO_INCREMENT``). Ignored unless
+                              ``is_primary`` is set; client generated primary
+                              keys such as :class:`UUIDField` set it to
+                              ``False``.
         :type autoincrement: bool
         """
+
         self.name = name
 
         self.type = data_type
@@ -231,11 +319,18 @@ class SQLField:
 
     @_check_types.do
     def __str__(self) -> str:
-        """Return the SQL definition fragment for the field.
+        """
+        Return the SQL definition of the column.
 
-        :returns: The SQL fragment describing the field.
+        A default written with double quotes is changed to single quotes, which
+        MySQL needs, and for the text and blob types it is put in parentheses,
+        the expression form MySQL 8.0.13+ requires.
+
+        :returns: The column definition, with the foreign key clause after a
+                  comma when there is a reference.
         :rtype: str
         """
+
         if self.is_primary:
             primary = ' AUTO_INCREMENT PRIMARY KEY' if self.autoincrement else ' PRIMARY KEY'
         else:
@@ -273,29 +368,33 @@ class SQLField:
 
     @_check_types.do
     def is_field_in_table(self, db_cursor: "_connector_base.ConnectorBase", table_name: str) -> bool:
-        """Return whether this field exists in the named table.
+        """
+        Return whether a table has a column with this name.
 
-        :param db_cursor: Database cursor or connector wrapper used to execute SQL.
-        :type db_cursor: UNKNOWN
-        :param table_name: Name of the database table to inspect or update.
+        :param db_cursor: Object whose ``_con`` connector runs the statements.
+        :type db_cursor: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+        :param table_name: Table to look at.
         :type table_name: str
 
-        :returns: ``True`` when the field exists; otherwise ``False``.
+        :returns: ``True`` when the column exists.
         :rtype: bool
         """
+
         return self.name in _get_column_names(db_cursor, table_name)
 
     @_check_types.do
     def add_to_table(self, db_cursor: "_connector_base.ConnectorBase", table_name: str) -> None:
-        """Add this field definition to an existing table.
+        """
+        Add this column to an existing table and commit.
 
-        :param db_cursor: Database cursor or connector wrapper used to execute SQL.
-        :type db_cursor: UNKNOWN
-        :param table_name: Name of the database table to inspect or update.
+        A foreign key is added with a second ``ALTER TABLE`` statement.
+
+        :param db_cursor: Object whose ``_con`` connector runs the statements.
+        :type db_cursor: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+        :param table_name: Table to alter.
         :type table_name: str
-
-        :returns: ``None``.
-        :rtype: None
         """
 
         field = str(self)
@@ -318,180 +417,233 @@ class SQLField:
 
 class PrimaryKeyField(SQLField):
 
-    """Represent an auto-incrementing integer primary-key field.
     """
+    Integer primary key column numbered by the database.
+    """
+
     @_check_types.do
     def __init__(self, name: str):
 
-        """Initialize the primary-key field definition.
+        """
+        Define an auto incrementing integer primary key.
 
-        :param name: Name associated with the object being created.
+        :param name: Column name.
         :type name: str
         """
+
         super().__init__(name, FIELD_TYPE_INT, is_primary=True)
 
 
 class UUIDField(SQLField):
 
-    """Represent a 128-bit, client-generated UUID-style field (16 raw bytes).
-
-    Never engine-generated (no AUTOINCREMENT/AUTO_INCREMENT) -- the value is
-    always supplied explicitly on INSERT, whether this field is a primary
-    key or a foreign key pointing at one.
-
-    Primary-key usage should leave ``default`` unset (``None``) -- the
-    choke-point insert() code always supplies an explicit generated id.
-    Foreign-key usage may set ``default="X'00000000000000000000000000000000'"``
-    (the nil UUID -- 16 zero bytes) as the not-yet-assigned sentinel, the
-    UUID equivalent of the old int scheme's ``default='0'``. The real
-    generation mechanism never produces the nil UUID, since a genuine
-    timestamp component is always > 0.
     """
+    128 bit, client generated UUID style column (16 raw bytes).
+
+    It is never generated by the engine (no ``AUTO_INCREMENT``): the value is
+    always supplied on ``INSERT``, whether the column is a primary key or a
+    foreign key pointing at one.
+
+    Primary key use should leave ``default`` unset, since the choke point
+    ``insert()`` code always supplies a generated id. Foreign key use may set
+    ``default="X'00000000000000000000000000000000'"`` (the nil UUID, 16 zero
+    bytes) as the not yet assigned sentinel, the UUID equivalent of the old
+    integer scheme's ``default='0'``. The real generation mechanism never
+    produces the nil UUID, since a genuine timestamp component is always greater
+    than zero.
+    """
+
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
                  default: str | None = None,
                  references: SQLFieldReference | None = None, is_primary: bool = False):
 
-        """Initialize the UUID field definition.
+        """
+        Define a UUID column.
 
-        :param name: Name associated with the object being created.
+        :param name: Column name.
         :type name: str
-        :param no_null: Whether ``NULL`` values should be disallowed.
+
+        :param no_null: Whether ``NULL`` is refused.
         :type no_null: bool
-        :param is_unique: Whether the field should enforce unique values.
+
+        :param is_unique: Whether the values must be unique.
         :type is_unique: bool
-        :param default: Default SQL literal for the field, if any. See class
-            docstring -- leave unset for primary-key usage.
+
+        :param default: SQL literal used as the default, if any. See the class
+                        docstring; leave unset for a primary key.
         :type default: str | None
-        :param references: Optional foreign-key reference metadata.
-        :type references: SQLFieldReference | None
-        :param is_primary: Whether the field is the primary key.
+
+        :param references: Foreign key reference of the column, if any.
+        :type references: :class:`SQLFieldReference` | None
+
+        :param is_primary: Whether the column is the primary key.
         :type is_primary: bool
         """
+
         super().__init__(name, FIELD_TYPE_UUID, no_null, is_unique,
                          default, references, is_primary, autoincrement=False)
 
 
 class TextField(SQLField):
 
-    """Represent a text field definition.
     """
+    ``LONGTEXT`` column.
+    """
+
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
                  default: str | None = None, references: SQLField | None = None):
 
-        """Initialize the text field definition.
-
-        :param name: Name associated with the object being created.
-        :type name: str
-        :param no_null: Whether ``NULL`` values should be disallowed.
-        :type no_null: bool
-        :param is_unique: Whether the field should enforce unique values.
-        :type is_unique: bool
-        :param default: Default SQL literal for the field, if any.
-        :type default: str | None
-        :param references: Optional foreign-key reference metadata.
-        :type references: SQLField | None
         """
+        Define a text column.
+
+        :param name: Column name.
+        :type name: str
+
+        :param no_null: Whether ``NULL`` is refused.
+        :type no_null: bool
+
+        :param is_unique: Whether the values must be unique.
+        :type is_unique: bool
+
+        :param default: SQL literal used as the default, if any.
+        :type default: str | None
+
+        :param references: Foreign key reference of the column, if any.
+        :type references: :class:`SQLFieldReference` | None
+        """
+
         super().__init__(name, FIELD_TYPE_TEXT, no_null, is_unique,
                          default, references, False)
 
 
 class FloatField(SQLField):
 
-    """Represent a floating-point field definition.
     """
+    ``DOUBLE`` floating point column.
+    """
+
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
                  default: str | None = None, references: SQLField | None = None):
 
-        """Initialize the floating-point field definition.
-
-        :param name: Name associated with the object being created.
-        :type name: str
-        :param no_null: Whether ``NULL`` values should be disallowed.
-        :type no_null: bool
-        :param is_unique: Whether the field should enforce unique values.
-        :type is_unique: bool
-        :param default: Default SQL literal for the field, if any.
-        :type default: str | None
-        :param references: Optional foreign-key reference metadata.
-        :type references: SQLField | None
         """
+        Define a floating point column.
+
+        :param name: Column name.
+        :type name: str
+
+        :param no_null: Whether ``NULL`` is refused.
+        :type no_null: bool
+
+        :param is_unique: Whether the values must be unique.
+        :type is_unique: bool
+
+        :param default: SQL literal used as the default, if any.
+        :type default: str | None
+
+        :param references: Foreign key reference of the column, if any.
+        :type references: :class:`SQLFieldReference` | None
+        """
+
         super().__init__(name, FIELD_TYPE_REAL, no_null, is_unique,
                          default, references, False)
 
 
 class BytesField(SQLField):
 
-    """Represent a bytes/blob field definition.
     """
+    ``LONGBLOB`` column for raw bytes.
+    """
+
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
                  default: str | None = None, references: SQLField | None = None):
 
-        """Initialize the bytes field definition.
-
-        :param name: Name associated with the object being created.
-        :type name: str
-        :param no_null: Whether ``NULL`` values should be disallowed.
-        :type no_null: bool
-        :param is_unique: Whether the field should enforce unique values.
-        :type is_unique: bool
-        :param default: Default SQL literal for the field, if any.
-        :type default: str | None
-        :param references: Optional foreign-key reference metadata.
-        :type references: SQLField | None
         """
+        Define a bytes column.
+
+        :param name: Column name.
+        :type name: str
+
+        :param no_null: Whether ``NULL`` is refused.
+        :type no_null: bool
+
+        :param is_unique: Whether the values must be unique.
+        :type is_unique: bool
+
+        :param default: SQL literal used as the default, if any.
+        :type default: str | None
+
+        :param references: Foreign key reference of the column, if any.
+        :type references: :class:`SQLFieldReference` | None
+        """
+
         super().__init__(name, FIELD_TYPE_BLOB, no_null, is_unique,
                          default, references, False)
 
 
 class IntField(SQLField):
 
-    """Represent an integer field definition.
     """
+    ``INT`` column.
+    """
+
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
                  default: str | None = None, references: SQLField | None = None):
 
-        """Initialize the integer field definition.
-
-        :param name: Name associated with the object being created.
-        :type name: str
-        :param no_null: Whether ``NULL`` values should be disallowed.
-        :type no_null: bool
-        :param is_unique: Whether the field should enforce unique values.
-        :type is_unique: bool
-        :param default: Default SQL literal for the field, if any.
-        :type default: str | None
-        :param references: Optional foreign-key reference metadata.
-        :type references: SQLField | None
         """
+        Define a integer column.
+
+        :param name: Column name.
+        :type name: str
+
+        :param no_null: Whether ``NULL`` is refused.
+        :type no_null: bool
+
+        :param is_unique: Whether the values must be unique.
+        :type is_unique: bool
+
+        :param default: SQL literal used as the default, if any.
+        :type default: str | None
+
+        :param references: Foreign key reference of the column, if any.
+        :type references: :class:`SQLFieldReference` | None
+        """
+
         super().__init__(name, FIELD_TYPE_INT, no_null, is_unique,
                          default, references, False)
 
 
 class BlobField(SQLField):
 
-    """Represent a blob field definition.
     """
+    ``LONGBLOB`` column.
+    """
+
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
                  default: str | None = None, references: SQLField | None = None):
 
-        """Initialize the blob field definition.
-
-        :param name: Name associated with the object being created.
-        :type name: str
-        :param no_null: Whether ``NULL`` values should be disallowed.
-        :type no_null: bool
-        :param is_unique: Whether the field should enforce unique values.
-        :type is_unique: bool
-        :param default: Default SQL literal for the field, if any.
-        :type default: str | None
-        :param references: Optional foreign-key reference metadata.
-        :type references: SQLField | None
         """
+        Define a blob column.
+
+        :param name: Column name.
+        :type name: str
+
+        :param no_null: Whether ``NULL`` is refused.
+        :type no_null: bool
+
+        :param is_unique: Whether the values must be unique.
+        :type is_unique: bool
+
+        :param default: SQL literal used as the default, if any.
+        :type default: str | None
+
+        :param references: Foreign key reference of the column, if any.
+        :type references: :class:`SQLFieldReference` | None
+        """
+
         super().__init__(name, FIELD_TYPE_BLOB, no_null, is_unique,
                          default, references, False)

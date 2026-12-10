@@ -40,9 +40,28 @@ BUFFER_LOCK = threading.RLock()
 
 @_check_types.do
 def _guarded(func: Callable) -> Callable:
-    """Make *func* hold :data:`BUFFER_LOCK` while it runs."""
+    """
+    Make a function hold :data:`BUFFER_LOCK` while it runs.
+
+    :param func: The function to wrap.
+    :type func: :class:`~collections.abc.Callable`
+
+    :returns: The wrapping function.
+    :rtype: :class:`~collections.abc.Callable`
+    """
+
     @functools.wraps(func)
     def locked(*args, **kwargs):
+        """
+        Call the wrapped function with :data:`BUFFER_LOCK` held.
+
+        :param args: Positional arguments for the wrapped function.
+
+        :param kwargs: Keyword arguments for the wrapped function.
+
+        :returns: Whatever the wrapped function returns.
+        """
+
         with BUFFER_LOCK:
             return func(*args, **kwargs)
 
@@ -50,17 +69,27 @@ def _guarded(func: Callable) -> Callable:
 
 
 class RowDeletedError(Exception):
-    """A row was read or changed after it was deleted."""
+    """
+    A row was read or changed after it was deleted.
+
+    Public attributes:
+
+    * table_name: The table the row belonged to.
+    * row_id: The id of the deleted row.
+    """
 
     @_check_types.do
     def __init__(self, table_name: str, row_id: bytes):
-        """Build the error.
+        """
+        Build the error and its message.
 
         :param table_name: The table the row belonged to.
         :type table_name: str
+
         :param row_id: The id of the deleted row.
         :type row_id: bytes
         """
+
         super().__init__(f'row {row_id!r} in {table_name} has been deleted')
         self.table_name = table_name
         self.row_id = row_id
@@ -68,17 +97,25 @@ class RowDeletedError(Exception):
 
 @_check_types.do
 def _row_matches(row: _Row, where: dict[str, _CellValue], use_or: bool) -> bool:
-    """Whether *row* satisfies *where*, with the same rules as ``PJTTableBase.select``.
+    """
+    Check one cached row against the conditions of a select.
+
+    The rules are those of ``PJTTableBase.select``.
 
     :param row: One cached row.
-    :type row: _Row
+    :type row: dict[str, int | float | str | bytes | None]
+
     :param where: Column names and the values to match. ``None`` matches NULL.
-    :type where: dict[str, _CellValue]
+                  An empty dict matches every row.
+    :type where: dict[str, int | float | str | bytes | None]
+
     :param use_or: ``True`` to match any condition, ``False`` for all of them.
     :type use_or: bool
+
     :returns: Whether the row matches.
     :rtype: bool
     """
+
     if not where:
         return True
 
@@ -97,14 +134,23 @@ def _row_matches(row: _Row, where: dict[str, _CellValue], use_or: bool) -> bool:
 
 @capturable(severity=1)
 class TableData:
-    """Raw row data and pending writes for one project table.
+    """
+    Raw row data and pending writes for one project table.
 
-    A ``select`` that names columns (anything but a lone ``id``) is answered from an index on one of them, not by
-    looking at every row: the first time a column is asked about, its values are mapped to the ids of the rows that
-    hold them, and from then on every write that reaches ``_rows`` keeps that map current (``_store``, ``_remove``
-    and ``_revalue`` are the only places that touch it). The rows an index finds are put back in the order a scan
-    would have returned them, and each is checked against the whole ``where`` again, so the result is exactly what
-    the scan gave. The index is a shortcut, never the source of truth: ``_rows`` is.
+    A ``select`` that names columns (anything but a lone ``id``) is answered from
+    an index on one of them, not by looking at every row: the first time a column
+    is asked about, its values are mapped to the ids of the rows that hold them,
+    and from then on every write that reaches ``_rows`` keeps that map current
+    (``_store``, ``_remove`` and ``_revalue`` are the only places that touch it).
+    The rows an index finds are put back in the order a scan would have returned
+    them, and each is checked against the whole ``where`` again, so the result is
+    exactly what the scan gave. The index is a shortcut, never the source of
+    truth: ``_rows`` is.
+
+    Public attributes:
+
+    * table_name: The SQL table name.
+    * field_names: Every column of the table, in order.
     """
 
     __dump_schema__ = (
@@ -118,13 +164,18 @@ class TableData:
 
     @_check_types.do
     def __init__(self, table_name: str, field_names: list[str]):
-        """Create an empty cache. Call :meth:`load` to fill it.
+        """
+        Create an empty cache. Call :meth:`load` to fill it.
 
         :param table_name: The SQL table name.
         :type table_name: str
+
         :param field_names: Every column of the table. ``id`` must be one of them.
         :type field_names: list[str]
+
+        :raises ValueError: *field_names* has no ``id`` column.
         """
+
         if 'id' not in field_names:
             raise ValueError(f'{table_name} has no id column')
 
@@ -150,15 +201,22 @@ class TableData:
 
     @_check_types.do
     def load(self, connector: Any, low: bytes, high: bytes) -> None:
-        """Fill the cache with this project's rows: one query, every column.
+        """
+        Fill the cache with this project's rows: one query, every column.
+
+        Any index already built is dropped, to be built again from the loaded rows
+        the next time it is needed.
 
         :param connector: Connector with ``execute`` and ``fetchall``.
         :type connector: Any
+
         :param low: Lowest row id of the project's id range.
         :type low: bytes
+
         :param high: Highest row id of the project's id range.
         :type high: bytes
         """
+
         connector.execute(
             f'SELECT {", ".join(self.field_names)} FROM {self.table_name} '
             'WHERE id >= ? AND id <= ?;',
@@ -179,26 +237,35 @@ class TableData:
     @_check_types.do
     def select(self, *fields: tuple[str], OR: bool = False,
                **where: dict[str, _CellValue]) -> list[tuple[_CellValue, ...]]:
-        """Read *fields* from every cached row that matches *where*.
+        """
+        Read columns from every cached row that matches the conditions.
 
-        Mirrors ``PJTTableBase.select``: the same arguments, the same ``OR``
-        switch, and ``None`` in *where* matches a NULL column. The cache holds
-        only this project's rows, so the project's id range is implicit.
-        Rows pending delete on the deferred path are still returned until the
-        flush commits, as WRITE_DESIGN.md 4.5a describes.
+        Mirrors ``PJTTableBase.select``: the same arguments, the same ``OR`` switch,
+        and ``None`` in *where* matches a NULL column. The cache holds only this
+        project's rows, so the project's id range is implicit. An ``id`` condition
+        picks that one row directly. Rows pending delete on the deferred path are
+        still returned until the flush commits, as ``WRITE_DESIGN.md`` 4.5a
+        describes.
 
         :param fields: Columns to return, in the order given.
         :type fields: str
+
         :param OR: Match any condition in *where* instead of all of them.
         :type OR: bool
+
         :param where: Column names and the values to match.
-        :type where: dict[str, _CellValue]
+        :type where: int | float | str | bytes | None
+
         :returns: One tuple of *fields* per matching row.
-        :rtype: list[tuple[_CellValue, ...]]
+        :rtype: list[tuple]
+
         :raises ValueError: No fields were asked for.
-        :raises KeyError: A named column does not exist. Only raised once the
-            cache holds at least one row.
+
+        :raises KeyError: An ``id`` was given that is not in the cache, or a named
+                          column does not exist (the latter only once the cache holds
+                          at least one row).
         """
+
         if not fields:
             raise ValueError('select needs at least one field')
 
@@ -219,22 +286,29 @@ class TableData:
 
     @_check_types.do
     def _candidates(self, where: dict[str, _CellValue], use_or: bool) -> list[_Row]:
-        """The cached rows a select has to look at, in the order a scan would have found them.
+        """
+        The cached rows a select has to look at, in scan order.
 
-        Every row when an index cannot narrow the search: the table is short, the conditions are alternatives,
-        there are none or they are all NULL tests, a value cannot be hashed, or the narrowest index entry still
-        holds most of the table. Otherwise only the rows the narrowest index entry names; the caller still checks
-        each against the whole ``where``.
+        Every row is returned when an index cannot narrow the search: the table is
+        short, the conditions are alternatives, there are none or they are all NULL
+        tests, a value cannot be hashed, or the narrowest index entry still holds
+        most of the table. Otherwise only the rows the narrowest index entry names
+        are returned; the caller still checks each against the whole ``where``.
 
         :param where: Column names and the values to match.
-        :type where: dict[str, _CellValue]
+        :type where: dict[str, int | float | str | bytes | None]
+
         :param use_or: ``True`` when matching any condition rather than all of them.
         :type use_or: bool
+
         :returns: The rows to test.
-        :rtype: list[_Row]
-        :raises KeyError: A named column does not exist (once the table is long enough to be indexed; a shorter
-            table raises it from the scan, as it always did, once it holds a row).
+        :rtype: list[dict]
+
+        :raises KeyError: A named column does not exist (once the table is long
+                          enough to be indexed; a shorter table raises it from the
+                          scan, as it always did, once it holds a row).
         """
+
         rows = self._rows
 
         if use_or or not where or len(rows) < _INDEX_MIN_ROWS:
@@ -281,11 +355,15 @@ class TableData:
 
     @_check_types.do
     def _build_index(self, column: str) -> None:
-        """Map every value in *column* to the ids of the rows that hold it. Call with the lock held.
+        """
+        Map every value in a column to the ids of the rows that hold it.
+
+        Call with the lock held.
 
         :param column: A column of this table.
         :type column: str
         """
+
         index: dict[_CellValue, set[bytes]] = {}
 
         for row_id, row in list(self._rows.items()):
@@ -295,13 +373,18 @@ class TableData:
 
     @_check_types.do
     def _store(self, row_id: bytes, row: _Row) -> None:
-        """Put a new row in the cache and in every index. The one way a row enters ``_rows``.
+        """
+        Put a new row in the cache and in every index.
+
+        This is the one way a row enters ``_rows``.
 
         :param row_id: The row id.
         :type row_id: bytes
+
         :param row: The row, every column.
-        :type row: _Row
+        :type row: dict[str, int | float | str | bytes | None]
         """
+
         with self._lock:
             self._rows[row_id] = row
 
@@ -313,11 +396,15 @@ class TableData:
 
     @_check_types.do
     def _remove(self, row_id: bytes) -> None:
-        """Take a row out of the cache and out of every index. The one way a row leaves ``_rows``.
+        """
+        Take a row out of the cache and out of every index.
+
+        This is the one way a row leaves ``_rows``.
 
         :param row_id: The row id. A row that is not cached is ignored.
         :type row_id: bytes
         """
+
         with self._lock:
             row = self._rows.pop(row_id, None)
             self._order.pop(row_id, None)
@@ -336,16 +423,22 @@ class TableData:
 
     @_check_types.do
     def _revalue(self, row_id: bytes, row: _Row, values: dict[str, _CellValue]) -> None:
-        """Give a cached row new values, moving it to its new place in every index that holds one of them.
-        The one way a cached row changes.
+        """
+        Give a cached row new values and update the indexes.
+
+        The row is moved to its new place in every index that holds one of the
+        changed columns. This is the one way a cached row changes.
 
         :param row_id: The row id.
         :type row_id: bytes
+
         :param row: The cached row.
-        :type row: _Row
+        :type row: dict[str, int | float | str | bytes | None]
+
         :param values: Column names and their new values.
-        :type values: dict[str, _CellValue]
+        :type values: dict[str, int | float | str | bytes | None]
         """
+
         with self._lock:
             for column, new in values.items():
                 index = self._indexes.get(column)
@@ -372,13 +465,16 @@ class TableData:
 
     @_check_types.do
     def row(self, row_id: bytes) -> tuple[_CellValue, ...] | None:
-        """Return one row as a tuple in column order, or ``None`` when not cached.
+        """
+        Return one row as a tuple in column order.
 
         :param row_id: The row id.
         :type row_id: bytes
-        :returns: The row's values in column order, or ``None``.
-        :rtype: tuple[_CellValue, ...] | None
+
+        :returns: The row's values in column order, or ``None`` when not cached.
+        :rtype: tuple | None
         """
+
         cached = self._rows.get(row_id)
         if cached is None:
             return None
@@ -387,52 +483,63 @@ class TableData:
 
     @_check_types.do
     def row_ids(self) -> list[bytes]:
-        """Return the id of every cached row.
+        """
+        Return the id of every cached row.
 
         :returns: The row ids.
         :rtype: list[bytes]
         """
+
         return list(self._rows)
 
     @property
     @_check_types.do
     def is_dirty(self) -> bool:
-        """Whether this table has any pending insert, update, or delete
-        waiting for the flush.
+        """
+        Whether anything is waiting for the flush.
 
-        :returns: ``True`` when the next flush has something to write for
-            this table.
+        :returns: ``True`` when the next flush has an insert, update or delete to
+                  write for this table.
         :rtype: bool
         """
+
         return bool(self._inserts or self._updates or self._deletes)
 
     @_check_types.do
     def contains(self, row_id: bytes) -> bool:
-        """Return whether a row is in the cache.
+        """
+        Return whether a row is in the cache.
 
         :param row_id: The row id.
         :type row_id: bytes
+
         :returns: ``True`` when the row is cached.
         :rtype: bool
         """
+
         return row_id in self._rows
 
     @_guarded
     @_check_types.do
     def change(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
-        """Record new values for a row.
+        """
+        Record new values for a row, to be written by the next flush.
 
-        A change to a row that is pending delete is ignored. A change to a row
-        that is pending insert only updates the cache, because the insert reads
-        the cache when it is written.
+        A change to a row that is pending delete is ignored. A change to a row that
+        is pending insert only updates the cache, because the insert reads the cache
+        when it is written.
 
         :param row_id: The row id.
         :type row_id: bytes
+
         :param values: Column names and their new values.
-        :type values: dict[str, _CellValue]
-        :raises KeyError: A named column is not a column of this table.
+        :type values: int | float | str | bytes | None
+
         :raises RowDeletedError: The row is not in the cache.
+
+        :raises KeyError: A named column is not a column of this table.
         """
+
         row = self._rows.get(row_id)
         if row is None:
             raise RowDeletedError(self.table_name, row_id)
@@ -455,16 +562,20 @@ class TableData:
     @_guarded
     @_check_types.do
     def insert(self, **values: dict[str, _CellValue]) -> None:
-        """Add a new row. Nothing is written until the flush.
+        """
+        Add a new row. Nothing is written until the flush.
 
-        The record is complete: every column, including ``id`` (already
+        The record must be complete: every column, including ``id`` (already
         generated by ``id_generator``) and each column's default value.
 
         :param values: Every column of the table, ``id`` included.
-        :type values: dict[str, _CellValue]
+        :type values: int | float | str | bytes | None
+
         :raises ValueError: The columns given are not exactly the table's columns.
+
         :raises KeyError: A row with this id is already in the cache.
         """
+
         if set(values) != self._field_set:
             raise ValueError(f'{self.table_name} insert needs exactly {sorted(self._field_set)}')
 
@@ -478,15 +589,18 @@ class TableData:
     @_guarded
     @_check_types.do
     def delete(self, row_id: bytes) -> None:
-        """Mark a row for deletion.
+        """
+        Mark a row for deletion.
 
-        A row that was never written is cancelled: it leaves the cache and
-        nothing reaches the database. Otherwise its pending changes are dropped
-        and its id is queued for a batched ``DELETE``.
+        A row that was never written is cancelled: it leaves the cache and nothing
+        reaches the database. Otherwise its pending changes are dropped and its id is
+        queued for a batched ``DELETE``; the row leaves the cache at once when
+        :data:`RAW_DELETE_IMMEDIATE` is set.
 
         :param row_id: The row id.
         :type row_id: bytes
-        :raises RowDeletedError: The row is not in the cache and not already queued.
+
+        :raises RowDeletedError: The row is not in the cache.
         """
 
         if row_id not in self._rows:
@@ -508,11 +622,13 @@ class TableData:
 
     @_check_types.do
     def delete_statement(self) -> tuple[str, list[tuple[_CellValue, ...]]] | None:
-        """The pending ``DELETE`` for this table, or ``None`` when nothing is queued.
-
-        :returns: The SQL and its parameter rows.
-        :rtype: tuple[str, list[tuple[_CellValue, ...]]] | None
         """
+        The pending ``DELETE`` for this table.
+
+        :returns: The SQL and its parameter rows, or ``None`` when nothing is queued.
+        :rtype: tuple[str, list[tuple]] | None
+        """
+
         if not self._deletes:
             return None
 
@@ -521,11 +637,13 @@ class TableData:
 
     @_check_types.do
     def insert_statement(self) -> tuple[str, list[tuple[_CellValue, ...]]] | None:
-        """The pending ``INSERT`` for this table, built from the cached rows.
+        """
+        The pending ``INSERT`` for this table, built from the cached rows.
 
         :returns: The SQL and its parameter rows, or ``None`` when nothing is queued.
-        :rtype: tuple[str, list[tuple[_CellValue, ...]]] | None
+        :rtype: tuple[str, list[tuple]] | None
         """
+
         if not self._inserts:
             return None
 
@@ -538,11 +656,13 @@ class TableData:
 
     @_check_types.do
     def update_statements(self) -> list[tuple[str, list[tuple[_CellValue, ...]]]]:
-        """Pending ``UPDATE`` statements, one per distinct set of changed columns.
+        """
+        Pending ``UPDATE`` statements, one per distinct set of changed columns.
 
         :returns: One ``(sql, parameter rows)`` pair per column set.
-        :rtype: list[tuple[str, list[tuple[_CellValue, ...]]]]
+        :rtype: list[tuple[str, list[tuple]]]
         """
+
         groups: dict[tuple[str, ...], list[tuple[_CellValue, ...]]] = {}
 
         for row_id, changed in self._updates.items():
@@ -561,13 +681,17 @@ class TableData:
     @_guarded
     @_check_types.do
     def take_pending(self) -> tuple:
-        """A copy of everything waiting to be written, taken out of the buffer in one step.
+        """
+        Take everything waiting to be written out of the buffer, in one step.
 
-        A change made after this goes into the buffer again, so it is written by the next flush instead of being lost.
+        A change made after this goes into the buffer again, so it is written by the
+        next flush instead of being lost.
 
-        :returns: :meth:`delete_statement`, :meth:`insert_statement` and :meth:`update_statements`.
+        :returns: The results of :meth:`delete_statement`, :meth:`insert_statement`
+                  and :meth:`update_statements`, in that order.
         :rtype: tuple
         """
+
         pending = (self.delete_statement(), self.insert_statement(), self.update_statements())
 
         if not RAW_DELETE_IMMEDIATE:
@@ -583,14 +707,20 @@ class TableData:
     @_guarded
     @_check_types.do
     def mirror_insert(self, **values: dict[str, _CellValue]) -> None:
-        """Store a row that was just written to the database. No pending write is recorded.
+        """
+        Store a row that was just written to the database.
 
-        :param values: Every column of the table, ``id`` included, as read back
-            from the database.
-        :type values: dict[str, _CellValue]
+        No pending write is recorded.
+
+        :param values: Every column of the table, ``id`` included, as read back from
+                       the database.
+        :type values: int | float | str | bytes | None
+
         :raises ValueError: The columns given are not exactly the table's columns.
+
         :raises KeyError: A row with this id is already in the cache.
         """
+
         if set(values) != self._field_set:
             raise ValueError(f'{self.table_name} insert needs exactly {sorted(self._field_set)}')
 
@@ -603,15 +733,22 @@ class TableData:
     @_guarded
     @_check_types.do
     def mirror_update(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
-        """Apply a change that was just written to the database. No pending write is recorded.
+        """
+        Apply a change that was just written to the database.
+
+        No pending write is recorded.
 
         :param row_id: The row id.
         :type row_id: bytes
+
         :param values: Column names and their new values.
-        :type values: dict[str, _CellValue]
-        :raises KeyError: A named column is not a column of this table.
+        :type values: int | float | str | bytes | None
+
         :raises RowDeletedError: The row is not in the cache.
+
+        :raises KeyError: A named column is not a column of this table.
         """
+
         row = self._rows.get(row_id)
         if row is None:
             raise RowDeletedError(self.table_name, row_id)
@@ -625,12 +762,17 @@ class TableData:
     @_guarded
     @_check_types.do
     def mirror_delete(self, row_id: bytes) -> None:
-        """Remove a row that was just deleted from the database. No pending write is recorded.
+        """
+        Remove a row that was just deleted from the database.
+
+        No pending write is recorded.
 
         :param row_id: The row id.
         :type row_id: bytes
+
         :raises RowDeletedError: The row is not in the cache.
         """
+
         if row_id not in self._rows:
             raise RowDeletedError(self.table_name, row_id)
 

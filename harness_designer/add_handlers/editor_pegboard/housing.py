@@ -24,11 +24,24 @@ if TYPE_CHECKING:
 
 
 class Housing(_base.AddHandlerBase):
-    """Single-click housing placement -- see the module docstring."""
+    """
+    Single-click placement session of a housing on the peg board.
+
+    The housing follows the cursor until a left click without drag locks it in.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas",
                  target: "_objects.ObjectBase"):
+        """
+        Bind the session to the housing being placed.
+
+        :param canvas: Peg-board canvas the session runs on.
+        :type canvas:  :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+
+        :param target: The housing object being placed.
+        :type target:  :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
 
         super().__init__(canvas, target)
 
@@ -39,12 +52,45 @@ class Housing(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: True once the session no longer accepts events.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event of the placement session.
+
+        A move drags the housing along, a left click without drag adds it to the
+        project and creates its cavities, and a cancel event deletes it.
+
+        :param last_pos: Previous mouse position; not used.
+        :type last_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position on the canvas.
+        :type current_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True if the mouse was dragged since the button went down;
+                           such a release does not place anything.
+        :type had_motion:  bool
+
+        :param interaction_type: The kind of mouse event.
+        :type interaction_type:  :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse as picked by the canvas; not
+                               used.
+        :type clicked_object:  :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the session consumed the event.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -76,17 +122,32 @@ class Housing(_base.AddHandlerBase):
 
     @_check_types.do
     def _follow(self, mouse_pos: _point.Point) -> None:
+        """
+        Move the housing to the board position under the mouse.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         world_pos = self.camera.screen_to_world(mouse_pos)
         position = self.target.objpegboard.position
         position += world_pos - position
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the housing being placed.
+        """
+
         if self.target is not None:
             self.target.delete()
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Tear down the session, cancelling it first if it is still running.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

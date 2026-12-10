@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Locations of the per-user directories the application writes to.
+"""
+
 import multiprocessing
 import sys
 import os
@@ -21,10 +25,18 @@ SKELETON_WORKER_NAME = 'Skeleton Generator Worker'
 @_check_types.do
 def get_appdata() -> str:
     """
-    Return the ``harness_designer`` application-data directory, creating it if needed.
+    Return the application-data directory, creating it if needed.
 
-    :returns: Absolute path to the per-user application-data directory.
+    * Windows: ``appdata/roaming/HarnessDesigner`` in the user's home directory.
+    * Other platforms: ``.HarnessDesigner`` in the user's home directory.
+
+    The directory is not created inside PyCharm's skeleton generator (see
+    ``SKELETON_WORKER_NAME``), as this runs while the package is being imported.
+
+    :returns: Absolute path to the application-data directory.
     :rtype: str
+
+    :raises FileNotFoundError: The parent directory does not exist.
     """
 
     user_profile = os.path.expanduser('~')
@@ -51,6 +63,9 @@ def get_appdata() -> str:
 def get_documents() -> str:
     """
     Return the user's default documents directory.
+
+    * Windows: ``documents`` in the user's home directory.
+    * Other platforms: The user's home directory.
 
     :returns: Absolute path to the documents directory.
     :rtype: str

@@ -26,7 +26,23 @@ __all__ = ['place']
 
 
 def _core(layer: _pack.LayerLayout, diameters: dict[Any, float], out: dict[Any, tuple[float, float]]) -> list[float]:
-    """Place the core cluster; returns the angle of each wire round the cluster (for the gaps between them)."""
+    """
+    Place the wires of the core cluster.
+
+    :param layer: The core layer.
+    :type layer:  :class:`~harness_designer.concentric.pack.LayerLayout`
+
+    :param diameters: Diameter of every wire, keyed by wire id.
+    :type diameters:  dict[Any, float]
+
+    :param out: Receives the ``(x, y)`` of each placed wire.
+    :type out:  dict[Any, tuple[float, float]]
+
+    :returns: The angle of each wire round the cluster, for the gaps between
+              them; empty for a single wire.
+    :rtype: list[float]
+    """
+
     ids = sorted(layer.element_ids, key=lambda i: -diameters[i])
     k = len(ids)
     d = max(diameters[i] for i in ids)
@@ -63,10 +79,26 @@ def _core(layer: _pack.LayerLayout, diameters: dict[Any, float], out: dict[Any, 
 
 def _ring(layer: _pack.LayerLayout, inside: float, diameters: dict[Any, float],
           out: dict[Any, tuple[float, float]]) -> tuple[list[float], list[float]]:
-    """Place a ring's wires round an envelope of diameter ``inside``.
-
-    :returns: The angle and the diameter of every position of the ring (wires and fillers), in order round the ring.
     """
+    Place a ring's wires round the layers inside it.
+
+    :param layer: The ring layer.
+    :type layer:  :class:`~harness_designer.concentric.pack.LayerLayout`
+
+    :param inside: Diameter of everything inside the ring.
+    :type inside:  float
+
+    :param diameters: Diameter of every wire, keyed by wire id.
+    :type diameters:  dict[Any, float]
+
+    :param out: Receives the ``(x, y)`` of each placed wire.
+    :type out:  dict[Any, tuple[float, float]]
+
+    :returns: The angle and the diameter of every position of the ring (wires
+              and fillers), in order round the ring.
+    :rtype: tuple[list[float], list[float]]
+    """
+
     ids = sorted(layer.element_ids, key=lambda i: -diameters[i])
     sizes = [diameters[i] for i in ids]
     positions = layer.positions
@@ -114,12 +146,24 @@ def _ring(layer: _pack.LayerLayout, inside: float, diameters: dict[Any, float],
 
 
 def place(layout: _pack.Layout, diameters: dict[Any, float]) -> dict[Any, tuple[float, float]]:
-    """The (x, y) of every wire of ``layout``.
-
-    :param layout: A layout from :func:`harness_designer.concentric.pack.solve`.
-    :param diameters: The diameter of each wire id (the diameters the layout was solved with).
-    :returns: ``{wire id: (x, y)}``, for every wire in a layer or in a gap; fillers have no position.
     """
+    Compute the position of every wire of a layout.
+
+    :param layout: A layout from
+                   :func:`~harness_designer.concentric.pack.solve`.
+    :type layout:  :class:`~harness_designer.concentric.pack.Layout`
+
+    :param diameters: The diameter of each wire id (the diameters the layout was
+                      solved with).
+    :type diameters:  dict[Any, float]
+
+    :returns: ``{wire id: (x, y)}`` for every wire in a layer or in a gap, with
+              the bundle axis at the origin; fillers have no position.
+    :rtype: dict[Any, tuple[float, float]]
+
+    :raises ValueError: A wire assigned to a gap finds no gap large enough.
+    """
+
     out: dict[Any, tuple[float, float]] = {}
     gaps: dict[int, list[tuple[float, float, float]]] = {}  # layer index -> (size, x, y) of each free gap
 

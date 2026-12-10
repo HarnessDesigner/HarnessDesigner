@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database layer for the layers of the concentric-twist groups of a project.
+
+:class:`PJTConcentricLayersTable` wraps ``pjt_concentric_layers`` and
+:class:`PJTConcentricLayer` is one layer. Layer index 0 is the core cluster,
+followed by the rings outward.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 from ...ui import prop_ctrls as _prop_ctrls
@@ -15,70 +23,72 @@ if TYPE_CHECKING:
 
 
 class PJTConcentricLayersTable(PJTTableBase):
-    """Represent a PJT concentric layers table in :mod:`harness_designer.database.project_db.pjt_concentric_layer`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_concentric_layers`` table: the layers of every concentric group.
+    """
+
     __table_name__ = 'pjt_concentric_layers'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the ``pjt_concentric_layers`` table lacks any field of its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the table has to be updated.
         :rtype: bool
         """
+
         from ..create_database import concentric_layers
 
         return concentric_layers.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_concentric_layers`` table.
+        """
+
         from ..create_database import concentric_layers
 
         concentric_layers.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the missing fields to the ``pjt_concentric_layers`` table.
+        """
+
         from ..create_database import concentric_layers
 
         concentric_layers.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTConcentricLayer"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTConcentricLayer']
         """
+        Iterate over the project's concentric layers.
+
+        :returns: A generator that yields one :class:`PJTConcentricLayer` per row.
+        :rtype: Iterable[PJTConcentricLayer]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTConcentricLayer(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTConcentricLayer":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTConcentricLayer`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the concentric layer with a given row id.
+
+        :param item: Row id.
+        :type item: int | bytes | str
+
+        :returns: The row.
+        :rtype: :class:`PJTConcentricLayer`
+
+        :raises IndexError: There is no row with that id.
+        :raises KeyError: ``item`` is a string.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTConcentricLayer or item in self:
                 return PJTConcentricLayer(self, item)
@@ -90,21 +100,25 @@ class PJTConcentricLayersTable(PJTTableBase):
     @_check_types.do
     def insert(self, idx: int, num_wires: int, num_fillers: int,
                concentric_id: bytes, diameter: float) -> "PJTConcentricLayer":
-        """Execute the insert operation.
+        """
+        Add a layer to a concentric group, with empty notes.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param idx: Value for ``idx``.
+        :param idx: Position of the layer, 0 being the core.
         :type idx: int
-        :param num_wires: Value for ``num_wires``.
+
+        :param num_wires: Number of wires in the layer.
         :type num_wires: int
-        :param num_fillers: Value for ``num_fillers``.
+
+        :param num_fillers: Number of filler wires in the layer.
         :type num_fillers: int
-        :param concentric_id: Identifier for the concentric.
+
+        :param concentric_id: Concentric group the layer belongs to.
         :type concentric_id: bytes
-        :param diameter: Value for ``diameter``.
+
+        :param diameter: Diameter of the layer in millimetres.
         :type diameter: float
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new row.
         :rtype: :class:`PJTConcentricLayer`
         """
 
@@ -117,10 +131,10 @@ class PJTConcentricLayersTable(PJTTableBase):
 
 @capturable()
 class PJTConcentricLayer(PJTEntryBase, NotesMixin):
-    """Represent a PJT concentric layer in :mod:`harness_designer.database.project_db.pjt_concentric_layer`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One layer of a concentric-twist group.
+    """
+
     _table: PJTConcentricLayersTable = None
 
     # def get_object(self) -> "_boot_obj.Boot":
@@ -142,26 +156,26 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @property
     @_check_types.do
     def table(self) -> PJTConcentricLayersTable:
-        """Return the table.
+        """
+        The table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The table.
         :rtype: :class:`PJTConcentricLayersTable`
         """
+
         return self._table
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def wires(self) -> list["_pjt_concentric_wire.PJTConcentricWire"]:
-        """Return the wires.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_pjt_concentric_wire.PJTConcentricWire']
         """
+        The wire membership rows of this layer.
+
+        :returns: The rows, in the order the table returns them.
+        :rtype: list[PJTConcentricWire]
+        """
+
         res = []
         db_ids = self._table.db.pjt_concentric_wires_table.select('id', layer_id=self.db_id)
         for db_id in db_ids:
@@ -173,37 +187,37 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def concentric(self) -> "_pjt_concentric.PJTConcentric":
-        """Return the concentric.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_concentric.PJTConcentric`
         """
+        The concentric group this layer belongs to.
+
+        :returns: The group row.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+        """
+
         return self._table.db.pjt_concentrics_table[self.concentric_id]
 
     @property
     @_check_types.do
     def concentric_id(self) -> bytes:
-        """Return the concentric ID.
+        """
+        Row id of the concentric group this layer belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The id.
         :rtype: bytes
         """
+
         return self._table.select('concentric_id', id=self._db_id)[0][0]
 
     @concentric_id.setter
     @_check_types.do
     def concentric_id(self, value: bytes) -> None:
-        """Set the concentric ID.
+        """
+        Move the layer to another concentric group.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: bytes
         """
+
         self._table.update(self._db_id, concentric_id=value)
         self._populate('concentric_id')
 
@@ -211,25 +225,25 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def idx(self) -> int:
-        """Return the idx.
+        """
+        Position of the layer in its group, 0 being the core.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The index.
         :rtype: int
         """
+
         return self._table.select('idx', id=self._db_id)[0][0]
 
     @idx.setter
     @_check_types.do
     def idx(self, value: int) -> None:
-        """Set the idx.
+        """
+        Set the position of the layer in its group.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: int
         """
+
         self._table.update(self._db_id, idx=value)
         self._populate('idx')
 
@@ -237,25 +251,25 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def num_wires(self) -> int:
-        """Return the num wires.
+        """
+        Number of wires in the layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The count.
         :rtype: int
         """
+
         return self._table.select('num_wires', id=self._db_id)[0][0]
 
     @num_wires.setter
     @_check_types.do
     def num_wires(self, value: int) -> None:
-        """Set the num wires.
+        """
+        Set the number of wires in the layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: int
         """
+
         self._table.update(self._db_id, num_wires=value)
         self._populate('num_wires')
 
@@ -263,25 +277,25 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def num_fillers(self) -> int:
-        """Return the num fillers.
+        """
+        Number of filler wires in the layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The count.
         :rtype: int
         """
+
         return self._table.select('num_fillers', id=self._db_id)[0][0]
 
     @num_fillers.setter
     @_check_types.do
     def num_fillers(self, value: int) -> None:
-        """Set the num fillers.
+        """
+        Set the number of filler wires in the layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: int
         """
+
         self._table.update(self._db_id, num_fillers=value)
         self._populate('num_fillers')
 
@@ -289,25 +303,25 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def diameter(self) -> float:
-        """Return the diameter.
+        """
+        Diameter of the layer in millimetres.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The diameter.
         :rtype: float
         """
+
         return self._table.select('diameter', id=self._db_id)[0][0]
 
     @diameter.setter
     @_check_types.do
     def diameter(self, value: float) -> None:
-        """Set the diameter.
+        """
+        Set the diameter of the layer in millimetres.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new value.
         :type value: float
         """
+
         self._table.update(self._db_id, diameter=value)
         self._populate('diameter')
 
@@ -315,12 +329,25 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def lay_ratio(self) -> float:
-        """Lay length over the layer's diameter (8 to 12 in the standard; 0 until the layer solver ran)."""
+        """
+        Lay length over the layer diameter.
+
+        :returns: 8 to 12 in the standard; 0 until the layer solver ran.
+        :rtype: float
+        """
+
         return self._table.select('lay_ratio', id=self._db_id)[0][0]
 
     @lay_ratio.setter
     @_check_types.do
     def lay_ratio(self, value: float) -> None:
+        """
+        Set the lay ratio.
+
+        :param value: The new value.
+        :type value: float
+        """
+
         self._table.update(self._db_id, lay_ratio=value)
         self._populate('lay_ratio')
 
@@ -328,12 +355,25 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def lay_length(self) -> float:
-        """Axial distance of one full turn of a wire of this layer (0 until the layer solver ran)."""
+        """
+        Axial distance of one full turn of a wire of this layer.
+
+        :returns: The length; 0 until the layer solver ran.
+        :rtype: float
+        """
+
         return self._table.select('lay_length', id=self._db_id)[0][0]
 
     @lay_length.setter
     @_check_types.do
     def lay_length(self, value: float) -> None:
+        """
+        Set the lay length.
+
+        :param value: The new value.
+        :type value: float
+        """
+
         self._table.update(self._db_id, lay_length=value)
         self._populate('lay_length')
 
@@ -341,24 +381,39 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
     @dump_property(severity=2)
     @_check_types.do
     def lay_direction(self) -> str:
-        """``'left'`` or ``'right'`` hand lay (empty until the layer solver ran)."""
+        """
+        Hand of the lay of this layer.
+
+        :returns: ``'left'`` or ``'right'``; empty until the layer solver ran.
+        :rtype: str
+        """
+
         return self._table.select('lay_direction', id=self._db_id)[0][0]
 
     @lay_direction.setter
     @_check_types.do
     def lay_direction(self, value: str) -> None:
+        """
+        Set the hand of the lay.
+
+        :param value: The new value.
+        :type value: str
+        """
+
         self._table.update(self._db_id, lay_direction=value)
         self._populate('lay_direction')
 
     @property
     @_check_types.do
     def propgrid(self) -> _prop_ctrls.Property:
-        """Return the propgrid.
+        """
+        Build a property-grid group describing this layer.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        It is meant to hold the notes, the filler and wire counts, the diameter and one
+        entry per wire.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_prop_ctrls.Property`
+        :returns: The group.
+        :rtype: :class:`~harness_designer.ui.prop_ctrls.prop_base.Property`
         """
 
         group = _prop_ctrls.Property(f'Layer {self.idx}')

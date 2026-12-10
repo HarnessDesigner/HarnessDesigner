@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Rows of the project's 3D point table (``pjt_points3d``).
+
+A 3D point row is the stored form of a waypoint or anchor position. Each row
+owns, on demand, a live
+:class:`~harness_designer.geometry.point.Point` that writes its moves back to
+the database.
+"""
+
 from typing import Iterable as _Iterable
 
 from .pjt_bases import PJTEntryBase, PJTTableBase, DefaultStoredValue, DefaultStoredValueType
@@ -9,71 +18,74 @@ from ...crash_dump import capturable, dump_property
 
 
 class PJTPoints3DTable(PJTTableBase):
-    """Represent a PJT points 3dtable in :mod:`harness_designer.database.project_db.pjt_point3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the project's 3D points (``pjt_points3d``).
+    """
+
     __table_name__ = 'pjt_points3d'
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the table is out of step with its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import points3d
 
         return points3d.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_points3d`` table in the database.
+        """
+
         from ..create_database import points3d
 
         points3d.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the existing table's fields up to the current schema.
+        """
+
         from ..create_database import points3d
 
         points3d.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTPoint3D"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTPoint3D']
         """
+        Iterate over the 3D point rows of the open project.
+
+        :returns: Yields one :class:`PJTPoint3D` per row.
+        :rtype: Iterable[PJTPoint3D]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             point = PJTPoint3D(self, db_id)
             yield point
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTPoint3D":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTPoint3D`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the point row with the given database id.
+
+        :param item: Row id to look up. A ``str`` is always rejected.
+        :type item: int | bytes | str
+
+        :returns: The matching row.
+        :rtype: :class:`PJTPoint3D`
+
+        :raises KeyError: ``item`` is not an ``int`` or ``bytes``.
+
+        :raises IndexError: No row has that id.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTPoint3D or item in self:
                 return PJTPoint3D(self, item)
@@ -84,113 +96,124 @@ class PJTPoints3DTable(PJTTableBase):
 
     @_check_types.do
     def insert(self, x: float | int, y: float | int, z: float | int) -> "PJTPoint3D":
-        """Add a point row.
+        """
+        Add a point row.
 
         A point is pure geometry: it carries no owner and no order. Which
         wires/bundles use it, and where in their routes, is stored in
         ``pjt_wire_paths``/``pjt_bundle_paths``, not here.
 
-        :param x: X-coordinate value.
-        :param y: Y-coordinate value.
-        :param z: Z-coordinate value.
+        :param x: X coordinate.
+        :type x: float | int
+
+        :param y: Y coordinate.
+        :type y: float | int
+
+        :param z: Z coordinate.
+        :type z: float | int
+
         :returns: The new point row.
+        :rtype: :class:`PJTPoint3D`
         """
+
         db_id = PJTTableBase.insert(self, x=float(x), y=float(y), z=float(z), parent_point_id=None)
         return PJTPoint3D(self, db_id)
 
 
 @capturable()
 class PJTPoint3D(PJTEntryBase):
-    """ORM entry for a single row in ``pjt_points3d``, with a reactive geometry Point.
+    """
+    One row of ``pjt_points3d``, with a reactive geometry Point.
 
-    NORMAL LIFECYCLE
-    ----------------
+    **NORMAL LIFECYCLE**
+
     ``PJTPoint3D`` is a singleton keyed by ``db_id`` via
-    ``_PJTEntrySingleton``.  The first call to ``.point`` creates a
+    ``_PJTEntrySingleton``. The first call to ``.point`` creates a
     :class:`~harness_designer.geometry.point.Point` singleton (keyed on
-    ``db_id + b'3d'`` via ``PointMeta``) and binds ``_update_point``
-    as a callback.  From that moment on, every coordinate mutation on the
-    geometry Point automatically writes ``x / y / z`` back to the database
-    row — no explicit save call is ever needed::
+    ``db_id + b'3d'`` via ``PointMeta``) and binds ``_update_point`` as a
+    callback. From that moment on, every coordinate mutation on the geometry
+    Point automatically writes ``x / y / z`` back to the database row -- no
+    explicit save call is ever needed::
 
         pjt = project.points3d[row_id]
-        pjt.point.x = 10.0   # fires _update_point → UPDATE pjt_points3d SET x=10 WHERE id=row_id
+        pjt.point.x = 10.0   # fires _update_point -> UPDATE pjt_points3d
 
-    ATTACH / CLONE LIFECYCLE (the voodoo part)
-    -------------------------------------------
+    **ATTACH / CLONE LIFECYCLE (the voodoo part)**
+
     The wire handler creates a *preview* ``PJTPoint3D`` row (its own row id,
     call it ``preview_id``) so the user can drag a stop position before
-    committing.  When the user drops the wire onto an existing terminal, the
-    preview geometry Point must be merged with the terminal's real Point
-    (row id ``real_id``).  That merge is done via
+    committing. When the user drops the wire onto an existing terminal, the
+    preview geometry Point must be merged with the terminal's real Point (row id
+    ``real_id``). That merge is done via
     :meth:`~harness_designer.geometry.point.Point.attach`::
 
         terminal_point.attach(pjt_preview.point)
 
-    From that moment ``pjt_preview.point.db_id`` returns ``real_id + b'3d'``
-    — the root's id — because all ``db_id`` lookups on a delegating Point
-    forward to the root.  ``pjt_preview._db_id`` is still ``preview_id`` at
-    this point.
+    From that moment ``pjt_preview.point.db_id`` returns ``real_id + b'3d'`` --
+    the root's id -- because all ``db_id`` lookups on a delegating Point forward
+    to the root. ``pjt_preview._db_id`` is still ``preview_id`` at this point.
 
-    SELF-HEALING VIA _update_point
-    --------------------------------
+    **SELF-HEALING VIA _update_point**
+
     The very next time the root moves (or any coordinate change propagates
     through the delegation chain), ``_update_point`` fires on the preview
-    instance.  At that point it compares::
+    instance. At that point it compares::
 
-        db_id = point.db_id[:-2]        # → real_id  (root's row id)
-        if db_id != self._db_id:        # real_id != preview_id  → mismatch
+        db_id = point.db_id[:-2]        # -> real_id  (root's row id)
+        if db_id != self._db_id:        # real_id != preview_id  -> mismatch
 
     The mismatch branch runs exactly once:
 
-    1. ``point.unbind(self._update_point)`` — removes this callback from the
+    1. ``point.unbind(self._update_point)`` -- removes this callback from the
        shared root's callback list so it never fires again.
-    2. ``self._stored_point3d = None`` — invalidates the cached geometry Point.
-    3. ``self._db_id = db_id`` — updates this instance's row id to ``real_id``.
-    4. ``self._is_clone = True`` — marks this instance permanently as a clone.
+    2. ``self._stored_point3d = None`` -- invalidates the cached geometry Point.
+    3. ``self._db_id = db_id`` -- updates this instance's row id to ``real_id``.
+    4. ``self._is_clone = True`` -- marks this instance permanently as a clone.
 
-    After this, ``pjt_preview`` is effectively an alias for ``real_id``. Any
-    code that still holds a reference to ``pjt_preview`` (e.g. a wire's
-    cached endpoint entry) will now get the real shared Point on the next
-    ``.point`` access, because ``self.db_id + b'3d'`` resolves to
-    ``real_id + b'3d'`` and ``PointMeta`` returns the live root instance.
+    The cached ``x``/``y``/``z`` are dropped at the same time.
 
-    CLONE GUARD IN .point
-    ----------------------
+    After this, ``pjt_preview`` is effectively an alias for ``real_id``. Any code
+    that still holds a reference to ``pjt_preview`` (e.g. a wire's cached
+    endpoint entry) will now get the real shared Point on the next ``.point``
+    access, because ``self.db_id + b'3d'`` resolves to ``real_id + b'3d'`` and
+    ``PointMeta`` returns the live root instance.
+
+    **CLONE GUARD IN .point**
+
     The ``.point`` property checks ``_is_clone`` before binding
     ``_update_point``::
 
         if not self._is_clone:
             self._stored_point3d.bind(self._update_point)
 
-    This prevents a second DB-write callback from being registered on the
-    real shared Point — the ``real_id`` ``PJTPoint3D`` already has its own
+    This prevents a second DB-write callback from being registered on the real
+    shared Point -- the ``real_id`` ``PJTPoint3D`` already has its own
     ``_update_point`` bound and is the sole writer for that row.
 
-    SINGLETON CACHE CLEANUP
-    ------------------------
-    After the self-heal, ``_PJTEntrySingleton._instances`` still holds a
-    stale entry ``preview_id`` → ``weakref(pjt_preview)``.  This is
-    harmless: ``pjt_preview`` now reports ``db_id=real_id`` and
-    ``_is_clone=True``, so everything it exposes is correct.  When the
-    preview DB row is eventually deleted and the last Python reference to
-    ``pjt_preview`` is dropped, the garbage collector collects the instance
-    and the weakref finalizer registered by ``_PJTEntrySingleton.__call__``
-    removes the stale cache entry automatically.  No manual cache surgery
-    is required.
+    **SINGLETON CACHE CLEANUP**
+
+    After the self-heal, ``_PJTEntrySingleton._instances`` still holds a stale
+    entry ``preview_id`` -> ``weakref(pjt_preview)``. This is harmless:
+    ``pjt_preview`` now reports ``db_id=real_id`` and ``_is_clone=True``, so
+    everything it exposes is correct. When the preview DB row is eventually
+    deleted and the last Python reference to ``pjt_preview`` is dropped, the
+    garbage collector collects the instance and the weakref finalizer registered
+    by ``_PJTEntrySingleton.__call__`` removes the stale cache entry
+    automatically. No manual cache surgery is required.
     """
+
     _table: PJTPoints3DTable = None
 
     @property
     @_check_types.do
     def table(self) -> PJTPoints3DTable:
-        """Return the table.
+        """
+        Return the table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The owning table.
         :rtype: :class:`PJTPoints3DTable`
         """
+
         return self._table
 
     _stored_x: float | DefaultStoredValueType = DefaultStoredValue
@@ -199,13 +222,13 @@ class PJTPoint3D(PJTEntryBase):
     @dump_property(severity=2)
     @_check_types.do
     def x(self) -> float:
-        """Return the x.
+        """
+        Return the X coordinate, read from the database once and then cached.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The X coordinate.
         :rtype: float
         """
+
         if self._stored_x is DefaultStoredValue:
             self._stored_x = self._table.select('x', id=self._db_id)[0][0]
 
@@ -214,13 +237,13 @@ class PJTPoint3D(PJTEntryBase):
     @x.setter
     @_check_types.do
     def x(self, value: float) -> None:
-        """Set the x.
+        """
+        Cache and store the X coordinate.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new X coordinate.
         :type value: float
         """
+
         self._stored_x = value
         self._table.update(self._db_id, x=value)
 
@@ -230,13 +253,13 @@ class PJTPoint3D(PJTEntryBase):
     @dump_property(severity=2)
     @_check_types.do
     def y(self) -> float:
-        """Return the y.
+        """
+        Return the Y coordinate, read from the database once and then cached.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The Y coordinate.
         :rtype: float
         """
+
         if self._stored_y is DefaultStoredValue:
             self._stored_y = self._table.select('y', id=self._db_id)[0][0]
 
@@ -245,13 +268,13 @@ class PJTPoint3D(PJTEntryBase):
     @y.setter
     @_check_types.do
     def y(self, value: float) -> None:
-        """Set the y.
+        """
+        Cache and store the Y coordinate.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new Y coordinate.
         :type value: float
         """
+
         self._stored_y = value
         self._table.update(self._db_id, y=value)
 
@@ -261,13 +284,13 @@ class PJTPoint3D(PJTEntryBase):
     @dump_property(severity=2)
     @_check_types.do
     def z(self) -> float:
-        """Return the z.
+        """
+        Return the Z coordinate, read from the database once and then cached.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The Z coordinate.
         :rtype: float
         """
+
         if self._stored_z is DefaultStoredValue:
             self._stored_z = self._table.select('z', id=self._db_id)[0][0]
 
@@ -276,25 +299,30 @@ class PJTPoint3D(PJTEntryBase):
     @z.setter
     @_check_types.do
     def z(self, value: float) -> None:
-        """Set the z.
+        """
+        Cache and store the Z coordinate.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new Z coordinate.
         :type value: float
         """
+
         self._stored_z = value
         self._table.update(self._db_id, z=value)
 
     @_check_types.do
     def _update_point(self, point: _point.Point) -> None:
-        """Update the point.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Write a moved point's coordinates back to this row.
+
+        Bound as the callback of the point returned by :attr:`point`. When the
+        point's ``db_id`` no longer names this row (the point was attached to another
+        one), nothing is written: this instance unbinds itself and becomes an alias
+        of that other row (see the class docstring).
+
+        :param point: The point that changed.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         db_id = point.db_id[:-2]
         if db_id != self._db_id:
             point.unbind(self._update_point)
@@ -340,27 +368,27 @@ class PJTPoint3D(PJTEntryBase):
     @dump_property(severity=2)
     @_check_types.do
     def parent_point_id(self) -> bytes | None:
-        """Return the id of the "real"/canonical point this one was cloned
-        from, or ``None`` for a canonical point (or any point that was
-        never cloned at all).
+        """
+        Return the id of the point this one was cloned from.
 
-        Set only by ``objects.terminal.Terminal._own_or_cloned_point_id``
-        when a second-or-later wire attaching to the same terminal/cavity
-        needs its own waypoint row (historically a point row's own
-        ``wire_id``/``idx`` tag could only belong to one wire, so it
-        couldn't literally share the canonical row; wires' routes are
-        now ``pjt_wire_paths`` rows and CAN share a point, so the clone
-        is no longer strictly required -- kept as is until reworked --
-        this is how the clone still tracks that
-        canonical point's own movement instead of being left behind: see
-        ``pjt_housing.PJTHousing._update_position3d``/``_update_angle3d``,
-        which look up every clone of a terminal's/cavity's own wire-side
-        points by this column and move them along with their parent in
-        the same batch).
+        ``None`` for a canonical point (or any point that was never cloned at all).
+
+        Set by ``objects.terminal.Terminal._own_or_cloned_point_id`` when a
+        second-or-later wire attaching to the same terminal/cavity needs its own
+        waypoint row (historically a point row's own ``wire_id``/``idx`` tag could
+        only belong to one wire, so it could not literally share the canonical row;
+        wires' routes are now ``pjt_wire_paths`` rows and CAN share a point, so the
+        clone is no longer strictly required -- kept as is until reworked). This is
+        how the clone still tracks that canonical point's own movement instead of
+        being left behind: see
+        ``pjt_housing.PJTHousing._update_position3d``/``_update_angle3d``, which look
+        up every clone of a terminal's/cavity's own wire-side points by this column
+        and move them along with their parent in the same batch.
 
         :returns: The referenced ``pjt_points3d`` row id, or ``None``.
         :rtype: bytes | None
         """
+
         if self._stored_parent_point_id is DefaultStoredValue:
             self._stored_parent_point_id = self._table.select(
                 'parent_point_id', id=self._db_id)[0][0]
@@ -370,6 +398,16 @@ class PJTPoint3D(PJTEntryBase):
     @parent_point_id.setter
     @_check_types.do
     def parent_point_id(self, value: bytes | None) -> None:
+        """
+        Cache and store the parent point id.
+
+        Only the column is written; the follow callback is not bound or unbound here
+        (see :meth:`attach_to_parent` and :meth:`detach_from_parent`).
+
+        :param value: The parent ``pjt_points3d`` row id, or ``None``.
+        :type value: bytes | None
+        """
+
         self._stored_parent_point_id = value
         self._table.update(self._db_id, parent_point_id=value)
 
@@ -379,13 +417,22 @@ class PJTPoint3D(PJTEntryBase):
     @property
     @_check_types.do
     def point(self) -> _point.Point:
-        """Return the point.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the live point for this row.
+
+        Built on first access and cached. A row bound to a housing slot gets a point
+        over its pool row; any other row gets a normal point (see "POOLED 3D
+        STORAGE", section 7, of the module docstring of ``pjt_housing``). The point's
+        ``db_id`` is the row id followed by ``b'3d'``.
+
+        Unless this instance is a clone, :meth:`_update_point` is bound to the point.
+        When the row has a ``parent_point_id``, :meth:`_sync_from_parent` is also
+        bound to the parent's point.
+
+        :returns: The shared point of this row.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_point3d is None:
             # A row bound to a housing slot gets a Point over its pool row; any other row gets a
             # normal Point (module docstring of pjt_housing.py, "POOLED 3D STORAGE", section 7).
@@ -434,24 +481,33 @@ class PJTPoint3D(PJTEntryBase):
 
     @_check_types.do
     def _sync_from_parent(self, parent_point: _point.Point) -> None:
-        """Follow *parent_point*'s own movement -- bound (see ``.point``
-        above) on the canonical point this row was created as a child of
-        (``parent_point_id``). Applying the delta via ``+=`` (rather than
-        assigning x/y/z directly) fires this row's own already-bound
-        ``_update_point`` the exact same way any other direct move would,
-        so it persists to this row's own database entry normally -- no
-        special-cased write path needed here.
         """
+        Follow a movement of the parent point.
+
+        Bound (see :attr:`point`) on the canonical point this row was created as a
+        child of (``parent_point_id``). The child moves onto the parent: applying the
+        delta via ``+=`` (rather than assigning x/y/z directly) fires this row's own
+        already-bound ``_update_point`` the exact same way any other direct move
+        would, so it persists to this row's own database entry normally -- no
+        special-cased write path is needed here.
+
+        :param parent_point: The parent's point.
+        :type parent_point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         delta = parent_point - self._stored_point3d
         self._stored_point3d += delta
 
     @_check_types.do
     def detach_from_parent(self) -> None:
-        """Stop following the parent point (``parent_point_id``) and become a point of its own, where it is now.
-
-        Does nothing for a point that has no parent. Used when a cable's conductor leaves the cable's end (the conductor's
-        end point was a child of the cable's end until then).
         """
+        Stop following the parent point and become a point of its own.
+
+        The point stays where it is now. Does nothing for a point that has no parent.
+        Used when a cable's conductor leaves the cable's end (the conductor's end
+        point was a child of the cable's end until then).
+        """
+
         parent_id = self.parent_point_id
 
         if parent_id is None:
@@ -465,12 +521,16 @@ class PJTPoint3D(PJTEntryBase):
 
     @_check_types.do
     def attach_to_parent(self, parent_id: bytes) -> None:
-        """Become a child of the point *parent_id*: move onto it and follow it from now on. The reverse of
-        :meth:`detach_from_parent`.
+        """
+        Become a child of another point: move onto it and follow it from now on.
+
+        The reverse of :meth:`detach_from_parent`. A point that already has a parent
+        is detached from it first.
 
         :param parent_id: The ``pjt_points3d`` row to follow.
         :type parent_id: bytes
         """
+
         if self.parent_point_id is not None:
             self.detach_from_parent()
 
@@ -487,75 +547,79 @@ class PJTPoint3D(PJTEntryBase):
 
     @_check_types.do
     def is_referenced(self) -> bool:
-        """Whether anything still references this point row -- checked by
-        :meth:`delete` before actually removing it.
+        """
+        Return whether anything still references this point row.
 
-        **Phased rollout (see TODO.md's "Safe point-deletion / ownership
-        design spec" entry) -- wired in so far:**
+        Checked by :meth:`delete` before actually removing the row.
 
-        - Phase 1 (2026-09-02): ``pjt_notes``.
-        - Phase 2 (2026-09-02): ``pjt_boots``/``pjt_covers``/
-          ``pjt_cpa_locks``/``pjt_tpa_locks`` (each accessory's own
-          ``point3d_id``/``scale3d_id``) and ``pjt_housings``' own
-          ``boot_point3d_id``/``cover_point3d_id``/``cpa_lock_point3d_id``/
-          ``tpa_lock_1_point3d_id``/``tpa_lock_2_point3d_id`` -- the
-          accessory's ``point3d_id`` and the owning housing's own column
-          are always the SAME shared point id (the housing owns it, the
-          accessory reuses it directly, never a clone), so in practice
-          either check alone would already catch it; both are checked
-          anyway for defensiveness/completeness rather than relying on
-          that invariant never being violated.
-        - Phase 3 (2026-09-02): ``pjt_seals`` (its own ``point3d_id``/
+        **Phased rollout (see TODO.md's "Safe point-deletion / ownership design
+        spec" entry) -- wired in so far:**
+
+        * Phase 1 (2026-09-02): ``pjt_notes``.
+        * Phase 2 (2026-09-02): ``pjt_boots``/``pjt_covers``/``pjt_cpa_locks``/
+          ``pjt_tpa_locks`` (each accessory's own ``point3d_id``/``scale3d_id``) and
+          ``pjt_housings``' own ``boot_point3d_id``/``cover_point3d_id``/
+          ``cpa_lock_point3d_id``/``tpa_lock_1_point3d_id``/
+          ``tpa_lock_2_point3d_id`` -- the accessory's ``point3d_id`` and the owning
+          housing's own column are always the SAME shared point id (the housing owns
+          it, the accessory reuses it directly, never a clone), so in practice either
+          check alone would already catch it; both are checked anyway for
+          defensiveness/completeness rather than relying on that invariant never
+          being violated.
+        * Phase 3 (2026-09-02): ``pjt_seals`` (its own ``point3d_id``/
           ``scale3d_id``) and both possible owners' own columns --
           ``pjt_housings.seal_point3d_id`` (a housing-level MAT seal) and
-          ``pjt_terminals.seal_point3d_id`` (a terminal-seated SWS/
-          single-wire-seal) -- same shared-id reasoning as Phase 2.
-        - Phase 5 (2026-09-02): the hub tables' own remaining point
-          columns -- ``pjt_housings.point3d_id`` (its own identity
-          anchor, never shared with anything else); ``pjt_cavities``'
-          own ``point3d_id`` (identity anchor), ``terminal_point3d_id``
-          (shared with ``pjt_terminals.point3d_id`` -- a cavity's own
-          pre-visualization guess at where a terminal will sit, before
-          one is actually seated) and ``wire_point3d_id`` (the cavity's
-          wire-exit routing point, reused as an interior waypoint on any
-          wire routed through it -- see ``Terminal.add_wire``; the wire
-          side of this sharing isn't wired in here until Phase 6);
-          ``pjt_terminals``' own ``point3d_id`` (identity anchor, shared
-          with ``pjt_cavities.terminal_point3d_id``), ``wire_point3d_id``
-          (the terminal's own back-routing point, same interior-waypoint
-          reuse as the cavity's), and ``attach_point3d_id`` (the crimp
-          point, reused directly as a wire's own start/stop -- the wire
-          side isn't wired in until Phase 6 either).
-        - Phase 6 (2026-09-02): ``pjt_wires``/``pjt_bundles`` -- both
-          their own start/stop endpoints (forward references, named
-          directly by ``start_point3d_id``/``stop_point3d_id``) AND the
-          backward, count-unknown case that started this whole design
-          spec -- a point's own ``wire_id``/``bundle_id`` tag, checked
-          for whether that wire/bundle still actually EXISTS (not just
-          whether the tag is set -- see the inline comment at the check
-          itself for why a stale tag must not read as "referenced").
-        - Phase 7 (2026-09-02): ``pjt_transitions`` (its own identity
-          anchor ``point3d_id``) and ``pjt_transition_branches`` (its own
-          ``point3d_id`` -- a branch's own row is itself the same
-          backward, count-unknown shape against its owning transition
-          that Phase 6 covers for wire/bundle waypoints, just via a whole
-          row's ``transition_id`` instead of a point's own tag -- see
+          ``pjt_terminals.seal_point3d_id`` (a terminal-seated SWS/single-wire-seal)
+          -- same shared-id reasoning as Phase 2.
+        * Phase 5 (2026-09-02): the hub tables' own remaining point columns --
+          ``pjt_housings.point3d_id`` (its own identity anchor, never shared with
+          anything else); ``pjt_cavities``' own ``point3d_id`` (identity anchor),
+          ``terminal_point3d_id`` (shared with ``pjt_terminals.point3d_id`` -- a
+          cavity's own pre-visualization guess at where a terminal will sit, before
+          one is actually seated) and ``wire_point3d_id`` (the cavity's wire-exit
+          routing point, reused as an interior waypoint on any wire routed through it
+          -- see ``Terminal.add_wire``; the wire side of this sharing is not wired in
+          here until Phase 6); ``pjt_terminals``' own ``point3d_id`` (identity
+          anchor, shared with ``pjt_cavities.terminal_point3d_id``),
+          ``wire_point3d_id`` (the terminal's own back-routing point, same
+          interior-waypoint reuse as the cavity's), and ``attach_point3d_id`` (the
+          crimp point, reused directly as a wire's own start/stop -- the wire side is
+          not wired in until Phase 6 either).
+        * Phase 6 (2026-09-02): ``pjt_wires``/``pjt_bundles`` -- both their own
+          start/stop endpoints (forward references, named directly by
+          ``start_point3d_id``/``stop_point3d_id``) AND the backward, count-unknown
+          case that started this whole design spec -- a point's own
+          ``wire_id``/``bundle_id`` tag, checked for whether that wire/bundle still
+          actually EXISTS (not just whether the tag is set -- a stale tag must not
+          read as "referenced").
+        * Phase 7 (2026-09-02): ``pjt_transitions`` (its own identity anchor
+          ``point3d_id``) and ``pjt_transition_branches`` (its own ``point3d_id`` --
+          a branch's own row is itself the same backward, count-unknown shape against
+          its owning transition that Phase 6 covers for wire/bundle waypoints, just
+          via a whole row's ``transition_id`` instead of a point's own tag -- see
           ``PJTTransition.delete()``'s own docstring).
-        - Phase 8 (2026-09-02): the remaining markers/multi-point
-          objects -- ``pjt_wire_layouts``/``pjt_bundle_layouts`` (own
-          ``point3d_id``), ``pjt_wire_markers`` (own ``point3d_id``),
-          ``pjt_splices`` (own ``start_point3d_id``/``stop_point3d_id``/
-          ``branch_point3d_id`` -- often the SAME id as a wire's own
-          start/stop, already caught by Phase 6, checked again for
-          defensiveness), and ``pjt_wire_service_loops`` (own
-          ``start_point3d_id``/``stop_point3d_id``, an ordinary forward
-          reference -- no self-tagging column exists for service loops).
+        * Phase 8 (2026-09-02): the remaining markers/multi-point objects --
+          ``pjt_wire_layouts``/``pjt_bundle_layouts`` (own ``point3d_id``),
+          ``pjt_wire_markers`` (own ``point3d_id``), ``pjt_splices`` (own
+          ``start_point3d_id``/``stop_point3d_id``/``branch_point3d_id`` -- often the
+          SAME id as a wire's own start/stop, already caught by Phase 6, checked
+          again for defensiveness), and ``pjt_wire_service_loops`` (own
+          ``start_point3d_id``/``stop_point3d_id``, an ordinary forward reference --
+          no self-tagging column exists for service loops).
 
-        Until every phase lands, this can still return ``False`` for a
-        point that's actually in live use via a column this method
-        doesn't know about yet -- do not treat a ``False`` result as a
-        global guarantee of safety before the rollout is complete.
+        The route rows (``pjt_wire_paths``, ``pjt_bundle_paths``,
+        ``pjt_cable_paths``), the cables and the cable conductors are checked as
+        well.
+
+        Until every phase lands, this can still return ``False`` for a point that is
+        actually in live use via a column this method does not know about yet -- do
+        not treat a ``False`` result as a global guarantee of safety before the
+        rollout is complete.
+
+        :returns: ``True`` when some row still uses this point.
+        :rtype: bool
         """
+
         db = self._table.db
 
         if db.pjt_notes_table.select(
@@ -682,21 +746,25 @@ class PJTPoint3D(PJTEntryBase):
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this point row -- but only if :meth:`is_referenced`
-        says nothing still needs it. A safety-checked override of
-        ``PJTEntryBase.delete``, so nothing (including the many existing
-        call sites that already delete a stale/placeholder point
-        directly, e.g. after a hover/click moves a wire's growing point
-        on to a fresh one) can silently pull a point out from under some
-        other row's own stored reference to it.
-
-        No-op (not an exception) when still referenced -- a caller that
-        creates and immediately discards a throwaway placeholder point
-        already expects ``delete()`` to just work; a point that's still
-        genuinely in use shouldn't have been asked to delete itself at
-        all (that's a caller-side bug elsewhere), and raising here would
-        just crash on top of that instead of surfacing it usefully.
         """
+        Delete this point row, but only if nothing still needs it.
+
+        A safety-checked override of ``PJTEntryBase.delete``, so nothing (including
+        the many existing call sites that already delete a stale/placeholder point
+        directly, e.g. after a hover/click moves a wire's growing point on to a fresh
+        one) can silently pull a point out from under some other row's own stored
+        reference to it.
+
+        A no-op (not an exception) when still referenced -- a caller that creates and
+        immediately discards a throwaway placeholder point already expects
+        ``delete()`` to just work; a point that is still genuinely in use should not
+        have been asked to delete itself at all (that is a caller-side bug
+        elsewhere), and raising here would just crash on top of that instead of
+        surfacing it usefully.
+
+        Before the row is deleted, the housing slot it was bound to is freed.
+        """
+
         if self.is_referenced():
             return
 

@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Column mixins and editor controls of the global (parts catalog) database.
+
+Each submodule handles one column or group of columns shared by several catalog
+tables: a mixin class that adds the properties to a row wrapper, and usually a
+property editor control for them. This package re-exports those classes so the
+table modules can import them from one place.
+"""
+
 from . import adhesive as _adhesive
 from . import color as _color
 from . import resource as _resource

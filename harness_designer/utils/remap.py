@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Linear conversion of a value from one range to another.
+"""
+
 from ..geometry.decimal import Decimal as _d
 from .. import check_types as _check_types
 
@@ -13,21 +17,40 @@ def remap(
 ) -> int | float | _d:
 
     """
-    Remaps/Reranges a value from one range to another range.
+    Convert a value from one range to the same relative place in another.
 
-    Lets say you have a value of 25 and that value fits into a range of 1-100.
-    You need that value to fit into the 1-250 range but still be 25% of the range
-    like it is in the 0-100 range. This is the function to use to do that.
+    For example, 25 in the range 0 to 100 is a quarter of the way along, so
+    remapping it to the range 0 to 200 gives 50.  The math is done with
+    :class:`~harness_designer.geometry.decimal.Decimal` to avoid floating point
+    drift.
 
-    :param value: input value
+    :param value: Value to convert.
+    :type value: int | float |
+                 :class:`~harness_designer.geometry.decimal.Decimal`
 
-    :param old_min: input value's minimum
+    :param old_min: Minimum of the range *value* is in.
+    :type old_min: int | float |
+                   :class:`~harness_designer.geometry.decimal.Decimal`
 
-    :param old_max: input values maximum
-    :param new_min: new minimum
-    :param new_max: new maximum
-    :param type_: what type to return the value as; `int`, `float` or `Decimal`
-    :return: The new value mapped to the new range
+    :param old_max: Maximum of the range *value* is in.
+    :type old_max: int | float |
+                   :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param new_min: Minimum of the target range.
+    :type new_min: int | float |
+                   :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param new_max: Maximum of the target range.
+    :type new_max: int | float |
+                   :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param type_: Type to return the result as: ``int``, ``float`` or
+                  :class:`~harness_designer.geometry.decimal.Decimal`.
+    :type type_: type[int | float |
+                 :class:`~harness_designer.geometry.decimal.Decimal`]
+
+    :returns: The value mapped into the target range, converted with *type_*.
+    :rtype: int | float | :class:`~harness_designer.geometry.decimal.Decimal`
     """
 
     value = _d(value)

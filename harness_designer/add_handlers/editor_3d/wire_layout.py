@@ -26,11 +26,29 @@ if TYPE_CHECKING:
 
 
 class WireLayout(_base.AddHandlerBase):
-    """Interactive wire-waypoint placement -- see the module docstring."""
+    """
+    Placement session for one new waypoint on a given wire or cable.
+
+    The preview sphere (*target*) follows the mouse along the wire's drawn path
+    and a left click places the waypoint. See the module docstring for how a
+    session is started.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase",
                  wire: "_wire.Wire"):
+        """
+        Bind the session to the preview marker and the wire it belongs to.
+
+        :param canvas: 3D canvas wrapper the session runs on.
+        :type canvas:  :class:`~harness_designer.gl.canvas_3d.canvas_window.CanvasWindow`
+
+        :param target: The preview wire layout object.
+        :type target:  :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param wire: The wire or cable that receives the waypoint.
+        :type wire:  :class:`~harness_designer.objects.wire.Wire`
+        """
 
         super().__init__(canvas, target)
 
@@ -42,12 +60,45 @@ class WireLayout(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: True once the session no longer accepts events.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event of the placement session.
+
+        A move updates the preview, a left click without drag places the waypoint
+        and a cancel event removes the preview.
+
+        :param last_pos: Previous mouse position; not used.
+        :type last_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position on the canvas.
+        :type current_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True if the mouse was dragged since the button went down;
+                           such a release does not place anything.
+        :type had_motion:  bool
+
+        :param interaction_type: The kind of mouse event.
+        :type interaction_type:  :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse as picked by the canvas; not
+                               used.
+        :type clicked_object:  :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the session consumed the event.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -72,9 +123,18 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
-        """Move the preview sphere to where the mouse points: onto the path AS DRAWN (the rounded corners), so it sits on the
-        tube the user sees; onto the end itself when the mouse is close enough to snap there. Where the waypoint will really go
-        (the straight path) is decided on the click, see :meth:`_finalize`."""
+        """
+        Move the preview sphere to where the mouse points.
+
+        The sphere goes onto the path AS DRAWN (the rounded corners), so it sits on
+        the tube the user sees, or onto the wire end itself when the mouse is close
+        enough to snap there. Where the waypoint will really go (the straight path)
+        is decided on the click, see :meth:`_finalize`.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         raw_pos, is_at_endpoint = self._closest_endpoint(mouse_pos)
 
         if not is_at_endpoint:
@@ -93,8 +153,21 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def _closest_endpoint(self, mouse_pos: _point.Point) -> tuple:
-        """``get_closest_endpoint`` of the wire; a cable's ends are free and take no layout, so for a cable the mouse is never at an
-        endpoint (its closest point on the route is all there is)."""
+        """
+        Ask the wire for the point under the mouse and whether it is a wire end.
+
+        This is ``get_closest_endpoint`` of the wire. A cable's ends are free and
+        take no layout, so for a cable the mouse is never reported as being at an
+        end point; its closest point on the route is all there is.
+
+        :param mouse_pos: Current mouse position on the canvas.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``(position, is_at_endpoint)``. When *is_at_endpoint* is True the
+                  position is the wire's own live start or stop point.
+        :rtype: tuple[:class:`~harness_designer.geometry.point.Point`, bool]
+        """
+
         raw_pos, is_at_endpoint = self._wire.obj3d.get_closest_endpoint(mouse_pos)
 
         if self._wire.is_cable:
@@ -104,8 +177,16 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize_cable(self, mouse_pos: _point.Point) -> None:
-        """Add the waypoint to the cable's route where the click is. The preview sphere is only a marker: it goes, and the cable
-        draws its own rounded corner at the new point."""
+        """
+        Add the waypoint to a cable's route where the click is.
+
+        The preview sphere is only a marker: it is deleted, and the cable draws its
+        own rounded corner at the new point.
+
+        :param mouse_pos: Mouse position of the click.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         position, _angle, insert_idx = self._wire.obj3d.get_closest_point(mouse_pos)
 
         self.target.delete()
@@ -116,6 +197,17 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self, mouse_pos: _point.Point) -> None:
+        """
+        Place the waypoint and end the session.
+
+        At a wire end the preview layout itself is kept and attached to that end
+        point. Anywhere else the preview is replaced by a new waypoint and layout on
+        the straight path. A cable is handled by :meth:`_finalize_cable`.
+
+        :param mouse_pos: Mouse position of the click.
+        :type mouse_pos:  :class:`~harness_designer.geometry.point.Point`
+        """
+
         from ...handlers import wire_layout_handler as _wire_layout_handler
 
         # Set before the self.target.delete() below (the not-at-endpoint
@@ -160,12 +252,20 @@ class WireLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the preview marker.
+        """
+
         if self.target is not None:
             self.target.delete()
             self.target = None
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Tear down the session, cancelling it first if it is still running.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

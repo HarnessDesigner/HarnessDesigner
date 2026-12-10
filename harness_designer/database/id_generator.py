@@ -1,6 +1,7 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Client-side generation of the 128-bit row-id scheme used by migrated tables.
+"""
+Client-side generation of the 128-bit row-id scheme used by migrated tables.
 
 One unified layout, used for both project_db and global_db rows --
 global_db rows just carry ``project_id = 0`` (there's no project to scope
@@ -14,14 +15,13 @@ generated ``project_id`` column on migrated tables is a byte-slice
 (``substr(id, 1, 3)``) rather than a bit-shifted extraction. The version tag
 sits at a fixed bit offset, immediately before ``user_id`` -- keeping both
 small "identity" fields together at the tail, easy to spot in a hex dump,
-rather than version being buried behind a block of zeroedre served bits.
-The reserved room can still grow into from either side (timestamp shrinking
-its own headroom, or version/user_id needing more bits) without moving
-version's own offset. Every field is
-masked to its exact width before being combined, so the reserved bits are
-zero by construction -- nothing is ever OR'd into them -- and a value that
-doesn't actually fit its field raises instead of silently bleeding into a
-neighboring field.
+rather than version being buried behind a block of zeroed reserved bits.
+The reserved room can still be grown into from either side (timestamp
+shrinking its own headroom, or version/user_id needing more bits) without
+moving version's own offset. Every field is masked to its exact width before
+being combined, so the reserved bits are zero by construction -- nothing is
+ever OR'd into them -- and a value that doesn't actually fit its field raises
+instead of silently bleeding into a neighboring field.
 
 The timestamp component is never trusted for its raw clock resolution --
 uniqueness comes from comparing each new reading against the last value
@@ -96,18 +96,25 @@ _LOCAL_USER_ID = 0
 
 @_check_types.do
 def _pack_row_id(project_id: int, timestamp_ns: int, user_id: int) -> bytes:
-    """Pack a complete 16-byte row id.
-
-    :param project_id: The owning project's existing integer id
-        (``projects.id``), or ``0`` for a global_db row.
-    :param timestamp_ns: Monotonic nanosecond timestamp component.
-    :param user_id: ``app_users.id`` of the row's creator.
-
-    :returns: The packed 16-byte row id.
-    :rtype: bytes
-    :raises ValueError: Raised when a field's value doesn't fit its
-        allocated bit width.
     """
+    Pack a complete 16-byte row id.
+
+    :param project_id: The owning project's integer id (``projects.id``), or 0
+                       for a global_db row.
+    :type project_id:  int
+
+    :param timestamp_ns: Monotonic nanosecond timestamp component.
+    :type timestamp_ns:  int
+
+    :param user_id: ``app_users.id`` of the row's creator.
+    :type user_id:  int
+
+    :returns: The packed 16-byte row id, big endian.
+    :rtype: bytes
+
+    :raises ValueError: A value does not fit in its field.
+    """
+
     if project_id & ~_PROJECT_ID_MASK:
         raise ValueError(f'project_id {project_id} does not fit in {_PROJECT_ID_BITS} bits')
     if timestamp_ns & ~_TIMESTAMP_MASK:
@@ -126,105 +133,140 @@ def _pack_row_id(project_id: int, timestamp_ns: int, user_id: int) -> bytes:
 
 @_check_types.do
 def pack_project_row_id(project_id: int, timestamp_ns: int, user_id: int) -> bytes:
-    """Pack a project_db child-table row id.
+    """
+    Pack a project_db child-table row id.
 
-    :param project_id: The owning project's existing integer id (``projects.id``).
+    :param project_id: The owning project's integer id (``projects.id``).
+    :type project_id:  int
+
     :param timestamp_ns: Monotonic nanosecond timestamp component.
+    :type timestamp_ns:  int
+
     :param user_id: ``app_users.id`` of the row's creator.
+    :type user_id:  int
 
     :returns: The packed 16-byte row id.
     :rtype: bytes
+
+    :raises ValueError: A value does not fit in its field.
     """
+
     return _pack_row_id(project_id, timestamp_ns, user_id)
 
 
 @_check_types.do
 def pack_global_row_id(timestamp_ns: int, user_id: int) -> bytes:
-    """Pack a global_db row id -- same layout, ``project_id`` fixed at 0.
+    """
+    Pack a global_db row id: the same layout with ``project_id`` 0.
 
     :param timestamp_ns: Monotonic nanosecond timestamp component.
+    :type timestamp_ns:  int
+
     :param user_id: ``app_users.id`` of the row's creator.
+    :type user_id:  int
 
     :returns: The packed 16-byte row id.
     :rtype: bytes
+
+    :raises ValueError: A value does not fit in its field.
     """
+
     return _pack_row_id(0, timestamp_ns, user_id)
 
 
 @_check_types.do
 def unpack_project_id(row_id: bytes) -> int:
-    """Extract the project_id from a packed row id (0 for a global_db row).
+    """
+    Extract the project id from a packed row id.
 
     :param row_id: The packed 16-byte row id.
+    :type row_id:  bytes
 
-    :returns: The embedded project id.
+    :returns: The project id, 0 for a global_db row.
     :rtype: int
     """
+
     value = int.from_bytes(row_id, byteorder='big', signed=False)
     return (value >> _PROJECT_ID_SHIFT) & _PROJECT_ID_MASK
 
 
 @_check_types.do
 def unpack_timestamp(row_id: bytes) -> int:
-    """Extract the monotonic nanosecond timestamp from a packed row id.
+    """
+    Extract the nanosecond timestamp from a packed row id.
 
     :param row_id: The packed 16-byte row id.
+    :type row_id:  bytes
 
-    :returns: The embedded timestamp.
+    :returns: The timestamp field.
     :rtype: int
     """
+
     value = int.from_bytes(row_id, byteorder='big', signed=False)
     return (value >> _TIMESTAMP_SHIFT) & _TIMESTAMP_MASK
 
 
 @_check_types.do
 def unpack_version(row_id: bytes) -> int:
-    """Extract the format-version tag from a packed row id.
+    """
+    Extract the format-version tag from a packed row id.
 
     :param row_id: The packed 16-byte row id.
+    :type row_id:  bytes
 
-    :returns: The embedded format version.
+    :returns: The format version.
     :rtype: int
     """
+
     value = int.from_bytes(row_id, byteorder='big', signed=False)
     return (value >> _VERSION_SHIFT) & _VERSION_MASK
 
 
 @_check_types.do
 def unpack_user_id(row_id: bytes) -> int:
-    """Extract the author's ``app_users.id`` from a packed row id.
+    """
+    Extract the author's ``app_users.id`` from a packed row id.
 
     :param row_id: The packed 16-byte row id.
+    :type row_id:  bytes
 
-    :returns: The embedded user id.
+    :returns: The user id.
     :rtype: int
     """
+
     value = int.from_bytes(row_id, byteorder='big', signed=False)
     return value & _USER_ID_MASK
 
 
 class _LocalMonotonicClock:
 
-    """Process-wide, lock-protected monotonic timestamp source.
+    """
+    Process-wide, lock-protected monotonic timestamp source.
 
-    Used for single-seat (SQLite) row-id generation. Guards only against
-    this process's own threads racing each other -- a local branch file has
-    exactly one writer, so no cross-process/cross-machine coordination is
-    required here the way the MySQL locked function needs it.
+    Used for single-seat (SQLite) row-id generation. It guards only against this
+    process's own threads racing each other -- a local branch file has exactly
+    one writer, so no cross-process or cross-machine coordination is required
+    here the way the MySQL locked function needs it.
     """
 
     @_check_types.do
     def __init__(self):
+        """
+        Create the clock with nothing issued yet.
+        """
+
         self._lock = threading.Lock()
         self._last_issued = 0
 
     @_check_types.do
     def next_timestamp(self) -> int:
-        """Return a timestamp strictly greater than every value previously returned.
+        """
+        Return a timestamp greater than every one returned before.
 
         :returns: A monotonic nanosecond timestamp.
         :rtype: int
         """
+
         with self._lock:
             now = time.time_ns()
             if now <= self._last_issued:
@@ -238,14 +280,21 @@ _local_clock = _LocalMonotonicClock()
 
 @_check_types.do
 def generate_project_row_id(connector: "_connector_base.ConnectorBase", project_id: int) -> uuid.UUID:
-    """Generate a new row id for a project_db child-table row.
+    """
+    Generate the id of a new project_db child-table row.
+
+    MySQL makes the id on the server; SQLite uses the local clock.
 
     :param connector: The active database connector.
-    :param project_id: The owning project's existing integer id (``projects.id``).
+    :type connector:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :returns: The newly generated row id.
-    :rtype: uuid.UUID
+    :param project_id: The owning project's integer id (``projects.id``).
+    :type project_id:  int
+
+    :returns: The new row id.
+    :rtype: :class:`uuid.UUID`
     """
+
     if Config.connector == _con.CONNECTOR_MYSQL:
         connector.execute('SELECT next_project_row_id(?);', (project_id,))
         row_bytes = connector.fetchone()[0]
@@ -258,13 +307,22 @@ def generate_project_row_id(connector: "_connector_base.ConnectorBase", project_
 
 @_check_types.do
 def generate_global_row_id(connector: "_connector_base.ConnectorBase") -> uuid.UUID:
-    """Generate a new row id for a global_db table row (no project scoping).
+    """
+    Generate the id of a new global_db row (no project).
+
+    MySQL makes the id on the server; SQLite uses the local clock.
 
     :param connector: The active database connector.
+    :type connector:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :returns: The newly generated row id.
-    :rtype: uuid.UUID
+    :returns: The new row id.
+    :rtype: :class:`uuid.UUID`
+
+    :raises ValueError: The timestamp falls in the range reserved for the shared
+                        catalog's sequential ids (below ``CATALOG_ID_CEILING``,
+                        i.e. the clock is badly wrong).
     """
+
     if Config.connector == _con.CONNECTOR_MYSQL:
         connector.execute('SELECT next_global_row_id();')
         row_bytes = connector.fetchone()[0]

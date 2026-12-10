@@ -1,5 +1,17 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for connector housings.
+
+Holds the table definition for the catalog table ``housings`` and for the
+project table ``pjt_housings``, whose rows are the placed instances of those
+parts, together with the functions that insert rows.
+
+The ``housings`` table is the largest and most referenced catalog table. Lookup
+columns that have no value hold the nil id; ``seal_type_id`` is the exception
+and may be ``NULL``.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -65,138 +77,160 @@ def add_housing(con: "_connector_base.ConnectorBase", part_number: str,
                 commit: bool = True) -> bytes:
 
     """
-    Add a housing.
+    Insert one connector housing into the ``housings`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Names for the manufacturer and other lookup values are turned into row ids,
+    adding lookup rows where needed. The manufacturer, family and series names
+    are first cleaned up with
+    :func:`~harness_designer.database.create_database.manufacturers.inspect_mfg_fam_series`.
+    When ``description`` is empty one is built from the manufacturer, family,
+    series, cavity count, gender and terminal sizes.
 
-    :param part_number: Value for ``part_number``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param part_number: Part number, unique within the table.
     :type part_number: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the part. Built from the other values
+                        when empty.
     :type description: str
 
-    :param mfg: Value for ``mfg``.
+    :param mfg: Manufacturer name; the manufacturer row is added when it is
+                missing.
     :type mfg: str | None
 
-    :param family: Value for ``family``.
+    :param family: Product family of that manufacturer, added when missing.
     :type family: str | None
 
-    :param series: Value for ``series``.
+    :param series: Product series of that manufacturer, added when missing.
     :type series: str | None
 
-    :param color: Value for ``color``.
+    :param color: Colour name looked up in ``colors``. A name that is not there
+                  is logged and stored as the nil id.
     :type color: str | None
 
-    :param image: Value for ``image``.
+    :param image: Image URL or local file, see
+                  :func:`~harness_designer.database.create_database.images.get_image_id`.
     :type image: str | None
 
-    :param datasheet: Value for ``datasheet``.
+    :param datasheet: Datasheet URL or local file.
     :type datasheet: str | None
 
-    :param cad: Value for ``cad``.
+    :param cad: CAD file URL or local file.
     :type cad: str | None
 
-    :param min_temp: Value for ``min_temp``.
+    :param min_temp: Minimum temperature such as ``"-40°C"``; the temperature
+                     row is added when missing.
     :type min_temp: str | None
 
-    :param max_temp: Value for ``max_temp``.
+    :param max_temp: Maximum temperature such as ``"+125°C"``; the temperature
+                     row is added when missing.
     :type max_temp: str | None
 
-    :param model3d: Value for ``model3d``.
+    :param model3d: 3D model URL or local file.
     :type model3d: str | None
 
-    :param direction: Value for ``direction``.
+    :param direction: Direction name, added when missing.
     :type direction: str | None
 
-    :param gender: Value for ``gender``.
+    :param gender: Gender name, added when missing.
     :type gender: str | None
 
-    :param cavity_lock: Value for ``cavity_lock``.
+    :param cavity_lock: Cavity lock name, added when missing.
     :type cavity_lock: str | None
 
-    :param ip_rating: Value for ``ip_rating``.
+    :param ip_rating: IP rating text; an unknown rating is stored as the nil id.
     :type ip_rating: str
 
-    :param seal_type: Value for ``seal_type``.
+    :param seal_type: Name of the seal type, or ``None`` when the housing has
+                      none.
     :type seal_type: str | None
 
-    :param cpa_lock_type: Value for ``cpa_lock_type``.
+    :param cpa_lock_type: Name of the CPA lock type, added when missing.
     :type cpa_lock_type: str | None
 
-    :param sealing: Value for ``sealing``.
+    :param sealing: Whether the housing is sealed, stored as an integer.
     :type sealing: int
 
-    :param rows: Value for ``rows``.
+    :param rows: Number of cavity rows.
     :type rows: int
 
-    :param num_pins: Value for ``num_pins``.
+    :param num_pins: Number of cavities.
     :type num_pins: int
 
-    :param terminal_sizes: Value for ``terminal_sizes``.
+    :param terminal_sizes: Terminal sizes in mm the housing takes.
     :type terminal_sizes: list[float] | None
 
-    :param terminal_size_counts: Value for ``terminal_size_counts``.
+    :param terminal_size_counts: Counts that go with ``terminal_sizes``.
     :type terminal_size_counts: list[int] | None
 
-    :param centerline: Value for ``centerline``.
+    :param centerline: Centerline value.
     :type centerline: float
 
-    :param compat_cpas: Value for ``compat_cpas``.
+    :param compat_cpas: Compatible CPA locks, stored as one comma separated
+                        string.
     :type compat_cpas: list[str] | None
 
-    :param compat_tpas: Value for ``compat_tpas``.
+    :param compat_tpas: Compatible TPA locks, stored as one comma separated
+                        string.
     :type compat_tpas: list[str] | None
 
-    :param compat_covers: Value for ``compat_covers``.
+    :param compat_covers: Compatible covers, stored as one comma separated
+                          string.
     :type compat_covers: list[str] | None
 
-    :param compat_terminals: Value for ``compat_terminals``.
+    :param compat_terminals: Compatible terminals, stored as one comma separated
+                             string. ``None`` means none.
     :type compat_terminals: list[str] | None
 
-    :param compat_seals: Value for ``compat_seals``.
+    :param compat_seals: Compatible seals, stored as one comma separated string.
     :type compat_seals: list[str] | None
 
-    :param compat_housings: Value for ``compat_housings``.
+    :param compat_housings: Compatible housings, stored as one comma separated
+                            string. ``None`` means none.
     :type compat_housings: list[str] | None
 
-    :param compat_boots: Value for ``compat_boots``.
+    :param compat_boots: Compatible boots, stored as one comma separated string.
     :type compat_boots: list[str] | None
 
-    :param length: Value for ``length``.
+    :param length: Length of the part.
     :type length: float
 
-    :param width: Value for ``width``.
+    :param width: Width of the part.
     :type width: float
 
-    :param height: Value for ``height``.
+    :param height: Height of the part.
     :type height: float
 
-    :param weight: Value for ``weight``.
+    :param weight: Weight of the part.
     :type weight: float
 
-    :param cover_point3d: Value for ``cover_point3d``.
+    :param cover_point3d: Position ``[x, y, z]`` of the cover on the housing.
+                          ``None`` stores the origin, as for the other accessory
+                          positions.
     :type cover_point3d: list[float] | None
 
-    :param seal_point3d: Value for ``seal_point3d``.
+    :param seal_point3d: Position of the seal on the housing.
     :type seal_point3d: list[float] | None
 
-    :param boot_point3d: Value for ``boot_point3d``.
+    :param boot_point3d: Position of the boot on the housing.
     :type boot_point3d: list[float] | None
 
-    :param tpa_lock_1_point3d: Value for ``tpa_lock_1_point3d``.
+    :param tpa_lock_1_point3d: Position of the first TPA lock.
     :type tpa_lock_1_point3d: list[float] | None
 
-    :param tpa_lock_2_point3d: Value for ``tpa_lock_2_point3d``.
+    :param tpa_lock_2_point3d: Position of the second TPA lock.
     :type tpa_lock_2_point3d: list[float] | None
 
-    :param cpa_lock_point3d: Value for ``cpa_lock_point3d``.
+    :param cpa_lock_point3d: Position of the CPA lock.
     :type cpa_lock_point3d: list[float] | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 
@@ -330,12 +364,16 @@ def add_housings(con: "_connector_base.ConnectorBase",
                  data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a housings.
+    Add several housings to the ``housings`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Calls :func:`add_housing` once per entry, so each row is committed by
+    itself.
 
-    :param data: Data payload.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param data: One dict of keyword arguments for :func:`add_housing` per row,
+                 without ``con``.
     :type data: tuple[dict] | list[dict]
     """
 
@@ -348,16 +386,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``housings`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``housings`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError

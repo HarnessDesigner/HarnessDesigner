@@ -1,5 +1,15 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Placed wires of a project: the table, the row object and the editor control.
+
+Defines :class:`PJTWiresTable` (the ``pjt_wires`` table),
+:class:`PJTWire` (one wire placed in a project) and
+:class:`PJTWireControl` (the property tabs the object editor shows for a
+selected wire), plus :func:`delete_layouts_at`, which removes the layout
+markers at a waypoint.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 import weakref
@@ -46,14 +56,31 @@ if TYPE_CHECKING:
 @_check_types.do
 def delete_layouts_at(layouts_table: "_pjt_wire_layout.PJTWireLayoutsTable",
                       id_field: str, point_id: bytes) -> None:
-    """Delete every WireLayout referencing *point_id* via *id_field*
-    (``point3d_id`` or ``point2d_id``) -- through its own live
-    object if one exists (so obj3d/objschematic teardown and the project's own
-    wire_layouts list stay consistent), falling back to a raw row delete
-    otherwise. Module-level (not a ``PJTWire`` method) so it's reusable
-    anywhere a waypoint row is being removed without also deleting the
-    owning wire -- see ``wire_routing/reroute.py``.
     """
+    Delete every wire layout that references one waypoint point.
+
+    A layout that has a live object is deleted through that object, so the
+    3D and schematic teardown and the project's own ``wire_layouts`` list stay
+    consistent. Otherwise the raw row is deleted.
+
+    This is module level (not a :class:`PJTWire` method) so it can be reused
+    anywhere a waypoint row is being removed without also deleting the owning
+    wire, see ``wire_routing/reroute.py``.
+
+    :param layouts_table: The project's wire layout table.
+    :type layouts_table: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+    :param id_field: Column of the layout table to match against:
+
+                     * ``point3d_id``: a 3D view waypoint
+                     * ``point2d_id``: a schematic view waypoint
+                     * ``point_pegboard_id``: a peg board view waypoint
+    :type id_field: str
+
+    :param point_id: Row id of the waypoint point.
+    :type point_id: bytes
+    """
+
     for row in layouts_table.select('id', **{id_field: point_id}):
         layout_db = layouts_table[row[0]]
         layout_obj = layout_db.get_object()
@@ -64,10 +91,14 @@ def delete_layouts_at(layouts_table: "_pjt_wire_layout.PJTWireLayoutsTable",
 
 
 class PJTWiresTable(PJTTableBase):
-    """Represent a PJT wires table in :mod:`harness_designer.database.project_db.pjt_wire`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_wires`` table: every wire placed in the open project.
+
+    Rows are returned as :class:`PJTWire` objects. The table class also owns the
+    one :class:`PJTWireControl` editor widget that is shared by all wires (see
+    :meth:`start_control`).
+    """
+
     __table_name__ = 'pjt_wires'
 
     _control: "PJTWireControl" = None
@@ -75,14 +106,15 @@ class PJTWiresTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTWireControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTWireControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        The editor control shared by every wire.
+
+        :returns: The control created by :meth:`start_control`.
+        :rtype: :class:`PJTWireControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called yet.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -91,74 +123,79 @@ class PJTWiresTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the shared wire editor control, hidden.
+
+        Called once when the main window is built.
+
+        :param mainframe: Main application window, the parent of the control.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         cls._control = PJTWireControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Check the stored ``pjt_wires`` table against its schema definition.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import wires
 
         return wires.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_wires`` table in the database.
+        """
+
         from ..create_database import wires
 
         wires.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the columns of an existing ``pjt_wires`` table up to date.
+        """
+
         from ..create_database import wires
 
         wires.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTWire"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTWire']
         """
+        Iterate over the wires of the project.
+
+        :returns: A generator that yields one :class:`PJTWire` per row.
+        :rtype: Iterable[:class:`PJTWire`]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTWire(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTWire":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTWire`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Get the wire with a given row id.
+
+        :param item: Row id of the wire.
+        :type item: int | bytes | str
+
+        :returns: The wire row object.
+        :rtype: :class:`PJTWire`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a ``str``; lookup by name is not supported.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTWire or item in self:
                 return PJTWire(self, item)
@@ -172,35 +209,56 @@ class PJTWiresTable(PJTTableBase):
                start_point2d_id: bytes | None, stop_point2d_id: bytes | None, is_visible3d: bool, is_visible2d: bool,
                layer_view_point_id: bytes | None, layer_id: bytes | None, is_filler_wire: bool,
                cable_conductor_id: bytes | None = None) -> "PJTWire":
-        """Execute the insert operation.
+        """
+        Add a new wire to the project.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The columns not covered by the parameters are written with their starting
+        values: no bundle or transition, no peg board end points, empty notes,
+        visible on the peg board, and no smooth or operating temperature setting.
+        The circuit's cached member lists are dropped afterwards.
 
-        :param part_id: Identifier for the part.
+        :param part_id: Catalog part id of the wire.
         :type part_id: bytes
-        :param circuit_id: Identifier for the circuit.
-        :type circuit_id: bytes
-        :param start_point3d_id: Identifier for the start point 3D.
+
+        :param name: Name of the wire.
+        :type name: str
+
+        :param circuit_id: Circuit the wire belongs to, ``None`` for none.
+        :type circuit_id: bytes | None
+
+        :param start_point3d_id: 3D point row at the start of the wire.
         :type start_point3d_id: bytes | None
-        :param stop_point3d_id: Identifier for the stop point 3D.
+
+        :param stop_point3d_id: 3D point row at the end of the wire.
         :type stop_point3d_id: bytes | None
-        :param start_point2d_id: Identifier for the start point 2D.
+
+        :param start_point2d_id: Schematic point row at the start of the wire.
         :type start_point2d_id: bytes | None
-        :param stop_point2d_id: Identifier for the stop point 2D.
+
+        :param stop_point2d_id: Schematic point row at the end of the wire.
         :type stop_point2d_id: bytes | None
-        :param is_visible3d: Boolean flag for whether visible 3D.
+
+        :param is_visible3d: Whether the wire is shown in the 3D view.
         :type is_visible3d: bool
-        :param is_visible2d: Boolean flag for whether visible 2D.
+
+        :param is_visible2d: Whether the wire is shown in the schematic view.
         :type is_visible2d: bool
-        :param layer_view_point_id: Identifier for the layer view point.
+
+        :param layer_view_point_id: Schematic point row used for the wire's
+                                    position in the layer view, or ``None``.
         :type layer_view_point_id: bytes | None
-        :param layer_id: Identifier for the layer.
+
+        :param layer_id: Concentric layer the wire is in, or ``None``.
         :type layer_id: bytes | None
-        :param is_filler_wire: Boolean flag for whether filler wire.
+
+        :param is_filler_wire: Whether the wire only fills space in a bundle.
         :type is_filler_wire: bool
-        :param cable_conductor_id: The ``pjt_cable_conductors`` row this wire is a lead of; ``None`` for an ordinary wire.
+
+        :param cable_conductor_id: The ``pjt_cable_conductors`` row this wire is a
+                                   lead of, ``None`` for an ordinary wire.
         :type cable_conductor_id: bytes | None
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The new wire.
         :rtype: :class:`PJTWire`
         """
 
@@ -220,24 +278,38 @@ class PJTWiresTable(PJTTableBase):
 
     @_check_types.do
     def leads_of(self, conductor_id: bytes) -> list["PJTWire"]:
-        """Every wire that is a lead of the cable conductor *conductor_id*, or a piece of one (a lead with a splice or a wire service
-        loop in it is two or more wires): the lead proper of each split end is the one whose stop is the conductor's split point.
+        """
+        Find every wire that is a lead of a cable conductor, or a piece of one.
 
-        :param conductor_id: The ``pjt_cable_conductors`` row.
+        A lead with a splice or a wire service loop in it is two or more wires. The
+        lead proper of each split end is the one whose stop is the conductor's split
+        point.
+
+        :param conductor_id: Row id in ``pjt_cable_conductors``.
         :type conductor_id: bytes
+
+        :returns: The wires that carry this conductor id.
         :rtype: list[:class:`PJTWire`]
         """
+
         return [self[row[0]] for row in self.select('id', cable_conductor_id=conductor_id)]
 
     @_check_types.do
     def find_by_start_point3d_id(self, point3d_id: bytes) -> _Union["PJTWire", None]:
-        """Return the wire whose ``start_point3d_id`` matches ``point3d_id``.
+        """
+        Find the wire whose 3D start point is a given point row.
 
         Used to find "the next wire in the chain" from a wire's own
-        ``stop_point3d_id`` -- a single row lookup, not a chain walk.
-        ``None`` when no wire starts there (end of chain, or a bare/
-        terminal-attached endpoint).
+        ``stop_point3d_id``. This is a single row lookup, not a chain walk.
+
+        :param point3d_id: 3D point row id.
+        :type point3d_id: bytes
+
+        :returns: The first wire that starts there, or ``None`` when no wire does
+                  (end of chain, or a bare or terminal-attached endpoint).
+        :rtype: :class:`PJTWire` | None
         """
+
         db_ids = self.select('id', start_point3d_id=point3d_id)
 
         if not db_ids:
@@ -247,13 +319,20 @@ class PJTWiresTable(PJTTableBase):
 
     @_check_types.do
     def find_by_stop_point3d_id(self, point3d_id: bytes) -> _Union["PJTWire", None]:
-        """Return the wire whose ``stop_point3d_id`` matches ``point3d_id``.
-
-        Used at wire-creation time to find "the predecessor" for a new
-        wire's own start point -- i.e. whether it continues an existing
-        wire's stripe pattern. ``None`` when nothing ends there (a fresh
-        chain start, or a bare/terminal-attached endpoint).
         """
+        Find the wire whose 3D stop point is a given point row.
+
+        Used at wire creation time to find the predecessor of a new wire's start
+        point, that is, whether it continues an existing wire's stripe pattern.
+
+        :param point3d_id: 3D point row id.
+        :type point3d_id: bytes
+
+        :returns: The first wire that ends there, or ``None`` when no wire does
+                  (a fresh chain start, or a bare or terminal-attached endpoint).
+        :rtype: :class:`PJTWire` | None
+        """
+
         db_ids = self.select('id', stop_point3d_id=point3d_id)
 
         if not db_ids:
@@ -267,22 +346,27 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
               StartStopPositionPegboardMixin,
               Visible3DMixin, Visible2DMixin, VisiblePegboardMixin, NameMixin, NotesMixin, SmoothMixin,
               WireOperatingTempMixin):
-    """Represent a PJT wire in :mod:`harness_designer.database.project_db.pjt_wire`.
+    """
+    One wire placed in a project (a row of ``pjt_wires``).
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A wire runs from a start point to a stop point in each of the 3D, schematic
+    and peg board views, through that view's own interior waypoints (kept in
+    ``pjt_wire_paths``). Its catalog part gives colour, size and resistance; for
+    a cable lead the part is the cable conductor's. A wire can also belong to a
+    circuit, run through bundles and carry wire markers.
     """
 
     _table: PJTWiresTable = None
 
     @_check_types.do
     def get_object(self) -> "_wire_obj.Wire":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_wire_obj.Wire`
         """
+        Get the live scene object of this wire.
+
+        :returns: The wire object, or ``None`` when none is attached.
+        :rtype: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -290,24 +374,27 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been garbage collected.
+
+        :param _: The dead weak reference, unused.
+        :type _: :class:`weakref.ref`
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_wire_obj.Wire") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_obj.Wire`
         """
+        Attach the live scene object to this row.
+
+        Only a weak reference is kept. Callbacks registered with
+        :meth:`bind_object` are run with the new object.
+
+        :param obj: The wire object, or ``None`` to detach.
+        :type obj: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -316,50 +403,44 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this wire row and any WireLayout marking one of its
-        interior waypoints. The waypoint point rows themselves are left
-        alone -- deliberately, not an oversight.
-
-        A waypoint point is not necessarily owned by this wire alone: a
-        terminal's/cavity's own back-routing point is tagged as a
-        waypoint on whichever wire is its terminal's/cavity's *first*
-        attached wire (see Terminal.add_wire/_own_or_cloned_point_id --
-        the first wire reuses that shared point directly, no clone), so
-        deleting it here would silently corrupt the terminal's/cavity's
-        own stored point reference the next time a wire is attached
-        (confirmed 2026-09-01: deleting a wire left a terminal's
-        wire_point3d_id pointing at a now-deleted row, crashing the next
-        add-wire attempt on that same terminal with an IndexError deep in
-        Terminal.add_wire). No general way to tell "this wire's own
-        exclusive waypoint" from "a shared anchor point borrowed as a
-        waypoint" apart at delete time -- so neither gets deleted here.
-
-        Orphaned points are swept up later instead (see TODO.md), not
-        deleted eagerly per-object -- a project-wide pass that checks
-        whether a point is still referenced by anything before removing
-        it, run at project close or on an interval, not written yet.
-
-        This wire's own route rows (``pjt_wire_paths``) are deleted here
-        too, in every view -- the shared point rows they referenced are
-        left alone, same as above. There is no cascade delete to rely on
-        for the WireLayout markers either;
-        those ARE still cleaned up here explicitly (deleting a wire but
-        leaving a WireLayout referencing one of its waypoints would leave
-        a dangling, meaningless marker -- unlike the underlying point,
-        nothing else can ever come along and reuse a WireLayout row).
-        Start/stop themselves are never touched -- they're owned by
-        whatever terminal/splice/service-loop/other wire the endpoint is
-        attached to, not by this wire.
-
-        Also cascades to every ``WireMarker`` attached to this wire (see
-        :attr:`wire_markers`) -- a marker is meaningless without the wire
-        it labels. Each marker's own ``delete()`` (plain
-        ``PJTEntryBase.delete()`` -- no override) never touches its own
-        ``point3d_id``/``point2d_id``/``point_pegboard_id``, same "no
-        object deletes points directly" rule as everywhere else in this
-        design (Phase 8 of the point-safety-check rollout, 2026-09-02,
-        see TODO.md).
         """
+        Delete this wire row, its layouts, markers and route.
+
+        The waypoint point rows themselves are left alone, deliberately. A waypoint
+        point is not necessarily owned by this wire alone: a terminal's or cavity's
+        own back-routing point is tagged as a waypoint on whichever wire is its
+        *first* attached wire (see ``Terminal.add_wire`` and
+        ``_own_or_cloned_point_id``; the first wire reuses that shared point
+        directly, with no clone), so deleting it here would silently corrupt the
+        terminal's or cavity's own stored point reference the next time a wire is
+        attached. This was confirmed 2026-09-01: deleting a wire left a terminal's
+        ``wire_point3d_id`` pointing at a deleted row, crashing the next add-wire
+        attempt on that terminal with an ``IndexError`` deep in
+        ``Terminal.add_wire``. There is no general way at delete time to tell this
+        wire's exclusive waypoint from a shared anchor point borrowed as a
+        waypoint, so neither is deleted here.
+
+        Orphaned points are meant to be swept up later instead (see ``TODO.md``) by
+        a project-wide pass that checks whether a point is still referenced by
+        anything before removing it, run at project close or on an interval. That
+        pass is not written yet.
+
+        This wire's route rows (``pjt_wire_paths``) are deleted here, in every view.
+        The :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayout`
+        markers at its waypoints are also deleted here, because there is no cascade
+        delete to rely on and a layout left behind would be a dangling, meaningless
+        marker that nothing can ever reuse. Start and stop are never touched: they
+        are owned by whatever terminal, splice, service loop or other wire the
+        endpoint is attached to.
+
+        Every wire marker on this wire (see :attr:`wire_markers`) is deleted too,
+        since a marker means nothing without the wire it labels. A marker's delete
+        never touches its own point rows, under the same rule that no object delete
+        removes points directly (see ``TODO.md``).
+
+        The circuit's cached member lists are dropped last.
+        """
+
         circuit_id = self.circuit_id
         layouts_table = self._table.db.pjt_wire_layouts_table
 
@@ -385,13 +466,16 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @dump_property(severity=2)
     @_check_types.do
     def terminals(self) -> list["_pjt_terminal.PJTTerminal"]:
-        """Return the terminals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_pjt_terminal.PJTTerminal']
         """
+        The terminals at the two 3D ends of this wire.
+
+        A terminal is found when its ``wire_point3d_id`` is the wire's start or stop
+        point.
+
+        :returns: Zero, one or two terminals, the start end's first.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`]
+        """
+
         start_position_id = self.start_position3d_id
         stop_position_id = self.stop_position3d_id
 
@@ -411,13 +495,13 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def wire_markers(self) -> list["_pjt_wire_marker.PJTWireMarker"]:
-        """Return the wire markers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_pjt_wire_marker.PJTWireMarker']
         """
+        The wire markers placed on this wire.
+
+        :returns: Every marker row whose ``wire_id`` is this wire.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_wire_marker.PJTWireMarker`]
+        """
+
         db_ids = self._table.db.pjt_wire_markers_table.select('id', wire_id=self.db_id)
         res = []
         for db_id in db_ids:
@@ -430,13 +514,16 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def layer_view_position(self) -> "_point.Point":
-        """Return the layer view position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Position of the wire in the layer view.
+
+        The point row is cached after the first read, and the wire's scene object,
+        when there is one, is registered with that row.
+
+        :returns: The point, or ``None`` when the wire has no layer view point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_layer_view_position is DefaultStoredValue:
             point_id = self.layer_view_position_id
 
@@ -458,25 +545,25 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def layer_view_position_id(self) -> bytes | None:
-        """Return the layer view position ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the schematic point used in the layer view.
+
+        :returns: The ``layer_view_point_id`` column, ``None`` when unset.
+        :rtype: bytes | None
+        """
+
         return self._table.select('layer_view_point_id', id=self._db_id)[0][0]
 
     @layer_view_position_id.setter
     @_check_types.do
     def layer_view_position_id(self, value: bytes) -> None:
-        """Set the layer view position ID.
+        """
+        Set the layer view point and drop the cached position.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Schematic point row id.
         :type value: bytes
         """
+
         self._stored_layer_view_position = DefaultStoredValue
 
         self._table.update(self._db_id, layer_view_point_id=value)
@@ -486,25 +573,25 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @dump_property(severity=2)
     @_check_types.do
     def layer_id(self) -> bytes | None:
-        """Return the layer ID.
+        """
+        Concentric layer the wire is in.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The layer row id, ``None`` when the wire is in no layer.
         :rtype: bytes | None
         """
+
         return self._table.select('layer_id', id=self._db_id)[0][0]
 
     @layer_id.setter
     @_check_types.do
     def layer_id(self, value: bytes | None) -> None:
-        """Set the layer ID.
+        """
+        Set the concentric layer the wire is in.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Layer row id, or ``None``.
         :type value: bytes | None
         """
+
         self._table.update(self._db_id, layer_id=value)
         self._populate('layer_id')
 
@@ -512,34 +599,41 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @dump_property(severity=2)
     @_check_types.do
     def is_filler_wire(self) -> bool:
-        """Return the is filler wire.
+        """
+        Whether the wire only fills space in a bundle.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored flag.
         :rtype: bool
         """
+
         return bool(self._table.select('is_filler_wire', id=self._db_id)[0][0])
 
     @is_filler_wire.setter
     @_check_types.do
     def is_filler_wire(self, value: bool) -> None:
-        """Set the is filler wire.
+        """
+        Set whether the wire is a filler wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new flag.
         :type value: bool
         """
+
         self._table.update(self._db_id, is_filler_wire=int(value))
         self._populate('is_filler_wire')
 
     @property
     @_check_types.do
     def waypoints3d(self) -> list["_pjt_point3d.PJTPoint3D"]:
-        """Every interior 3D waypoint on this wire, in chain order (start
-        and stop themselves are not included -- see start_position3d/
-        stop_position3d)."""
+        """
+        Every interior 3D waypoint on this wire, in chain order.
+
+        Start and stop themselves are not included, see ``start_position3d`` and
+        ``stop_position3d``.
+
+        :returns: The 3D point rows of the waypoints.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_point3d.PJTPoint3D`]
+        """
+
         points_table = self._table.db.pjt_points3d_table
         point_ids = self._table.db.pjt_wire_paths_table.point_ids(self.db_id, '3d')
 
@@ -548,9 +642,16 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def waypoints2d(self) -> list["_pjt_point2d.PJTPoint2D"]:
-        """Every interior 2D waypoint on this wire, in chain order (start
-        and stop themselves are not included -- see start_position2d/
-        stop_position2d)."""
+        """
+        Every interior schematic waypoint on this wire, in chain order.
+
+        Start and stop themselves are not included, see ``start_position2d`` and
+        ``stop_position2d``.
+
+        :returns: The schematic point rows of the waypoints.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`]
+        """
+
         points_table = self._table.db.pjt_points2d_table
         point_ids = self._table.db.pjt_wire_paths_table.point_ids(self.db_id, '2d')
 
@@ -559,11 +660,18 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def waypoints_pegboard(self) -> list["_pjt_point_pegboard.PJTPointPegboard"]:
-        """Every interior peg-board waypoint on this wire, in chain order
-        (start and stop themselves are not included -- see
-        start_position_pegboard/stop_position_pegboard). Its own
-        independent set of waypoints, not shared with waypoints3d/
-        waypoints2d -- each view's waypoint count can differ."""
+        """
+        Every interior peg board waypoint on this wire, in chain order.
+
+        Start and stop themselves are not included, see
+        ``start_position_pegboard`` and ``stop_position_pegboard``. These are
+        independent of :attr:`waypoints3d` and :attr:`waypoints2d`; the number of
+        waypoints can differ in each view.
+
+        :returns: The peg board point rows of the waypoints.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointPegboard`]
+        """
+
         points_table = self._table.db.pjt_points_pegboard_table
         point_ids = self._table.db.pjt_wire_paths_table.point_ids(self.db_id, 'pegboard')
 
@@ -572,13 +680,18 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def bundles(self) -> list["_pjt_bundle.PJTBundle"]:
-        """Every bundle this wire runs through, judged the way a bundle judges its own ``wires``: by the
-        ``bundle_id`` tag on the wire's route rows, or, for a bundle none of whose wires carry the tag,
-        by its concentric layers.
-
-        :returns: The bundles; empty for a wire that is in none (it hangs in free air).
-        :rtype: list[:class:`_pjt_bundle.PJTBundle`]
         """
+        Every bundle this wire runs through.
+
+        A wire is judged the way a bundle judges its own ``wires``: by the
+        ``bundle_id`` tag on the wire's route rows, or, for a bundle none of whose
+        wires carry the tag, by its concentric layers.
+
+        :returns: The bundles; empty for a wire that is in none (it hangs in free
+                  air).
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`]
+        """
+
         db = self._table.db
         bundle_ids = list(db.pjt_wire_paths_table.bundle_ids_for_wire(self.db_id))
 
@@ -599,14 +712,17 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def length_mm(self) -> float:
-        """Total physical length: the sum of every sub-segment from
-        start, through each interior waypoint in order, to stop -- not
-        the straight-line distance between the two endpoints, since a
-        wire can have any number of bends between them.
+        """
+        Routed length of the wire in the 3D view, in millimeters.
 
-        :returns: Property value. UNKNOWN details.
+        The sum of every segment from the start, through each interior waypoint in
+        order, to the stop, not the straight line between the two ends, since a wire
+        can have any number of bends between them.
+
+        :returns: The length in millimeters.
         :rtype: float
         """
+
         points = [self.start_position3d, *(p.point for p in self.waypoints3d), self.stop_position3d]
 
         total = 0.0
@@ -618,78 +734,84 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def length_m(self) -> float:
-        """Return the length m.
+        """
+        Routed length of the wire in meters.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: :attr:`length_mm` divided by 1000.
         :rtype: float
         """
+
         return self.length_mm / 1000.0
 
     @property
     @_check_types.do
     def length_ft(self) -> float:
-        """Return the length ft.
+        """
+        Routed length of the wire in feet.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: :attr:`length_m` converted to feet.
         :rtype: float
         """
+
         return self.length_m * 3.28084
 
     @property
     @_check_types.do
     def weight_g(self) -> float:
-        """Return the weight g.
+        """
+        Weight of the wire in grams.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The part's grams per meter times :attr:`length_m`.
         :rtype: float
         """
+
         return self.part.weight_g_m * self.length_m
 
     @property
     @_check_types.do
     def weight_lb(self) -> float:
-        """Return the weight lb.
+        """
+        Weight of the wire in pounds.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The part's pounds per foot times :attr:`length_ft`.
         :rtype: float
         """
+
         return self.part.weight_lb_ft * self.length_ft
 
     @property
     @_check_types.do
     def resistance(self) -> float:
-        """Return the resistance.
+        """
+        Resistance of the whole routed wire, in ohms.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The routed length through every waypoint is used, not the straight line
+        between the two ends, which is shorter for any wire with a bend.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The resistance in ohms.
         :rtype: float
         """
+
         # The routed length, through every waypoint -- not the straight line
         # between the two ends, which is shorter for any wire with a bend.
         return self._resistance_over(self.length_mm)
 
     @_check_types.do
     def _resistance_over(self, length_mm: float) -> float:
-        """The resistance, in ohms, of *length_mm* of this wire.
+        """
+        Resistance of a given length of this wire, in ohms.
 
-        :attr:`resistance` for a length the caller already has: working out
+        This is :attr:`resistance` for a length the caller already has: working out
         ``length_mm`` can mean walking the whole route, so ``part_data()`` does it
         once and hands the number to everything that needs it.
 
         :param length_mm: The length in millimeters.
         :type length_mm: float
+
         :returns: The resistance in ohms.
         :rtype: float
         """
+
         resistance = self.part.resistance_1km
         # resistance per millimeter
         resistance /= 1000000.0
@@ -699,16 +821,19 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def load(self) -> float:
-        """The current, in amps, that flows through this wire: what every
-        load terminal beyond it draws, at the voltage that actually reaches
-        them (the voltage terminal's voltage less the drop up to here).
-        Everything between the voltage terminal and this wire is not part of
-        the number. ``0.0`` when it is in no circuit, or its circuit has no
-        voltage terminal.
+        """
+        The current, in amps, that flows through this wire.
 
-        :returns: The current in amps.
+        It is what every load terminal beyond the wire draws, at the voltage that
+        actually reaches them (the voltage terminal's voltage less the drop up to
+        here). Nothing between the voltage terminal and this wire is part of the
+        number.
+
+        :returns: The current in amps; ``0.0`` when the wire is in no circuit or
+                  its circuit has no voltage terminal.
         :rtype: float
         """
+
         circuit_id = self.circuit_id
         if circuit_id is None:
             return 0.0
@@ -718,26 +843,26 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def table(self) -> PJTWiresTable:
-        """Return the table.
+        """
+        The table this wire row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The wires table.
         :rtype: :class:`PJTWiresTable`
         """
+
         return self._table
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def circuit(self) -> _pjt_circuit.PJTCircuit | None:
-        """Return the circuit.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_circuit.PJTCircuit`
         """
+        The circuit this wire belongs to.
+
+        :returns: The circuit row, or ``None`` when the wire is in no circuit.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit` | None
+        """
+
         circuit_id = self.circuit_id
         if circuit_id is not None:
             return self._table.db.pjt_circuits_table[circuit_id]
@@ -745,30 +870,40 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def has_stripe(self) -> bool:
+        """
+        Whether the wire's part has a stripe colour.
+
+        :returns: ``True`` when the part's ``stripe_color_id`` is an ``int``.
+        :rtype: bool
+        """
+
         return isinstance(self.part.stripe_color_id, int)
 
     @property
     @_check_types.do
     def circuit_id(self) -> bytes | None:
-        """Return the circuit ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: bytes
         """
+        Row id of the circuit the wire belongs to.
+
+        :returns: The circuit id, ``None`` when the wire is in no circuit.
+        :rtype: bytes | None
+        """
+
         return self._table.select('circuit_id', id=self._db_id)[0][0]
 
     @circuit_id.setter
     @_check_types.do
     def circuit_id(self, value: bytes | None) -> None:
-        """Set the circuit ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: bytes
         """
+        Put the wire in a circuit, or take it out.
+
+        The cached member lists of the old and the new circuit are dropped. A change
+        to a circuit also spreads to every object connected to this wire.
+
+        :param value: Circuit row id, or ``None`` for no circuit.
+        :type value: bytes | None
+        """
+
         old_circuit_id = self.circuit_id
 
         self._table.update(self._db_id, circuit_id=value)
@@ -787,13 +922,20 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @dump_property(severity=2)
     @_check_types.do
     def cable_conductor_id(self) -> bytes | None:
-        """The ``pjt_cable_conductors`` row this wire is a LEAD of (the piece of a cable's conductor between a terminal or
-        splice and the plane where the conductor leaves the cable's trunk), or a PIECE of one: a splice or a wire service loop
-        in a lead splits it, and every piece keeps this id (the lead proper is the one that ends on the split plane);
-        ``None`` for an ordinary wire.
+        """
+        The cable conductor this wire is a lead of, or a piece of a lead of.
 
+        A lead is the piece of a cable's conductor between a terminal or splice and
+        the plane where the conductor leaves the cable's trunk. A splice or a wire
+        service loop in a lead splits it, and every piece keeps this id (the lead
+        proper is the one that ends on the split plane). The value is cached after
+        the first read.
+
+        :returns: The ``pjt_cable_conductors`` row id, ``None`` for an ordinary
+                  wire.
         :rtype: bytes | None
         """
+
         if self._stored_cable_conductor_id is DefaultStoredValue:
             self._stored_cable_conductor_id = self._table.select('cable_conductor_id', id=self._db_id)[0][0]
 
@@ -802,11 +944,15 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @cable_conductor_id.setter
     @_check_types.do
     def cable_conductor_id(self, value: bytes | None) -> None:
-        """Make this wire a lead of the conductor *value*, or an ordinary wire again (``None``).
+        """
+        Make this wire a lead of a conductor, or an ordinary wire again.
 
-        :param value: The conductor row's id.
+        The cached part is dropped, since the part follows the conductor.
+
+        :param value: The conductor row's id, or ``None``.
         :type value: bytes | None
         """
+
         self._stored_cable_conductor_id = value
         self._stored_part = DefaultStoredValue
 
@@ -816,19 +962,25 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @_check_types.do
     def is_cable_lead(self) -> bool:
-        """Whether this wire is a lead of a cable's conductor.
+        """
+        Whether this wire is a lead of a cable's conductor, or a piece of one.
 
+        :returns: ``True`` when :attr:`cable_conductor_id` is set.
         :rtype: bool
         """
+
         return self.cable_conductor_id is not None
 
     @property
     @_check_types.do
     def cable_conductor(self) -> "_pjt_cable_conductor.PJTCableConductor | None":
-        """The conductor this wire is a lead of; ``None`` for an ordinary wire.
-
-        :rtype: :class:`_pjt_cable_conductor.PJTCableConductor` | None
         """
+        The conductor this wire is a lead of.
+
+        :returns: The conductor row, ``None`` for an ordinary wire.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cable_conductor.PJTCableConductor` | None
+        """
+
         conductor_id = self.cable_conductor_id
 
         if conductor_id is None:
@@ -842,12 +994,18 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @dump_property(severity=2)
     @_check_types.do
     def part(self) -> _wire.Wire:
-        """Return the part: the catalog wire, or, for a lead of a cable's conductor, that conductor's part (a
-        :class:`..global_db.wire_conductor.WireConductor`, which answers what a ``Wire`` does).
-
-        :returns: Property value.
-        :rtype: :class:`_wire.Wire`
         """
+        The catalog part of the wire.
+
+        For a lead of a cable's conductor this is that conductor's part (a
+        :class:`~harness_designer.database.global_db.wire_conductor.WireConductor`,
+        which answers what a ``Wire`` does). The part is cached, and the wire's scene
+        object, when there is one, is registered with it.
+
+        :returns: The part, or ``None`` when the wire has no part id.
+        :rtype: :class:`~harness_designer.database.global_db.wire.Wire` | None
+        """
+
         if self._stored_part is DefaultStoredValue:
             part_id = self.part_id
 
@@ -869,20 +1027,26 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
 
 
 class PJTWireControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT wire control in :mod:`harness_designer.database.project_db.pjt_wire`.
+    """
+    Tabbed property editor for one wire.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The tabs are General, Info, Position, Visible, Circuit and Part. Each tab is
+    filled from the wire only when it is first shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`).
+    Cable conductors are edited with this same control.
     """
 
     @_check_types.do
     def _update_position3d(self, _: "_point.Point") -> None:
-        """Update the position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Refresh the length, weight and resistance readouts.
+
+        Bound to the wire's 3D start and stop points, so it runs when either moves.
+
+        :param _: The point that changed, unused.
+        :type _: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self.length_mm_ctrl.SetValue(str(self.db_obj.length_mm))
         self.length_m_ctrl.SetValue(str(self.db_obj.length_m))
         self.length_ft_ctrl.SetValue(str(self.db_obj.length_ft))
@@ -892,13 +1056,15 @@ class PJTWireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def set_obj(self, db_obj: PJTWire | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTWire`
         """
+        Show a different wire in the control.
+
+        The callbacks bound to the previous wire's end points are removed first.
+
+        :param db_obj: The wire to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`PJTWire` | None
+        """
+
         if self.db_obj is not None:
             self.db_obj.start_position3d.unbind(self._update_position3d)
             self.db_obj.stop_position3d.unbind(self._update_position3d)
@@ -906,6 +1072,17 @@ class PJTWireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill one tab from the current wire.
+
+        The Part tab of a cable lead or cable conductor shows the cable's catalog
+        wire, whose Conductors tab edits the conductors. Loading the Position tab
+        also binds :meth:`_update_position3d` to the wire's end points.
+
+        :param index: Index of the tab to fill.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.name_ctrl.set_obj(self.db_obj)
@@ -957,13 +1134,15 @@ class PJTWireControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTWireControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tabs and their property widgets.
+
+        No wire is shown until :meth:`set_obj` is called.
+
+        :param parent: Widget that owns the control.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: PJTWire | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

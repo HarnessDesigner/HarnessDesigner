@@ -1,5 +1,16 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+PyInstaller builds of the application and of the dependency installer.
+
+:func:`build_installer` freezes the installed ``harness_designer`` package
+into a onedir bundle (``.app`` on macOS) and prunes it;
+:func:`build_dependency_installer` builds the separate one-file
+``dep_installer`` used on Windows and macOS to install PySide6. Both run from
+``builder/scripts``, where PyInstaller writes its ``build`` and ``dist``
+folders.
+"""
+
 import sys
 import os
 import gc
@@ -18,13 +29,17 @@ if sys.platform.startswith('darwin'):
 
 def build_dependency_installer():
     """
-    Build dep_installer.exe — the lightweight GUI that installs external packages.
+    Build ``dep_installer``, the GUI that installs the external packages.
 
-    Windows/macOS only -- Linux no longer uses a separate installer process;
-    the main app's own bootstrap.py shows the same PySide6 license/Accept-
-    Cancel screen in process on first launch instead (see builder/scripts/
-    license_screen.py, shared by both).
+    Windows and macOS only. Linux uses no separate installer process: the main
+    app's ``bootstrap.py`` shows the same PySide6 license screen itself on first
+    launch (see ``builder/scripts/license_screen.py``, shared by both), so on
+    Linux this prints a message and returns.
+
+    The Qt license texts are bundled into the one-file payload so the license
+    screen works before any of the application's own files exist.
     """
+
     if sys.platform.startswith('linux'):
         print('build_dependency_installer: skipped on Linux (not used there).')
         return
@@ -84,23 +99,31 @@ def build_dependency_installer():
 
 def _clean_dist(app_dir):
     """
-    Remove files and directories from a PyInstaller onedir (or .app bundle)
-    that are not needed at runtime, reducing installer size.
+    Remove files that are not needed at runtime from a frozen application.
 
-    Removes:
-      - .py   — Python source files (bytecode is in PyInstaller's archive)
-      - .pyi / .pyx / .c / .cpp / .h — stubs and other source files
-      - py.typed — PEP 561 marker consulted only by static type checkers,
-        never by the running app
-      - *.dist-info/  — package metadata; license files are extracted first
-      - __pycache__/  — bytecode cache dirs
-      - any directory left empty by the removals above, including
-        directories that only ever held a lone py.typed or .py file
-      - _tcl_data / _tk_data — Tcl/Tk runtime data (not needed with PySide6)
-      - empty directories left over after the above removals
+    Reduces the size of the PyInstaller onedir (or ``.app`` bundle) before the
+    installer is built. It removes:
 
-    Collects all license files from *.dist-info into a single 'licenses/'
-    directory at the root of app_dir so they can be displayed in the app.
+    * Runtime-only packages: the ``pyside6``, ``shiboken6`` and ``apple_smi``
+                             folders and ``bin`` launcher scripts. They are
+                             installed on the target machine, and a leftover copy
+                             would make pip skip the real install.
+    * Source files: ``.py``, ``.pyi``, ``.pyx``, ``.c``, ``.cpp``, ``.h`` and
+                    ``py.typed``; the bytecode is already in PyInstaller's
+                    archive.
+    * Foreign binaries: on Windows the PyOpenGL ``vc9`` / ``vc10`` DLLs, which
+                        need old runtimes; elsewhere every ``.exe``, ``.dll`` and
+                        ``.bat``.
+    * ``__pycache__``: every such folder.
+    * Empty folders: except ``*.dist-info`` folders and paths that
+                     :func:`builder.prune_dist.is_protected_path` protects.
+
+    The Tcl/Tk data folders are deliberately kept because PyInstaller's tkinter
+    runtime hook fails at startup without them. A count of what was removed is
+    printed.
+
+    :param app_dir: Root folder of the frozen application.
+    :type app_dir: str
     """
 
     # .py — redundant: PyInstaller already compiled everything it analyzed into
@@ -239,6 +262,19 @@ def _clean_dist(app_dir):
 
 
 def build_installer():
+    """
+    Freeze the application with PyInstaller and prune the result.
+
+    The options are assembled from the stdlib and third-party module lists of
+    :mod:`builder.collect_stdlib` and :mod:`builder.collect_modules` plus the
+    platform specific settings. The executable is built as ``HD`` and its folder
+    is renamed to ``harness_designer`` afterwards. :func:`_clean_dist` and
+    :func:`builder.prune_dist.prune_dist` then trim the output, and on macOS the
+    custom ``Info.plist`` keys are merged into the generated one.
+
+    The working directory is changed to ``builder/scripts`` for the build and
+    restored afterwards.
+    """
 
     # Setuptools/pkg_resources emit EasyInstallDeprecationWarning and
     # SetuptoolsDeprecationWarning whenever those modules are imported.
@@ -470,6 +506,23 @@ def build_installer():
     if sys.platform.startswith('darwin'):
 
         def _dedup_symlink(src, dst, *_a, **_kw):
+            """
+            Stand-in for :func:`os.symlink` that replaces an existing destination.
+
+            Installed on macOS only while PyInstaller runs, which can try to create the
+            same link twice, or a link where it already copied a regular file.
+
+            :param src: Target of the link.
+            :type src: str
+
+            :param dst: Path of the link; anything already there is unlinked first.
+            :type dst: str
+
+            :param _a: Further positional arguments, passed to the real function.
+
+            :param _kw: Further keyword arguments, passed to the real function.
+            """
+
             if os.path.lexists(dst):
                 os.unlink(dst)
 

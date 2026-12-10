@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Change notification by weakly referenced callbacks, with batching.
+
+:class:`CallbackMixin` is mixed into ``Point``, ``Angle`` and ``Color``. It
+is the mechanism state is propagated with throughout the application: holding
+a reference to one of those objects and binding a method to it is the
+subscription.
+"""
+
 from collections.abc import Callable
 
 import threading
@@ -15,6 +24,21 @@ _LOCK = threading.RLock()
 
 
 class CallbackMixin:
+    """
+    Mixin that lets an object notify bound methods when it changes.
+
+    Callbacks are bound with :meth:`bind`, removed with :meth:`unbind` and fired
+    by :meth:`_process_callbacks`. Using the object as a context manager
+    suppresses the firing so that several components can be changed as one
+    update.
+
+    The child class has to set these in its own ``__init__``:
+
+    * __callbacks__: Weak method references of the bound callbacks.
+    * __unbound_callbacks__: Callbacks unbound while they were not in the list,
+                             which happens while callbacks are being run.
+    * __ref_count__: Depth of nested batched updates.
+    """
 
     # these need to be explicitly set in the child classes __init__ function
     __callbacks__: list[weakref.WeakMethod] = []
@@ -26,19 +50,22 @@ class CallbackMixin:
         """
         Begin a batched update.
 
-        Increments the internal ref-count guard so that individual setter calls
-        and in-place operators do NOT fire callbacks while the
-        context is active.  This lets you update all components as a
-        single logical move without triggering recalculations
+        Increments the internal ref-count guard so that individual setter calls and
+        in-place operators do NOT fire callbacks while the context is active. This
+        lets you update all components as a single logical move without triggering
+        recalculations.
 
-        The caller must trigger ``_process_update()`` explicitly after the
-        block if the change should propagate, OR use a final setter outside
-        the block which will fire ``_process_update()`` normally.
+        The caller must trigger :meth:`_process_callbacks` explicitly after the
+        block if the change should propagate, OR use a final setter outside the
+        block which will fire it normally.
 
-        Note: the context manager does NOT automatically fire callbacks on
-        exit.  This is intentional — some callers (e.g. the transition 3D
-        object's __init__) need to update points without triggering redraws
-        until the entire object is ready.
+        Note: the context manager does NOT automatically fire callbacks on exit.
+        This is intentional, some callers (e.g. the transition 3D object's
+        ``__init__``) need to update points without triggering redraws until the
+        entire object is ready.
+
+        :returns: This object.
+        :rtype: :class:`CallbackMixin`
         """
 
         self.__ref_count__ += 1
@@ -50,7 +77,19 @@ class CallbackMixin:
                  exc_tb: types.TracebackType | None) -> None:
 
         """
-        Decrement the ref-count guard.  See __enter__.
+        End a batched update by decrementing the ref-count guard.
+
+        No callbacks are fired and exceptions are not suppressed, see
+        :meth:`__enter__`.
+
+        :param exc_type: Type of the exception raised in the block, if any.
+        :type exc_type:  type[BaseException] | None
+
+        :param exc_val: The exception raised in the block, if any.
+        :type exc_val:  BaseException | None
+
+        :param exc_tb: Traceback of that exception, if any.
+        :type exc_tb:  :class:`types.TracebackType` | None
         """
 
         self.__ref_count__ -= 1
@@ -58,12 +97,12 @@ class CallbackMixin:
     @_check_types.do
     def _remove_cb(self, ref: weakref.WeakMethod) -> None:
         """
-        Drop a dead callback weak reference from the callback list.
+        Drop a dead weak reference from the callback list.
+
+        This is the finalizer of the weak references made by :meth:`bind`.
 
         :param ref: Weak method reference scheduled for removal.
-        :type ref: :class:`weakref.WeakMethod`
-        :returns: ``None``
-        :rtype: None
+        :type ref:  :class:`weakref.WeakMethod`
         """
 
         with _LOCK:
@@ -75,24 +114,25 @@ class CallbackMixin:
     @_check_types.do
     def bind(self, callback: Callable) -> None:
         """
-        Register a callback to be called whenever this Point's coordinates
-        change.
+        Register a method to be called when this object changes.
 
-        The callback receives the Point instance as its only argument.
-        Internally it is stored as a ``WeakMethod`` so that binding a bound
-        method does not prevent the owning object from being garbage-collected.
-        When the owning object is collected the dead weakref is silently
-        removed from the callback list during the next ``_process_update()``.
+        The callback receives this object as its only argument. It is stored as a
+        :class:`weakref.WeakMethod` so that binding a bound method does not prevent
+        the owning object from being garbage collected; once it is collected the
+        dead reference is silently removed.
 
-        Duplicate registrations are tolerated — the first duplicate found
-        during ``_process_update()`` is removed so each unique callback fires
-        at most once per update cycle.
+        Duplicate registrations are tolerated. No check is made here, what matters
+        is that a callback is called only once, and that is checked while the
+        callbacks are being run, where any duplicate is removed.
 
-        IMPORTANT — objects must bind their callbacks at the same time they
-        acquire a reference to the Point (i.e. in the ORM mixin property
-        accessor after calling ``add_object``).  If a callback is never bound,
-        the object will not respond to position changes even though it holds a
-        reference to the shared Point.
+        IMPORTANT: objects must bind their callbacks at the same time they acquire a
+        reference to the point (i.e. in the ORM mixin property accessor after
+        calling ``add_object``). If a callback is never bound, the object will not
+        respond to position changes even though it holds a reference to the shared
+        point.
+
+        :param callback: Bound method to call on a change.
+        :type callback:  Callable
         """
 
         # we don't explicitly check to see if a callback is already registered
@@ -109,17 +149,21 @@ class CallbackMixin:
         """
         Remove a previously registered callback.
 
-        Iterates the full callback list removing ALL registrations of the
-        given callback, including any duplicates.  This is intentional: if a
-        callback was accidentally bound more than once, a single unbind call
-        removes all copies.
+        ALL registrations of the callback are removed, including any duplicates.
+        This is intentional: if a callback was accidentally bound more than once, a
+        single unbind call removes all copies. A callback that is not in the list
+        (possible while callbacks are running) is remembered so that it is not added
+        back afterwards. Dead references are pruned as well.
 
-        IMPORTANT — when an object is deleted or its connection to this Point
-        is severed (e.g. a wire endpoint is reassigned to a different point_id),
-        unbind should be called to avoid the callback firing for a Point the
-        object no longer owns.  Failure to unbind is not fatal — the WeakMethod
-        will eventually be collected — but it can cause spurious updates while
-        the owning object still exists.
+        IMPORTANT: when an object is deleted or its connection to this object is
+        severed (e.g. a wire end point is reassigned to a different point id),
+        unbind should be called to avoid the callback firing for a point the object
+        no longer owns. Failure to unbind is not fatal, the weak reference will
+        eventually be collected, but it can cause spurious updates while the owning
+        object still exists.
+
+        :param callback: Bound method to remove.
+        :type callback:  Callable
         """
 
         with _LOCK:
@@ -141,22 +185,21 @@ class CallbackMixin:
         """
         Fire all registered callbacks, unless batching is active.
 
-        If ``__ref_count__`` is non-zero (i.e. the caller is inside a ``with
-        point:`` block) this method returns immediately without firing
-        anything.  This is the mechanism that allows multiple coordinate
-        components to be updated atomically.
+        If ``__ref_count__`` is non-zero (the caller is inside a ``with point:``
+        block) this returns immediately without firing anything. This is the
+        mechanism that allows multiple coordinate components to be updated
+        atomically.
 
-        Dead weakrefs (callbacks whose owning object has been collected) are
-        silently pruned during iteration.  Duplicate callbacks are detected
-        and removed — each unique callback fires at most once per update cycle
-        even if it was registered more than once.
+        Dead weak references are pruned, and each unique callback fires at most once
+        per update cycle even if it was registered more than once. The list is
+        emptied while the callbacks run and rebuilt afterwards, and the module lock
+        is not held while a callback runs.
 
-        There are suitations where a reference can be deleted as the result
-        if a callback being called. This had to be managed in a very special way
-        in order to keep from getting errors. The biggest issue is that you
-        cannot do a comparison between 2 weak reference objects reliably.
-        This is due to the mechanics in the weakref where if the referant exists
-        it will use that for the comparison instead of the actual weakref object
+        There are situations where a reference can be deleted as the result of a
+        callback being called. This had to be managed in a very special way in order
+        to keep from getting errors. The biggest issue is that two weak reference
+        objects cannot be compared reliably: while the referent exists the
+        comparison uses it instead of the weak reference object itself.
         """
 
         if self.__ref_count__:

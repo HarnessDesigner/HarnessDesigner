@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The oriented bounding box pool.
+"""
+
 import numpy as np
 
 from . import array_pool as _array_pool
@@ -8,13 +12,19 @@ from .. import check_types as _check_types
 
 class OBB(_array_pool.ArrayPool):
     """
-    Oriented bounding box pool -- each row is an ``(8, 3)`` array of
-    corners, ordered per ``utils.bounding_boxes.compute_obb``: corner 0
-    = (x1,y1,z1), 1 toggles x, 3 toggles y, 4 toggles z.
+    Pool of oriented bounding boxes.
+
+    Each row is an ``(8, 3)`` array of corners, ordered as by
+    ``utils.bounding_boxes.compute_obb``: corner 0 is ``(x1, y1, z1)``, corner 1
+    toggles x, corner 3 toggles y and corner 4 toggles z.
     """
 
     @_check_types.do
     def __init__(self):
+        """
+        Create an empty pool whose released rows are all zeros.
+        """
+
         super().__init__([[0.0] * 3] * 8)
 
     @_check_types.do
@@ -28,10 +38,30 @@ class OBB(_array_pool.ArrayPool):
     ) -> tuple[np.ndarray, np.ndarray]:
 
         """
-        Vectorized slab test against each row's own oriented edge
-        axes -- same math as ``gl.object_picker._ray_intersect_obb``,
-        batched over every row in *rows* at once instead of looping in
-        Python.
+        Slab test of a ray against many oriented boxes at once.
+
+        Each box is tested against its own edge axes; the math is that of
+        ``gl.object_picker._ray_intersect_obb``, batched over every row instead of
+        looping in Python. A box with a near zero length edge never hits.
+
+        :param rows: ``(N, 8, 3)`` array of box corners.
+        :type rows:  :class:`numpy.ndarray`
+
+        :param origin: Ray origin in world space.
+        :type origin:  :class:`numpy.ndarray`
+
+        :param direc: Ray direction in world space.
+        :type direc:  :class:`numpy.ndarray`
+
+        :param t0: Minimum accepted distance along the ray.
+        :type t0:  float
+
+        :param t1: Maximum accepted distance along the ray.
+        :type t1:  float
+
+        :returns: ``(hit_mask, t_vals)``, both of shape ``(N,)``; *t_vals* is only
+                  meaningful where *hit_mask* is True.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
         """
 
         n = rows.shape[0]

@@ -59,29 +59,27 @@ _BUILD_ARTIFACT_EXTS = frozenset([
 # source, or redundant with something else already bundled. Each is
 # removed as a whole subtree if it's a directory, or as a single file.
 def is_protected_path(path):
-    """Return whether `path` must survive every removal step below, even
-    when it looks completely empty/dead.
+    """
+    Tell whether a path must survive every removal step, even if empty.
 
-    Confirmed for real: numpy's __init__.py resolves numpy.testing (and,
-    transitively, numpy.testing.tests) through the standard import
-    system's filesystem-based package lookup, not only through
-    PyInstaller's embedded archive -- deleting the on-disk numpy/testing
-    directory raises ModuleNotFoundError even though numpy.testing's
-    actual bytecode is still in the archive. The directory only needs to
-    exist, empty is fine; this is why the fix is an exclusion here rather
-    than un-pruning the archive-redundant files.
+    numpy resolves ``numpy.testing`` (and through it ``numpy.testing.tests``) by
+    looking on the file system, not only in PyInstaller's archive: deleting the
+    folder raises ``ModuleNotFoundError`` although the bytecode is still in the
+    archive. The folder only has to exist, empty is fine.
 
-    Checking path components rather than a fixed path list is deliberate:
-    it protects numpy/testing itself (which the empty-dir sweep would
-    otherwise remove) and numpy/testing/tests (which the 'tests'
-    name-match removal would otherwise remove first) with one rule, and
-    keeps working if numpy ever nests something else under testing/.
+    Path components are checked instead of a fixed list on purpose. One rule
+    protects ``numpy/testing`` (which the empty folder sweep would remove) and
+    ``numpy/testing/tests`` (which the ``tests`` name match would remove), and it
+    keeps working if numpy nests something else under ``testing``.
 
-    :param path: Absolute or app_dir-relative filesystem path to check.
-    :returns: ``True`` if the path has both 'numpy' and 'testing' among
-        its path components (case-insensitive).
+    :param path: Absolute path, or path relative to the application folder.
+    :type path: str
+
+    :returns: ``True`` if both ``numpy`` and ``testing`` are components of the
+              path, ignoring case.
     :rtype: bool
     """
+
     parts = {p.lower() for p in os.path.normpath(path).split(os.sep)}
     return 'numpy' in parts and 'testing' in parts
 
@@ -121,14 +119,18 @@ _EXPLICIT_PATHS = [
 
 
 def prune_dist(app_dir):
-    """Remove dependency payload that is never read at runtime.
-
-    Run this after _clean_dist() in the same build step, against the same
-    PyInstaller onedir/.app output directory.
-
-    :param app_dir: Path to the PyInstaller onedir (or .app Contents)
-        directory to prune in place.
     """
+    Remove dependency files that are never read at runtime.
+
+    Run this after ``_clean_dist`` (see :mod:`builder.build`) on the same output
+    folder. In order it removes the paths in ``_EXPLICIT_PATHS``, every test
+    folder, every file with a build or link time extension and then any folder
+    left empty. A count of what was removed is printed.
+
+    :param app_dir: PyInstaller onedir or ``.app`` folder, pruned in place.
+    :type app_dir: str
+    """
+
     n_files = 0
     n_dirs = 0
 

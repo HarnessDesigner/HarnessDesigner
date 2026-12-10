@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view angle of a project row and its editor control.
+
+Defines :class:`Angle3DMixin` (the ``quat3d`` / ``angle3d`` columns) and
+:class:`Angle3DControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 import uuid
@@ -15,22 +22,33 @@ if TYPE_CHECKING:
 
 
 class Angle3DMixin(BaseMixin):
-    """Represent an angle 3dmixin in :mod:`harness_designer.database.project_db.mixins.angle3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view rotation of a project row.
+
+    The angle is stored twice, as a quaternion (``quat3d``) and as Euler angles
+    (``angle3d``) in text columns of the row's own table, and is exposed as one
+    live, bindable :class:`~harness_designer.geometry.angle.Angle`.
+
+    A housing, a housing accessory, a terminal or a seal gets an angle that is a
+    view of the project's angle pool (``slot_pools3d``); any other class gets a
+    normal angle.
+    """
+
     _angle3d_db_id: bytes | None = None
     _stored_angle3d: _angle.Angle | DefaultStoredValueType = DefaultStoredValue
 
     @_check_types.do
     def _update_angle3d(self, angle: _angle.Angle) -> None:
-        """Update the angle 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Write a changed angle back to the row.
+
+        Bound to the angle object, so it runs on every change. Nothing is written
+        when any component is NaN.
+
+        :param angle: The changed angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         quat = str(list(angle.as_quat_float))
         euler = str(list(angle.as_euler_float))
 
@@ -44,13 +62,16 @@ class Angle3DMixin(BaseMixin):
     @property
     @_check_types.do
     def angle3d(self) -> _angle.Angle:
-        """Return the angle 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_angle.Angle`
         """
+        The 3D view angle of this row.
+
+        Built on first use and then cached, with :meth:`_update_angle3d` bound to it so
+        that changes are saved.
+
+        :returns: The live angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         if self._stored_angle3d is DefaultStoredValue:
 
             _rows = self._table.select('quat3d', id=self._db_id)
@@ -77,33 +98,32 @@ class Angle3DMixin(BaseMixin):
 
 
 class Angle3DControl(_prop_ctrls.AngleProperty):
-    """Represent an angle 3dcontrol in :mod:`harness_designer.database.project_db.mixins.angle3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Angle property editor for :attr:`Angle3DMixin.angle3d`, labelled "3D Angle".
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`Angle3DControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "3D Angle" editor, not yet showing any object.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Angle3DMixin | None = None
 
         super().__init__(parent, '3D Angle', axes='xyz')
 
     @_check_types.do
     def set_obj(self, db_obj: Angle3DMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Angle3DMixin`
         """
+        Show the 3D view angle of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`Angle3DMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(None)

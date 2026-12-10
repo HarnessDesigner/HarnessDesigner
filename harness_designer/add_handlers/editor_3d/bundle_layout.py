@@ -29,12 +29,27 @@ if TYPE_CHECKING:
 
 class BundleLayout(_base.AddHandlerBase):
     """
-    Interactive bundle-waypoint placement -- see the module docstring.
+    Interactive placement of one waypoint on a bundle in the 3D editor.
+
+    The session is pinned to the bundle whose "Add Layout" action started it, see
+    the module docstring. The preview follows the mouse; a click places it.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase",
                  bundle: "_bundle.Bundle"):
+        """
+        Set up the session.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The preview bundle layout.
+        :type target: :class:`~harness_designer.objects.ObjectBase`
+
+        :param bundle: The bundle the waypoint is added to.
+        :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
+        """
 
         super().__init__(canvas, target)
 
@@ -46,12 +61,43 @@ class BundleLayout(_base.AddHandlerBase):
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has been committed or cancelled.
+
+        :returns: ``True`` once finished.
+        :rtype: bool
+        """
+
         return self._finalized
 
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,
                  clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Handle one mouse event.
+
+        Movement moves the preview, a left click without a drag places the waypoint
+        and a cancel removes the preview.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse was dragged during this gesture.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` if the event was consumed.
+        :rtype: bool
+        """
 
         if self._finalized:
             return False
@@ -76,9 +122,18 @@ class BundleLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
-        """Move the preview sphere to where the mouse points: onto the path AS DRAWN (the rounded corners), so it sits on the
-        tube the user sees; onto the end itself when the mouse is close enough to snap there. Where the waypoint will really go
-        (the straight path) is decided on the click, see :meth:`_finalize`."""
+        """
+        Move the preview sphere to where the mouse points.
+
+        It goes onto the path as drawn (the rounded corners), so that it sits on the
+        tube the user sees, or onto the end itself when the mouse is close enough to
+        snap there. Where the waypoint really goes (the straight path) is decided on
+        the click, see :meth:`_finalize`.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         raw_pos, is_at_endpoint = (
             self._bundle.obj3d.get_closest_endpoint(mouse_pos))
 
@@ -98,6 +153,17 @@ class BundleLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def _finalize(self, mouse_pos: _point.Point) -> None:
+        """
+        Place the waypoint where the mouse is and end the session.
+
+        At an end of the bundle the preview layout itself is joined to that end point.
+        Anywhere else the preview is deleted and a layout is created on the straight
+        path of the bundle.
+
+        :param mouse_pos: Mouse position of the click.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         from ...handlers import bundle_layout_handler as _bundle_layout_handler
 
         # Set before the self.target.delete() below (the not-at-endpoint
@@ -141,12 +207,20 @@ class BundleLayout(_base.AddHandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the preview layout.
+        """
+
         if self.target is not None:
             self.target.delete()
             self.target = None
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        End the session, cancelling it if it had not finished.
+        """
+
         if not self._finalized:
             self._finalized = True
             self.cancel()

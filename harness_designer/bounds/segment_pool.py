@@ -51,9 +51,19 @@ if TYPE_CHECKING:
 
 
 class SegmentPool:
+    """
+    Shared vertex list and per-wire segment indices of all wire paths.
+
+    See the module docstring for the design. Registration and release are guarded
+    by a lock because loader threads call them.
+    """
 
     @_check_types.do
     def __init__(self):
+        """
+        Create an empty pool.
+        """
+
         self._zero = np.zeros(3, dtype=np.float32)
 
         self._buffers: list[np.ndarray] = []
@@ -70,9 +80,11 @@ class SegmentPool:
     @_check_types.do
     def reset(self) -> None:
         """
-        Forget every registered path, in place (see
-        :meth:`.array_pool.ArrayPool.reset`). Weakref callbacks from
-        before the reset find nothing to drop and do no harm.
+        Forget every registered path, in place.
+
+        See :meth:`~harness_designer.bounds.array_pool.ArrayPool.reset`. Weak
+        reference callbacks from before the reset find nothing to drop and do no
+        harm.
         """
 
         # Slot i's vertex buffer (a Point's live ``_data``), or the shared
@@ -90,6 +102,18 @@ class SegmentPool:
 
     @_check_types.do
     def _acquire(self, buffer: np.ndarray) -> int:
+        """
+        Take a reference to the vertex for a position buffer.
+
+        A buffer that already has a slot only gets its reference count raised.
+
+        :param buffer: Live position buffer of a point.
+        :type buffer:  :class:`numpy.ndarray`
+
+        :returns: Vertex slot index.
+        :rtype: int
+        """
+
         key = id(buffer)
         index = self._by_id.get(key)
 
@@ -113,6 +137,15 @@ class SegmentPool:
 
     @_check_types.do
     def _drop(self, indices: np.ndarray) -> None:
+        """
+        Release one reference to each distinct vertex in an index array.
+
+        A vertex whose count reaches zero is freed for reuse.
+
+        :param indices: Vertex indices, any shape.
+        :type indices:  :class:`numpy.ndarray`
+        """
+
         # set(), not np.unique: this also runs from a weakref callback at
         # interpreter shutdown, when the module-level ``np`` may already be gone.
         for index in set(indices.ravel().tolist()):
@@ -129,6 +162,13 @@ class SegmentPool:
 
     @_check_types.do
     def _on_dead(self, ref: weakref.ref) -> None:
+        """
+        Release the path of a wire object that was garbage collected.
+
+        :param ref: The dead weak reference of the object.
+        :type ref:  :class:`weakref.ref`
+        """
+
         with self._lock:
             pairs = self._entries.pop(ref, None)
             if pairs is not None:
@@ -139,10 +179,18 @@ class SegmentPool:
                  buffers: list[np.ndarray]) -> None:
 
         """
-        Set *obj*'s path to the chain of *buffers* (each a ``Point``'s
-        ``as_numpy``, in path order, start to stop), replacing whatever
-        it registered before. Acquires the new vertex references before
-        dropping the old ones so a point that's in both stays alive.
+        Set or replace an object's path.
+
+        The new vertex references are acquired before the old ones are dropped so
+        that a point in both stays alive. A path of fewer than two distinct entries
+        removes the object's path.
+
+        :param obj: The wire view object that owns the path.
+        :type obj:  :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
+        :param buffers: Each point's ``as_numpy`` array in path order, start to
+                        stop.
+        :type buffers:  list[:class:`numpy.ndarray`]
         """
 
         with self._lock:
@@ -176,8 +224,12 @@ class SegmentPool:
     @_check_types.do
     def release(self, obj: "_base_var.BaseVar") -> None:
         """
-        Drop *obj*'s path -- call once when it's deleted. Harmless if
-        it was never registered or is already released.
+        Drop an object's path; call once when it is deleted.
+
+        Harmless if it was never registered or is already released.
+
+        :param obj: The wire view object that owns the path.
+        :type obj:  :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
         """
 
         with self._lock:
@@ -193,14 +245,18 @@ class SegmentPool:
     ) -> np.ndarray:
 
         """
-        Every registered wire's segments as one ``(S, 2, 2)`` float
-        array: ``[s, 0]`` is a segment's ``(x, z)`` start, ``[s, 1]`` its
-        end.
+        Return every registered wire's segments as one array.
 
-        :param exclude: Wires to leave out.
+        :param exclude: Wire objects to leave out.
+        :type exclude:  list | None
 
-        :param window: ``(lo_x, lo_z, hi_x, hi_z)`` -- keep only segments
-            whose bounding box overlaps it.
+        :param window: ``(lo_x, lo_z, hi_x, hi_z)``; keep only the segments whose
+                       bounding box overlaps it.
+        :type window:  tuple[float, float, float, float] | None
+
+        :returns: ``(S, 2, 2)`` float array: ``[s, 0]`` is the ``(x, z)`` start of a
+                  segment and ``[s, 1]`` its end.
+        :rtype: :class:`numpy.ndarray`
         """
 
         skip = set()

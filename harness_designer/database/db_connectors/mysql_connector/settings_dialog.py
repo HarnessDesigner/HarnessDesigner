@@ -74,7 +74,23 @@ CLIENT_FLAG_TOOLTIPS = {
 
 @_check_types.do
 def _file_browse_button(parent: QtWidgets.QWidget, label: str, initial_value: str = '') -> tuple[QtWidgets.QWidget, QtWidgets.QLineEdit]:
-    """Return (row_widget, line_edit) for a file-browse row."""
+    """
+    Build a row holding a label, a path field and a browse button.
+
+    :param parent: Widget the row is created under.
+    :type parent: :class:`PySide6.QtWidgets.QWidget`
+
+    :param label: Text of the label, also used in the chooser title.
+    :type label: str
+
+    :param initial_value: Path shown in the field at the start.
+    :type initial_value: str
+
+    :returns: The row widget and its line edit.
+    :rtype: tuple[:class:`PySide6.QtWidgets.QWidget`,
+            :class:`PySide6.QtWidgets.QLineEdit`]
+    """
+
     widget = QtWidgets.QWidget(parent)
     row = QtWidgets.QHBoxLayout(widget)
     row.setContentsMargins(0, 0, 0, 0)
@@ -88,8 +104,12 @@ def _file_browse_button(parent: QtWidgets.QWidget, label: str, initial_value: st
 
     @_check_types.do
     def _browse() -> None:
-        """Perform the ``_browse`` operation. UNKNOWN.
         """
+        Let the user pick a file and put its path in the line edit.
+
+        The field is left alone when the chooser is cancelled.
+        """
+
         path, _ = QtWidgets.QFileDialog.getOpenFileName(widget, f'Select {label}')
         if path:
             edit.setText(path)
@@ -101,18 +121,25 @@ def _file_browse_button(parent: QtWidgets.QWidget, label: str, initial_value: st
 
 class SQLOptionsDialog(QtWidgets.QDialog):
 
-    """Collect editable MySQL connector settings from the user.
     """
+    Dialog for editing the MySQL connector settings.
+
+    It covers host and port, the timeouts, TLS, the database name, the SQL modes
+    and the optional client flags; the login is asked by
+    :class:`~harness_designer.database.db_connectors.mysql_connector.connector.LoginDialog`.
+    The size and position of the dialog are remembered. The values are not saved
+    by the dialog itself; read them with :meth:`GetValue`.
+    """
+
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Build the MySQL options dialog.
-
-        :param parent: Parent Qt widget for the options dialog.
-        :type parent: UNKNOWN
-
-        :returns: Return value for this callable. UNKNOWN.
-        :rtype: UNKNOWN
         """
+        Build the widgets and fill them from the current settings.
+
+        :param parent: Parent widget of the dialog.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         super().__init__(parent,
                          QtCore.Qt.Dialog | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.WindowCloseButtonHint)
         self.setWindowTitle('MySQL Options')
@@ -151,18 +178,22 @@ class SQLOptionsDialog(QtWidgets.QDialog):
 
         @_check_types.do
         def _timeout_spin(parent: QtWidgets.QWidget, label: str, value: int | None) -> QtWidgets.QSpinBox:
-            """Create a labeled timeout spin box row.
-
-            :param parent: Parent widget that owns the spin box.
-            :type parent: UNKNOWN
-            :param label: Label text displayed for the timeout control.
-            :type label: UNKNOWN
-            :param value: Initial timeout value, in seconds.
-            :type value: UNKNOWN
-
-            :returns: Return value for this callable. UNKNOWN.
-            :rtype: UNKNOWN
             """
+            Add a labelled timeout spin box row to the Misc Settings group.
+
+            :param parent: Widget that owns the label and the spin box.
+            :type parent: :class:`PySide6.QtWidgets.QWidget`
+
+            :param label: Label text.
+            :type label: str
+
+            :param value: Initial timeout in seconds; ``None`` shows 0.
+            :type value: int | None
+
+            :returns: The spin box, limited to 0 through 60.
+            :rtype: :class:`PySide6.QtWidgets.QSpinBox`
+            """
+
             r = QtWidgets.QHBoxLayout()
             r.addWidget(QtWidgets.QLabel(label, parent))
             sp = QtWidgets.QSpinBox(parent)
@@ -336,11 +367,13 @@ class SQLOptionsDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def GetValue(self) -> dict[str, Any]:
-        """Return the values selected in the MySQL options dialog.
-
-        :returns: The current values collected by the dialog.
-        :rtype: UNKNOWN
         """
+        Return the settings as they are chosen in the dialog.
+
+        :returns: A dict keyed by the names of the ``database.mysql`` settings.
+        :rtype: dict[str, Any]
+        """
+
         tls_versions = []
         if self.tls_12_ctrl.isChecked():
             tls_versions.append('TLSv1.2')
@@ -349,14 +382,16 @@ class SQLOptionsDialog(QtWidgets.QDialog):
 
         @_check_types.do
         def _timeout(ctrl: QtWidgets.QSpinBox) -> int | None:
-            """Normalize a timeout control value to ``None`` when disabled.
-
-            :param ctrl: Spin box whose timeout value should be normalized.
-            :type ctrl: UNKNOWN
-
-            :returns: Return value for this callable. UNKNOWN.
-            :rtype: UNKNOWN
             """
+            Return a timeout spin box value, ``None`` standing for no timeout.
+
+            :param ctrl: Spin box to read.
+            :type ctrl: :class:`PySide6.QtWidgets.QSpinBox`
+
+            :returns: The value in seconds, or ``None`` when it is 0.
+            :rtype: int | None
+            """
+
             v = ctrl.value()
             return None if v == 0 else v
 
@@ -388,42 +423,39 @@ class SQLOptionsDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_size(self, evt: QtGui.QResizeEvent) -> None:
-        """Persist the dialog size when the window is resized.
-
-        :param evt: Qt event object associated with the callback.
-        :type evt: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Remember the dialog size when it is resized.
+
+        :param evt: The resize event.
+        :type evt: :class:`PySide6.QtGui.QResizeEvent`
+        """
+
         s = evt.size()
         Config.settings_dialog.size = (s.width(), s.height())
         super().resizeEvent(evt)
 
     @_check_types.do
     def _on_move(self, evt: QtGui.QMoveEvent) -> None:
-        """Persist the dialog position when the window is moved.
-
-        :param evt: Qt event object associated with the callback.
-        :type evt: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Remember the dialog position when it is moved.
+
+        :param evt: The move event.
+        :type evt: :class:`PySide6.QtGui.QMoveEvent`
+        """
+
         p = evt.pos()
         Config.settings_dialog.pos = (p.x(), p.y())
         super().moveEvent(evt)
 
     @_check_types.do
     def _on_ssl_enabled(self, state: int) -> None:
-        """Enable or disable SSL-related controls.
-
-        :param state: Qt check-state value.
-        :type state: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Enable or disable the TLS controls to match the Enable check box.
+
+        :param state: Check state of the Enable check box; zero means unchecked.
+        :type state: int
+        """
+
         value = bool(state)
         for w in (self.tls_12_ctrl, self.tls_13_ctrl,
                   self.ssl_key_file_ctrl, self.ssl_cert_file_ctrl,

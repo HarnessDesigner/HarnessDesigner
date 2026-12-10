@@ -61,82 +61,105 @@ if TYPE_CHECKING:
 
 
 class _PseudoAttachedWire:
-    """Stand-in for a ``PJTWire`` row, exposing only what a caller of
-    ``attached_wires()[0]`` actually reads: ``.part`` (objects_3d/objects_schematic's
-    WireLayout constructors use ``.part.od_mm``/``.part.color.ui`` to size
-    and color the marker sphere) and ``.part_id`` (wire_handler.py's
-    ``_handle_first_click`` reads it to inherit the part being started from
-    when a new wire begins on an existing WireLayout).
     """
+    Stand-in for a ``PJTWire`` row on a wire snap probe.
+
+    It exposes only what a caller of ``attached_wires[0]`` actually reads:
+
+    * part: The wire part. The ``WireLayout`` constructors in ``objects_3d`` and
+            ``objects_schematic`` use ``part.od_mm`` and ``part.color.ui`` to
+            size and colour the marker sphere.
+    * part_id: Row id of the part. ``wire_handler.py``'s ``_handle_first_click``
+               reads it to inherit the part being started from when a new wire
+               begins on an existing ``WireLayout``.
+    """
+
     __slots__ = ('part', 'part_id')
 
     @_check_types.do
     def __init__(self, part: "_global_wire.Wire"):
+        """
+        Record the wire part the probe stands for.
+
+        :param part: The wire part.
+        :type part: :class:`~harness_designer.database.global_db.wire.Wire`
+        """
+
         self.part = part
         self.part_id = part.db_id
 
 
 class _SplitAttachedWire:
-    """Stand-in for the wire a split marker sits on: what the layout views read to size and colour the marker (``.part.od_mm``
-    and ``.part.color.ui``) and nothing else. The part is the cable's CONDUCTOR (its own diameter and its own colour, never the
-    stripe colour), which is what the lead is made of."""
+    """
+    Stand-in for the wire a cable split marker sits on.
+
+    It holds only what the layout views read to size and colour the marker
+    (``part.od_mm`` and ``part.color.ui``), and ``part_id``. The part is the
+    cable's CONDUCTOR (its own diameter and its own colour, never the stripe
+    colour), which is what the lead is made of.
+    """
+
     __slots__ = ('part', 'part_id')
 
     def __init__(self, part):
+        """
+        Record the conductor part the marker is drawn as.
+
+        :param part: The conductor's catalog part (``PJTCableConductor.part``).
+        :type part: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor` | :class:`~harness_designer.database.global_db.wire_conductor.ShieldConductor`
+        """
+
         self.part = part
         self.part_id = getattr(part, 'db_id', None)
 
 
 class PseudoPJTWireLayout(PJTWireLayout):
-    """Pseudo ``PJTWireLayout`` row for an invisible wire-snap probe.
+    """
+    Pseudo ``PJTWireLayout`` row for an invisible wire snap probe.
 
-    One of these backs every probe ``handlers.wire_snap.SnapProbeSet``
-    creates -- see this module's own docstring for the full picture. Never
-    a real ``pjt_wire_layouts`` row -- constructed directly, with
-    ``table=None`` and a throwaway, never-persisted ``db_id`` (see
+    One of these backs every probe ``handlers.wire_snap.SnapProbeSet`` creates,
+    see this module's docstring for the full picture. It is never a real
+    ``pjt_wire_layouts`` row: it is constructed directly, with ``table=None``
+    and a throwaway, never persisted ``db_id`` (see
     ``handlers.wire_snap._make_probe``), rather than through
-    ``PJTWireLayoutsTable``. Every property below is overridden to return
-    in-memory state set by :meth:`configure` instead of touching a
-    (nonexistent) real row; every setter is a no-op for the same reason --
-    nothing here is ever meant to be written back to the database.
-    Subclassing the real row type (instead of a duck-typed stand-in) is
-    deliberate -- ``_check_types.do`` enforces the declared
-    ``PJTWireLayout`` annotations everywhere a wire layout's db_obj gets
-    passed around, and passing something not a genuine ``PJTWireLayout``
-    would fail those checks outright.
+    ``PJTWireLayoutsTable``. Every property is overridden to return in-memory
+    state set by :meth:`configure` instead of touching a (nonexistent) real row,
+    and the setters write nothing, because nothing here is ever meant to be
+    written back to the database.
 
-    :meth:`configure` records which real thing a given probe stands in
-    for, read back via these attributes (exactly one group is ever set for
-    a given probe, the rest stay ``None``):
+    Subclassing the real row type (instead of a duck typed stand-in) is
+    deliberate: ``_check_types.do`` checks the declared ``PJTWireLayout``
+    annotations everywhere a wire layout's ``db_obj`` is passed around, and
+    something that is not a genuine ``PJTWireLayout`` would fail those checks.
 
-    - ``snap_terminal`` -- the real ``Terminal`` ObjectBase wrapper, for a
-      probe placed at a terminal's own true attach point
-      (``PJTTerminal.attach_position3d`` -- the same point
-      ``Terminal.add_wire`` itself connects a wire's end to; NOT
-      ``wire_point3d``, a separate interior back-routing waypoint
-      ``add_wire`` extends through afterward). ``wire_snap.resolve_picked``
-      unwraps a hit on one of these straight back to this terminal so
-      every existing ``isinstance(picked, Terminal)`` branch in
-      ``wire_handler.py`` runs unchanged; ``wire_snap.get_snap_info``
-      returns it as ``('terminal', terminal)`` for
-      ``dragging.EndpointDragObject`` to call ``terminal.add_wire()`` with
-      on drop.
-    - ``snap_wire`` / ``snap_point`` -- the real ``Wire`` ObjectBase wrapper
-      and the actual Point (its own start or stop) that is open and
-      dangling there -- not a 'start'/'stop' label -- for a probe placed
-      at another wire's own free end.
-      ``wire_handler.py`` needs no unwrapping for this case at all --
-      ``position3d_id`` below already matches the real endpoint's, so the
-      existing ``isinstance(picked, WireLayout)`` /
-      ``_wire_layout_end_wire`` branch already treats a hit on this probe
-      exactly like a hit on a real WireLayout marker.
-    - ``snap_splice`` -- the real ``Splice`` ObjectBase wrapper, for a
-      probe placed at a splice's own branch point
-      (``PJTSplice.branch_position3d``). Needs unwrapping like a terminal
-      probe does (``wire_handler.py``'s splice branch is
-      ``isinstance(picked, Splice)``, not ``WireLayout``) --
-      ``wire_snap.resolve_picked``/``get_snap_info`` both handle it the
-      same way as ``snap_terminal``.
+    :meth:`configure` records which real thing a probe stands in for, read back
+    through these attributes (exactly one group is set for a given probe, the
+    rest stay ``None``):
+
+    * snap_terminal: The real ``Terminal`` object, for a probe placed at a
+                     terminal's own attach point
+                     (``PJTTerminal.attach_position3d``, the point
+                     ``Terminal.add_wire`` connects a wire's end to; NOT
+                     ``wire_point3d``, a separate interior back-routing waypoint
+                     that ``add_wire`` extends through afterwards).
+                     ``wire_snap.resolve_picked`` unwraps a hit back to this
+                     terminal so every ``isinstance(picked, Terminal)`` branch
+                     in ``wire_handler.py`` runs unchanged, and
+                     ``wire_snap.get_snap_info`` returns it as
+                     ``('terminal', terminal)`` for
+                     ``dragging.EndpointDragObject`` to call
+                     ``terminal.add_wire()`` with on drop.
+    * snap_wire, snap_point: The real ``Wire`` object and the actual point (its
+                             own start or stop, not a 'start' / 'stop' label)
+                             that is open and dangling there, for a probe placed
+                             at another wire's free end. ``wire_handler.py``
+                             needs no unwrapping: ``position3d_id`` matches the
+                             real endpoint's, so a hit is treated exactly like a
+                             hit on a real ``WireLayout`` marker.
+    * snap_splice: The real ``Splice`` object, for a probe placed at a splice's
+                   branch point (``PJTSplice.branch_position3d``). It is
+                   unwrapped like a terminal probe, since ``wire_handler.py``'s
+                   splice branch is ``isinstance(picked, Splice)``.
     """
 
     _table = None
@@ -164,6 +187,33 @@ class PseudoPJTWireLayout(PJTWireLayout):
         position_pegboard: _point.Point | None = None,
 
     ) -> None:
+        """
+        Set what the probe stands for and where it is.
+
+        :param wire_part: Part of the wire being placed or dragged; sizes the probe.
+        :type wire_part: :class:`~harness_designer.database.global_db.wire.Wire`
+
+        :param terminal: Terminal whose attach point this probe marks.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal` | None
+
+        :param wire: Wire whose open end this probe marks.
+        :type wire: :class:`~harness_designer.objects.wire.Wire` | None
+
+        :param end_position: The open end point of *wire*.
+        :type end_position: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param splice: Splice whose branch point this probe marks.
+        :type splice: :class:`~harness_designer.objects.splice.Splice` | None
+
+        :param position3d: 3D position of the probe.
+        :type position3d: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param position2d: Schematic position of the probe.
+        :type position2d: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param position_pegboard: Peg board position of the probe.
+        :type position_pegboard: :class:`~harness_designer.geometry.point.Point` | None
+        """
 
         self._position3d = position3d
         self._position2d = position2d
@@ -177,6 +227,13 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @property
     @_check_types.do
     def attached_wires(self) -> list[_PseudoAttachedWire]:
+        """
+        The wire the probe is sized as.
+
+        :returns: One stand-in wire, or an empty list before a part was configured.
+        :rtype: list[:class:`_PseudoAttachedWire`]
+        """
+
         if self._wire_part is None:
             return []
 
@@ -185,10 +242,24 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @property
     @_check_types.do
     def table(self) -> None:
+        """
+        A probe has no table.
+
+        :returns: Always ``None``.
+        :rtype: None
+        """
+
         return None
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing.
+
+        No real row backs this instance; ``wire_snap.SnapProbeSet.close`` tears
+        probes down directly instead of ever calling this.
+        """
+
         # No real row backs this instance -- see wire_snap.SnapProbeSet.close,
         # which tears probes down directly instead of ever calling this.
         pass
@@ -196,36 +267,85 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @property
     @_check_types.do
     def smooth(self) -> bool | None:
+        """
+        Smooth flag of the probe.
+
+        :returns: Always ``True``.
+        :rtype: bool | None
+        """
+
         return True
 
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bool | None
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_visible2d(self) -> bool:
+        """
+        A probe is invisible in the schematic view.
+
+        :returns: Always ``False``.
+        :rtype: bool
+        """
+
         return False
 
     @is_visible2d.setter
     @_check_types.do
     def is_visible2d(self, value: bool) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_visible3d(self) -> bool:
+        """
+        A probe is invisible in the 3D view.
+
+        :returns: Always ``False``.
+        :rtype: bool
+        """
+
         return False
 
     @is_visible3d.setter
     @_check_types.do
     def is_visible3d(self, value: bool) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_visible_pegboard(self) -> bool:
+        """
+        A probe is invisible on the peg board.
+
+        :returns: Always ``False``.
+        :rtype: bool
+        """
+
         # False (invisible, same as is_visible3d/is_visible2d) unless a
         # real peg-board position was actually configured -- a probe
         # built for a 3D-only session (position_pegboard never passed to
@@ -236,11 +356,29 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @is_visible_pegboard.setter
     @_check_types.do
     def is_visible_pegboard(self, value: bool) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def position_pegboard(self) -> _point.Point | None:
+        """
+        The configured peg board position of the probe.
+
+        ``None`` is a real, already handled state for a layout view (it means the
+        same as a ``NULL`` ``position_pegboard_id``), so no dummy point is needed.
+
+        :returns: The point, or ``None`` when the probe was not built for a peg
+                  board session.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         # Real, configured position now (mirrors position3d) when this
         # probe was built for a peg-board session -- see configure()'s
         # own position_pegboard parameter. Still None otherwise: a real,
@@ -254,11 +392,26 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @position_pegboard.setter
     @_check_types.do
     def position_pegboard(self, value: _point.Point | None) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         pass
 
     @property
     @_check_types.do
     def position_pegboard_id(self) -> bytes | None:
+        """
+        Row id behind the configured peg board point.
+
+        :returns: The point's ``db_id`` without its two byte view suffix, or
+                  ``None``.
+        :rtype: bytes | None
+        """
+
         if self._position_pegboard is None:
             return None
 
@@ -268,6 +421,13 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @position_pegboard_id.setter
     @_check_types.do
     def position_pegboard_id(self, value: bytes) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bytes
+        """
+
         pass
 
     _position2d: _point.Point | None = None
@@ -275,11 +435,26 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @property
     @_check_types.do
     def position2d(self) -> _point.Point | None:
+        """
+        The configured schematic position of the probe.
+
+        :returns: The point, or ``None``.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._position2d
 
     @property
     @_check_types.do
     def position2d_id(self) -> bytes | None:
+        """
+        Row id behind the configured schematic point.
+
+        :returns: The point's ``db_id`` without its two byte view suffix, or
+                  ``None``.
+        :rtype: bytes | None
+        """
+
         if self._position2d is None:
             return None
 
@@ -289,6 +464,13 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @position2d_id.setter
     @_check_types.do
     def position2d_id(self, value: bytes) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bytes
+        """
+
         pass
 
     _position3d: _point.Point | None = None
@@ -296,11 +478,26 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @property
     @_check_types.do
     def position3d(self) -> _point.Point | None:
+        """
+        The configured 3D position of the probe.
+
+        :returns: The point, or ``None``.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._position3d
 
     @property
     @_check_types.do
     def position3d_id(self) -> bytes | None:
+        """
+        Row id behind the configured 3D point.
+
+        :returns: The point's ``db_id`` without its two byte view suffix, or
+                  ``None``.
+        :rtype: bytes | None
+        """
+
         if self._position3d is None:
             return None
 
@@ -310,20 +507,33 @@ class PseudoPJTWireLayout(PJTWireLayout):
     @position3d_id.setter
     @_check_types.do
     def position3d_id(self, value: bytes) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bytes
+        """
+
         pass
 
 
 
 class PseudoCableSplitLayout(PseudoPJTWireLayout):
-    """Pseudo ``PJTWireLayout`` for the marker where a split cable conductor's lead meets the cable's trunk.
+    """
+    Pseudo layout for the marker where a split cable lead meets the trunk.
 
-    Never a ``pjt_wire_layouts`` row: the point it sits on is already stored (the conductor's split point, which is the lead's
-    stop end), the marker only closes the joint visually, and nothing can be done with it (it is not picked, dragged or given a
-    menu, see ``is_cable_split_point`` in the layout views). ``objects.cable.Cable`` builds them when it splits an end or loads
-    a split cable and drops them when the end is joined or the cable is deleted.
+    It is never a ``pjt_wire_layouts`` row: the point it sits on is already
+    stored (the conductor's split point, which is the lead's stop end). The
+    marker only closes the joint visually, and nothing can be done with it (it
+    is not picked, dragged or given a menu, see ``is_cable_split_point`` in the
+    layout views). ``objects.cable.Cable`` builds them when it splits an end or
+    loads a split cable, and drops them when the end is joined or the cable is
+    deleted.
 
-    Unlike a snap probe it is drawn, in whichever view it was given a position for (one marker per view, as a stored layout
-    is exclusive to one view), and sized and coloured as the conductor: its ``od_mm`` and its own colour, not the stripe's.
+    Unlike a snap probe it is drawn, in whichever view it was given a position
+    for (one marker per view, as a stored layout is exclusive to one view), and
+    is sized and coloured as the conductor: its ``od_mm`` and its own colour,
+    not the stripe's.
     """
 
     is_snap_probe = False
@@ -334,12 +544,22 @@ class PseudoCableSplitLayout(PseudoPJTWireLayout):
     @_check_types.do
     def configure_split(self, conductor_part: object, position3d: _point.Point | None = None,
                         position_pegboard: _point.Point | None = None) -> None:
-        """Set what the marker stands on.
-
-        :param conductor_part: The conductor's catalog part (``PJTCableConductor.part``).
-        :param position3d: The lead's stop point in 3D, or ``None`` for a board marker.
-        :param position_pegboard: The lead's stop point on the board, or ``None`` for a 3D marker.
         """
+        Set what the marker stands on.
+
+        :param conductor_part: The conductor's catalog part
+                               (``PJTCableConductor.part``).
+        :type conductor_part: object
+
+        :param position3d: The lead's stop point in 3D, or ``None`` for a peg board
+                           marker.
+        :type position3d: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param position_pegboard: The lead's stop point on the peg board, or
+                                  ``None`` for a 3D marker.
+        :type position_pegboard: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         self._position3d = position3d
         self._position2d = None
         self._position_pegboard = position_pegboard
@@ -349,6 +569,14 @@ class PseudoCableSplitLayout(PseudoPJTWireLayout):
     @property
     @_check_types.do
     def attached_wires(self) -> list[_SplitAttachedWire]:
+        """
+        The conductor the marker is sized and coloured as.
+
+        :returns: One stand-in wire, or an empty list before
+                  :meth:`configure_split` was called.
+        :rtype: list[:class:`_SplitAttachedWire`]
+        """
+
         if self._conductor_part is None:
             return []
 
@@ -357,19 +585,47 @@ class PseudoCableSplitLayout(PseudoPJTWireLayout):
     @property
     @_check_types.do
     def is_visible3d(self) -> bool:
+        """
+        Whether the marker is drawn in the 3D view.
+
+        :returns: ``True`` when it was given a 3D position.
+        :rtype: bool
+        """
+
         return self._position3d is not None
 
     @is_visible3d.setter
     @_check_types.do
     def is_visible3d(self, value: bool) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_visible_pegboard(self) -> bool:
+        """
+        Whether the marker is drawn on the peg board.
+
+        :returns: ``True`` when it was given a peg board position.
+        :rtype: bool
+        """
+
         return self._position_pegboard is not None
 
     @is_visible_pegboard.setter
     @_check_types.do
     def is_visible_pegboard(self, value: bool) -> None:
+        """
+        Ignore the value.
+
+        :param value: Unused.
+        :type value: bool
+        """
+
         pass

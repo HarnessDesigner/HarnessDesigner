@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``file_types`` table.
+
+Maps a file extension and mimetype to flags saying whether such a file is a 3D
+model, an image, a datasheet or a CAD file. It is used by the image, datasheet,
+CAD and 3D model resource tables.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -21,16 +29,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``file_types`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``file_types`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -43,36 +56,37 @@ def add_file_type(con: "_connector_base.ConnectorBase", name: str, extension: st
                   mimetype: str = '', commit: bool = True) -> bytes:
 
     """
-    Add a file type.
+    Insert one file type into the ``file_types`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param name: Name value.
+    :param name: Name of the file type.
     :type name: str
 
-    :param extension: Value for ``extension``.
+    :param extension: File name extension.
     :type extension: str
 
-    :param is_model: Boolean flag for whether model.
+    :param is_model: Whether files of this type are 3D models.
     :type is_model: bool | int
 
-    :param is_image: Boolean flag for whether model.
+    :param is_image: Whether they are images.
     :type is_image: bool | int
 
-    :param is_datasheet: Boolean flag for whether model.
+    :param is_datasheet: Whether they are datasheets.
     :type is_datasheet: bool | int
 
-    :param is_cad: Boolean flag for whether model.
+    :param is_cad: Whether they are CAD files.
     :type is_cad: bool | int
 
-    :param mimetype: Value for ``mimetype``.
+    :param mimetype: MIME type of the files.
     :type mimetype: str
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 
@@ -96,18 +110,23 @@ def get_file_type(con: "_connector_base.ConnectorBase",
                   mimetype: str | None = None) -> bytes | None:
 
     """
-    Return the file type.
+    Return the row id of a file type by extension and/or mimetype.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    With both values, or only an extension, a missing type is inserted and
+    committed. With only a mimetype nothing is added.
 
-    :param extension: Value for ``extension``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param extension: File name extension to match.
     :type extension: str | None
 
-    :param mimetype: Value for ``mimetype``.
+    :param mimetype: MIME type to match.
     :type mimetype: str | None
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the file type row, or ``None`` when neither
+              value is given or when only a mimetype is given and it is not
+              known.
     :rtype: bytes | None
     """
 

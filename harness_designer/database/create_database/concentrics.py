@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the project table ``pjt_concentrics``.
+
+One row per concentric-twist cable. A row is attached to a bundle, to a
+transition branch, or to both when the two are connected, so both id columns are
+nullable; that at least one is set is not enforced here.
+"""
+
 from . import projects as _projects
 from . import bundle_covers as _bundle_covers
 from . import transition_branches as _transition_branches

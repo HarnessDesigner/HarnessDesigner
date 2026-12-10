@@ -16,28 +16,25 @@ from .. import check_types as _check_types
 @_check_types.do
 def safe_center(target_rect: QtCore.QRect,
                  candidate_size: tuple[int, int]) -> QtCore.QPoint:
-    """Return the screen point to center a *candidate_size* window on,
-    given it would ideally be centered on *target_rect*.
+    """
+    Return the screen point to center a window on, keeping it visible.
 
-    Centers directly on *target_rect* whenever the resulting window would
-    be fully covered by the union of every connected display's own
-    available area -- even if that means straddling two adjacent
-    monitors, which is still fully on-screen and shouldn't trigger the
-    fallback below. Otherwise falls back to the center of whichever
-    single display overlaps *target_rect* the most (e.g. *target_rect*
-    belongs to a display that's since been disconnected, or was dragged
-    mostly off of every display) -- centering there instead of leaving
-    the window centered on a now-largely-off-screen rectangle it can't
-    be moved back from (borderless/frameless windows have no title bar
-    to drag).
+    The window would ideally be centered on *target_rect*.  That is used whenever
+    the resulting window is fully covered by the combined available area of all
+    connected displays, even if it straddles two adjacent monitors.
+
+    Otherwise the center of the display overlapping *target_rect* the most is
+    used, for example when *target_rect* belongs to a display that has since been
+    disconnected.  A frameless window has no title bar to drag it back with.
 
     :param target_rect: Rectangle to center over.
-    :type target_rect: :class:`QtCore.QRect`
-    :param candidate_size: ``(width, height)`` of the window being
-        positioned.
+    :type target_rect: :class:`~PySide6.QtCore.QRect`
+
+    :param candidate_size: ``(width, height)`` of the window being positioned.
     :type candidate_size: tuple[int, int]
+
     :returns: Point to center the window on.
-    :rtype: :class:`QtCore.QPoint`
+    :rtype: :class:`~PySide6.QtCore.QPoint`
     """
 
     screens = QtWidgets.QApplication.screens()

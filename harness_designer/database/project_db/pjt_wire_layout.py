@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Wire layout markers of a project: the table, the row object and the control.
+
+A wire layout is the draggable handle on a wire waypoint. This module
+defines :class:`PJTWireLayoutsTable`, :class:`PJTWireLayout` and
+:class:`PJTWireLayoutControl`.
+"""
+
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 import weakref
@@ -32,10 +40,13 @@ if TYPE_CHECKING:
 
 
 class PJTWireLayoutsTable(PJTTableBase):
-    """Represent a PJT wire layouts table in :mod:`harness_designer.database.project_db.pjt_wire_layout`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The ``pjt_wire_layouts`` table: one row per wire waypoint handle.
+
+    Rows are returned as :class:`PJTWireLayout` objects. The table class also
+    owns the one :class:`PJTWireLayoutControl` shared by all layouts.
+    """
+
     __table_name__ = 'pjt_wire_layouts'
 
     _control: "PJTWireLayoutControl" = None
@@ -43,14 +54,15 @@ class PJTWireLayoutsTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTWireLayoutControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTWireLayoutControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        The editor control shared by every wire layout.
+
+        :returns: The control created by :meth:`start_control`.
+        :rtype: :class:`PJTWireLayoutControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called yet.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -59,74 +71,77 @@ class PJTWireLayoutsTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the shared wire layout editor control, hidden.
+
+        :param mainframe: Main application window, the parent of the control.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         cls._control = PJTWireLayoutControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Check the stored ``pjt_wire_layouts`` table against its schema definition.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import wire_layouts
 
         return wire_layouts.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_wire_layouts`` table in the database.
+        """
+
         from ..create_database import wire_layouts
 
         wire_layouts.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the columns of an existing ``pjt_wire_layouts`` table up to date.
+        """
+
         from ..create_database import wire_layouts
 
         wire_layouts.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTWireLayout"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTWireLayout']
         """
+        Iterate over the wire layouts of the project.
+
+        :returns: A generator that yields one :class:`PJTWireLayout` per row.
+        :rtype: Iterable[:class:`PJTWireLayout`]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTWireLayout(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTWireLayout":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTWireLayout`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Get the wire layout with a given row id.
+
+        :param item: Row id of the layout.
+        :type item: int | bytes | str
+
+        :returns: The layout row object.
+        :rtype: :class:`PJTWireLayout`
+
+        :raises IndexError: *item* is an id that is not in the table.
+
+        :raises KeyError: *item* is a ``str``; lookup by name is not supported.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTWireLayout or item in self:
                 return PJTWireLayout(self, item)
@@ -138,23 +153,31 @@ class PJTWireLayoutsTable(PJTTableBase):
     @_check_types.do
     def insert(self, point3d_id: bytes | None = None, point2d_id: bytes | None = None,
                point_pegboard_id: bytes | None = None) -> "PJTWireLayout":
-        """Create a wire-layout row marking a waypoint in exactly one
-        view -- pass whichever one point id the waypoint was placed in
-        (see the class docstring's exclusivity rule); the other two stay
-        ``NULL``.
-
-        :param point3d_id: Identifier for the 3D waypoint point, when
-            this waypoint was placed in the 3D view.
-        :type point3d_id: bytes | None
-        :param point2d_id: Identifier for the schematic waypoint point,
-            when this waypoint was placed in the schematic view.
-        :type point2d_id: bytes | None
-        :param point_pegboard_id: Identifier for the peg-board waypoint
-            point, when this waypoint was placed in the peg-board view.
-        :type point_pegboard_id: bytes | None
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTWireLayout`
         """
+        Create a layout row marking a waypoint in exactly one view.
+
+        Pass whichever one point id the waypoint was placed in (see the exclusivity
+        rule on :class:`PJTWireLayout`); the other two columns stay ``NULL``. The new
+        row is visible in all views.
+
+        :param point3d_id: 3D waypoint point, when the waypoint was placed in the
+                           3D view.
+        :type point3d_id: bytes | None
+
+        :param point2d_id: Schematic waypoint point, when the waypoint was placed in
+                           the schematic view.
+        :type point2d_id: bytes | None
+
+        :param point_pegboard_id: Peg board waypoint point, when the waypoint was
+                                  placed in the peg board view.
+        :type point_pegboard_id: bytes | None
+
+        :returns: The new layout.
+        :rtype: :class:`PJTWireLayout`
+
+        :raises ValueError: Not exactly one of the three ids was given.
+        """
+
         given = [v for v in (point3d_id, point2d_id, point_pegboard_id) if v is not None]
         if len(given) != 1:
             raise ValueError(
@@ -168,15 +191,19 @@ class PJTWireLayoutsTable(PJTTableBase):
 
     @_check_types.do
     def for_point2d_id(self, point2d_id: bytes) -> _Union["PJTWireLayout", None]:
-        """Return the wire-layout row whose schematic position is
-        *point2d_id*, or ``None`` if no row references it -- mirrors
-        :meth:`for_point_pegboard_id` exactly, schematic side.
-
-        :param point2d_id: The waypoint's own row id.
-        :type point2d_id: bytes
-        :returns: The matching layout row, or ``None``.
-        :rtype: PJTWireLayout | None
         """
+        Find the layout whose schematic position is a given point.
+
+        The schematic counterpart of :meth:`for_point_pegboard_id`.
+
+        :param point2d_id: The waypoint's own point row id.
+        :type point2d_id: bytes
+
+        :returns: The matching layout row, or ``None`` if no row references the
+                  point.
+        :rtype: :class:`PJTWireLayout` | None
+        """
+
         rows = self.select('id', point2d_id=point2d_id)
         if not rows:
             return None
@@ -185,19 +212,22 @@ class PJTWireLayoutsTable(PJTTableBase):
 
     @_check_types.do
     def for_point_pegboard_id(self, point_pegboard_id: bytes) -> _Union["PJTWireLayout", None]:
-        """Return the wire-layout row whose peg-board position is
-        *point_pegboard_id*, or ``None`` if no row references it.
-
-        Resolves a bare ``pjt_points_pegboard`` waypoint row back to its
-        owning layout object -- a waypoint has no back-reference of its
-        own (see ``PJTPointPegboard``), so this is the only way to find
-        "which draggable object does this point belong to".
-
-        :param point_pegboard_id: The waypoint's own row id.
-        :type point_pegboard_id: bytes
-        :returns: The matching layout row, or ``None``.
-        :rtype: PJTWireLayout | None
         """
+        Find the layout whose peg board position is a given point.
+
+        Resolves a bare ``pjt_points_pegboard`` waypoint row back to its owning
+        layout object. A waypoint has no back-reference of its own (see
+        :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointPegboard`),
+        so this is the only way to find which draggable object a point belongs to.
+
+        :param point_pegboard_id: The waypoint's own point row id.
+        :type point_pegboard_id: bytes
+
+        :returns: The matching layout row, or ``None`` if no row references the
+                  point.
+        :rtype: :class:`PJTWireLayout` | None
+        """
+
         rows = self.select('id', point_pegboard_id=point_pegboard_id)
         if not rows:
             return None
@@ -207,20 +237,32 @@ class PJTWireLayoutsTable(PJTTableBase):
 
 @capturable()
 class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboardMixin, SmoothMixin):
-    """Represent a PJT wire layout in :mod:`harness_designer.database.project_db.pjt_wire_layout`.
+    """
+    The handle on one wire waypoint (a row of ``pjt_wire_layouts``).
 
-    Exactly one of :attr:`position3d`/:attr:`position2d`/
-    :attr:`position_pegboard` is ever non-``NULL`` per row -- a waypoint's
-    layout is keyed to the specific view it was placed in, since a wire's
-    waypoint count differs per view (e.g. 30 waypoints in 3D, 2 in
-    peg-board, 0 in schematic -- see ``PJTWire.waypoints3d``/
-    ``waypoints2d``/``waypoints_pegboard``). This deliberately does NOT
-    use ``Position3DMixin``/``Position2DMixin``/``PositionPegboardMixin``
-    -- their shared blind "auto-create a default row if NULL" getter
-    behavior is wrong here (asking for the wrong view's position must
-    return ``None``, not silently create and return a stray point), so
-    all three positions are hand-written below instead, with every
-    setter clearing the other two columns to enforce the exclusivity.
+    Exactly one of :attr:`position3d`, :attr:`position2d` and
+    :attr:`position_pegboard` is ever non-``NULL`` per row: a layout is keyed to
+    the view its waypoint was placed in, since a wire's waypoint count differs
+    per view (e.g. 30 waypoints in 3D, 2 on the peg board, 0 in the schematic,
+    see ``PJTWire.waypoints3d`` / ``waypoints2d`` / ``waypoints_pegboard``).
+
+    This deliberately does NOT use ``Position3DMixin``, ``Position2DMixin`` or
+    ``PositionPegboardMixin``. Their shared blind "auto-create a default row if
+    NULL" getter is wrong here (asking for the wrong view's position must return
+    ``None``, not silently create and return a stray point), so all three
+    positions are hand-written, with every setter clearing the other two columns
+    to enforce the exclusivity.
+
+    Class attributes:
+
+    * is_snap_probe: ``True`` only for
+                     :class:`~harness_designer.database.project_db.pseudo_wire_layout.PseudoPJTWireLayout`,
+                     an invisible snap probe that must still count as a pick
+                     candidate. A real row is always ``False``.
+    * is_cable_split_point: ``True`` only for the pseudo marker where a cable
+                            conductor's lead meets the trunk
+                            (``pseudo_wire_layout.PseudoCableSplitLayout``):
+                            drawn, never stored, never picked.
     """
 
     _table: PJTWireLayoutsTable = None
@@ -239,10 +281,16 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @property
     @_check_types.do
     def position3d(self) -> _point.Point | None:
-        """Return this waypoint's 3D position, or ``None`` if this
-        layout marks a waypoint placed in a different view. Never
-        auto-creates -- see the class docstring.
         """
+        This waypoint's 3D position.
+
+        Never creates a point, see the class docstring.
+
+        :returns: The point, or ``None`` if this layout marks a waypoint placed in a
+                  different view.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_position3d is DefaultStoredValue:
             point_id = self.position3d_id
 
@@ -265,18 +313,28 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @dump_property(severity=2)
     @_check_types.do
     def position3d_id(self) -> bytes | None:
-        """Return this waypoint's ``pjt_points3d`` row id, or ``None``.
-        Never auto-creates -- see the class docstring.
         """
+        This waypoint's ``pjt_points3d`` row id.
+
+        :returns: The point row id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('point3d_id', id=self._db_id)[0][0]
 
     @position3d_id.setter
     @_check_types.do
     def position3d_id(self, value: bytes | None) -> None:
-        """Set this waypoint's 3D point row id -- clears
-        ``position2d_id``/``position_pegboard_id`` to ``NULL`` so exactly
-        one view stays populated.
         """
+        Set the 3D point row of this waypoint.
+
+        ``position2d_id`` and ``position_pegboard_id`` are cleared to ``NULL`` so
+        exactly one view stays populated.
+
+        :param value: 3D point row id, or ``None``.
+        :type value: bytes | None
+        """
+
         self._stored_position3d = DefaultStoredValue
         self._stored_position2d = None
         self._stored_position_pegboard = None
@@ -291,10 +349,16 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @property
     @_check_types.do
     def position2d(self) -> _point.Point | None:
-        """Return this waypoint's schematic position, or ``None`` if
-        this layout marks a waypoint placed in a different view. Never
-        auto-creates -- see the class docstring.
         """
+        This waypoint's schematic position.
+
+        Never creates a point, see the class docstring.
+
+        :returns: The point, or ``None`` if this layout marks a waypoint placed in a
+                  different view.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_position2d is DefaultStoredValue:
             point_id = self.position2d_id
 
@@ -317,18 +381,28 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @dump_property(severity=2)
     @_check_types.do
     def position2d_id(self) -> bytes | None:
-        """Return this waypoint's ``pjt_points2d`` row id, or ``None``.
-        Never auto-creates -- see the class docstring.
         """
+        This waypoint's ``pjt_points2d`` row id.
+
+        :returns: The point row id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('point2d_id', id=self._db_id)[0][0]
 
     @position2d_id.setter
     @_check_types.do
     def position2d_id(self, value: bytes | None) -> None:
-        """Set this waypoint's schematic point row id -- clears
-        ``position3d_id``/``position_pegboard_id`` to ``NULL`` so exactly
-        one view stays populated.
         """
+        Set the schematic point row of this waypoint.
+
+        ``position3d_id`` and ``position_pegboard_id`` are cleared to ``NULL`` so
+        exactly one view stays populated.
+
+        :param value: Schematic point row id, or ``None``.
+        :type value: bytes | None
+        """
+
         self._stored_position2d = DefaultStoredValue
         self._stored_position3d = None
         self._stored_position_pegboard = None
@@ -343,10 +417,16 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @property
     @_check_types.do
     def position_pegboard(self) -> _point.Point | None:
-        """Return this waypoint's peg-board position, or ``None`` if
-        this layout marks a waypoint placed in a different view. Never
-        auto-creates -- see the class docstring.
         """
+        This waypoint's peg board position.
+
+        Never creates a point, see the class docstring.
+
+        :returns: The point, or ``None`` if this layout marks a waypoint placed in a
+                  different view.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_position_pegboard is DefaultStoredValue:
             point_id = self.position_pegboard_id
 
@@ -369,18 +449,28 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @dump_property(severity=2)
     @_check_types.do
     def position_pegboard_id(self) -> bytes | None:
-        """Return this waypoint's ``pjt_points_pegboard`` row id, or
-        ``None``. Never auto-creates -- see the class docstring.
         """
+        This waypoint's ``pjt_points_pegboard`` row id.
+
+        :returns: The point row id, or ``None``.
+        :rtype: bytes | None
+        """
+
         return self._table.select('point_pegboard_id', id=self._db_id)[0][0]
 
     @position_pegboard_id.setter
     @_check_types.do
     def position_pegboard_id(self, value: bytes | None) -> None:
-        """Set this waypoint's peg-board point row id -- clears
-        ``position3d_id``/``position2d_id`` to ``NULL`` so exactly one
-        view stays populated.
         """
+        Set the peg board point row of this waypoint.
+
+        ``position3d_id`` and ``position2d_id`` are cleared to ``NULL`` so exactly
+        one view stays populated.
+
+        :param value: Peg board point row id, or ``None``.
+        :type value: bytes | None
+        """
+
         self._stored_position_pegboard = DefaultStoredValue
         self._stored_position3d = None
         self._stored_position2d = None
@@ -392,13 +482,13 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
 
     @_check_types.do
     def get_object(self) -> "_wire_layout_obj.WireLayout":
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_wire_layout_obj.WireLayout`
         """
+        Get the live scene object of this layout.
+
+        :returns: The layout object, or ``None`` when none is attached.
+        :rtype: :class:`~harness_designer.objects.wire_layout.WireLayout`
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -406,24 +496,27 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been garbage collected.
+
+        :param _: The dead weak reference, unused.
+        :type _: :class:`weakref.ref`
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_wire_layout_obj.WireLayout") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_layout_obj.WireLayout`
         """
+        Attach the live scene object to this row.
+
+        Only a weak reference is kept. Callbacks registered with
+        :meth:`bind_object` are run with the new object.
+
+        :param obj: The layout object, or ``None`` to detach.
+        :type obj: :class:`~harness_designer.objects.wire_layout.WireLayout`
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -434,20 +527,29 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @dump_property(severity=2)
     @_check_types.do
     def attached_wires(self) -> list["_pjt_wire.PJTWire"]:
-        """Return the wire(s) this layout marks a point on.
-
-        Checks two cases: this point is some wire's own true start/stop
-        (a layout placed at an endpoint, or a splice/service-loop's own
-        cut point -- possibly two wires, one on each side); or, failing
-        that, the point is an interior waypoint in the route of one or
-        more wires (``pjt_wire_paths`` rows referencing it in this
-        layout's view) -- an ordinary bend, one of a terminal's own
-        back/cavity routing points (see objects.terminal.Terminal.
-        add_wire), or a point several wires share.
-
-        :returns: Property value.
-        :rtype: list['_pjt_wire.PJTWire']
         """
+        The wire(s) this layout marks a point on.
+
+        Two cases are checked, in the view the layout belongs to:
+
+        * The point is a wire's own true start or stop (a layout placed at an
+          endpoint, or a splice's or service loop's cut point, possibly two wires,
+          one on each side).
+        * Failing that, the point is an interior waypoint in the route of one or
+          more wires (``pjt_wire_paths`` rows referencing it): an ordinary bend,
+          one of a terminal's own back or cavity routing points (see
+          ``objects.terminal.Terminal.add_wire``), or a point several wires share.
+
+        A route can also belong to a cable's conductor, which is not a
+        ``pjt_wires`` row; the conductor row is returned for those. The schematic
+        draws a conductor whose two leads both end on a terminal or splice as one
+        run along a route of its own.
+
+        :returns: The wire rows (or cable conductor rows); empty when the layout has
+                  no point or nothing uses it.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_wire.PJTWire`]
+        """
+
         point3d_id = self.position3d_id
         if point3d_id is not None:
             view = '3d'
@@ -495,19 +597,19 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @dump_property(severity=1)
     @_check_types.do
     def diameter(self) -> float:
-        """This waypoint's own diameter -- never a stored column, always
-        derived from whichever wire it's attached to (see
-        :attr:`attached_wires`): every wire sharing one waypoint marks
-        the same physical bend, so the first is representative. Falls
-        back to a bare default for a layout that isn't (yet) attached
-        to any real wire -- mirrors the fallback
-        ``objects_pegboard.wire_layout.WireLayout``/
-        ``objects_3d.wire_layout.WireLayout`` already use inline in
-        their own ``__init__``.
+        """
+        Diameter of this waypoint handle, in millimeters.
 
-        :returns: Property value.
+        Never a stored column; it is the outside diameter of the first wire in
+        :attr:`attached_wires`, since every wire sharing one waypoint marks the same
+        physical bend. A layout that is not (yet) attached to any wire falls back to
+        ``3.0``, the same default ``objects_pegboard.wire_layout.WireLayout`` and
+        ``objects_3d.wire_layout.WireLayout`` use in their own ``__init__``.
+
+        :returns: The diameter in millimeters.
         :rtype: float
         """
+
         wires = self.attached_wires
         if wires:
             return wires[0].part.od_mm
@@ -517,35 +619,45 @@ class PJTWireLayout(PJTEntryBase, Visible3DMixin, Visible2DMixin, VisiblePegboar
     @property
     @_check_types.do
     def table(self) -> PJTWireLayoutsTable:
-        """Return the table.
+        """
+        The table this layout row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The wire layouts table.
         :rtype: :class:`PJTWireLayoutsTable`
         """
+
         return self._table
 
 
 class PJTWireLayoutControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT wire layout control in :mod:`harness_designer.database.project_db.pjt_wire_layout`.
+    """
+    Tabbed property editor for one wire layout.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The tabs are General, Position and Visible, each filled only when first
+    shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`).
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTWireLayout | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTWireLayout`
         """
+        Show a different layout in the control.
+
+        :param db_obj: The layout to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`PJTWireLayout` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill one tab from the current layout.
+
+        :param index: Index of the tab to fill.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.smooth_ctrl.set_obj(self.db_obj)
@@ -560,13 +672,13 @@ class PJTWireLayoutControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTWireLayoutControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the tabs and their property widgets.
+
+        :param parent: Widget that owns the control.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: PJTWireLayout | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

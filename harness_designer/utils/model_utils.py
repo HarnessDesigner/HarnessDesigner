@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Triangle-mesh helpers for imported 3D models.
+
+Turning a CAD solid into triangles is done in
+:mod:`~harness_designer.ocp_ops`, not here.
+"""
+
 import collections
 import sys
 import threading
@@ -13,21 +20,16 @@ from .. import check_types as _check_types
 @_check_types.do
 def compute_edges(faces: np.ndarray) -> np.ndarray:
     """
-    Create a numpy array of edges from vertices and triangle faces.
+    Return the unique edges of a triangle mesh.
 
-    Parameters:
-    -----------
-    verts : numpy.ndarray
-        Array of vertices with shape (N, 3) where N is the number of vertices
-    faces : numpy.ndarray
-        Array of triangle faces with shape (M, 3) where M is the number of faces.
-        Each face contains indices into the verts array.
+    Each triangle contributes three edges.  The two indices of an edge are
+    sorted, so an edge shared by two triangles is only listed once.
 
-    Returns:
-    --------
-    edges : numpy.ndarray
-        Array of unique edges with shape (E, 2) where E is the number of edges.
-        Each edge contains two vertex indices.
+    :param faces: ``(M, 3)`` array of vertex indices, one row per triangle.
+    :type faces: :class:`numpy.ndarray`
+
+    :returns: ``(E, 2)`` array of vertex index pairs.
+    :rtype: :class:`numpy.ndarray`
     """
 
     # Extract all edges from faces

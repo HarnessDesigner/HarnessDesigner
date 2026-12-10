@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and insert helpers for splices.
+
+Holds the table definition for the catalog table ``splices`` and for the project
+table ``pjt_splices``, whose rows are the placed instances of those parts,
+together with the functions that insert rows.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -38,16 +46,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``splices`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``splices`` table any more, so this always
+    raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
+    :param splash: Splash screen. Not used.
+    :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Folder of the seed data. Not used.
     :type data_path: str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -58,12 +71,15 @@ def add_splices(con: "_connector_base.ConnectorBase",
                 data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a splices.
+    Add several splices to the ``splices`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Calls :func:`add_splice` once per entry, so each row is committed by itself.
 
-    :param data: Data payload.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param data: One dict of keyword arguments for :func:`add_splice` per row,
+                 without ``con``.
     :type data: tuple[dict] | list[dict]
     """
 
@@ -90,96 +106,108 @@ def add_splice(con: "_connector_base.ConnectorBase", part_number: str,
                num_wires: int | None = None, commit: bool = True) -> bytes:
 
     """
-    Add a splice.
+    Insert one splice into the ``splices`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    Names for the manufacturer and other lookup values are turned into row ids,
+    adding lookup rows where needed. The manufacturer, family and series names
+    are first cleaned up with
+    :func:`~harness_designer.database.create_database.manufacturers.inspect_mfg_fam_series`.
 
-    :param part_number: Value for ``part_number``.
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+
+    :param part_number: Part number, unique within the table.
     :type part_number: str
 
-    :param description: Value for ``description``.
+    :param description: Description of the part.
     :type description: str
 
-    :param mfg: Value for ``mfg``.
+    :param mfg: Manufacturer name; the manufacturer row is added when it is
+                missing.
     :type mfg: str | None
 
-    :param family: Value for ``family``.
+    :param family: Product family of that manufacturer, added when missing.
     :type family: str | None
 
-    :param series: Value for ``series``.
+    :param series: Product series of that manufacturer, added when missing.
     :type series: str | None
 
-    :param color: Value for ``color``.
+    :param color: Colour name looked up in ``colors``. A name that is not there
+                  is logged and stored as the nil id.
     :type color: str | None
 
-    :param image: Value for ``image``.
+    :param image: Image URL or local file, see
+                  :func:`~harness_designer.database.create_database.images.get_image_id`.
     :type image: str | None
 
-    :param datasheet: Value for ``datasheet``.
+    :param datasheet: Datasheet URL or local file.
     :type datasheet: str | None
 
-    :param cad: Value for ``cad``.
+    :param cad: CAD file URL or local file.
     :type cad: str | None
 
-    :param min_temp: Value for ``min_temp``.
+    :param min_temp: Minimum temperature such as ``"-40°C"``; the temperature
+                     row is added when missing.
     :type min_temp: str | None
 
-    :param max_temp: Value for ``max_temp``.
+    :param max_temp: Maximum temperature such as ``"+125°C"``; the temperature
+                     row is added when missing.
     :type max_temp: str | None
 
-    :param model3d: Value for ``model3d``.
+    :param model3d: 3D model URL or local file.
     :type model3d: str | None
 
-    :param material: Value for ``material``.
+    :param material: Material name, added when missing.
     :type material: str | None
 
-    :param plating: Value for ``plating``.
+    :param plating: Plating, see
+                    :func:`~harness_designer.database.create_database.platings.get_plating_id`.
     :type plating: str | None
 
-    :param type: Value for ``type``.
+    :param type: Name of the splice type, added when missing.
     :type type: str | None
 
-    :param min_dia: Value for ``min_dia``.
+    :param min_dia: Smallest diameter of the splice's range.
     :type min_dia: float
 
-    :param max_dia: Value for ``max_dia``.
+    :param max_dia: Largest diameter of the splice's range.
     :type max_dia: float
 
-    :param resistance: Value for ``resistance``.
+    :param resistance: Electrical resistance.
     :type resistance: float
 
-    :param length: Value for ``length``.
+    :param length: Length of the part.
     :type length: float
 
-    :param weight: Value for ``weight``.
+    :param weight: Weight of the part.
     :type weight: float
 
-    :param wire_size_awg_min: Value for ``wire_size_awg_min``.
+    :param wire_size_awg_min: Smallest wire gauge accepted, AWG.
     :type wire_size_awg_min: int | None
 
-    :param wire_size_awg_max: Value for ``wire_size_awg_max``.
+    :param wire_size_awg_max: Largest wire gauge accepted, AWG.
     :type wire_size_awg_max: int | None
 
-    :param wire_size_dia_min: Value for ``wire_size_dia_min``.
+    :param wire_size_dia_min: Smallest wire diameter accepted, in mm.
     :type wire_size_dia_min: float | None
 
-    :param wire_size_dia_max: Value for ``wire_size_dia_max``.
+    :param wire_size_dia_max: Largest wire diameter accepted, in mm.
     :type wire_size_dia_max: float | None
 
-    :param wire_size_cross_min: Value for ``wire_size_cross_min``.
+    :param wire_size_cross_min: Smallest wire cross section accepted, in mm².
     :type wire_size_cross_min: float | None
 
-    :param wire_size_cross_max: Value for ``wire_size_cross_max``.
+    :param wire_size_cross_max: Largest wire cross section accepted, in mm².
     :type wire_size_cross_max: float | None
 
-    :param num_wires: Value for ``num_wires``.
+    :param num_wires: Number of wires of the splice.
     :type num_wires: int | None
 
-    :param commit: Value for ``commit``.
+    :param commit: Whether to commit the insert.
     :type commit: bool
 
-    :returns: Return value. UNKNOWN details.
+    :returns: The 16 byte id of the new row. ``None`` is returned when
+              ``commit`` is false.
     :rtype: bytes
     """
 
@@ -233,42 +261,43 @@ def add_pjt_splice(con: "_connector_base.ConnectorBase", project_id: int,
                    is_visible3d: int = 0) -> None:
 
     """
-    Add a PJT splice.
+    Insert a placed splice into ``pjt_splices`` and commit.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param project_id: Identifier for the project.
+    :param project_id: Id of the project the row belongs to; it is packed into
+                       the new row id.
     :type project_id: int
 
-    :param part_id: Identifier for the part.
+    :param part_id: Row id of the splice in ``splices``.
     :type part_id: bytes
 
-    :param start_point3d_id: Identifier for the start point 3D.
+    :param start_point3d_id: Row id of its 3D start point.
     :type start_point3d_id: bytes | None
 
-    :param stop_point3d_id: Identifier for the stop point 3D.
+    :param stop_point3d_id: Row id of its 3D stop point.
     :type stop_point3d_id: bytes | None
 
-    :param branch_point3d_id: Identifier for the branch point 3D.
+    :param branch_point3d_id: Row id of its 3D branch point.
     :type branch_point3d_id: bytes | None
 
-    :param point2d_id: Identifier for the point 2D.
+    :param point2d_id: Row id of its schematic point.
     :type point2d_id: bytes | None
 
-    :param circuit_id: Identifier for the circuit.
+    :param circuit_id: Row id of the circuit it is in.
     :type circuit_id: bytes | None
 
-    :param name: Name value.
+    :param name: Display name.
     :type name: str
 
-    :param notes: Value for ``notes``.
+    :param notes: Free text notes.
     :type notes: str
 
-    :param is_visible2d: Boolean flag for whether visible 2D.
+    :param is_visible2d: ``1`` to show it in the schematic, ``0`` to hide it.
     :type is_visible2d: int
 
-    :param is_visible3d: Boolean flag for whether visible 3D.
+    :param is_visible3d: ``1`` to show it in the 3D view, ``0`` to hide it.
     :type is_visible3d: int
     """
 
