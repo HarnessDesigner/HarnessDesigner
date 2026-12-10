@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The right-hand information pane: what is known about the wire selected in
 the cross-section.

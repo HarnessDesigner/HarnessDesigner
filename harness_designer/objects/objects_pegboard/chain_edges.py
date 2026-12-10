@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Shared peg-board chain/length-budget math for :class:`Wire`/:class:`Bundle`.
 

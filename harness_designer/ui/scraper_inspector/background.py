@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Run a function off the GUI thread and get its result back on it."""
 

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Running a scraper script in a thread of this process, and stopping it.
 

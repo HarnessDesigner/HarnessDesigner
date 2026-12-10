@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """How a wire, a cable or a bundle is drawn, in every view: as tubes handed to the frame's batch.
 

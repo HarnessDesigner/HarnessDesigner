@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -43,7 +43,7 @@ def add_terminal(con: "_connector_base.ConnectorBase", part_number: str,
                  min_temp: str | None = None, max_temp: str | None = None,
                  model3d: str | None = None, plating: str | None = None,
                  gender: str | None = None, cavity_lock: str | None = None,
-                 sealing: int = 0, blade_size: float = 0.0,
+                 sealing: int = 0, round_terminal: int = 0, blade_size: float = 0.0,
                  resistance: float = 0.0, mating_cycles: int = 0,
                  max_vibration_g: int = 0, max_current_ma: int = 0,
                  wire_size_awg_min: int | None = None,
@@ -116,6 +116,10 @@ def add_terminal(con: "_connector_base.ConnectorBase", part_number: str,
 
     :param resistance: Value for ``resistance``.
     :type resistance: float
+
+    :param round_terminal: 1 for a pin / socket contact (``blade_size`` is then
+                           its mating diameter), 0 for a blade.
+    :type round_terminal: int
 
     :param mating_cycles: Value for ``mating_cycles``.
     :type mating_cycles: int
@@ -231,17 +235,17 @@ def add_terminal(con: "_connector_base.ConnectorBase", part_number: str,
     con.execute('INSERT INTO terminals (id, part_number, description, '
                 'mfg_id, family_id, series_id, color_id, image_id, datasheet_id, '
                 'cad_id, min_temp_id, max_temp_id, model3d_id, plating_id, '
-                'gender_id, cavity_lock_id, sealing, blade_size, resistance, '
+                'gender_id, cavity_lock_id, sealing, round_terminal, blade_size, resistance, '
                 'mating_cycles, max_vibration_g, max_current_ma, wire_size_awg_min, '
                 'wire_size_awg_max, wire_size_dia_min, wire_size_dia_max, '
                 'wire_size_cross_min, wire_size_cross_max, length, width, height, '
                 'weight, compat_housings, compat_seals) '
                 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-                '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
+                '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
                 (new_id, part_number, description, mfg_id, family_id, series_id,
                  color_id, image_id, datasheet_id, cad_id, min_temp_id, max_temp_id,
-                 model3d_id, plating_id, gender_id, cavity_lock_id, sealing, blade_size,
-                 resistance, mating_cycles, max_vibration_g, max_current_ma,
+                 model3d_id, plating_id, gender_id, cavity_lock_id, sealing, round_terminal,
+                 blade_size, resistance, mating_cycles, max_vibration_g, max_current_ma,
                  wire_size_awg_min, wire_size_awg_max, wire_size_dia_min,
                  wire_size_dia_max, wire_size_cross_min, wire_size_cross_max, length,
                  width, height, weight, compat_housings_str, compat_seals_str))

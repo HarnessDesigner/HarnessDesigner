@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -15,6 +15,7 @@ from ..crash_dump import capturable, dump_property
 if TYPE_CHECKING:
     from .. import ui as _ui
     from ..database.project_db import pjt_transition as _pjt_transition
+    from ..database.project_db import pjt_transition_branch as _pjt_transition_branch
     from . import bundle as _bundle_obj
     from ..geometry import point as _point
 
@@ -119,6 +120,17 @@ class Transition(_ObjectBase):
         for branch_id, ref in list(self._bundle_refs.items()):
             if ref() is old:
                 self._bundle_refs[branch_id] = weakref.ref(new)
+
+    @_check_types.do
+    def refresh_branch_diameter(self, branch_db_obj: "_pjt_transition_branch.PJTTransitionBranch") -> None:
+        """Resize *branch_db_obj*'s own branch in the 3D and peg-board views
+        to the diameter now stored in it -- called by that row's own
+        ``diameter`` setter.
+
+        :param branch_db_obj: The branch row whose diameter changed.
+        """
+        self.obj3d.refresh_branch_diameter(branch_db_obj)
+        self.objpegboard.refresh_branch_diameter(branch_db_obj)
 
     @_check_types.do
     def delete(self) -> None:

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Schematic-editor rotation gizmo -- currently just :class:`.generic.
 Rings2D`, a dummy placeholder (the rotation gizmo is 3D-only for now;

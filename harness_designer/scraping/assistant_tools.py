@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The tools the scraper assistant may call: ways for Claude to check a
 selector, a string or a JSON path against the REAL page the user is looking

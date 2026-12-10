@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Draws one piece of the peg board at an exact millimetres-per-pixel.
@@ -149,7 +149,8 @@ def render_tile(canvas: "_canvas.Canvas", left: float, top: float, width_px: int
     selected_view = None if selected is None else canvas._get_view_object(selected)  # NOQA
     ring_patched = selected_view is not None and hasattr(selected_view, '_render_selection_border')
 
-    with canvas.context:
+    # the frame lock keeps the canvas's render thread out while the camera and size are borrowed
+    with canvas.frame_lock, canvas.context:
         fbo = _make_fbo(width_px, height_px)
 
         try:

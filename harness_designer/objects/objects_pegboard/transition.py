@@ -1,9 +1,8 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
-import build123d
 import math
 
 from PySide6 import QtGui, QtWidgets
@@ -16,6 +15,7 @@ from ...gl import materials as _materials
 from ...geometry import point as _point
 from ...geometry import angle as _angle
 from ... import utils as _utils
+from ... import ocp_ops as _ocp_ops
 from ... import logger as _logger
 from ... import check_types as _check_types
 from ... import config as _config
@@ -38,7 +38,7 @@ Config = _config.Config.editor_pegboard
 _ZERO_ANGLE = _angle.Angle.from_euler(0.0, 0.0, 0.0)
 
 # Part numbers whose bulb pieces have already been tried and failed to
-# fuse into one single build123d solid this session -- see _PegBody.
+# unite or mesh this session -- see _PegBody.
 # _build_body_model. Kept in its own set (not imported from
 # objects_3d.transition) per this file's own established convention of
 # duplicating this apparatus rather than sharing it -- even though the
@@ -90,7 +90,7 @@ class _PegBranch:
     The peg-board's own rotation control only ever writes Y (see
     ``Transition``'s own docstring below), so this X component is never
     touched again after that first default. VBOs (including the shared
-    build123d body -- see ``_PegBody._build_body_model``) are pooled by
+    bulb body -- see ``_PegBody._build_body_model``) are pooled by
     id across BOTH views, so this class's geometry must match the 3D
     view's ``Branch`` exactly, not just visually -- any transform
     difference between the two would corrupt whichever view resolves
@@ -319,16 +319,16 @@ class _PegBranch:
         return dist_sq <= radius * radius
 
     @_check_types.do
-    def build_bulb_solid(self) -> build123d.Solid | build123d.Compound | None:
-        """Byte-for-byte identical to ``objects_3d.transition.Branch.
-        build_bulb_solid`` -- builds in this branch's own native/catalog
-        orientation. Not a coincidence: the mesh this produces (via
-        ``_PegBody._build_body_model``) is pooled under the EXACT SAME
-        VBO id the 3D view's own body uses, and rendered with whatever
-        angle the caller passes in (``angle_pegboard``, which defaults
-        to the needed -90-about-X rotation at the database level -- see
-        ``Transition``'s own docstring below) -- so this method must
-        never diverge from the 3D view's own version."""
+    def bulb_spec(self) -> _ocp_ops.TransitionBulb | None:
+        """This branch's own bulb described for
+        ``ocp_ops.build_transition_bulbs_mesh``, in its own native/catalog
+        orientation, or ``None`` with no bulb. Differs from
+        ``objects_3d.transition.Branch.bulb_spec`` in one way: here the
+        starting end always gets a cap sphere, there only a branch with a
+        ``bulb_offset`` does. Both views pool the body mesh under the same
+        VBO id (see ``_PegBody._build_body_model``), so for a branch with no
+        ``bulb_offset`` whichever view builds a part number first decides
+        whether that sphere is in it."""
         branch = self.catalog_branch
 
         bulb_len = branch.bulb_length
@@ -336,59 +336,22 @@ class _PegBranch:
         if not bulb_len:
             return None
 
-        max_dia = branch.max_dia
         angle = branch.angle
         bulb_offset = branch.bulb_offset
-        offset = branch.offset
 
         if bulb_offset is None:
-            pl = build123d.Plane(
-                origin=offset.as_float, z_dir=(1, 0, 0)).rotated(angle.as_euler_float)
-
+            base = branch.offset
         else:
-            pl = build123d.Plane(
-                origin=bulb_offset.as_float, z_dir=(1, 0, 0)).rotated(angle.as_euler_float)
+            base = bulb_offset
 
-        model = pl * build123d.extrude(build123d.Circle(max_dia / 2.0), bulb_len)
+        r = math.radians(angle.z)
+        far_center = _point.Point(round(bulb_len * math.cos(r), 6),
+                                  round(bulb_len * math.sin(r), 6),
+                                  0.0) + base
 
-        if bulb_offset is not None:
-            pl = build123d.Plane(origin=bulb_offset.as_float, z_dir=(1, 0, 0))
-
-            sphere = pl * build123d.Sphere(max_dia / 2.0)
-
-            model += sphere
-
-            r = math.radians(angle.z)
-            pos = _point.Point(round(bulb_len * math.cos(r), 6),
-                               round(bulb_len * math.sin(r), 6),
-                               0.0) + bulb_offset
-
-            pl = build123d.Plane(origin=pos.as_float, z_dir=(1, 0, 0))
-            sphere = pl * build123d.Sphere(max_dia / 2.0).rotate(
-                build123d.Axis(origin=(0, 0, 0), direction=(1, 0, 0)), angle.z)
-
-            model += sphere
-
-        else:
-            pl = build123d.Plane(origin=offset.as_float, z_dir=(1, 0, 0))
-
-            sphere = pl * build123d.Sphere(max_dia / 2.0)
-
-            model += sphere
-
-            r = math.radians(angle.z)
-            pos = _point.Point(round(bulb_len * math.cos(r), 6),
-                               round(bulb_len * math.sin(r), 6),
-                               0.0) + offset
-
-            pl = build123d.Plane(origin=pos.as_float, z_dir=(1, 0, 0))
-
-            sphere = pl * build123d.Sphere(max_dia / 2.0).rotate(
-                build123d.Axis(origin=(0, 0, 0), direction=(1, 0, 0)), angle.z)
-
-            model += sphere
-
-        return model
+        return _ocp_ops.TransitionBulb(
+            diameter=branch.max_dia, length=bulb_len, angle=angle.as_euler_float,
+            origin=base.as_float, near_center=base.as_float, far_center=far_center.as_float)
 
 
 class _PegBody:
@@ -402,7 +365,7 @@ class _PegBody:
     of the two views at a time. See TRANSITION_DESIGN.md for the full
     history here.
 
-    The build123d BODY MESH itself (``_build_body_model``'s own
+    The BODY MESH itself (``_build_body_model``'s own
     ``self._body_vbo``) is a different story: that IS shared with the
     3D view, deliberately, via the ordinary VBO pool (same id, same
     ``PooledVBOHandler`` entry) -- see that method's own docstring.
@@ -420,7 +383,7 @@ class _PegBody:
         self.local_aabb = np.zeros((2, 3), dtype=np.float32)
         self.local_obb = np.zeros((8, 3), dtype=np.float32)
 
-        # The whole-transition build123d "body" -- see
+        # The whole-transition "body" mesh -- see
         # objects_3d.transition._Body's own docstring -- pooled under
         # the EXACT SAME id the 3D view uses (part_number + ':transition'
         # -- see _build_body_model), since it's the exact same mesh in
@@ -463,8 +426,7 @@ class _PegBody:
     def _build_body_model(self, part: "_g_transition.Transition") -> None:
         """See ``objects_3d.transition._Body._build_body_model``'s own
         docstring for the general design (pooled by part number, no
-        explicit ``is_valid``/``len(solids()) == 1`` check, relies on
-        ``convert_model_to_mesh`` raising on a ``ShapeList``).
+        solid-validity or solid-count check).
 
         No peg-board-specific transform here at all (2026-09-29,
         corrected from an earlier pass that rotated the fused body -90
@@ -506,15 +468,8 @@ class _PegBody:
             return
 
         try:
-            body = bulb_branches[0].build_bulb_solid()
-            for branch in bulb_branches[1:]:
-                model = branch.build_bulb_solid()
-                if model is None:
-                    continue
-
-                body += model
-
-            vertices, faces = _utils.convert_model_to_mesh(body)
+            vertices, faces = _ocp_ops.build_transition_bulbs_mesh(
+                [branch.bulb_spec() for branch in bulb_branches])
             packed, count = _utils.compute_normals(vertices, faces)
 
             mesh_vertices = packed[:count * 3].reshape(-1, 3)
@@ -532,6 +487,14 @@ class _PegBody:
 
         for branch in self.branches:
             branch.use_body_model(bool(branch.bulb_length))
+
+    @_check_types.do
+    def refresh_mesh(self) -> None:
+        """Drop the cached local mesh and re-derive the local bounds from it
+        -- call after a branch's own diameter changes.
+        """
+        self._mesh = None
+        self._compute_local_bounds()
 
     @_check_types.do
     def apply_transform(self, position: "_point.Point", angle: "_angle.Angle") -> None:
@@ -678,13 +641,13 @@ class Transition(_base_pegboard.BasePegboard):
     Peg Board Editor representation of a transition -- own independent
     ``_PegBody`` PYTHON OBJECT, never the 3D view's own (see
     ``_PegBody``'s own docstring for why the two can't be shared), but
-    the build123d body MESH it wraps IS the exact same pooled VBO the 3D
+    the bulb body MESH it wraps IS the exact same pooled VBO the 3D
     view uses (again, see ``_PegBody``'s own docstring).
 
     Renders correctly flat on the peg-board with no per-branch/per-piece
     transform anywhere in this file (2026-09-29, corrected from an
     earlier pass that baked a fixed rotation into local branch data and
-    a separate whole-body build123d rotation) -- instead,
+    a separate whole-body rotation) -- instead,
     ``pjt_transitions.angle_pegboard``/``quat_pegboard`` DEFAULT to a
     -90-degree-about-X rotation at the schema level (see
     ``database/create_database/transitions.py``), not identity like
@@ -876,6 +839,22 @@ class Transition(_base_pegboard.BasePegboard):
         self._branch_materials.clear()
 
     @_check_types.do
+    def refresh_branch_diameter(self, branch_db_obj: "_pjt_transition_branch.PJTTransitionBranch") -> None:
+        """Resize this view's own branch for *branch_db_obj* to the diameter
+        stored in that row, along with this object's own aabb/obb.
+
+        :param branch_db_obj: The branch row whose diameter changed.
+        """
+        for branch in self._body.branches:
+            if branch.db_obj is branch_db_obj:
+                branch.update_diameter(branch_db_obj.diameter)
+
+        self._body.refresh_mesh()
+        self._compute_obb()
+        self._compute_aabb()
+        self.pegboard.Refresh()
+
+    @_check_types.do
     def highlight_branches_for_diameter(
         self, diameter: float, fit_material: "_materials.GLMaterial",
         no_fit_material: "_materials.GLMaterial",
@@ -995,6 +974,28 @@ class TransitionMenu(QtWidgets.QMenu):
                 action.triggered.connect(
                     lambda checked=False, branch=branch: self.on_show_concentric_section(branch))
 
+        # re-packing needs a concentric that already exists (one with wires in it)
+        if len(branches) == 1:
+            action = self.addAction('Re-pack Concentric...')
+            action.setEnabled(self._concentric_of(branches[0]) is not None)
+            action.triggered.connect(
+                lambda checked=False, branch=branches[0]: self.on_repack_concentric(branch))
+            action = self.addAction('Re-pack Concentric with AI...')
+            action.setEnabled(self._concentric_of(branches[0]) is not None)
+            action.triggered.connect(
+                lambda checked=False, branch=branches[0]: self.on_repack_concentric_ai(branch))
+        elif branches:
+            submenu = self.addMenu('Re-pack Concentric')
+            for branch in branches:
+                action = submenu.addAction(f'Branch {branch.branch_id}...')
+                action.setEnabled(self._concentric_of(branch) is not None)
+                action.triggered.connect(
+                    lambda checked=False, branch=branch: self.on_repack_concentric(branch))
+                action = submenu.addAction(f'Branch {branch.branch_id} with AI...')
+                action.setEnabled(self._concentric_of(branch) is not None)
+                action.triggered.connect(
+                    lambda checked=False, branch=branch: self.on_repack_concentric_ai(branch))
+
         self.addSeparator()
         action = self.addAction('Select')
         action.triggered.connect(self.on_select)
@@ -1036,6 +1037,33 @@ class TransitionMenu(QtWidgets.QMenu):
             self.selected.db_obj.table.db, branch)
 
         self.selected.show_concentric_section(concentric, self.selected.position)
+
+    @_check_types.do
+    def _concentric_of(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> _Union["_pjt_concentric.PJTConcentric", None]:
+        """The concentric *branch* uses (its own, or its bundle's), without making one."""
+        from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
+
+        return _concentric_handler.find_concentric_for_branch(branch)
+
+    @_check_types.do
+    def on_repack_concentric(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> None:
+        """Lay *branch*'s concentric out again with the layer rules (``ui.dialogs.concentric_layout_dialog``)."""
+        from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
+
+        concentric = self._concentric_of(branch)
+
+        if concentric is not None:
+            _layout_dialog.repack_concentric(self.selected.parent.mainframe, concentric)
+
+    @_check_types.do
+    def on_repack_concentric_ai(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> None:
+        """Lay *branch*'s concentric out again, with an AI recommendation (``ui.dialogs.concentric_layout_dialog``)."""
+        from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
+
+        concentric = self._concentric_of(branch)
+
+        if concentric is not None:
+            _layout_dialog.repack_concentric_with_ai(self.selected.parent.mainframe, concentric)
 
     @_check_types.do
     def on_select(self) -> None:

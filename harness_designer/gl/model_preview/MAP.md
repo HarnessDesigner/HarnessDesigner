@@ -9,7 +9,7 @@
 A small, standalone preview canvas (ported from `wx.glcanvas.GLCanvas`; the module docstring
 itself says the OBB calculation, camera setup, and all rendering logic are "completely unchanged"
 from the wx version — only the host widget changed). Computes each model's oriented bounding box
-itself via a PCA/eigen-decomposition (`_calculate_obb`, `np.cov` + `np.linalg.eig`) rather than
+itself via a PCA/eigen-decomposition (`_calculate_obb`, `np.cov` + `np.linalg.eigh` -- the covariance matrix is symmetric, and numpy 2.5's `eig` returns complex arrays even when the eigenvalues are real) rather than
 reusing a model's already-computed OBB elsewhere in the app. ⚠ Unlike every canvas built on
 `canvas_base/`, this one was never migrated onto the modern VAO+shader pipeline — it still issues
 legacy fixed-function immediate-mode GL calls directly (confirmed in source: `GL.glColorMaterial`,

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Peg-board concentric section widget -- Peg Board Editor view object.
 
@@ -52,6 +52,7 @@ from ...crash_dump import Attr, capturable
 
 
 if TYPE_CHECKING:
+    from ... import event_records as _event_records
     from .. import ObjectBase as _ObjectBase
     from .. import pegboard_section as _pegboard_section
     from ...database.project_db import pjt_pegboard_section as _pjt_pegboard_section
@@ -1014,7 +1015,7 @@ class Section(_base_pegboard.BasePegboard):
         return False
 
     @_check_types.do
-    def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: "QtGui.QWheelEvent",
+    def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: "_event_records.WheelEvent",
                      clicked_object: _Union["_ObjectBase", None]) -> bool:
         """Scroll the information pane when the wheel is over it, only while
         selected. Over the rest of the widget the wheel is NOT consumed, so

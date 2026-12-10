@@ -1,8 +1,7 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union, Any
 
-import build123d
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -15,6 +14,7 @@ from ...gl import materials as _materials
 from ...shapes import text as _text
 from ... import check_types as _check_types
 from ... import config as _config
+from ... import ocp_ops as _ocp_ops
 
 
 if TYPE_CHECKING:
@@ -168,8 +168,8 @@ class Note(_base_3d.Base3D):
         """
         return _text.Text(
             self.db_obj.notes, self.db_obj.size,
-            build123d.FontStyle(self.db_obj.style),
-            build123d.TextAlign(self.db_obj.h_align),
+            _ocp_ops.FontStyle(self.db_obj.style),
+            _ocp_ops.TextAlign(self.db_obj.h_align),
             center_anchor=True)
 
     @property

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The mesh of a wire, a cable or a bundle for the ray tracer: the tubes the viewport draws, built on the CPU.
 

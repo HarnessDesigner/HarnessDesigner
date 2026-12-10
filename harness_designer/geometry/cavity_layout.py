@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Pure cavity-slot stacking math for a housing's schematic (2D) view.
 
@@ -36,11 +36,10 @@ NEGATIVE-Z-is-up frame the schematic camera actually renders (confirmed
 
 from typing import NamedTuple
 
-import build123d
-
 from ..shapes import text as _text
 from .. import config as _config
 from .. import utils as _utils
+from .. import ocp_ops as _ocp_ops
 from .. import check_types as _check_types
 
 
@@ -233,7 +232,7 @@ def compute_housing_cavity_geometry(
     # no GL context, so none of them makes a VBO (measure_only). The name labels
     # are kept in the geometry and drawn later, and make theirs on first render.
     par = _text.Text(
-        '(', bracket_font_size, build123d.FontStyle.REGULAR,
+        '(', bracket_font_size, _ocp_ops.FontStyle.REGULAR,
         local_tilt=_text.TOP_DOWN_TILT, measure_only=True)
 
     par_width = par.width
@@ -262,7 +261,7 @@ def compute_housing_cavity_geometry(
     # the wrong corner of the glyph mesh instead of its center, same
     # reasoning as objects_schematic/terminal.py's own name Text.
     measured = [
-        _text.Text(name, cavity_font_size, build123d.FontStyle.REGULAR,
+        _text.Text(name, cavity_font_size, _ocp_ops.FontStyle.REGULAR,
                    local_tilt=_text.TOP_DOWN_TILT, center_anchor=True,
                    measure_only=True)
         for name in cavity_names

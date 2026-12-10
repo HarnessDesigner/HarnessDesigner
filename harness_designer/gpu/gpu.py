@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Entry point for :mod:`harness_designer.gpu` -- picks, loads, and queries
 whichever vendor GPU backend actually applies to this machine.

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -25,6 +25,7 @@ from ... import utils as _utils
 from ... import debug as _debug
 from . import mixins as _mixins
 from ... import check_types as _check_types
+from ... import step_batch as _step_batch
 from ...rope_pull import offline_store as _offline_store
 from ...crash_dump import Attr, capturable
 
@@ -544,7 +545,13 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
         See :meth:`_recalculate_geometry`'s own docstring for the
         suspend/resume gate -- it lives there, not here.
+
+        During a drag step (``step_batch.one_pass``) the rebuild is made
+        once, when the step ends, however many of the points moved.
         """
+        if _step_batch.later(self._recalculate_geometry):
+            return
+
         self._recalculate_geometry()
 
     @_check_types.do

@@ -1,4 +1,4 @@
-# (c) 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# (c) 2025-2026 Kevin G. Schlosser
 
 """The outline a selected wire, bundle or cable casts on the floor (WAYPOINT_REWORK_DESIGN.md).
 
@@ -11,6 +11,7 @@ Everything here but the draw is plain numpy.
 """
 
 import ctypes
+import threading
 
 import numpy as np
 from OpenGL import GL
@@ -151,9 +152,9 @@ def outline_vertices(loops: list[np.ndarray], line_width: float, y: float) -> np
     return vertices
 
 
-class FloorOutline:
-    """Draws the outline triangles with the faces program. One instance (``FLOOR_OUTLINE``) serves every canvas: the buffer is
-    shared by the canvases' contexts, a vertex array is made per context."""
+class FloorOutline(threading.local):
+    """Draws the outline triangles with the faces program. ``FLOOR_OUTLINE`` is thread local, so each render thread has a buffer of
+    its own; a vertex array is made per context."""
 
     def __init__(self):
         self._buffer = 0

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Assembles the harness_designer wheel without setuptools: stage a build
 # directory mirroring the final package layout, cythonize + compile the

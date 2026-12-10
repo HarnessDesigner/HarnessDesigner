@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -7,6 +7,7 @@ import numpy as np
 import ctypes
 
 from ... import check_types as _check_types
+from .. import vbo_lock as _vbo_lock
 from .. canvas_base import floor_base as _floor_base
 
 if TYPE_CHECKING:
@@ -71,31 +72,36 @@ class Floor(_floor_base.FloorBase):
     # ─────────────────────────────────────────────────────────────────────────
 
     @_check_types.do
-    def _initialize_grid(self) -> tuple[int, int, int, int]:
+    def _initialize_grid(self) -> tuple[int, int, int]:
         verts, idx = _build_floor_quad(
             self.config.size, self.config.ground_height)
 
-        vao = GL.glGenVertexArrays(1)
         vbo, ebo = GL.glGenBuffers(2)
-
-        GL.glBindVertexArray(vao)
 
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, vbo)
         GL.glBufferData(
             GL.GL_ARRAY_BUFFER, verts.nbytes, verts, GL.GL_STATIC_DRAW)
 
-        GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, ebo)
+        # the indices are uploaded through GL_ARRAY_BUFFER: GL_ELEMENT_ARRAY_BUFFER belongs to a vertex array
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, ebo)
         GL.glBufferData(
-            GL.GL_ELEMENT_ARRAY_BUFFER, idx.nbytes, idx, GL.GL_STATIC_DRAW)
+            GL.GL_ARRAY_BUFFER, idx.nbytes, idx, GL.GL_STATIC_DRAW)
+
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
+
+        return vbo, ebo, len(idx)
+
+    @_check_types.do
+    def _describe_vertices(self) -> None:
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._vbo)
+        GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, self._ebo)
 
         # Position only — stride = 3 floats × 4 bytes
         GL.glEnableVertexAttribArray(0)
         GL.glVertexAttribPointer(
             0, 3, GL.GL_FLOAT, GL.GL_FALSE, 3 * 4, ctypes.c_void_p(0))
 
-        GL.glBindVertexArray(0)
-
-        return vao, vbo, ebo, len(idx)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
 
     # ─────────────────────────────────────────────────────────────────────────
 
@@ -103,24 +109,21 @@ class Floor(_floor_base.FloorBase):
     def set(self, flag: bool) -> None:
         """Enable or disable the floor, rebuilding GPU resources as needed."""
 
-        if self._vao is not None:
-            with self.canvas.context:
-                try:
-                    GL.glDeleteVertexArrays(1, [self._vao])
-                except Exception:  # NOQA
-                    pass
+        with self.canvas.context, _vbo_lock.VBO_LOCK.write():
+            if self._vbo is not None:
+                self._forget_vertex_arrays()
+
                 try:
                     GL.glDeleteBuffers(2, [self._vbo, self._ebo])
                 except Exception:  # NOQA
                     pass
-                self._vao = None
+
                 self._vbo = None
                 self._ebo = None
                 self._n = None
 
-        if flag:
-            with self.canvas.context:
-                self._vao, self._vbo, self._ebo, self._n = self._initialize_grid()
+            if flag:
+                self._vbo, self._ebo, self._n = self._initialize_grid()
 
         self.canvas.Refresh(False)
 
@@ -130,12 +133,17 @@ class Floor(_floor_base.FloorBase):
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """Draw the procedural floor in a single pass."""
 
-        if not self.config.enable or self._vao is None:
+        if not self.config.enable or self._vbo is None:
             return
 
         program = shaders.floor
 
-        with self.canvas.context, program:
+        with self.canvas.context, _vbo_lock.VBO_LOCK.read(), program:
+            if self._vbo is None:
+                return
+
+            vao = self._vertex_array()
+
             GL.glEnable(GL.GL_BLEND)
             GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
             GL.glEnable(GL.GL_MULTISAMPLE)
@@ -174,7 +182,7 @@ class Floor(_floor_base.FloorBase):
             # fully-opaque tiles and lines write to the depth buffer.
             GL.glDepthMask(GL.GL_TRUE)
             program.opaque_pass = 1
-            GL.glBindVertexArray(self._vao)
+            GL.glBindVertexArray(vao)
             GL.glDrawElements(GL.GL_TRIANGLES, self._n, GL.GL_UNSIGNED_INT, None)
             GL.glBindVertexArray(0)
 
@@ -182,7 +190,7 @@ class Floor(_floor_base.FloorBase):
             # blend correctly without corrupting the depth buffer.
             GL.glDepthMask(GL.GL_FALSE)
             program.opaque_pass = 0
-            GL.glBindVertexArray(self._vao)
+            GL.glBindVertexArray(vao)
             GL.glDrawElements(GL.GL_TRIANGLES, self._n, GL.GL_UNSIGNED_INT, None)
             GL.glBindVertexArray(0)
 

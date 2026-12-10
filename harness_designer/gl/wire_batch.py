@@ -1,4 +1,4 @@
-# (c) 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# (c) 2025-2026 Kevin G. Schlosser
 
 """All the wires of a frame in ONE draw call (TWISTED_WIRE_DESIGN.md).
 
@@ -24,6 +24,7 @@ draw depends on how many wires there are or how they are coloured.
 """
 
 import ctypes
+import threading
 
 import numpy as np
 from OpenGL import GL
@@ -31,6 +32,7 @@ from PySide6 import QtGui
 
 from .. import check_types as _check_types
 from . import wire_pool as _wire_pool
+from . import vbo_lock as _vbo_lock
 
 
 ENTRY_TEXELS = 10
@@ -147,7 +149,7 @@ def entries_for(key: str, rate: float, circles: list[tuple[float, float, float]]
     return texture, entries, counts
 
 
-class WireBatch:
+class WireBatch(threading.local):
     """Collects the wires of a frame and draws them with one call. One instance (``BATCH``) serves every canvas."""
 
     def __init__(self):
@@ -236,7 +238,7 @@ class WireBatch:
             return
 
         try:
-            with program:
+            with _vbo_lock.VBO_LOCK.read(), program:
                 # these must be 0 for any draw but a WireStripe's
                 program.stripe_clip_start = 0.0
                 program.stripe_clip_stop = 0.0

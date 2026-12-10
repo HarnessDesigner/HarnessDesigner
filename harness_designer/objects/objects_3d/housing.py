@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 from dataclasses import dataclass
@@ -26,6 +26,7 @@ from ... import config as _config
 
 from ... import debug as _debug
 from ... import check_types as _check_types
+from ... import task_threads as _task_threads
 from ...crash_dump import Attr, capturable, dump_property
 
 if TYPE_CHECKING:
@@ -125,33 +126,8 @@ class Housing(_base_3d.Base3D):
             length = self._part.length
 
             if 0.0 in (length, width, height):
-                length_ctrl = _float_ctrl.FloatCtrl(
-                    None, 'Length', 0.00, 500.0, 0.01)
-
-                width_ctrl = _float_ctrl.FloatCtrl(
-                    None, 'Width', 0.00, 500.0, 0.01)
-
-                height_ctrl = _float_ctrl.FloatCtrl(
-                    None, 'Height', 0.00, 500.0, 0.01)
-
-                length_ctrl.SetValue(length)
-                width_ctrl.SetValue(width)
-                height_ctrl.SetValue(height)
-
-                dlg = _error_dialog.ErrorDialog(
-                    parent.mainframe,
-                    'Dimensions are not valid.\n\nPlease set correct dimensions.',
-                    'Dimension Error', length_ctrl, width_ctrl, height_ctrl)
-
-                while 0.0 in (length, width, height):
-                    dlg.exec()
-                    length = length_ctrl.GetValue()
-                    width = width_ctrl.GetValue()
-                    height = height_ctrl.GetValue()
-
-                db_obj.length = length
-                db_obj.width = width
-                db_obj.height = height
+                length, width, height = _task_threads.run_on_main(
+                    self._ask_dimensions, parent.mainframe, db_obj, length, width, height)
 
             scale = _point.Point(width, height, length)
             material = _materials.Plastic(self._part.color.ui)
@@ -249,14 +225,7 @@ class Housing(_base_3d.Base3D):
             if cavity is not None:
                 break
         else:
-            from ...ui.dialogs import housing_editor
-
-            with mainframe_ctx:
-                dlg = housing_editor.HousingEditorDialog(self.parent.mainframe)
-                dlg.SetValue(self._part)
-
-            dlg.exec()
-            dlg.deleteLater()
+            _task_threads.run_on_main(self._edit_new_part, mainframe_ctx)
 
             # The dialog is what just created the global cavities for this
             # catalog part (none existed yet). This housing's own pjt_cavity
@@ -275,6 +244,18 @@ class Housing(_base_3d.Base3D):
         # current -- this callback doesn't, hence the `with` here.
         with mainframe_ctx:
             self.match_cavity_surfaces()
+
+    @_check_types.do
+    def _edit_new_part(self, mainframe_ctx: object) -> None:
+        """Main thread: the housing editor, for a catalog part that has no cavities yet."""
+        from ...ui.dialogs import housing_editor
+
+        with mainframe_ctx:
+            dlg = housing_editor.HousingEditorDialog(self.parent.mainframe)
+            dlg.SetValue(self._part)
+
+        dlg.exec()
+        dlg.deleteLater()
 
     @property
     @_check_types.do
@@ -953,6 +934,41 @@ class Housing(_base_3d.Base3D):
         :rtype: UNKNOWN
         """
         return HousingMenu(self.mainframe, self)
+
+    @staticmethod
+    @_check_types.do
+    def _ask_dimensions(mainframe: "_ui.MainFrame", db_obj: "_pjt_housing.PJTHousing",
+                        length: float, width: float, height: float) -> tuple[float, float, float]:
+        """Main thread: ask for the dimensions of a part that has none, and store them."""
+        length_ctrl = _float_ctrl.FloatCtrl(
+            None, 'Length', 0.00, 500.0, 0.01)
+
+        width_ctrl = _float_ctrl.FloatCtrl(
+            None, 'Width', 0.00, 500.0, 0.01)
+
+        height_ctrl = _float_ctrl.FloatCtrl(
+            None, 'Height', 0.00, 500.0, 0.01)
+
+        length_ctrl.SetValue(length)
+        width_ctrl.SetValue(width)
+        height_ctrl.SetValue(height)
+
+        dlg = _error_dialog.ErrorDialog(
+            mainframe,
+            'Dimensions are not valid.\n\nPlease set correct dimensions.',
+            'Dimension Error', length_ctrl, width_ctrl, height_ctrl)
+
+        while 0.0 in (length, width, height):
+            dlg.exec()
+            length = length_ctrl.GetValue()
+            width = width_ctrl.GetValue()
+            height = height_ctrl.GetValue()
+
+        db_obj.length = length
+        db_obj.width = width
+        db_obj.height = height
+
+        return length, width, height
 
     @classmethod
     @_check_types.do

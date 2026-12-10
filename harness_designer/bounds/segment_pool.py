@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Pooled wire-path storage for one view (currently the Schematic
@@ -39,6 +39,7 @@ needs nothing.
 
 from typing import TYPE_CHECKING
 
+import threading
 import weakref
 import numpy as np
 
@@ -62,6 +63,9 @@ class SegmentPool:
         self._by_id: dict[int, int] = {}
 
         self._entries: dict[weakref.ref, np.ndarray] = {}
+
+        # registered from loader threads, and dropped by whichever thread lets the last reference go
+        self._lock = threading.RLock()
 
     @_check_types.do
     def reset(self) -> None:
@@ -125,9 +129,10 @@ class SegmentPool:
 
     @_check_types.do
     def _on_dead(self, ref: weakref.ref) -> None:
-        pairs = self._entries.pop(ref, None)
-        if pairs is not None:
-            self._drop(pairs)
+        with self._lock:
+            pairs = self._entries.pop(ref, None)
+            if pairs is not None:
+                self._drop(pairs)
 
     @_check_types.do
     def register(self, obj: "_base_var.BaseVar",
@@ -140,32 +145,33 @@ class SegmentPool:
         dropping the old ones so a point that's in both stays alive.
         """
 
-        ref = weakref.ref(obj, self._on_dead)
+        with self._lock:
+            ref = weakref.ref(obj, self._on_dead)
 
-        # One reference per DISTINCT buffer, matching _drop (which drops
-        # each distinct vertex once) even if a buffer repeats in the chain.
-        acquired: dict[int, int] = {}
-        chain = []
-        for buffer in buffers:
-            index = acquired.get(id(buffer))
-            if index is None:
-                index = self._acquire(buffer)
-                acquired[id(buffer)] = index
+            # One reference per DISTINCT buffer, matching _drop (which drops
+            # each distinct vertex once) even if a buffer repeats in the chain.
+            acquired: dict[int, int] = {}
+            chain = []
+            for buffer in buffers:
+                index = acquired.get(id(buffer))
+                if index is None:
+                    index = self._acquire(buffer)
+                    acquired[id(buffer)] = index
 
-            chain.append(index)
+                chain.append(index)
 
-        indices = np.array(chain, dtype=np.int32)
+            indices = np.array(chain, dtype=np.int32)
 
-        old = self._entries.get(ref)
-        if old is not None:
-            self._drop(old)
+            old = self._entries.get(ref)
+            if old is not None:
+                self._drop(old)
 
-        if indices.size < 2:
-            self._entries.pop(ref, None)
-            self._drop(indices)
-            return
+            if indices.size < 2:
+                self._entries.pop(ref, None)
+                self._drop(indices)
+                return
 
-        self._entries[ref] = np.stack((indices[:-1], indices[1:]), axis=1)
+            self._entries[ref] = np.stack((indices[:-1], indices[1:]), axis=1)
 
     @_check_types.do
     def release(self, obj: "_base_var.BaseVar") -> None:
@@ -174,9 +180,10 @@ class SegmentPool:
         it was never registered or is already released.
         """
 
-        pairs = self._entries.pop(weakref.ref(obj), None)
-        if pairs is not None:
-            self._drop(pairs)
+        with self._lock:
+            pairs = self._entries.pop(weakref.ref(obj), None)
+            if pairs is not None:
+                self._drop(pairs)
 
     @_check_types.do
     def segments(

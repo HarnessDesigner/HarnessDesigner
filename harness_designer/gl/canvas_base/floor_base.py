@@ -1,6 +1,9 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
+
+from OpenGL import GL
+from PySide6 import QtGui
 
 from ... import check_types as _check_types
 
@@ -35,7 +38,8 @@ class FloorBase:
     def __init__(self, canvas: "_canvas_base.CanvasBase"):
         self.canvas = canvas
 
-        self._vao = None
+        # a vertex array means something only in the context that made it, so there is one per context
+        self._vaos: dict[int, int] = {}
         self._vbo = None
 
         self.config = canvas.config.floor
@@ -45,6 +49,40 @@ class FloorBase:
     @_check_types.do
     def _initialize_grid(self) -> None:
         raise NotImplementedError
+
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @_check_types.do
+    def _describe_vertices(self) -> None:
+        """Bind the buffers and set the attribute pointers of the vertex array that is bound."""
+        raise NotImplementedError
+
+    @_check_types.do
+    def _vertex_array(self) -> int:
+        """The vertex array for the current context, made the first time that context draws the floor."""
+        key = id(QtGui.QOpenGLContext.currentContext())
+
+        if key not in self._vaos:
+            vao = GL.glGenVertexArrays(1)
+            GL.glBindVertexArray(vao)
+            self._describe_vertices()
+            GL.glBindVertexArray(0)
+            self._vaos[key] = vao
+
+        return self._vaos[key]
+
+    @_check_types.do
+    def _forget_vertex_arrays(self) -> None:
+        """The buffers are going away. Only the current context's array can be deleted here; the others are dropped."""
+        vao = self._vaos.get(id(QtGui.QOpenGLContext.currentContext()))
+
+        if vao is not None:
+            try:
+                GL.glDeleteVertexArrays(1, [vao])
+            except Exception:  # NOQA
+                pass
+
+        self._vaos.clear()
 
     # ─────────────────────────────────────────────────────────────────────────
 

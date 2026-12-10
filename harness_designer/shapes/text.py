@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """A string of cached character glyphs, rendered as one draw call per WORD.
 
@@ -27,14 +27,11 @@ from typing import TYPE_CHECKING, Any, Protocol, Union as _Union
 import os
 import time
 import weakref
-import build123d
 import numpy as np
-from PySide6 import QtWidgets
 import fontTools.ttLib
-import OCP.Font
-import OCP.TCollection
 
 from .. import utils as _utils
+from .. import ocp_ops as _ocp_ops
 from ..geometry import angle as _angle
 from ..geometry import point as _point
 from ..gl import vbo as _vbo_handler
@@ -47,9 +44,9 @@ if TYPE_CHECKING:
 
 
 # Neither of these comes from a font metric this harness has access to
-# (build123d doesn't expose per-character advance width or kerning
-# pairs through its public API) -- both are a flat approximation
-# calibrated by comparing a handful of whole strings' own build123d-
+# (OCCT's text builder doesn't hand out per-character advance width or
+# kerning pairs) -- both are a flat approximation
+# calibrated by comparing a handful of whole strings' own
 # measured width against the sum of their individual characters' widths
 # (typically landed in the 0.07-0.13 range per gap; a bare space glyph
 # measures 0 width, since there's no ink to bound). Good enough for a
@@ -89,7 +86,7 @@ CHARACTER_HEIGHT: float = 0.0
 # screen-vertical, with -Z toward screen-top/+Z toward screen-bottom (see
 # gl/canvas_schematic/canvas.py and gl/canvas_pegboard/canvas.py's own
 # _set_view), while a Text's own raw glyph mesh has its height on Y,
-# matching build123d's native sketch axes and this application's own 3D
+# matching the axes OCCT builds text in and this application's own 3D
 # view (world X=right, Y=up, Z=forward -- see gl/canvas_base/camera_base.py's
 # _WORLD_UP) -- see _tessellate_char's own docstring for why the glyph mesh
 # itself is never rotated to compensate. Every schematic/peg-board-view
@@ -101,7 +98,7 @@ CHARACTER_HEIGHT: float = 0.0
 TOP_DOWN_TILT = _angle.Angle.from_euler(-90.0, 0.0, 0.0)
 
 # --- Real, kerning-aware character advances -- read directly from the
-# same font FILE build123d/OCCT itself resolves "Arial"+style to (see
+# same font FILE OCCT itself resolves "Arial"+style to (see
 # _font_metrics's own docstring), via fontTools -- a mature, pure-Python
 # library built specifically for reading font tables, not the flat
 # INTER_CHAR_GAP/SPACE_ADVANCE approximation above (still used as a
@@ -133,27 +130,14 @@ def _font_metrics(style: int) -> tuple[dict[str, float], dict[tuple[str, str], f
     correction for. Both normalized to the font_size=1.0 baseline
     (divided by the font's own ``unitsPerEm``).
 
-    Loaded from the exact same font file build123d/OCCT's own
-    ``Font_FontMgr`` resolves that style to (build123d resolves "Arial"
-    to ``C:\\WINDOWS\\Fonts\\arial.ttf``/``arialbd.ttf``/etc -- reading
-    that same path here, rather than a font found by some other lookup,
-    is what keeps this in sync with whatever build123d actually
-    rendered).
+    Loaded from the exact same font file OCCT's own font manager
+    resolves that style to (``ocp_ops.font_file_path``: "Arial" is
+    ``C:\\WINDOWS\\Fonts\\arial.ttf``/``arialbd.ttf``/etc on Windows).
+    Reading that path, rather than a font found by some other lookup, is
+    what keeps this in sync with what is actually rendered.
     """
 
-    aspect_by_value = {
-        build123d.FontStyle.REGULAR.value: OCP.Font.Font_FontAspect.Font_FA_Regular,
-        build123d.FontStyle.BOLD.value: OCP.Font.Font_FontAspect.Font_FA_Bold,
-        build123d.FontStyle.ITALIC.value: OCP.Font.Font_FontAspect.Font_FA_Italic,
-        build123d.FontStyle.BOLDITALIC.value: OCP.Font.Font_FontAspect.Font_FA_BoldItalic,
-    }
-
-    aspect = aspect_by_value[style]
-
-    system_font = OCP.Font.Font_FontMgr.GetInstance_s().FindFont(  # NOQA
-        OCP.TCollection.TCollection_AsciiString('Arial'), aspect)
-
-    path = system_font.FontPath(aspect).ToCString()
+    path = _ocp_ops.font_file_path(_ocp_ops.FontStyle(style))
 
     font = fontTools.ttLib.TTFont(path)
     units_per_em = float(font['head'].unitsPerEm)  # NOQA
@@ -218,7 +202,7 @@ def _load_glyph_cache() -> dict | None:
     width, height, center_y)}`` -- or ``None`` if there's no cache file
     yet, it's unreadable, or it was written by an incompatible version
     (see _GLYPH_CACHE_VERSION). A ``None`` return means every glyph
-    needs full build123d/OCCT tessellation this run, same as before this
+    needs full OCCT tessellation this run, same as before this
     cache existed at all.
     """
     path = _glyph_cache_path()
@@ -256,7 +240,7 @@ def _load_glyph_cache() -> dict | None:
 def _save_glyph_cache(entries: dict) -> None:
     """Write every ``(char, style_value): (packed, count, aabb, obb,
     width, height, center_y)`` entry in *entries* to disk as a single
-    ``.hdm`` file, so the next app launch can skip build123d/OCCT
+    ``.hdm`` file, so the next app launch can skip OCCT
     entirely for every glyph gathered this run (see _load_glyph_cache).
     Written to a temp file and moved into place with ``os.replace`` so a
     run interrupted mid-save never leaves a corrupt/partial cache file
@@ -285,8 +269,8 @@ def _save_glyph_cache(entries: dict) -> None:
 
 
 @_check_types.do
-def _tessellate_char(char: str, depth: float, style: build123d.FontStyle) -> tuple[np.ndarray, int, np.ndarray, np.ndarray, float, float, float]:
-    """Build *char*'s mesh via build123d/OCCT and tessellate it -- the
+def _tessellate_char(char: str, depth: float, style: _ocp_ops.FontStyle) -> tuple[np.ndarray, int, np.ndarray, np.ndarray, float, float, float]:
+    """Build *char*'s mesh via OCCT and tessellate it -- the
     slow, OCCT-bound half of building one glyph, split out from
     _build_char() so a disk-cached result (see _load_glyph_cache) can
     skip straight to VBO creation without ever reaching this. Does not
@@ -295,32 +279,27 @@ def _tessellate_char(char: str, depth: float, style: build123d.FontStyle) -> tup
 
     Returns ``(packed, count, aabb, obb, width, height, center_y)``.
     """
-    model = build123d.Text(
-        char, font_size=1.0, font_style=style,
-        text_align=[build123d.TextAlign.LEFT, build123d.TextAlign.BOTTOM])
-
-    model = build123d.extrude(model, depth)
-
-    # build123d's own native sketch axes are left untouched here --
-    # character-width X stays X, character-height stays Y, extrusion
-    # stays Z. That already matches this application's own 3D view
-    # (world X=right, Y=up, Z=forward -- see gl/canvas_base/camera_base.py's
-    # _WORLD_UP), so a Text needs no rotation of its own glyph meshes to
-    # stand upright there. A view whose own screen-vertical is a
-    # different world axis (schematic/pegboard, whose locked cameras
-    # use world Z as screen-vertical -- see gl/shaders/schematic2d.py's
-    # own top-down projection comment) compensates for that itself, via
-    # Text's own ``local_tilt`` (see Text.__init__) -- not by rotating
-    # the glyph mesh in build123d, which would then be wrong for the 3D
-    # view instead.
-    vertices, faces = _utils.convert_model_to_mesh(
-        model, lin_deflection=0.01, ang_deflection=0.5)
+    # The font's own axes are left untouched here -- character-width X
+    # stays X, character-height stays Y, extrusion stays Z. That already
+    # matches this application's own 3D view (world X=right, Y=up,
+    # Z=forward -- see gl/canvas_base/camera_base.py's _WORLD_UP), so a
+    # Text needs no rotation of its own glyph meshes to stand upright
+    # there. A view whose own screen-vertical is a different world axis
+    # (schematic/pegboard, whose locked cameras use world Z as
+    # screen-vertical -- see gl/shaders/schematic2d.py's own top-down
+    # projection comment) compensates for that itself, via Text's own
+    # ``local_tilt`` (see Text.__init__) -- not by rotating the glyph
+    # mesh here, which would then be wrong for the 3D view instead.
+    vertices, faces = _ocp_ops.build_text_mesh(
+        char, 1.0, depth, font_style=style,
+        text_align=(_ocp_ops.TextAlign.LEFT, _ocp_ops.TextAlign.BOTTOM),
+        lin_deflection=0.01, ang_deflection=0.5)
 
     # Only Z (depth, the extrusion axis) is centered on the mesh's own
     # true vertex centroid, so it sits symmetric about local Z=0 the
     # same as every other piece of the housing. X (character width) and
     # Y (character height) are both deliberately left untouched, at
-    # build123d's own LEFT/BOTTOM-alignment reference -- real font-
+    # the LEFT/BOTTOM-alignment reference -- real font-
     # metric references (left side-bearing, baseline), not a bounding
     # box or a vertex centroid. Both of the latter are shape-dependent,
     # so they land somewhere different for every character (measured:
@@ -339,7 +318,7 @@ def _tessellate_char(char: str, depth: float, style: build123d.FontStyle) -> tup
     vertices = vertices - centroid
 
     # Measured from the actual tessellated mesh's own extent (post-
-    # centering), not a separate build123d bounding_box() query -- this
+    # centering), not a separate bounding-box query on the solid -- this
     # *is* the geometry that gets rendered (at the coarsened deflection
     # settings above), so its own vertex bounds are the true size, not
     # an analytic approximation of it.
@@ -379,13 +358,13 @@ def _word_id(word: str, style: int) -> str:
 
 
 @_check_types.do
-def _build_char(char: str, depth: float, style: build123d.FontStyle,
+def _build_char(char: str, depth: float, style: _ocp_ops.FontStyle,
                 tessellated: tuple | None = None) -> tuple[_Union["_vbo_handler.VBOHandlerBase", None], "_point.Point", float]:
     """Return this character's ``(vbo, dims, center_y)`` glyph entry.
 
     *tessellated* -- if given (a disk-cache hit, or already computed by
     the caller this run) -- is used as-is instead of calling
-    :func:`_tessellate_char`, skipping the slow build123d/OCCT work
+    :func:`_tessellate_char`, skipping the slow OCCT work
     entirely; VBO creation (needs a live GL context, unlike tessellation
     itself) always still happens here.
     """
@@ -417,7 +396,7 @@ def build_chars(mainframe: "_ui.MainFrame", on_progress: Callable[[int, int], No
     """Eagerly build+cache every character in *chars* (the full keyboard
     set by default), in every FontStyle, at *depth* -- so every later
     :func:`get` call (via objects/text.py's Text) hits an already-
-    uploaded VBO instead of triggering a fresh build123d/OCCT call.
+    uploaded VBO instead of triggering a fresh OCCT call.
     Call once, with a current GL context held open, before constructing
     any Text (see run_me.py). Safe to call again later with a different
     *depth* or *chars* -- only fills in entries that aren't already
@@ -427,25 +406,18 @@ def build_chars(mainframe: "_ui.MainFrame", on_progress: Callable[[int, int], No
     _tessellate_char) is also cached to disk, across app launches, as a
     single ``.hdm`` file (see _load_glyph_cache/_save_glyph_cache): the
     first run after a cache miss (first-ever launch, or
-    _GLYPH_CACHE_VERSION bumped) still does the full build123d/OCCT
+    _GLYPH_CACHE_VERSION bumped) still does the full OCCT
     tessellation for every glyph and writes the result to disk once at
     the end; every later launch loads that file instead and skips
-    build123d/OCCT entirely (VBO upload still happens fresh every launch
+    OCCT entirely (VBO upload still happens fresh every launch
     -- that needs a live GL context, and was never the slow part).
     Logs a one-line summary of where the time went (total, how much of
-    that was spent in build123d/OCCT tessellation specifically, and
+    that was spent in OCCT tessellation specifically, and
     whether the disk cache was used) through *mainframe*'s own logger.
 
-    Yields to the Qt event loop (``QApplication.processEvents()``)
-    after each character -- ~95 characters * 4 styles takes several
-    seconds of solid OCCT/build123d work on a cache miss (see the module
-    docstring's profiling numbers); without yielding, that whole stretch
-    runs between two Qt event-loop iterations, so the window can't
-    repaint or respond to input and the OS reports it as not responding
-    for the duration. One call per *character*, not per (character,
-    style) -- frequent enough to keep the window responsive without
-    adding meaningful overhead against work already measured in
-    milliseconds per glyph.
+    Runs on a task thread (see ``ui/mainframe.py``'s ``_open_project``), where
+    ``with mainframe.editor3d.context`` does nothing: the thread has a context of
+    its own that shares the canvases' buffers.
 
     :param on_progress: If given, called as ``on_progress(done, total)``
         -- once with ``done=0`` before any glyph is built (so a caller
@@ -463,10 +435,10 @@ def build_chars(mainframe: "_ui.MainFrame", on_progress: Callable[[int, int], No
     )
 
     styles = (
-        build123d.FontStyle.REGULAR,
-        build123d.FontStyle.BOLD,
-        build123d.FontStyle.ITALIC,
-        build123d.FontStyle.BOLDITALIC
+        _ocp_ops.FontStyle.REGULAR,
+        _ocp_ops.FontStyle.BOLD,
+        _ocp_ops.FontStyle.ITALIC,
+        _ocp_ops.FontStyle.BOLDITALIC
     )
 
     for style in styles:
@@ -488,7 +460,6 @@ def build_chars(mainframe: "_ui.MainFrame", on_progress: Callable[[int, int], No
 
     for char in chars:
         entry = _CHARS.setdefault(char, [None, None, None, None, None])
-        QtWidgets.QApplication.processEvents()
 
         with mainframe.editor3d.context:
             for style in styles:
@@ -530,7 +501,7 @@ def build_chars(mainframe: "_ui.MainFrame", on_progress: Callable[[int, int], No
 
     mainframe.logger.info(
         f'glyphs: {total_time:.3f}s total for {total} glyphs '
-        f'({tessellate_time:.3f}s in build123d/OCCT tessellation) -- {status}')
+        f'({tessellate_time:.3f}s in OCCT tessellation) -- {status}')
 
 
 @_check_types.do
@@ -919,8 +890,8 @@ class Text:
 
     @_check_types.do
     def __init__(self, text: str, size: float,
-                 style: build123d.FontStyle | int,
-                 h_align: build123d.TextAlign | int = build123d.TextAlign.LEFT,
+                 style: _ocp_ops.FontStyle | int,
+                 h_align: _ocp_ops.TextAlign | int = _ocp_ops.TextAlign.LEFT,
                  local_tilt: _angle.Angle | None = None,
                  center_anchor: bool = False,
                  measure_only: bool = False):
@@ -937,7 +908,7 @@ class Text:
             *justification* concern -- see *center_anchor* below for
             the entirely separate question of where local (0, 0, 0)
             itself sits.
-        :type h_align: :class:`build123d.TextAlign` | int
+        :type h_align: :class:`~harness_designer.ocp_ops.TextAlign` | int
         :param local_tilt: A fixed rotation applied to this Text's own
             local geometry (both ``local_aabb``/``local_obb`` -- see
             :meth:`_compute_local_bounds` -- and every glyph's own
@@ -997,7 +968,7 @@ class Text:
         # (y, not z -- a glyph's own raw mesh has height on Y now, see
         # _tessellate_char's own docstring for why). Neither the per-character
         # cursor nor a glyph's own local x/y needs any further offset of its own,
-        # because each cached glyph's own X/Y is left at build123d's
+        # because each cached glyph's own X/Y is left at the font's
         # own LEFT/BOTTOM-alignment reference (a real font-metric left
         # side-bearing/baseline, shared by every character in the font)
         # rather than centered on that glyph's own bounding box or
@@ -1064,9 +1035,9 @@ class Text:
             # this class had no '\n'/multi-line support of its own).
             line_y = (line_count - 1 - line_idx) * line_height
 
-            if h_align == build123d.TextAlign.CENTER.value:
+            if h_align == _ocp_ops.TextAlign.CENTER.value:
                 line_x0 = (max_line_width - line_widths[line_idx]) / 2.0
-            elif h_align == build123d.TextAlign.RIGHT.value:
+            elif h_align == _ocp_ops.TextAlign.RIGHT.value:
                 line_x0 = max_line_width - line_widths[line_idx]
             else:
                 line_x0 = 0.0

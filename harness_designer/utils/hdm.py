@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Reading and writing ``.hdm`` ("harness designer model") files.
@@ -9,7 +9,7 @@ primitive caches (``<appdata>/<name>.hdm`` and ``glyph_cache.hdm``, a
 ``.npz`` archive of several arrays) -- is an ``.hdm`` file: a short text
 header followed, byte for byte, by what numpy itself would have written.
 
-    # © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+    # © 2025-2026 Kevin G. Schlosser
     # The data contained in this file is used from unknown sources. ...
     <the .npy or .npz bytes>
 
@@ -33,7 +33,7 @@ import numpy as np
 
 EXTENSION = '.hdm'
 
-COPYRIGHT = '© 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>'
+COPYRIGHT = '© 2025-2026 Kevin G. Schlosser'
 
 NOTICE = ('The data contained in this file is used from unknown sources. '
           'The copyright above only applies to the way the data has been '

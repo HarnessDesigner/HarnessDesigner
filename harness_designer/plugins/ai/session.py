@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Session -- one open-ended AI activity. See AI_PLUGIN_DESIGN.md.
 
@@ -9,11 +9,13 @@ user can hand the same Session another, related Job right after.
 """
 
 from collections.abc import Callable
+from typing import Any
 
 import queue
 import threading
 
 from . import cancel as _cancel
+from . import messages as _messages
 from ... import check_types as _check_types
 
 
@@ -21,8 +23,25 @@ class Session:
     """Holds history and runs Jobs one at a time, on its own thread."""
 
     @_check_types.do
-    def __init__(self, *, name: str = ''):
+    def __init__(
+        self,
+        *,
+        name: str = '',
+        system: str | None = None,
+        tools: list[_messages.Tool] | None = None,
+        output_schema: dict[str, Any] | None = None
+    ):
         self.name = name
+
+        # What stays the same for every Job of the Session (a provider's own conversation object is
+        # built from these once and only ever grows).
+        self.system = system
+        self.tools: list[_messages.Tool] = []
+        self.output_schema = output_schema
+
+        if tools is not None:
+            self.tools = list(tools)
+
         self._queue: queue.Queue = queue.Queue()
         self._cancel_token: _cancel.CancelToken | None = None
         self._pending_steer: str | None = None

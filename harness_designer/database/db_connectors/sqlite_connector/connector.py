@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """SQLite connector implementation and cursor helpers."""
 from typing import TYPE_CHECKING, Union as _Union
@@ -19,9 +19,9 @@ import requests
 import zipfile
 
 from .. import base as _base
+from . import write_queue as _write_queue
 from .... import config as _config
 from .... import logger as _logger
-from .... process import manager as _manager
 from .... import check_types as _check_types
 from .... import __version__ as _version
 
@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 
 _NORMALIZE_LITERAL_RE = re.compile(r"'[^']*'|\b\d+\b")
 
+# a statement that changes rows: it goes to the write buffer, everything else runs where it was asked for
+_WRITE_RE = re.compile(r'\s*(INSERT|UPDATE|DELETE|REPLACE)\b', re.IGNORECASE)
+
 
 _StrOrBytes = _Union[str, bytes]
 _ToMysqlInputTypes = _Union[int, float, _Decimal, _StrOrBytes, bool, _datetime, _date, _time, _struct_time, _timedelta] | None
@@ -41,6 +44,18 @@ _ParamsSequenceType = list[_ToMysqlInputTypes] | tuple[_ToMysqlInputTypes]
 _ParamsDictType = dict[str, _ToMysqlInputTypes]
 _ParamsSequenceOrDictType = _Union[_ParamsDictType, _ParamsSequenceType]
 _RowType = tuple[_ToPythonOutputTypes, ...]
+
+
+@_check_types.do
+def _copied(params: object) -> object:
+    """The parameters of a queued statement, safe from what the caller does with theirs afterwards."""
+    if params is None:
+        return None
+
+    if isinstance(params, dict):
+        return dict(params)
+
+    return tuple(params)
 
 
 @_check_types.do
@@ -108,9 +123,12 @@ class SQLConnector(_base.ConnectorBase):
 
         self._connection: sqlite3.Connection = None
         self._local = threading.local()
+        # one statement at a time: what Python adds around SQLite (the implicit BEGIN) is not safe between threads
+        self._lock = threading.RLock()
         self._cursor = None
+        # writes go through this to the database writer thread; None where they are made on the calling thread
+        self._writes: _write_queue.WriteQueue | None = None
         self.database_name = 'harness_designer'
-        self.cred_manager: _manager.CredManager = None
 
         # normalized SQL text -> [call_count, total_seconds]
         self._query_profile: dict[str, list] = {}
@@ -437,8 +455,18 @@ class SQLConnector(_base.ConnectorBase):
                                    'starting with an empty database')
                     splash.flush()
 
-        self._connection = sqlite3.connect(self.db_name, check_same_thread=False)
-        _enable_wal(self._connection)
+        # No statement cache: threads share this connection, and two of them running the same SQL text would be handed the same
+        # prepared statement (one gets the other's rows, or none).
+        self._connection = sqlite3.connect(self.db_name, check_same_thread=False, cached_statements=0)
+
+        if self._writes is not None:
+            self._writes.close()
+            self._writes = None
+
+        # without WAL anything reading holds the writer up, so writes stay on the calling thread there
+        if _enable_wal(self._connection):
+            self._writes = _write_queue.WriteQueue(self.db_name, self._report_sql_error)
+
         self._cursor = self._connection.cursor()
 
         if downloaded:
@@ -482,22 +510,11 @@ class SQLConnector(_base.ConnectorBase):
                     if not os.path.exists(pth):
                         os.mkdir(pth)
 
-        # the cred manager needs to be started before the child processes
-        # are started. This is because the child processes use the data from
-        # the cred manager to collect information  needed to access a database.
-
-        # TODO: Rework the cred manager to secure the data better. I have to
-        #  do more research on how to do this.
-
         from .. import CONNECTOR_SQLITE
 
-        printlock = threading.Lock()
-        self.cred_manager = _manager.CredManager(printlock)
-
-        self.cred_manager.store_credentials(printlock, CONNECTOR_SQLITE,
-                                            database_path=self.db_name)
-
-        self.mainframe.process_manager.start()
+        # the download threads open connections of their own to this file
+        self.mainframe.process_manager.start(
+            dict(type=CONNECTOR_SQLITE, database_path=self.db_name))
 
         return True
 
@@ -520,11 +537,25 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: sqlite3.Cursor | None
         """
 
+        queue = self._writes
+
+        if queue is not None:
+            if _WRITE_RE.match(operation):
+                if queue.running():
+                    queue.add(operation, _copied(params), False)
+                    return None
+
+                queue.forget()
+
+            # a read, or a write made here: what is in the buffer goes first
+            queue.drain()
+
         try:
-            if params is None:
-                return self._cursor.execute(operation)
-            else:
-                return self._cursor.execute(operation, params)
+            with self._lock:
+                if params is None:
+                    return self._cursor.execute(operation)
+                else:
+                    return self._cursor.execute(operation, params)
         except AttributeError:
             pass
         except Exception as err:  # NOQA
@@ -621,8 +652,21 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: sqlite3.Cursor | None
         """
 
+        queue = self._writes
+
+        if queue is not None:
+            if _WRITE_RE.match(operation):
+                if queue.running():
+                    queue.add(operation, [_copied(params) for params in seq_params], True)
+                    return None
+
+                queue.forget()
+
+            queue.drain()
+
         try:
-            return self._cursor.executemany(operation, seq_params)
+            with self._lock:
+                return self._cursor.executemany(operation, seq_params)
 
         except AttributeError:
             pass
@@ -643,6 +687,13 @@ class SQLConnector(_base.ConnectorBase):
         :returns: The row identifier reported by the active cursor.
         :rtype: int | None
         """
+
+        if self._writes is not None:
+            # waits for the writer: only it knows the id a queued insert was given
+            transaction = self._writes.thread_transaction()
+
+            if transaction is not None:
+                return transaction.lastrowid
 
         return self._cursor.lastrowid
 
@@ -691,7 +742,17 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: None
         """
 
-        self._connection.commit()
+        if self._writes is not None:
+            self._writes.commit()
+
+        with self._lock:
+            self._connection.commit()
+
+    @_check_types.do
+    def drain(self) -> None:
+        """Return once every write given to the database is in it. For code that reads on a connection of its own."""
+        if self._writes is not None:
+            self._writes.drain()
 
     @_check_types.do
     def close(self) -> None:
@@ -702,6 +763,10 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: None
         """
 
+        if self._writes is not None:
+            self._writes.close()
+            self._writes = None
+
         self.commit()
 
         self._cursor.close()
@@ -709,5 +774,3 @@ class SQLConnector(_base.ConnectorBase):
 
         self._cursor = None
         self._connection = None
-
-        self.cred_manager.cleanup()

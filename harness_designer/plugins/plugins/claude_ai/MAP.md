@@ -2,7 +2,7 @@
 
 #### __init__.py
 
-Package init.
+Package init: re-exports the library's public names (`ClaudeClient`, `Conversation`, `Tool`, ...). Not a plugin entry (no `RegisterPlugin`, so the loader's folder check skips it); the Claude plugin is the sibling `../claude_plugin/`, which imports this package.
 
 #### cancel.py
 

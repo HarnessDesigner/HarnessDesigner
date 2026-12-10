@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Apple GPU metrics backend for :mod:`harness_designer.gpu`, via
 ``apple_smi``.

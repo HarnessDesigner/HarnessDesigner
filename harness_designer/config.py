@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Persistent application configuration backed by SQLite tables.
@@ -22,6 +22,90 @@ from . import check_types as _check_types
 CONNECTOR_SQLITE = 0
 
 _lock = threading.RLock()
+
+# Settings changed and not saved yet: (table, key) -> (value, decode). Any thread adds to it; the database writer thread takes
+# what is there and leaves it empty. _pending_lock guards it, so only one thread at a time is in it.
+_pending: dict[tuple[str, str], tuple[str, bool]] = {}
+_pending_lock = threading.Lock()
+# held while saving, so that what was taken first is saved first
+_saving = threading.Lock()
+# set while nothing is waiting to be saved
+_saved = threading.Event()
+_saved.set()
+# queues a call on the database writer thread (set_writer); None where settings are saved by the caller
+_writer: Callable | None = None
+# the settings database file; None for the in-memory one
+_database_path: str | None = None
+
+
+@_check_types.do
+def set_writer(writer: Callable | None) -> None:
+    """Have settings saved by *writer* (``task_threads.write``) from now on, or by whoever changes them (``None``)."""
+    global _writer
+
+    _writer = writer
+
+
+@_check_types.do
+def _save_row(con: sqlite3.Connection, name: str, key: str, value: str, decode: bool) -> None:
+    """Update one setting, adding it where it is not there yet. The caller commits."""
+    cur = con.cursor()
+    cur.execute(f'UPDATE [{name}] SET value = ?, decode = ? WHERE key = ?;', (value, int(decode), key))
+
+    if cur.rowcount == 0:
+        cur.execute(f'INSERT INTO [{name}] (key, value, decode) VALUES(?, ?, ?);', (key, value, int(decode)))
+
+    cur.close()
+
+
+@_check_types.do
+def _save_pending() -> None:
+    """Take the settings that are waiting, leaving none, and save them in one transaction on a connection of its own."""
+    with _saving:
+        with _pending_lock:
+            items = list(_pending.items())
+            _pending.clear()
+
+        try:
+            if items:
+                con = sqlite3.connect(_database_path, timeout=10.0)
+
+                try:
+                    with con:
+                        for (name, key), (value, decode) in items:
+                            _save_row(con, name, key, value, decode)
+                finally:
+                    con.close()
+        finally:
+            with _pending_lock:
+                if not _pending:
+                    _saved.set()
+
+
+@_check_types.do
+def _queue_setting(con: sqlite3.Connection, name: str, key: str, value: str, decode: bool) -> None:
+    """Save a changed setting: on the writer thread where there is one, else now, on *con*."""
+    if _writer is None or _database_path is None:
+        _saved.wait()
+
+        with _lock:
+            with con:
+                _save_row(con, name, key, value, decode)
+
+        return
+
+    with _pending_lock:
+        # the writer has been asked already if something is waiting
+        ask = not _pending
+        _pending[(name, key)] = (value, decode)
+        _saved.clear()
+
+    if ask:
+        try:
+            _writer(_save_pending)
+        except RuntimeError:
+            # the writer is stopping
+            _save_pending()
 
 DEBUG_CONFIG = False
 
@@ -75,6 +159,8 @@ class _ConfigTable:
         :rtype: bool
         """
 
+        _saved.wait()
+
         with _lock:
             with self._con:
                 cur = self._con.cursor()
@@ -99,6 +185,8 @@ class _ConfigTable:
         :returns: Stored value.
         :rtype: UNKNOWN
         """
+
+        _saved.wait()
 
         with _lock:
             with self._con:
@@ -140,29 +228,8 @@ class _ConfigTable:
         else:
             decode = False
 
-        if key not in self:
-            with _lock:
-                with self._con:
-                    cur = self._con.cursor()
-                    DEBUG('__setitem__.INSERT:', self.name, key, value)
-
-                    try:
-                        cur.execute(f'INSERT INTO [{self.name}] (key, value, decode) VALUES(?, ?, ?);', (key, value, int(decode)))
-                    except sqlite3.IntegrityError:
-                        DEBUG('__setitem__.UPDATE:', self.name, key, value, decode)
-                        cur.execute(f'UPDATE [{self.name}] SET value = ?, decode = ? WHERE key = ?;', (value, int(decode), key))
-
-                    self._con.commit()
-                    cur.close()
-        else:
-            with _lock:
-                with self._con:
-                    cur = self._con.cursor()
-                    DEBUG('__setitem__.UPDATE:', self.name, key, value)
-                    cur.execute(f'UPDATE [{self.name}] SET value = ?, decode = ? WHERE key = ?;', (value, int(decode), key))
-
-                    self._con.commit()
-                    cur.close()
+        DEBUG('__setitem__:', self.name, key, value, decode)
+        _queue_setting(self._con, self.name, key, value, decode)
 
     @_check_types.do
     def __delitem__(self, key: str) -> None:
@@ -172,6 +239,8 @@ class _ConfigTable:
         :param key: Setting key.
         :type key: str
         """
+
+        _saved.wait()
 
         with _lock:
             with self._con:
@@ -200,6 +269,8 @@ class _ConfigDB:
         """
 
         self._con: sqlite3.Connection | None = None
+        # the settings tables known to exist, so that naming one costs no query
+        self._tables: set[str] = set()
 
     @_check_types.do
     def open(self) -> bool:
@@ -220,13 +291,17 @@ class _ConfigDB:
         # somewhere to land. ``save_all`` is True because the database starts
         # empty.
         if multiprocessing.current_process().name == _utils.SKELETON_WORKER_NAME:
-            self._con = sqlite3.connect(':memory:', check_same_thread=False)
+            self._con = sqlite3.connect(':memory:', check_same_thread=False, cached_statements=0)
             return True
 
         path = os.path.join(_utils.get_appdata(), 'config.db')
 
         save_all = not os.path.exists(path)
-        self._con = sqlite3.connect(path, check_same_thread=False)
+
+        global _database_path
+        _database_path = path
+        # no statement cache: threads share this connection (see the SQLite connector)
+        self._con = sqlite3.connect(path, check_same_thread=False, cached_statements=0)
         return save_all
 
     @_check_types.do
@@ -282,6 +357,9 @@ class _ConfigDB:
         :rtype: _ConfigTable
         """
 
+        if item in self._tables:
+            return _ConfigTable(self._con, item)
+
         with _lock:
             if item not in self:
                 with self._con:
@@ -297,6 +375,7 @@ class _ConfigDB:
                     self._con.commit()
                     cur.close()
 
+            self._tables.add(item)
             return _ConfigTable(self._con, item)
 
     @_check_types.do
@@ -304,6 +383,8 @@ class _ConfigDB:
         """
         Close the configuration database connection.
         """
+
+        _saved.wait()
 
         with _lock:
             self._con.close()
@@ -1865,21 +1946,9 @@ class Config(metaclass=ConfigDB):
     class resources(metaclass=ConfigDB):
         model_watchdog_timeout = 120
 
-        # Child-process liveness heartbeat (image_process.py/model_process.py).
-        # Each worker pings the parent this often while idle, then waits the
-        # same span for a reply; no reply and it self-terminates immediately,
-        # no retries -- daemon=True only cleans up children on a clean
-        # interpreter shutdown (a hard crash skips that entirely), so without
-        # this a dead parent would leave it orphaned. The parent thread just
-        # forwards messages to the main thread -- no real work of its own --
-        # so a live parent should never take anywhere near this long to
-        # answer a ping.
-        heartbeat_interval = 5.0
-
     class database(metaclass=ConfigDB):
         """Database backend selection and connection defaults."""
         connector = CONNECTOR_SQLITE
-        monitor_duration = 60
 
         class maintenance(metaclass=ConfigDB):
             """Database maintenance batch settings."""
@@ -1893,11 +1962,6 @@ class Config(metaclass=ConfigDB):
             """MySQL backend connection settings."""
             host = 'local_host'
             port = 3306
-            compress = False
-            oci_config_file = ''
-            oci_config_profile = 'DEFAULT'
-            kerberos_auth_mode = 'SSPI'
-            force_ipv6 = False
             ssl_verify_identity = False
             ssl_verify_cert = False
 
@@ -1911,16 +1975,13 @@ class Config(metaclass=ConfigDB):
             # path to ssl certificate authority file
             ssl_ca = ''
             tls_versions = ['TLSv1.2', 'TLSv1.3']
-            buffered = False
             write_timeout = None
             read_timeout = None
             connection_timeout = None
-            client_flags = None
-            sql_mode = []
-            auth_plugin = ''
 
-            # Path to the file containing the OpenID JWT formatted identity token.
-            openid_token_file = ''
+            # optional pymysql.constants.CLIENT flags, on top of the ones PyMySQL always sets
+            extra_client_flags = 0
+            sql_mode = []
 
             database_name = 'harness_designer'
             recent_projects = []
@@ -2010,6 +2071,18 @@ class Config(metaclass=ConfigDB):
         search-box strings (most-recent-last, capped at 50, no
         duplicates -- see part_search.py's record_search())."""
         history = {}
+
+    class plugins(metaclass=ConfigDB):
+        """Which plugins the user turned on in Settings > Plugins, by plugin id
+        (the plugin's folder name). Read and written by
+        plugins/manager.py's PluginManager; a plugin that is turned on is
+        loaded (and its libraries installed) at start-up. `settings` is
+        plugin id -> that plugin's own settings dict (plugins/storage.py);
+        never a secret: API keys stay in the system credential store."""
+        enabled = []
+        settings = {}
+        # the on-by-default plugins that have been turned on once already
+        defaults_applied = []
 
     class model_processing(metaclass=ConfigDB):
         """Settings for the STEP/IGES/mesh import pipeline

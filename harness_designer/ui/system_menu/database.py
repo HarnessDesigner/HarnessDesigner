@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -7,9 +7,9 @@ from ... import check_types as _check_types
 
 
 try:
-    import mysql
+    import pymysql
 except ImportError:
-    mysql = None
+    pymysql = None
 
 
 from ... import config as _config
@@ -43,7 +43,7 @@ class DatabaseMenu(QtWidgets.QMenu):
 
         self.addAction('SQLite Settings').triggered.connect(self.on_sqlite_settings)
 
-        if mysql is not None:
+        if pymysql is not None:
             self.addAction('MySQL Settings').triggered.connect(self.on_mysql_settings)
 
         self.addSeparator()
@@ -57,7 +57,7 @@ class DatabaseMenu(QtWidgets.QMenu):
 
         pass
 
-    if mysql is None:
+    if pymysql is None:
         @_check_types.do
         def on_mysql_settings(self) -> None:
             pass

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -14,6 +14,28 @@ from .. import id_generator as _id_generator
 if TYPE_CHECKING:
     from ... import splash_screen as _splash_screen
     from ..db_connectors import base as _connector_base
+
+
+# other spellings of a manufacturer's name, lowercase -> the name it is stored under (mirrors the database builder)
+_MFG_ALIASES = {'te': 'TE Connectivity', 'raychem': 'Raychem'}
+
+
+@_check_types.do
+def normalize_mfg_name(mfg_name: str | None) -> str | None:
+    """
+    The name a manufacturer is stored under.
+
+    :param mfg_name: A manufacturer name as it was given.
+    :type mfg_name: str | None
+
+    :returns: The stored name for a known other spelling, otherwise ``mfg_name`` unchanged.
+    :rtype: str | None
+    """
+
+    if not mfg_name:
+        return mfg_name
+
+    return _MFG_ALIASES.get(mfg_name.strip().lower(), mfg_name)
 
 
 @_check_types.do
@@ -50,18 +72,20 @@ def inspect_mfg_fam_series(
     if series_name.lower().startswith(family_name.lower()):
         series_name = series_name[len(family_name):]
 
-    if mfg_name in ('RAYCHEM', 'Raychem'):
+    if mfg_name.strip().lower() == 'raychem' or family_name.strip().lower().startswith('raychem'):
         if not family_name.strip():
             family_name = 'Raychem'
+        elif family_name.strip().lower().startswith('raychem'):
+            pass
         elif not series_name.strip():
             series_name = family_name.strip()
             family_name = 'Raychem'
         else:
             family_name = 'Raychem ' + family_name.strip()
 
-        mfg_name = 'TE Connectivity'
+        mfg_name = 'Raychem'
 
-    mfg_name = mfg_name.strip()
+    mfg_name = normalize_mfg_name(mfg_name.strip())
     family_name = family_name.strip()
     series_name = series_name.strip()
 
@@ -181,21 +205,23 @@ def get_mfg_id(con: "_connector_base.ConnectorBase", name: str) -> bytes:
     if not name:
         return _id_generator.NIL_UUID.bytes
 
+    stored_name = normalize_mfg_name(name)
+
     con.execute('SELECT id FROM manufacturers WHERE name=?;',
-                (name,))
+                (stored_name,))
 
     res = con.fetchall()
 
     if not res:
-        _logger.database(f'adding manufacturer ("{name}", "", "", "", "")')
+        _logger.database(f'adding manufacturer ("{stored_name}", "", "", "", "")')
         db_id = _id_generator.generate_global_row_id(con).bytes
         con.execute('INSERT INTO manufacturers (id, name, phone, '
                     'address, email, website) '
                     'VALUES (?, ?, ?, ?, ?, ?);',
-                    (db_id, name, '', '', '', ''))
+                    (db_id, stored_name, '', '', '', ''))
 
         con.commit()
-        _logger.database(f'manufacturer added "{name}" = {db_id}')
+        _logger.database(f'manufacturer added "{stored_name}" = {db_id}')
 
         return db_id
 

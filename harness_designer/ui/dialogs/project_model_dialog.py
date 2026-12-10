@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Dialog for choosing the project's own 3D model (the reference model the
 harness is laid out around) -- the same file + color fields "Add Project"

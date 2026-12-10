@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Harness Designer — Linux installer
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Supports Debian/Ubuntu, Fedora/RHEL/CentOS, Arch, and any distro
 # with a standard FHS layout.

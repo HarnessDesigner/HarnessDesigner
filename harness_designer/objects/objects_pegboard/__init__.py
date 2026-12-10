@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 # TODO: I have started on the framework for the pegboard objects. This will streamline
 #       the mechnics of how the rendering pipeline and object handling works so there will

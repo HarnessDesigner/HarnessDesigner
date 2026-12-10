@@ -4,9 +4,13 @@
 
 `cache_primitives(mainframe, splash=None)` — the startup warm-up pass that pre-generates/caches
 every primitive's mesh (and, via `text.build_chars`, every glyph), with progress callbacks
-(`_on_glyph_progress`) feeding a splash screen. The package as a whole holds procedural geometry
-generators ported from a small C 3D library — deliberately NOT build123d, because direct mesh
-generation is far faster for primitives than going through a CAD kernel. Most files here follow
+(`_on_glyph_progress`) feeding a splash screen. Since 2026-12-09 it runs on a task thread
+with its own GL context (`task_threads.py`), so nothing in it may touch a widget; the splash hands its own updates to
+the main thread. The package as a whole holds procedural geometry
+generators ported from a small C 3D library — deliberately not built with OCCT, because direct mesh
+generation is far faster for primitives than going through a CAD kernel. The shapes that do need
+the kernel (`arrow.py`, `square_outline.py`, `helix.py`, `cylinder_helix.py`, the glyphs of
+`text.py`) get their mesh from `harness_designer/ocp_ops.py`. Most files here follow
 one shared pattern: a module-level `create(...)` returning raw `(vertices, normals)` numpy
 arrays, and a `create_vbo()` wrapping that into a pooled VBO handler for GL rendering. Five files
 in this directory (`square_outline.py`, `disc_ring.py`, `triangle.py`, `text.py`, `mesh_cache.py`)
@@ -15,8 +19,8 @@ own entry below.
 
 #### arrow.py
 
-Procedural primitive generator exposing `create(...)` (raw mesh data) and `create_vbo()` (pooled
-VBO), following this package's shared generator pattern.
+The arrow primitive: `create_vbo()` takes the raw mesh from `ocp_ops.build_arrow_mesh`, caches it on
+disk (`mesh_cache.py`) and returns a pooled VBO.
 
 #### box.py
 
@@ -40,15 +44,15 @@ VBO), following this package's shared generator pattern.
 
 #### cylinder_helix.py
 
-A composite generator built from `build123d` shapes (`_stripe_profile`, `_straight_stripe`,
-`_loop_stripe_guide`, `_loop_stripe`) rather than the hand-rolled vertex/normal math the other
-primitives use — produces a cylinder with a helical stripe pattern (e.g. for striped wire
-rendering). Exposes both `create_vbo()` (the base cylinder) and `create_stripe_vbo()` (the stripe
-geometry) as separate VBOs. This is a build123d usage *within* `shapes/`, alongside `text.py`:
-`shapes/` is "deliberately NOT build123d" as a rule, but that rule is specifically about
-*primitive* mesh generation (box, sphere, cylinder, etc. are hand-ported from a C library because
-build123d is overkill/slow for them) — striped-cylinder geometry is the kind of problem build123d
-is actually suited for, so don't treat this as drift from the rule.
+The wire service loop (a straight lead-in, one turn of helix, a straight lead-out) and its twist
+stripe, as two VBOs: `create_vbo()` (the wire; the handler's `data` is the far end of the lead-out,
+the second connection point) and `create_stripe_vbo()`. The solids are built by
+`ocp_ops.build_service_loop_mesh` / `build_service_loop_stripe_mesh` from this module's constants
+(`_WIRE_RADIUS`, `_DIAMETER`, `_LOOP_PITCH`, the stripe's pitch, thickness, arc and the three
+segment offsets). `PJTWireServiceLoop.length_mm` (`database/project_db/pjt_wire_service_loop.py`) is
+worked out from the loop's numbers (the helix's radius, pitch and height and the two straight
+pieces) and has no constants of its own: it works the helix out from the wire diameter and adds the
+two tails as `diameter * 2.0`. Change one and change the other.
 
 #### disc_ring.py
 
@@ -57,12 +61,14 @@ Not listed in CODEBASE_MAP.md's `shapes/` file list (stale). Its `create_vbo` re
 `NonPooledVBOHandler`, breaking the `PooledVBOHandler` pattern every other primitive in this
 package uses — noted but not investigated further; if extending it or copying its structure for a
 new shape, check whether that's because disc/ring instances are inherently non-poolable (e.g.
-per-instance dimensions too varied to pool) before assuming it's an oversight. `PJTWireServiceLoop.length_mm` is worked out from this module's loop numbers (the helix's radius, pitch and height and the two straight pieces in `create_vbo`): change one and change `length_mm` in `database/project_db/pjt_wire_service_loop.py` with it (it has no constants of its own: it works the helix out from the wire diameter, and adds the two tails as `diameter * 2.0`).
+per-instance dimensions too varied to pool) before assuming it's an oversight.
 
 #### helix.py
 
-Procedural primitive generator exposing `create(...)` (raw mesh data) and `create_vbo()` (pooled
-VBO), following this package's shared generator pattern.
+The twist stripe of a straight wire segment: `create(radius, length, pitch)` returns the mesh
+(`ocp_ops.build_helix_stripe_mesh`), tessellated to a fixed absolute deflection, and
+`create_vbo()` holds the one shared pooled VBO. A stripe longer than a quarter turn is built there
+as copies of a quarter-turn sweep.
 
 #### line.py
 
@@ -110,13 +116,15 @@ VBO), following this package's shared generator pattern.
 
 #### square_outline.py
 
-An outline-variant (non-solid) primitive generator exposing `create(...)`/`create_vbo()`. Not
-listed in CODEBASE_MAP.md's `shapes/` file list (stale).
+A hollow picture-frame (a unit box with a taller box cut through it along Y):
+`create_vbo()` takes the mesh from `ocp_ops.build_box_frame_mesh`, disk-cached like `arrow.py`'s.
+Not listed in CODEBASE_MAP.md's `shapes/` file list (stale).
 
 #### text.py
 
-3D text/label geometry — tessellates real font glyphs via `build123d` (`_tessellate_char`,
-`build123d.FontStyle`) into cached per-glyph VBOs (`_glyph_cache_path`/`_load_glyph_cache`/
+3D text/label geometry — tessellates real font glyphs (`_tessellate_char`, which calls
+`ocp_ops.build_text_mesh`; the style and alignment enums are `ocp_ops.FontStyle` / `TextAlign`,
+and their integer values are what the database stores) into cached per-glyph VBOs (`_glyph_cache_path`/`_load_glyph_cache`/
 `_save_glyph_cache`, `_build_char`, `build_chars` for a full warm-up pass; every glyph is in the one
 `glyph_cache.hdm` file, see `utils/hdm.py`), assembled into
 words/lines by the `Text` class (`_layout`, `_add_word`, `build_vbos`). Also owns
@@ -124,8 +132,9 @@ words/lines by the `Text` class (`_layout`, `_add_word`, `build_vbos`). Also own
 (`_billboard_matrices`) for text that must always face the camera, with its own growable capacity
 arena (`_grow`) separate from `bounds/`'s `ArrayPool`. `geometry/cavity_layout.py` depends on this
 file's `Text`/`CHARACTER_HEIGHT`/`TOP_DOWN_TILT` for cavity-number engraving layout — a deliberate,
-legitimate exception to the "`shapes/` is NOT build123d" rule (real font-glyph tessellation is
-exactly the kind of problem build123d is suited for), not a violation of it. Not listed in
+legitimate exception to the "primitives are not built with OCCT" rule (real font glyphs need the
+CAD kernel), not a violation of it. `_font_metrics` reads advance widths and kerning with fontTools
+from the file `ocp_ops.font_file_path` returns, the same font OCCT renders with. Not listed in
 CODEBASE_MAP.md's `shapes/` file list (stale). `Text.word_draw_data()` (2026-11-14) returns every word's VBO and its offset from the anchor (scaled by the font size, the `local_pos` `render` rotates by the angle), for a caller that places and draws the words itself with `VBOHandlerBase.render_raw` (a word is drawn at `anchor + rotate(angle, offset)` with scale `(size, size, 1)`): the rotation rings use it so a whole ring's 36 labels are placed by array math instead of 36 `Text.render` calls. The protractor labels no longer use `_tracking_angle` or the camera-tracking arena at all.
 
 #### torus.py

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Prompt for a catalog part's length/width/height when the catalog
 data leaves one or more of them at 0.0.

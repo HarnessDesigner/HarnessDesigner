@@ -33,6 +33,8 @@ when CODEBASE_MAP.md is next updated.
 
 #### rope_pull.cp311-win_amd64.pyd
 
+The free-threaded build sits beside it as `rope_pull.cp314t-win_amd64.pyd`.
+
 The compiled build artifact for `rope_pull.pyx`, gitignored like `wire_routing/`'s equivalent.
 Must stay registered in `builder/cython_build.py`'s `_HAND_WRITTEN_EXTENSIONS` — `wire_routing/
 astar.pyx` was found missing from that list on 2026-09-30 (a from-scratch wheel build silently

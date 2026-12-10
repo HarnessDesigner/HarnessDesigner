@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Snap-compatibility checks and snap-hit resolution/commit -- shared,
 view-agnostic helpers used by both the two-click wire-placement flow

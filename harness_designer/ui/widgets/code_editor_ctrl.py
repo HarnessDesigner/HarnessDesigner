@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """A plain Python code editor: line numbers, syntax highlighting, and
 auto-indent -- the host widget for scraper scripts (point-and-click

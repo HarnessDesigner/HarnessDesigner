@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 from collections.abc import Callable
@@ -110,6 +110,7 @@ class PreferencesDialog(_dialog_base.BaseDialog):
         super().__init__(parent, 'Preferences', size=(1000, 720), button_ids=buttons)
 
         self._panels: dict[str, QtWidgets.QWidget] = {}
+        self._factories: dict[str, _PanelFactory] = dict(_FACTORIES)
 
         self.tree = QtWidgets.QTreeWidget(self.panel)
         self.tree.setHeaderHidden(True)
@@ -129,6 +130,7 @@ class PreferencesDialog(_dialog_base.BaseDialog):
         layout.addWidget(splitter)
 
         self._add_nodes(self.tree.invisibleRootItem(), _TREE)
+        self._add_plugin_pages()
 
         self.tree.currentItemChanged.connect(self._on_item_changed)
         self.button_box.button(
@@ -149,12 +151,25 @@ class PreferencesDialog(_dialog_base.BaseDialog):
             self._add_nodes(item, node.children)
 
     @_check_types.do
+    def _add_plugin_pages(self) -> None:
+        """A Plugins heading with one topic per active plugin that has a settings page."""
+        children: list[_Node] = []
+
+        for container, page in self.mainframe.plugin_host.settings_pages():
+            key = 'plugin:' + container.plugin_id
+            self._factories[key] = page.factory
+            children.append(_Node(page.title, key))
+
+        if children:
+            self._add_nodes(self.tree.invisibleRootItem(), [_Node('Plugins', children=children)])
+
+    @_check_types.do
     def _panel(self, key: str) -> QtWidgets.QWidget:
         """The panel for *key*, built (in full) the first time it is asked for."""
         panel = self._panels.get(key)
 
         if panel is None:
-            panel = _FACTORIES[key](self.stack, self.mainframe)
+            panel = self._factories[key](self.stack, self.mainframe)
             self._panels[key] = panel
             self.stack.addWidget(panel)
 

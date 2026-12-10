@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -65,11 +65,6 @@ def get_ip_rating_id(con: "_connector_base.ConnectorBase",  # NOQA
     ip_rating = ip_rating.upper().replace('-', '').replace(' ', '')
 
     con.execute('SELECT id FROM ip_ratings WHERE name=?;', (ip_rating,))
-    rows = con.fetchall()
-    if rows:
-        return rows[0][0]
-
-    con.execute('SELECT id FROM ip_ratings WHERE name=?;', ('IPXX',))
     rows = con.fetchall()
     if rows:
         return rows[0][0]

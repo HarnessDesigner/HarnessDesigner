@@ -1,8 +1,9 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
+import threading
 import time
 import weakref as _weakref
 
@@ -30,6 +31,7 @@ from . import wire_service_loop as _wire_service_loop
 from .. import config as _config
 from .. import utils as _utils
 from .. import logger as _logger
+from .. import task_threads as _task_threads
 from ..gl import vbo as _vbo_handler
 from .. import check_types as _check_types
 from ..database import id_generator as _id_generator
@@ -44,6 +46,71 @@ if TYPE_CHECKING:
 
 
 Config = _config.Config.project
+
+# Projects created in this run whose plugin list has not been started yet (see Project.resolve_project_id / __init__).
+_new_project_ids: set[int] = set()
+
+# how often, at most, a loader thread stops to move the progress bar
+_PROGRESS_INTERVAL = 0.05
+
+
+class _LoadProgress:
+    """What has been built of a project that is loading, shown on the progress bar. Used by every loader thread."""
+
+    @_check_types.do
+    def __init__(self, mainframe: "_ui.MainFrame", total: int):
+        self.count = 0
+
+        self._mainframe = mainframe
+        self._total = total
+        self._shown_at = 0.0
+        self._lock = threading.Lock()
+
+    @_check_types.do
+    def step(self, label: str) -> None:
+        """One more *label* object is about to be built."""
+        with self._lock:
+            self.count += 1
+            value = min(self.count, self._total - 1)
+            now = time.monotonic()
+            # the bar is the main thread's: a loader only stops for it a few times a second
+            show = now - self._shown_at >= _PROGRESS_INTERVAL
+
+            if show:
+                self._shown_at = now
+
+        if show:
+            _task_threads.run_on_main(self._mainframe.set_progress, value, f'Loading {label}...')
+
+
+@_check_types.do
+def _load_tables(mainframe: "_ui.MainFrame", progress: _LoadProgress, tables: tuple) -> None:
+    """Build the objects of *tables*, one table after the other. Runs on a loader thread.
+
+    The object browser is filled by ``mainframe.add_object``, which every wrapper's constructor calls itself.
+    """
+    for rows, label, obj_cls, container in tables:
+        for db_obj in rows:
+            progress.step(label)
+
+            container[db_obj.db_id] = obj_cls(mainframe, db_obj, project_load=True)
+
+            _logger.info(f'{label} Loaded - db_id: {db_obj.db_id}')
+
+
+@_check_types.do
+def _load_side_by_side(mainframe: "_ui.MainFrame", progress: _LoadProgress, *lanes: tuple) -> None:
+    """Build each lane (tables that are built in order) on a loader thread of its own, and wait for all of them."""
+    tasks = [_task_threads.submit(_load_tables, mainframe, progress, lane, estimate=1.0, gl=True)
+             for lane in lanes if any(rows for rows, *_ in lane)]
+
+    # all of them, also when one fails: nothing may still be building when the load unwinds
+    for task in tasks:
+        task.wait()
+
+    for task in tasks:
+        if task.error is not None:
+            raise task.error
 
 
 @_check_types.do
@@ -357,6 +424,14 @@ class Project:
         ptables.load(project_id)
         mainframe.object_browser.reset()
 
+        # A project that was just created lists every installed plugin; the user edits the list afterwards.
+        if project_id in _new_project_ids:
+            _new_project_ids.discard(project_id)
+
+            from ..handlers import project_plugins_handler as _project_plugins_handler  # NOQA -- avoid a cycle at import time
+
+            _project_plugins_handler.list_installed(ptables, mainframe.plugin_host.manager)
+
         project_obj = mainframe.project_db.projects_table[project_id]
         model = project_obj.model
         self._model = None
@@ -433,131 +508,78 @@ class Project:
         if pegboard_bounds is not None:
             mainframe.editor_pegboard.editor.request_fit_all(pegboard_bounds)
 
-        count = 0
-
-        @_check_types.do
-        def _load_objects(table_: "_pjt_bases.PJTTableBase", label: str, obj_cls: type[_ObjectBase], container: dict,
-                          cur_count: int, max_count: int) -> int:
-            # helper function for loading a project
-            # note: the object browser tree is populated by
-            # mainframe.add_object -- every wrapper's __init__ calls it
-            # unconditionally (project_load or not), so there is no
-            # separate add-to-browser step here.
-
-            for db_obj_ in table_:
-                cur_count += 1
-                if cur_count < max_count:
-                    mainframe.set_progress(cur_count, f'Loading {label}...')
-                else:
-                    mainframe.set_progress(max_count - 1, f'Loading {label}...')
-
-                gui_obj = obj_cls(mainframe, db_obj_, project_load=True)
-                container[db_obj_.db_id] = gui_obj
-
-                _logger.info(f'{label} Loaded - db_id: {db_obj_.db_id}')
-
-            return cur_count
-
         start_time = time.time()
 
+        with mainframe.loading_project():
+            # The objects are built on a loader thread. This thread keeps running the event loop meanwhile, so the window paints
+            # and the views can be looked around; editing is locked until the load is over (see MainFrame.loading_project).
+            task = _task_threads.submit(self._build_objects, estimate=5.0, gl=True)
+            task.wait(user_input=True)
+
+            if task.error is not None:
+                raise task.error
+
+            self._finish_load(task.result, start_time, bounds_3d, schematic_bounds, pegboard_bounds)
+
+    @_check_types.do
+    def _build_objects(self) -> int:
+        """Build the project's objects. Runs on a loader thread, which hands the types that do not depend on each other to
+        loader threads of their own and waits for them at the points where something does depend on them.
+
+        :returns: How many were built.
+        """
         # Nothing is reconciled while the objects load (see WireSlackHandler.loading).
         from ..handlers import wire_slack_handler as _wire_slack_handler  # NOQA -- avoid a cycle at import time
 
-        with mainframe.loading_project(), _wire_slack_handler.WireSlackHandler.loading():
-            count = _load_objects(
-                ptables.pjt_notes_table, 'Note',
-                _note.Note, self._notes,
-                count, self._obj_count)
+        mainframe = self.mainframe
+        ptables = self.ptables
+        progress = _LoadProgress(mainframe, self._obj_count)
 
-            count = _load_objects(
-                ptables.pjt_circuits_table, 'Circuit',
-                _circuit.Circuit, self._circuits,
-                count, self._obj_count)
+        # one table: its rows (read here), its name, what is built from a row, and where that is kept
+        notes = (list(ptables.pjt_notes_table), 'Note', _note.Note, self._notes)
+        circuits = (list(ptables.pjt_circuits_table), 'Circuit', _circuit.Circuit, self._circuits)
+        cavities = (list(ptables.pjt_cavities_table), 'Cavity', _cavity.Cavity, self._cavities)
+        housings = (list(ptables.pjt_housings_table), 'Housing', _housing.Housing, self._housings)
+        covers = (list(ptables.pjt_covers_table), 'Cover', _cover.Cover, self._covers)
+        cpa_locks = (list(ptables.pjt_cpa_locks_table), 'CPA Lock', _cpa_lock.CPALock, self._cpa_locks)
+        tpa_locks = (list(ptables.pjt_tpa_locks_table), 'TPA Lock', _tpa_lock.TPALock, self._tpa_locks)
+        boots = (list(ptables.pjt_boots_table), 'Boot', _boot.Boot, self._boots)
+        terminals = (list(ptables.pjt_terminals_table), 'Terminal', _terminal.Terminal, self._terminals)
+        seals = (list(ptables.pjt_seals_table), 'Seal', _seal.Seal, self._seals)
+        wires = (list(ptables.pjt_wires_table), 'Wire', _wire.Wire, self._wires)
+        cables = (list(ptables.pjt_cables_table), 'Cable', _cable.Cable, self._cables)
+        loops = (list(ptables.pjt_wire_service_loops_table), 'Wire Service Loop',
+                 _wire_service_loop.WireServiceLoop, self._wire_service_loops)
+        markers = (list(ptables.pjt_wire_markers_table), 'Wire Marker', _wire_marker.WireMarker, self._wire_markers)
+        wire_layouts = (list(ptables.pjt_wire_layouts_table), 'Wire Layout', _wire_layout.WireLayout, self._wire_layouts)
+        splices = (list(ptables.pjt_splices_table), 'Splice', _splice.Splice, self._splices)
+        bundles = (list(ptables.pjt_bundles_table), 'Bundle', _bundle.Bundle, self._bundles)
+        bundle_layouts = (list(ptables.pjt_bundle_layouts_table), 'Bundle Layout',
+                          _bundle_layout.BundleLayout, self._bundle_layouts)
+        transitions = (list(ptables.pjt_transitions_table), 'Transition', _transition.Transition, self._transitions)
 
-            # Loaded before housings: a housing whose model is already cached
-            # from a prior session runs its Model3D.load() callback (_set_model,
-            # ending in match_cavity_surfaces()) synchronously, during its own
-            # construction below -- match_cavity_surfaces() needs this housing's
-            # cavities to already exist (Cavity.get_object() resolving to real
-            # wrapper objects) or it leaves every cavity's surf_idx/
-            # wire_surf_idx unset, permanently unclickable for the rest of the
-            # session (it's a one-shot callback, never reruns on its own).
-            # Cavity construction has no dependency on the housing wrapper
-            # existing yet -- it only reads its own pjt_cavities row, whose
-            # position3d/angle3d/obb/aabb were already fully computed and
-            # persisted at insert time.
-            count = _load_objects(
-                ptables.pjt_cavities_table, 'Cavity',
-                _cavity.Cavity, self._cavities,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_housings_table, 'Housing',
-                _housing.Housing, self._housings,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_covers_table, 'Cover',
-                _cover.Cover, self._covers,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_cpa_locks_table, 'CPA Lock',
-                _cpa_lock.CPALock, self._cpa_locks,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_tpa_locks_table, 'TPA Lock',
-                _tpa_lock.TPALock, self._tpa_locks,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_boots_table, 'Boot',
-                _boot.Boot, self._boots,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_terminals_table, 'Terminal',
-                _terminal.Terminal, self._terminals,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_seals_table, 'Seal',
-                _seal.Seal, self._seals,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_wires_table, 'Wire',
-                _wire.Wire, self._wires,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_cables_table, 'Cable',
-                _cable.Cable, self._cables,
-                count, self._obj_count)
+        with _wire_slack_handler.WireSlackHandler.loading():
+            # Cavities before their housings: a housing whose model is already cached matches its surfaces to its cavities
+            # while it is built (match_cavity_surfaces), and a cavity not there yet would stay unclickable. Terminals after
+            # their housings: a terminal's schematic view places itself by its housing's.
+            _load_side_by_side(
+                mainframe, progress,
+                (cavities, housings, terminals),
+                (wires, cables),
+                (notes,), (circuits,), (covers,), (cpa_locks,), (tpa_locks,), (boots,), (seals,))
 
             # A loop's and a splice's board points are the board ends of the wires beside them (see the function); before they are built.
             _link_junction_board_points(self)
 
-            count = _load_objects(
-                ptables.pjt_wire_service_loops_table, 'Wire Service Loop',
-                _wire_service_loop.WireServiceLoop, self._wire_service_loops,
-                count, self._obj_count)
+            # Alone: a service loop looks for collisions while it is built, and moves out of the way of what it finds. The
+            # bundles come after it, so that it does not move out of the way of those.
+            _load_side_by_side(mainframe, progress, (loops,))
 
-            count = _load_objects(
-                ptables.pjt_wire_markers_table, 'Wire Marker',
-                _wire_marker.WireMarker, self._wire_markers,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_wire_layouts_table, 'Wire Layout',
-                _wire_layout.WireLayout, self._wire_layouts,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_splices_table, 'Splice',
-                _splice.Splice, self._splices,
-                count, self._obj_count)
+            # A bundle layout reads its bundle's diameter while it is built.
+            _load_side_by_side(
+                mainframe, progress,
+                (markers, wire_layouts, splices),
+                (bundles, bundle_layouts, transitions))
 
             # Terminal/Wire/WireServiceLoop/Splice all exist by now -- rebuild
             # the in-memory sibling graph between them from persisted point-id
@@ -566,26 +588,20 @@ class Project:
             _reconcile_wire_sibling_graph(self)
             _register_connected_wires_in_schematic(self)
 
-            count = _load_objects(
-                ptables.pjt_bundles_table, 'Bundle',
-                _bundle.Bundle, self._bundles,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_bundle_layouts_table, 'Bundle Layout',
-                _bundle_layout.BundleLayout, self._bundle_layouts,
-                count, self._obj_count)
-
-            count = _load_objects(
-                ptables.pjt_transitions_table, 'Transition',
-                _transition.Transition, self._transitions,
-                count, self._obj_count)
-
             # Bundle/Transition both exist by now -- rebuild the in-memory
             # sibling graph between them from persisted point-id matches
             # (see _reconcile_wire_sibling_graph above for why this is a
             # from-scratch rebuild rather than something reload can skip).
             _reconcile_bundle_sibling_graph(self)
+
+        return progress.count
+
+    @_check_types.do
+    def _finish_load(self, count: int, start_time: float, bounds_3d: object, schematic_bounds: object,
+                     pegboard_bounds: object) -> None:
+        """What follows the objects, on the main thread: widgets, the camera framing and the plugin check."""
+        mainframe = self.mainframe
+        ptables = self.ptables
 
         # Concentric section widgets: one per placed row (``pjt_pegboard_
         # sections``, one per concentric), built once everything they sit
@@ -642,6 +658,19 @@ class Project:
         mainframe.editor3d.editor.Refresh()
         mainframe.editor2d.editor.Refresh()
         mainframe.editor_pegboard.editor.Refresh()
+
+        # Plugins are helpers, so this only speaks up for a listed plugin that is marked required and is not usable.
+        from ..handlers import project_plugins_handler as _project_plugins_handler  # NOQA -- avoid a cycle at import time
+
+        missing = _project_plugins_handler.unmet(ptables, mainframe.plugin_host.manager)
+
+        if missing:
+            lines = '\n'.join(
+                f'    {status.listed.name} {status.listed.version}  ({status.state.value})' for status in missing)
+            QtWidgets.QMessageBox.warning(
+                mainframe, 'Plugins',
+                f'This project needs plugins that are not available:\n\n{lines}\n\n'
+                'Turn them on in Settings > Plugins, or install them.')
 
     @_check_types.do
     def begin_gesture(self) -> None:
@@ -778,6 +807,9 @@ class Project:
         for obj in list(self._notes.values()):
             obj.delete()
 
+        for row in list(self.ptables.pjt_project_plugins_table):
+            row.delete()
+
         self.db_obj.delete()
 
     @property
@@ -869,6 +901,7 @@ class Project:
                                   (project_name, creator, description, model_id, color_id))
                 connector.commit()
                 project_id = connector.lastrowid
+                _new_project_ids.add(project_id)
             else:
                 return cls.resolve_project_id(mainframe)
 

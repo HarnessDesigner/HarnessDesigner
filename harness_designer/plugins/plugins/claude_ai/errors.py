@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Everything that can go wrong talking to Claude, as exceptions the rest of
 the application can catch without knowing the SDK exists.

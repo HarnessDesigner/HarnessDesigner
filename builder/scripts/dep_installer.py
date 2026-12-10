@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 import argparse
 import datetime
@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import license_screen
+import pyside_release
 
 WINDOW_TITLE = 'PySide6 Installation'
 
@@ -39,13 +40,11 @@ if sys.platform == 'darwin':
 else:
     _GPU_PACKAGES = []
 
+# PySide6 is not on a package index for free-threaded Python: _install_all()
+# swaps its name for the release wheels pyside_release.py points at.
 REQUIRED_PACKAGES = [
-    ('PySide6', 'PySide6', 'PySide6 (Qt UI framework)'),
+    (pyside_release.PACKAGE_NAME, 'PySide6', 'PySide6 (Qt UI framework)'),
 ] + _GPU_PACKAGES
-
-# Installed only when the installer is launched with --with-mysql — the
-# Inno Setup wizard's "mysqlconnector" task selects this, not a checkbox here.
-MYSQL_PACKAGE = ('mysql-connector-python', 'mysql.connector', 'MySQL Connector/Python')
 
 
 def _python_exe():
@@ -241,6 +240,12 @@ def _install_all(target_dir, packages, on_status, on_progress):
         for i, (package, _, label, *_rest) in enumerate(packages):
             on_status(f'({i + 1}/{total})  {label}')
             on_progress(i / total)
+
+            if package == pyside_release.PACKAGE_NAME:
+                requirements = pyside_release.wheel_requirements()
+            else:
+                requirements = [package]
+
             exit_code = pip_main([
                 'install',
                 '--target', target_dir,
@@ -252,8 +257,7 @@ def _install_all(target_dir, packages, on_status, on_progress):
                 # exiting 0 — so a broken PySide6 install looks like success.
                 '--upgrade',
                 '--force-reinstall',
-                package,
-            ])
+            ] + requirements)
             if exit_code != 0:
                 raise RuntimeError(f'pip failed for {package!r} (exit {exit_code})')
 
@@ -314,7 +318,6 @@ def main():
              '(same window) pip-install the required packages.',
     )
     parser.add_argument('target', help='app_dir (--phase pre) or target_lib_dir (--phase install)')
-    parser.add_argument('--with-mysql', action='store_true')
     args = parser.parse_args()
 
     root = tk.Tk()
@@ -333,7 +336,7 @@ def main():
         sys.exit(code)
 
     target_dir = args.target
-    packages = REQUIRED_PACKAGES + ([MYSQL_PACKAGE] if args.with_mysql else [])
+    packages = REQUIRED_PACKAGES
 
     # PySide6 license Accept/Cancel, then (same window) the install progress
     # -- one continuous dialog, not two separate ones.

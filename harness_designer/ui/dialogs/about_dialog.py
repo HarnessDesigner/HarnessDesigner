@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """About dialog: application info, update check, and third-party package credits."""
 
@@ -34,8 +34,10 @@ _LICENSE_FILENAMES = frozenset([
     'NOTICE', 'NOTICE.txt',
 ])
 
-# PySide6's PyPI wheels (pyside6 / pyside6-essentials / pyside6-addons /
-# shiboken6) declare "License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
+# The PySide6 installed with the app is our own 3.14t build (pyside6 /
+# shiboken6, see builder/scripts/pyside_release.py); it is shown the same text
+# as upstream's. PySide6's PyPI wheels (pyside6 / pyside6-essentials /
+# pyside6-addons / shiboken6) declare "License: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only"
 # in their own dist-info metadata, but the only file they actually ship under
 # License-File is a commercial-license referral notice (not the LGPLv3/GPLv3
 # text) -- and that file's bare name, "LicenseRef-Qt-Commercial.txt", isn't
@@ -107,12 +109,21 @@ def _qt_license_text() -> str:
     """
 
     notice = (
-        'This application uses PySide6, the official Python bindings for the\n'
-        'Qt framework, provided by The Qt Company. PySide6 is used here under\n'
+        'This application uses PySide6 and Shiboken6 (Qt for Python) with the\n'
+        'Qt framework. These are a modified, unofficial build for free-threaded\n'
+        'Python, maintained by HarnessDesigner; it is not provided, endorsed or\n'
+        'supported by The Qt Company or the Qt Project. It is used here under\n'
         'the GNU Lesser General Public License, Version 3 (LGPLv3), dynamically\n'
         'linked as a separate, independently replaceable component -- it is not\n'
-        'compiled into this application\'s own code.\n\n'
+        'compiled into this application\'s own code. The Qt libraries are the\n'
+        'unmodified official binaries. Some parts of the package, among them the\n'
+        'Qt tools and some Qt modules, are under the GPLv3; the NOTICE.txt\n'
+        'shipped with the package names them.\n\n'
         'Copyright (C) The Qt Company Ltd. and contributors.\n\n'
+        'Source code, including the modifications:\n'
+        '    https://github.com/HarnessDesigner/pyside-setup\n'
+        'Qt source code:\n'
+        '    https://download.qt.io/official_releases/qt/\n\n'
         'The full text of the LGPLv3 and the GPLv3 (which the LGPLv3 '
         'incorporates by\nreference) follows, along with the commercial-license '
         'referral notice\nshipped in PySide6\'s own package metadata.\n'

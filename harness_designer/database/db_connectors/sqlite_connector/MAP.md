@@ -10,6 +10,17 @@ Package init; no real logic of its own.
 
 **One cursor per thread (2026-11-11):** `_cursor` is a property: each thread gets its own cursor on the one connection (`check_same_thread=False`). The shared cursor broke a statement of one thread in the middle of another's (`sqlite3.ProgrammingError: Recursive use of cursors not allowed`, or one thread's `fetchall` returning the other's rows). Seen when a housing was dragged while the circuit editor's worker thread (`_BuildWorker`) was reading the project: the lookup of the housing's child points failed after the housing had moved, so the terminals stayed behind (a housing 245 mm from its terminals). Checked with four threads of execute + fetchall (`twist/cursor_thread_test.py`). The in-memory table caches are still not locked.
 
+**One statement at a time, no statement cache (2026-12-09):** `execute`, `executemany` and `commit` take `self._lock`, and
+the connection is opened with `cached_statements=0`. A cursor per thread was not enough: two threads running the same SQL
+text got the same cached prepared statement, and one read no row for a row that was there (project load failing with
+`IndexError` in 3 runs of 6).
+
+**Writes go to the writer thread (2026-12-09):** with WAL on, `execute` / `executemany` of an INSERT, UPDATE, DELETE or
+REPLACE put the statement in the write buffer (`write_queue.py`) and return `None`; `commit` hands the transaction over without
+waiting. Everything else (reads, DDL) first calls `drain()`, so it sees every earlier write, and `lastrowid` waits too. Without
+WAL, or with no writer running (before `task_threads.start()`, after exit, build scripts), statements run on the calling thread
+as before. Code that reads the file on a connection of its own has to call `drain()` first (`ui/dialogs/part_search.py`).
+
 #### settings_dialog.py
 
 Placeholder module for future SQLite connector settings dialogs — not yet implemented (MySQL's equivalent, `mysql_connector/settings_dialog.py`, is a real dialog; this one has no real content beyond its own docstring).
@@ -17,3 +28,13 @@ Placeholder module for future SQLite connector settings dialogs — not yet impl
 #### sql_table.py
 
 SQLite-flavored `SQLTable`/`SQLField`/`SQLFieldReference` and field-type subclasses (`PrimaryKeyField`, `UUIDField`, `TextField`, `FloatField`, `BytesField`, `IntField`, ...) — the SQLite-side mirror of `mysql_connector/sql_table.py`'s schema-definition helpers.
+
+#### write_queue.py
+
+(2026-12-09) The write buffer (the user's design: any thread passes data in; the writer takes what is there and empties it).
+`WriteQueue.add` gathers a thread's statements, `commit` moves them into `_buffer` and asks the writer thread
+(`task_threads.write`) to empty it; `_lock` guards the buffer. Writes run in order on the writer's own connection
+(`synchronous=NORMAL`), one transaction per commit, a failing statement reported and the rest still written. `drain` is a plain
+event wait (never an event loop: it is called from inside reads). `flush` also takes uncommitted statements; `App.OnExit` calls
+`flush_all()` before stopping the threads. Only the frame names of the caller are kept for error reports:
+`traceback.extract_stack` cost 70 us on every write.

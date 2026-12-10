@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Pure-Python reference implementation of the peg-board rope-pull
 solver -- see ``BUNDLE_PLACEMENT.md`` section 6b for the design this

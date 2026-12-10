@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Rewrite over-quoted string type annotations to use the minimum quoting
 actually required, converting quoted `|` unions to `typing.Union` along the

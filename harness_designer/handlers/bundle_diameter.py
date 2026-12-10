@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Bundle diameter calculation -- shared by the 3D and peg-board views
 (a bundle's own physical diameter is a single project fact, not a

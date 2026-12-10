@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Shared wire-topology helpers: forking a wire in two around a real
 junction (splice, wire service loop) and merging two forked wires back

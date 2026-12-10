@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from . import wire_conversions as _wc
 from . import remap as _remap
@@ -48,7 +48,6 @@ compute_aabb = _bb.compute_aabb
 compute_obb = _bb.compute_obb
 
 compute_edges = _mu.compute_edges
-convert_model_to_mesh = _mu.convert_model_to_mesh
 
 safe_center = _wg.safe_center
 

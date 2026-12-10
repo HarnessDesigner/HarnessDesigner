@@ -1,8 +1,10 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 import sys
 import os
 import importlib
+
+import pyside_release
 
 
 def _lib_dir():
@@ -114,8 +116,12 @@ def _run_pyside6_install_ui():
     result = {'ok': None}
 
     def worker():
-        result['ok'] = install('PySide6')
-        root.after(0, root.quit)
+        # The window ignores its close button, so it has to be quit even when
+        # the install raises (no network, no wheel for this platform).
+        try:
+            result['ok'] = install(pyside_release.PACKAGE_NAME)
+        finally:
+            root.after(0, root.quit)
 
     threading.Thread(target=worker, daemon=True).start()
     root.mainloop()
@@ -135,6 +141,11 @@ def install(package, import_name=None):
 
     os.makedirs(lib, exist_ok=True)
 
+    if package == pyside_release.PACKAGE_NAME:
+        requirements = pyside_release.wheel_requirements()
+    else:
+        requirements = [package]
+
     original_executable = sys.executable
     sys.executable = _python_exe()
     try:
@@ -143,8 +154,7 @@ def install(package, import_name=None):
             'install',
             '--target', lib,
             '--quiet',
-            package,
-        ])
+        ] + requirements)
     finally:
         sys.executable = original_executable
 

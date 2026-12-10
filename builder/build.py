@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 import sys
 import os
@@ -147,7 +147,7 @@ def _clean_dist(app_dir):
     n_files = 0
     n_dirs = 0
 
-    # PySide6 / shiboken6 / mysql-connector / GPU vendor SMI bindings are
+    # PySide6 / shiboken6 / GPU vendor SMI bindings are
     # installed at runtime by dep_installer.py, never bundled with the app
     # (see the matching --exclude-module list in build_installer()). If any
     # of them end up in the onedir output anyway — e.g. a developer
@@ -160,8 +160,7 @@ def _clean_dist(app_dir):
     # unconditionally so dep_installer.py is always the sole source of these
     # packages.
     _RUNTIME_ONLY_PREFIXES = (
-        'pyside6', 'shiboken6', 'mysql_connector_python', 'mysql',
-        'apple_smi',
+        'pyside6', 'shiboken6', 'apple_smi',
     )
 
     for name in os.listdir(app_dir):
@@ -285,13 +284,13 @@ def build_installer():
     # self-heal path actually ran pip inside the main app, 2026-10-19.
     args.extend(['--runtime-hook=rthook_pip_distlib.py'])
 
-    # PySide6, MySQL, and macOS's GPU/SoC monitoring binding are installed
+    # PySide6 and macOS's GPU/SoC monitoring binding are installed
     # at runtime by the dependency installer, not bundled with the app.
     # Exclude them even if they are importable in the build environment so
     # they do not end up in the PyInstaller bundle.
     #
-    # PySide6 ships as three pip packages whose Python-level names all live
-    # under the PySide6 namespace, plus the shiboken6 binding layer.
+    # PySide6 for 3.14t is our own build (see scripts/pyside_release.py): the
+    # PySide6 package plus the shiboken6 binding layer.
     # Excluding the top-level names covers all submodules (QtCore, QtWidgets,
     # etc.) because PyInstaller excludes children when a parent is excluded.
     #
@@ -318,8 +317,6 @@ def build_installer():
         'PySide6.QtOpenGLWidgets',
         'PySide6.QtNetwork',
         'shiboken6',
-        'mysql',
-        'mysql.connector',
         'apple_smi',
         # optional extras whose dependencies are not installed
         'pyparsing.diagram',                    # needs railroad
@@ -339,10 +336,6 @@ def build_installer():
         'distutils.command.py37compat',
         'distutils.py35compat',
         'distutils.py38compat',
-        # VTK optional modules that do not exist in the installed VTK version
-        'vtkmodules.util.data_model',
-        'vtkmodules.util.execution_model',
-        'vtkmodules.vtkRenderingVRModels',
         # pycparser generates these at runtime; they are not bundled
         'pycparser.lextab',
         'pycparser.yacctab',
@@ -439,6 +432,12 @@ def build_installer():
         # docstrings; level 2 also removes them which can break packages
         # that use __doc__ at runtime).
         '--optimize=1',
+        # Runs the frozen interpreter with -X gil=0: a free-threaded Python turns the
+        # GIL back on for the whole process as soon as one extension that has not
+        # declared itself safe is imported, and a plugin's own dependencies would
+        # otherwise be able to do that. multiprocessing workers are this same exe, so
+        # they get it too. On a standard (GIL) interpreter the option is ignored.
+        '--python-option=X gil=0',
         '--noconfirm',
         '--clean',
         '--windowed',

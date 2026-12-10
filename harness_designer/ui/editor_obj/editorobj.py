@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -6,6 +6,7 @@ from PySide6 import QtCore
 from PySide6 import QtWidgets
 
 from .. import dock_base as _dock_base
+from ... import app as _app
 from ... import check_types as _check_types
 
 
@@ -46,6 +47,7 @@ class EditorObj(_dock_base.DockBase):
         if not visible:
             self.set_selected(None)
 
+    @_app.call_on_main_now
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """Set the selected.

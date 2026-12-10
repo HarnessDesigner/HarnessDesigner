@@ -1,4 +1,4 @@
-# (c) 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# (c) 2025-2026 Kevin G. Schlosser
 
 """The pool of wire path rows: the GPU holds every wire's path, and a wire is drawn with one call.
 
@@ -30,6 +30,7 @@ from OpenGL import GL
 from .. import check_types as _check_types
 from . import arena_pool as _arena_pool
 from . import arena_buffer as _arena_buffer
+from . import vbo_lock as _vbo_lock
 
 
 ROW_FLOATS = 20
@@ -183,6 +184,7 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         return arena
 
     @classmethod
+    @_vbo_lock.writes
     @_check_types.do
     def set_rows(cls, key: str, rows: np.ndarray, vertices: int) -> None:
         """Write a wire's rows (``pack``) into the pool, in place when the wire has the same number of pieces as before.

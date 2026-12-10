@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -30,7 +30,7 @@ def get_setting(con: "_connector_base.ConnectorBase", name: str) -> str:  # NOQA
     :rtype: str
     """
 
-    con.execute(f'SELECT value FROM settings WHERE name="{name}";')
+    con.execute('SELECT value FROM settings WHERE name=?;', (name,))
     res = con.fetchall()
     return res[0][0]
 

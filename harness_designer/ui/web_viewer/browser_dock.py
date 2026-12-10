@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The Web Browser dock: the scraper browser on one side, the inspector
 (Source / Network / Response and the generated script) on the other."""

@@ -1,10 +1,9 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
 import numpy as np
-import build123d
 
 from PySide6 import QtCore, QtGui
 from PySide6 import QtWidgets
@@ -23,6 +22,7 @@ from ...geometry import angle as _angle
 from ...geometry.angle import quaternion as _quaternion
 from ... import color as _color
 from ... import utils as _utils
+from ... import ocp_ops as _ocp_ops
 from ... import image as _image
 from ... import check_types as _check_types
 
@@ -270,12 +270,9 @@ class AxisLabel3D(_base_3d.Base3D):
         self.db_obj = None
 
         with parent.dialog.context:
-            model = build123d.Text(
-                text, font_size=8.0,
-                text_align=[build123d.TextAlign.CENTER, build123d.TextAlign.CENTER])
-
-            model = build123d.extrude(model, 0.5)
-            vertices, faces = _utils.convert_model_to_mesh(model)
+            vertices, faces = _ocp_ops.build_text_mesh(
+                text, 8.0, 0.5,
+                text_align=(_ocp_ops.TextAlign.CENTER, _ocp_ops.TextAlign.CENTER))
             packed, count = _utils.compute_normals(vertices, faces)
             vbo = _vbo.NonPooledVBOHandler(packed, count)
 

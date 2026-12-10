@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The transition editor dialog -- authors/corrects a catalog transition's
 metadata and per-branch geometry, with a live 3D preview using the real

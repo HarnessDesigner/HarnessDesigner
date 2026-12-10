@@ -14,6 +14,8 @@ model covers bundle-level behavior.
 
 #### astar.cp311-win_amd64.pyd
 
+The free-threaded build sits beside it as `astar.cp314t-win_amd64.pyd`.
+
 The compiled (Cython) build artifact for `astar.pyx`, built in place from source and gitignored. If
 missing, `routing.py` falls back to its pure-Python `_astar_py` reference silently, with no visible
 indicator at runtime of which path is active besides checking whether this file exists.

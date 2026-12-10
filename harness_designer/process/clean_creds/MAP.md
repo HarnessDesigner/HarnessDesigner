@@ -6,4 +6,4 @@ Picks the right platform module for credential-store cleanup — `from . import 
 
 #### win.py
 
-`run()` — Windows credential-store cleanup, used to remove stale/leftover credentials the keyring-backed HMAC handshake (see `process/manager.py`'s `CredManager`) may have left behind. Like the rest of `process/`, this file is deliberately excluded from `check_types.py`'s runtime type-checking decorator (see `process/MAP.md`) — don't add `@_check_types.do` here without checking with the user.
+`run()` — Windows credential-store cleanup, used to remove stale/leftover credentials the keyring-backed HMAC handshake (the removed `CredManager`) may have left behind. Unused now. Like the rest of `process/`, this file is deliberately excluded from `check_types.py`'s runtime type-checking decorator (see `process/MAP.md`) — don't add `@_check_types.do` here without checking with the user.

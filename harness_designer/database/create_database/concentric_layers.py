@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from . import projects as _projects
 from . import concentrics as _concentrics
@@ -19,5 +19,10 @@ pjt_table = _con.SQLTable(
     _con.FloatField('diameter', default='"0.0"', no_null=True),
     _con.IntField('num_wires', default='0', no_null=True),
     _con.IntField('num_fillers', default='0', no_null=True),
+    # Written by the layer solver (concentric/pack.py); 0 / empty until a layout was solved. The lay length is
+    # lay_ratio times the layer's envelope diameter; the direction is 'left' or 'right' (the outermost layer is left).
+    _con.FloatField('lay_ratio', default='"0.0"', no_null=True),
+    _con.FloatField('lay_length', default='"0.0"', no_null=True),
+    _con.TextField('lay_direction', default='""', no_null=True),
     _con.TextField('notes', default='""', no_null=True)
 )

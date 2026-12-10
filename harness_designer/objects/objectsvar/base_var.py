@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -18,6 +18,7 @@ from ... import bounds as _bounds
 from ...crash_dump import Attr, capturable
 
 if TYPE_CHECKING:
+    from ... import event_records as _event_records
     from ...database import project_db as _project_db
     from ...database.global_db import bases as _glb_bases
     from ..objects_3d import cavity as _cavity3d
@@ -998,7 +999,7 @@ class BaseVar:
         return False
 
     @_check_types.do
-    def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event, clicked_object: _Union["_ObjectBase", None]) -> bool:
+    def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: '_event_records.WheelEvent', clicked_object: _Union["_ObjectBase", None]) -> bool:
         """Entry point ``MouseHandlerBase.on_mouse_wheel`` calls on
         whichever view object is either already armed
         (``canvas.active_handler_obj``) or was just freshly picked.
@@ -1017,8 +1018,9 @@ class BaseVar:
 
         :param mouse_pos: Cursor position in canvas-local pixels.
         :type mouse_pos: _point.Point
-        :param qt_wheel_event: The real Qt wheel event.
-        :type qt_wheel_event: :class:`PySide6.QtGui.QWheelEvent`
+        :param qt_wheel_event: A copy of the Qt wheel event (the Qt event itself is gone once its handler
+            has returned); ``qt_wheel_event.to_qt(local_pos, global_pos)`` builds a new Qt one to send on.
+        :type qt_wheel_event: :class:`harness_designer.event_records.WheelEvent`
         :param clicked_object: The freshly picked facade at *mouse_pos*,
             or ``None``.
         :type clicked_object: UNKNOWN

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Abstract base for the invisible sphere probes used to make wire-end/
 terminal/splice snapping reliable.

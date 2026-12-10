@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Solder sleeve mesh: a hollow tube with a WALL (real depth), its ends tapered down onto the cable.
 

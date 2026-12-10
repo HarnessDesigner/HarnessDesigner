@@ -1,11 +1,17 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from collections.abc import Callable
 
+import threading
 import types
 import weakref
 
 from .. import check_types as _check_types
+
+
+# One lock for every instance's list of callbacks: loader threads bind to points that are shared between objects. It is never
+# held while a callback runs.
+_LOCK = threading.RLock()
 
 
 class CallbackMixin:
@@ -60,10 +66,11 @@ class CallbackMixin:
         :rtype: None
         """
 
-        try:
-            self.__callbacks__.remove(ref)
-        except:  # NOQA
-            pass
+        with _LOCK:
+            try:
+                self.__callbacks__.remove(ref)
+            except:  # NOQA
+                pass
 
     @_check_types.do
     def bind(self, callback: Callable) -> None:
@@ -94,7 +101,8 @@ class CallbackMixin:
         # to be a duplicate the duplicate is then removed at that point in time.
         ref = weakref.WeakMethod(callback, self._remove_cb)
 
-        self.__callbacks__.append(ref)
+        with _LOCK:
+            self.__callbacks__.append(ref)
 
     @_check_types.do
     def unbind(self, callback: Callable) -> None:
@@ -114,18 +122,19 @@ class CallbackMixin:
         the owning object still exists.
         """
 
-        ref = weakref.WeakMethod(callback)
-        if ref in self.__callbacks__:
-            while ref in self.__callbacks__:
-                self.__callbacks__.remove(ref)
-        else:
-            self.__unbound_callbacks__.append(callback)
-
-        for ref in self.__callbacks__[:]:
-            cb = ref()
-            if cb is None:
+        with _LOCK:
+            ref = weakref.WeakMethod(callback)
+            if ref in self.__callbacks__:
                 while ref in self.__callbacks__:
                     self.__callbacks__.remove(ref)
+            else:
+                self.__unbound_callbacks__.append(callback)
+
+            for ref in self.__callbacks__[:]:
+                cb = ref()
+                if cb is None:
+                    while ref in self.__callbacks__:
+                        self.__callbacks__.remove(ref)
 
     @_check_types.do
     def _process_callbacks(self) -> None:
@@ -153,11 +162,13 @@ class CallbackMixin:
         if self.__ref_count__:
             return
 
-        del self.__unbound_callbacks__[:]
         used_callbacks = []
 
-        callbacks = self.__callbacks__[:]
-        del self.__callbacks__[:]
+        with _LOCK:
+            del self.__unbound_callbacks__[:]
+
+            callbacks = self.__callbacks__[:]
+            del self.__callbacks__[:]
 
         for ref in callbacks:
             if ref in used_callbacks:
@@ -170,16 +181,17 @@ class CallbackMixin:
             cb(self)
             used_callbacks.append(ref)
 
-        for ref in self.__callbacks__[:]:
-            cb = ref()
-            if cb is None:
-                self.__callbacks__.remove(ref)
-            elif cb in self.__unbound_callbacks__:
-                self.__unbound_callbacks__.remove(cb)
+        with _LOCK:
+            for ref in self.__callbacks__[:]:
+                cb = ref()
+                if cb is None:
+                    self.__callbacks__.remove(ref)
+                elif cb in self.__unbound_callbacks__:
+                    self.__unbound_callbacks__.remove(cb)
 
-        self.__callbacks__.extend([ref for ref in used_callbacks
-                                   if ref() is not None
-                                   and ref not in self.__callbacks__
-                                   and ref() not in self.__unbound_callbacks__])
+            self.__callbacks__.extend([ref for ref in used_callbacks
+                                       if ref() is not None
+                                       and ref not in self.__callbacks__
+                                       and ref() not in self.__unbound_callbacks__])
 
-        del self.__unbound_callbacks__[:]
+            del self.__unbound_callbacks__[:]

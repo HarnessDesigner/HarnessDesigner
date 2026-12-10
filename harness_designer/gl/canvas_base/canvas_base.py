@@ -1,9 +1,11 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
+from typing import Any
 from typing import Union as _Union
 from typing import Self as _Self, TYPE_CHECKING
 
 import collections
+import threading
 import time
 import types
 from OpenGL import GL
@@ -14,9 +16,11 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 from PySide6 import QtOpenGL
 from PySide6 import QtOpenGLWidgets
+from PySide6 import QtWidgets
 
 from .. import shaders as _shaders
 from .. import surface_format as _surface_format
+from ... import app as _app
 from ... import debug as _debug
 from ... import config as _config
 from .. import culling as _culling
@@ -26,11 +30,14 @@ from ... import crash_dump as _crash_dump
 from ... import check_types as _check_types
 from ... import bounds as _bounds
 from . import camera_base as _camera_base
+from . import drag_pointer as _drag_pointer
 from . import floor_base as _floor_base
 from . import key_handler as _key_handler
 from . import scene_light as _scene_light
 from . import mouse_handler_base as _mouse_handler_base
 from . import stats_overlay as _stats_overlay
+from . import render_thread as _render_thread
+from .. import scene_gate as _scene_gate
 
 
 if TYPE_CHECKING:
@@ -60,6 +67,9 @@ _STATS_IDLE_GAP = 1.0
 # paint) of the last this-many frames, a FIFO (the newest goes on the back,
 # the oldest falls off the front).
 _STATS_AVG_SAMPLES = 20
+
+# the culling worker pool is one per process and takes one cull at a time
+_CULL_LOCK = threading.Lock()
 
 
 class CanvasEventFilter(QtCore.QObject):
@@ -267,13 +277,9 @@ class CanvasEventFilter(QtCore.QObject):
                 # taking over the camera -- see CanvasBase.user_input_seen.
                 self.canvas._user_input_seen = True  # NOQA
 
-            # Timed for the frame rate HUD (events per second, ms each).
-            mouse_start = time.perf_counter()
-            self.canvas._mouse_handler.handle_event(event)  # NOQA
-            self.canvas._stats_mouse_total += (  # NOQA
-                time.perf_counter() - mouse_start)
-
-            self.canvas._stats_mouse_events += 1  # NOQA
+            # Copied and handed to the controlling worker, which has it handled on the main thread in order
+            # (MouseHandlerBase.queue_event); the frame rate HUD times the handling there.
+            self.canvas._mouse_handler.queue_event(event)  # NOQA
 
         elif t in (
             QtCore.QEvent.Type.KeyPress,
@@ -421,6 +427,28 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         self.setTextureFormat(_surface_format.texture_format())
         self.setUpdateBehavior(_surface_format.update_behavior())
 
+        # held while the scene is being drawn into this canvas (its render thread, or a peg board print)
+        self.frame_lock = threading.Lock()
+        # held for the moment it takes to change the object lists, or to copy them for a frame
+        self._scene_lock = threading.RLock()
+        self._redraw_wanted = False
+        # drawn into the picture while an object is dragged or turned; the system pointer is then hidden
+        self._drag_pointer: _drag_pointer.Pointer | None = None
+        self._pointer_hidden = False
+        self._render_thread: _render_thread.RenderThread | None = None
+        # set when this canvas's thread could not be started, so that every paint does not try (and log) again
+        self._render_thread_failed = False
+        # dialog canvases draw on the main thread
+        self._threaded = not isinstance(mainframe, QtWidgets.QDialog)
+
+        if self._threaded:
+            # the render thread does the anti-aliasing; a finished picture cannot be copied into a multisampled widget
+            widget_format = self.format()
+            widget_format.setSamples(0)
+            self.setFormat(widget_format)
+
+            QtCore.QCoreApplication.instance().aboutToQuit.connect(self._stop_render_thread)
+
         self._gl_debug_logger: QtOpenGL.QOpenGLDebugLogger | None = None
 
         self._event_signals = {
@@ -523,6 +551,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         self._selected = None
         self._objects = []
         self._ref_count = 0
+        self._ref_lock = threading.Lock()
+
+        # Set while a Refresh() from another thread is on its way to the main thread: one is enough, Qt merges the rest.
+        self._refresh_pending = False
         self._virtual_w = None
         self._virtual_h = None
 
@@ -704,14 +736,6 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         if view_obj.position is None:
             return
 
-        found_container = self._object_data[0]
-        container_len = 9999999999
-
-        for container in self._object_data:
-            if len(container) < container_len:
-                found_container = container
-                container_len = len(container)
-
         aabb_min, aabb_max = view_obj.aabb
         pos = view_obj.position.as_numpy
         is_opaque = view_obj.is_opaque
@@ -719,11 +743,20 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         obj_ref = weakref.ref(obj, self.__remove_obj_ref)
         obj_address = id(obj_ref)
 
-        self._object_refs.append(obj_ref)
-        self._object_addr_mapping[obj] = obj_address
+        with self._scene_lock:
+            found_container = self._object_data[0]
+            container_len = 9999999999
 
-        found_container.append([aabb_min, aabb_max, pos, is_opaque, obj_address])
-        self._objects.append(obj)
+            for container in self._object_data:
+                if len(container) < container_len:
+                    found_container = container
+                    container_len = len(container)
+
+            self._object_refs.append(obj_ref)
+            self._object_addr_mapping[obj] = obj_address
+
+            found_container.append([aabb_min, aabb_max, pos, is_opaque, obj_address])
+            self._objects.append(obj)
 
         with self:
             self.Refresh()
@@ -734,10 +767,11 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         Remove the obj ref.
         """
 
-        try:
-            self._object_refs.remove(ref)
-        except ValueError:
-            pass
+        with self._scene_lock:
+            try:
+                self._object_refs.remove(ref)
+            except ValueError:
+                pass
 
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
@@ -757,16 +791,17 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         except ValueError:
             pass
 
-        if obj in self._object_addr_mapping:
-            obj_address = self._object_addr_mapping.pop(obj)
-            for container in self._object_data:
-                for i, line in enumerate(container):
-                    if line[-1] == obj_address:
-                        container.pop(i)
-                        break
-                else:
-                    continue
-                break
+        with self._scene_lock:
+            if obj in self._object_addr_mapping:
+                obj_address = self._object_addr_mapping.pop(obj)
+                for container in self._object_data:
+                    for i, line in enumerate(container):
+                        if line[-1] == obj_address:
+                            container.pop(i)
+                            break
+                    else:
+                        continue
+                    break
 
         self.update()  # Qt: schedules a repaint (≈ wx Refresh)
 
@@ -798,12 +833,14 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         project can hold thousands of objects.
         """
 
-        self._object_refs = []
-        self._objects_in_view = []
-        self._object_addr_mapping = {}
-        self._object_data = [[], [], [], [], [], [], [], [], [], []]
-        self._objects = []
-        self._selected = None
+        with self._scene_lock:
+            self._object_refs = []
+            self._objects_in_view = []
+            self._object_addr_mapping = {}
+            self._object_data = [[], [], [], [], [], [], [], [], [], []]
+            self._objects = []
+            self._selected = None
+
         self.update()
 
     # ------------------------------------------------------------------
@@ -812,31 +849,73 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def __enter__(self) -> _Self:
-        self._ref_count += 1
+        with self._ref_lock:
+            self._ref_count += 1
+
         return self
 
     @_check_types.do
     def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: types.TracebackType | None) -> None:
-        self._ref_count -= 1
+        with self._ref_lock:
+            self._ref_count -= 1
+
+    # ------------------------------------------------------------------
+    # Redraw requests: always carried out on the main thread
+    #
+    # The canvas is only ever drawn and updated by the main thread (THREADING_DESIGN.md section 3), but the controlling
+    # worker (controlling_worker.py) and other threads decide when it has to be. Every redraw goes through Refresh(),
+    # update() or repaint(), so each one hands itself to the main thread when it is called from any other. update() and
+    # repaint() use ``CallAfter`` (run at once; from the worker it waits until the main thread has run the call); Refresh()
+    # uses ``CallLater`` (run after the jobs already queued on the worker, and the caller does not wait).
+    # ------------------------------------------------------------------
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
         if self._ref_count:
             return
 
-        self.update()
+        if threading.current_thread() is threading.main_thread():
+            self.update()
+        else:
+            _app.CallLater(self.update)
+
+    @_check_types.do
+    def update(self, *args: Any) -> None:
+        """``QWidget.update``, on the main thread whichever thread asks."""
+        if threading.current_thread() is not threading.main_thread():
+            _app.CallAfter(self.update, *args)
+            return
+
+        # inside scene_gate.one_redraw() the redraw is made once, when that ends
+        if _scene_gate.hold(self):
+            return
+
+        # tells the paint this causes that the picture is out of date
+        self._redraw_wanted = True
+        super().update(*args)
 
     @_check_types.do
     def repaint(self) -> None:
         """
-        ``QWidget.repaint`` timed for the frame rate HUD. A synchronous
+        ``QWidget.repaint`` timed for the frame rate HUD, on the main thread whichever thread asks.
+
+        Called from another thread it waits for the repaint if it is the controlling worker (``CallAfter`` waits there),
+        so the caller sees the same "painted when this returns" it always had. A synchronous
         repaint covers ``paintGL`` plus the FBO resolve and the window
         flush that follow it, so ``Repaint`` minus ``Paint`` is the cost of
         Qt compositing the GL widgets, and the frame interval minus
         ``Repaint`` is time spent outside the repaint (mouse handling,
         event delivery).
         """
+        if threading.current_thread() is not threading.main_thread():
+            _app.CallAfter(self.repaint)
+            return
+
+        if _scene_gate.hold(self):
+            return
+
         start = time.perf_counter()
+        self._redraw_wanted = True
         super().repaint()
         self._stats_repaint_total += time.perf_counter() - start
         self._stats_repaints += 1
@@ -983,22 +1062,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         Qt guarantees the context is already current here — no makeCurrent needed.
         """
 
+        # Qt calls this again when the widget gets a new context; the render thread shared the old one
+        self._stop_render_thread()
+        self._render_thread_failed = False
         self._attach_debug_logger()
 
         try:
-            GL.glEnable(GL.GL_DEPTH_TEST)
-            GL.glEnable(GL.GL_BLEND)
-            GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
-            GL.glEnable(GL.GL_LINE_SMOOTH)
-            GL.glHint(GL.GL_LINE_SMOOTH_HINT, GL.GL_NICEST)
-
-            # Config.graphics.srgb: the canvas texture is SRGB8_ALPHA8 (see
-            # gl/surface_format.py); this makes writes to it sRGB-encode and
-            # blend in linear space.
-            if _graphics_config.srgb:
-                GL.glEnable(GL.GL_FRAMEBUFFER_SRGB)
-
-            GL.glClearColor(*self.config.background_color)
+            self._apply_gl_state()
 
             self._shaders = _shaders.ShaderProgram()
 
@@ -1028,6 +1098,24 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         except Exception as err:  # NOQA
             _logger.traceback(err, 'initializeGL')
             raise
+
+    @_check_types.do
+    def _apply_gl_state(self) -> None:
+        """The GL state a frame starts from. It belongs to the context, so the render thread's context needs it too."""
+        GL.glEnable(GL.GL_DEPTH_TEST)
+        GL.glDepthFunc(GL.GL_LESS)
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+        GL.glEnable(GL.GL_LINE_SMOOTH)
+        GL.glHint(GL.GL_LINE_SMOOTH_HINT, GL.GL_NICEST)
+
+        # Config.graphics.srgb: the canvas texture is SRGB8_ALPHA8 (see
+        # gl/surface_format.py); this makes writes to it sRGB-encode and
+        # blend in linear space.
+        if _graphics_config.srgb:
+            GL.glEnable(GL.GL_FRAMEBUFFER_SRGB)
+
+        GL.glClearColor(*self.config.background_color)
 
     @_check_types.do
     def _attach_debug_logger(self) -> None:
@@ -1131,10 +1219,156 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         Called by Qt to render a frame. Context is already current here.
         """
 
-        paint_start = time.perf_counter()
+        if not self._threaded:
+            paint_start = time.perf_counter()
+
+            self._on_draw()
+            self._draw_drag_pointer()
+            self._update_stats(paint_start)
+            return
+
+        if self._render_thread is None and not self._render_thread_failed:
+            self._start_render_thread()
+
+        thread = self._render_thread
+
+        if thread is None or self.size is None:
+            GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+            return
+
+        # The drawing is the thread's. A paint asks it for a new picture if something changed, and shows the newest one there is.
+        if self._redraw_wanted or thread.requested_size != self.size:
+            self._redraw_wanted = False
+            thread.request(self.size)
+
+        if thread.present(self.defaultFramebufferObject()):
+            # as if the frame had been painted here: the HUD's "paint" time is the time the thread spent drawing it
+            self._update_stats(time.perf_counter() - thread.frame_seconds)
+
+    @_check_types.do
+    def _start_render_thread(self) -> None:
+        """Main thread, with the canvas's context current."""
+        try:
+            # the shaders and buffers made in this context have to be on the GPU before the thread's context uses them
+            GL.glFinish()
+
+            thread = _render_thread.RenderThread(
+                self, QtOpenGLWidgets.QOpenGLWidget.context(self), _surface_format.texture_format(),
+                QtGui.QSurfaceFormat.defaultFormat().samples())
+
+            thread.frame_ready.connect(self._show_frame, QtCore.Qt.ConnectionType.QueuedConnection)
+            thread.start()
+        except Exception as err:  # NOQA
+            _logger.traceback(err, 'render thread not started; this canvas stays blank')
+            self._render_thread_failed = True
+            return
+
+        self._render_thread = thread
+        self._redraw_wanted = True
+
+    @_check_types.do
+    def _stop_render_thread(self) -> None:
+        thread = self._render_thread
+
+        if thread is not None:
+            self._render_thread = None
+            thread.stop()
+
+    @_check_types.do
+    def _show_frame(self) -> None:
+        """The render thread has a new picture: paint, without asking it for another."""
+        thread = self._render_thread
+
+        # show_picture may have shown it already
+        if thread is not None and thread.has_new():
+            super().update()
+
+    @_check_types.do
+    def request_picture(self) -> int | None:
+        """Main thread: ask the render thread for a picture of the scene as it is now, to be waited for.
+
+        :returns: What to give :meth:`wait_for_picture`; ``None`` if this canvas is not drawn by a render thread.
+        """
+        thread = self._render_thread
+
+        if thread is None or self.size is None:
+            return None
+
+        # the paint that is already posted is not to ask for a second one
+        self._redraw_wanted = False
+        return thread.request(self.size)
+
+    @_check_types.do
+    def wait_for_picture(self, number: int) -> None:
+        """Controlling worker: sleep until the picture :meth:`request_picture` asked for is drawn."""
+        thread = self._render_thread
+
+        # the limit is for a render thread that is held up (a print being rendered): the drag goes on without it
+        if thread is not None:
+            thread.wait_for(number, 0.5)
+
+    @_check_types.do
+    def show_picture(self) -> None:
+        """Main thread: put the finished picture on the screen now. A posted paint would wait behind the next drag step."""
+        thread = self._render_thread
+
+        if thread is not None and thread.has_new():
+            start = time.perf_counter()
+            super().repaint()
+            self._stats_repaint_total += time.perf_counter() - start
+            self._stats_repaints += 1
+
+    @_check_types.do
+    def draw_frame(self) -> None:
+        """Draw the scene into the bound framebuffer. Render thread."""
+        self._apply_gl_state()
+
+        # The camera can move while a frame is being drawn, and clearing the dirty mark afterwards would lose that move.
+        self.camera._is_dirty = True  # NOQA
 
         self._on_draw()
-        self._update_stats(paint_start)
+        self._draw_drag_pointer()
+
+    @_check_types.do
+    def _draw_drag_pointer(self) -> None:
+        pointer = self._drag_pointer
+
+        if pointer is None:
+            return
+
+        try:
+            pointer.draw(self._shaders.texture)
+        except Exception as err:  # NOQA
+            _logger.traceback(err, 'drag pointer error')
+
+    @property
+    @_check_types.do
+    def has_drag_pointer(self) -> bool:
+        return self._drag_pointer is not None
+
+    @_check_types.do
+    def set_drag_pointer(self, pointer: _Union[_drag_pointer.Pointer, None]) -> None:
+        """Main thread: the pointer to draw into the pictures, ``None`` for the system's own.
+
+        The system pointer is hidden only while the mouse is over what can be seen of the canvas, so that a drag taken outside it
+        still shows where the mouse is.
+        """
+        previous = self._drag_pointer
+        self._drag_pointer = pointer
+
+        hide = pointer is not None and pointer.over_canvas
+
+        if hide != self._pointer_hidden:
+            self._pointer_hidden = hide
+
+            if hide:
+                self.setCursor(QtCore.Qt.CursorShape.BlankCursor)
+            else:
+                self.unsetCursor()
+
+        # a picture without it
+        if pointer is None and previous is not None:
+            self.update()
 
     @_check_types.do
     def _update_stats(self, paint_start: float) -> None:
@@ -1503,12 +1737,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
         for row in removed_objects:
             try:
-                for container in self._object_data:
-                    try:
-                        container.remove(row)
-                        break
-                    except ValueError:
-                        continue
+                with self._scene_lock:
+                    for container in self._object_data:
+                        try:
+                            container.remove(row)
+                            break
+                        except ValueError:
+                            continue
 
             except Exception as err:  # NOQA
                 _logger.traceback(
@@ -1585,10 +1820,16 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
             _logger.traceback(
                 err, 'scene light error')
 
+        # The rows hold the addresses of the weak references, so those are kept alive for as long as the frame uses the rows.
+        with self._scene_lock:
+            object_data = [list(container) for container in self._object_data]
+            keep_alive = list(self._object_refs)
+
         try:
-            objs = _culling.cull(
-                self._object_data, self.camera.frustum_normals,
-                self.camera.frustum_distances, self.camera.position.as_numpy)
+            with _CULL_LOCK:
+                objs = _culling.cull(
+                    object_data, self.camera.frustum_normals,
+                    self.camera.frustum_distances, self.camera.position.as_numpy)
         except Exception as err:  # NOQA
             _logger.traceback(
                 err, 'culling error')
@@ -1618,6 +1859,8 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         self._draw_scene(objs)
         self._render_floor_after()
         self._render_selected_overlay()
+
+        del keep_alive
 
         # if self._debug_frame_end:
             # print()  # DEBUG (temporary)

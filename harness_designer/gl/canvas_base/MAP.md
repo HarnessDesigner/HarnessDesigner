@@ -51,6 +51,14 @@ not as a `CanvasBase`-declared handler-class hierarchy — MEMORY.md's note desc
 specific attributes at this file's old line 342-343 no longer matches current source and should be
 treated as superseded by this entry, not re-verified line-for-line. `_draw_scene` and `_render_selected_overlay` skip a selected object that has no view in that canvas, and `_report_view_less_selection` reports it once per canvas and object class, instead of dereferencing `None` (an exception escaping `paintGL` aborts the whole process in this PySide6 build; a selected circuit used to do exactly that, fixed 2026-10-25 by giving circuits placeholder views, with this guard as the safety net). Every selectable object needs a view in every canvas: `MouseHandlerBase.on_left_up` deselects through `canvas.get_selected()`, so a canvas that ignored a view-less selection would never deselect it (and a circuit's highlight would stay on).
 
+**Redraws always run on the main thread (2026-12-08):** `CanvasBase.Refresh`, `update` and `repaint` check the calling thread and, from any thread but the main one, hand themselves to it: `update` and `repaint` with `app.CallAfter` (from the controlling worker that call waits, so a `repaint` still returns after the paint), `Refresh` with `app.CallLater` (tried 2026-12-08 for the jerky camera drag: the redraw runs after the jobs already queued on the worker and the caller does not wait). `Refresh` (user-edited 2026-12-09) checks `_ref_count` on the calling thread, then calls `super().update()` directly on the main thread or `CallLater(super().update)` from any other, skipping the `update` override's own hop; there is no coalescing, Qt merges repeated `update()` calls. `update` is overridden for this, so the direct `self.update()` calls in the canvases and `CanvasWindowBase.Refresh` are covered too. Not covered: `GLOverlay` in `canvas_3d/axis_overlay.py` (its own widget), `gl/model_preview/canvas.py`, and `render`/`grabFramebuffer`. `with canvas:` is only the `_ref_count` batch that makes `Refresh` do nothing; it does not take a GL context.
+
+**`Refresh` takes the context first (2026-12-09):** on the main thread (directly, or queued with `app.CallLater`) it runs `_update_with_context`: `with self.context: super().update()`. A thread that holds the canvas context holds that lock, so `update` is not called until it lets go. The lock covers the `update()` call only. `update()` just queues the paint, and Qt takes the context for the paint (also on expose, resize and show) without the lock: a thread that takes the context between the two still aborts the process (reproduced on a stand-in). A second thread also cannot make a canvas context current at all unless the main thread has first moved it to that thread (`QOpenGLContext.moveToThread`), and nothing does that yet, so `with canvas.context:` is still main-thread only. A thread holding the context must never wait on the main thread: `Refresh` blocks there until the lock is free.
+
+**Where Qt takes the canvas context (Qt 6.12.1, traced 2026-12-09):** inside `paintEvent` and `resizeEvent` (a Python override sits in front of both), and while the window is composited, only if the canvas rendered since the last composition (`grabFramebuffer` counts), which cannot be overridden: `aboutToCompose` is emitted after. `makeCurrent` is not virtual, so overriding it does not affect Qt. A thread with its OWN `QOpenGLContext` sharing with the canvas context (surface and context made on the main thread) never competes for the canvas context; buffers it filled were readable by the canvas in a stand-in test. VAOs are not shared between contexts.
+**Keeping Qt off the context altogether (tested 2026-12-09, stand-in):** a `paintEvent` that does not call `super()` means Qt never renders the widget, so composition never takes the context; we draw with `makeCurrent` and call `update()` to show it. With the widget at 0 samples this held with the context lent to a thread. With 4 samples (`Config.graphics.msaa_samples` default) Qt takes the context after every canvas paint event to resolve them, even an empty one, and the stand-in aborted. `resizeEvent` still takes the context. The app does not do any of this yet.
+**Waiting instead of replacing:** `paintEvent`/`resizeEvent` as `with self.context: super()...` survived a thread holding the context with 4 samples (stand-in), because the main thread does not go on until the context is back. The lock alone does not cover a handover: between the main thread moving the context away and the thread taking the lock a paint would get through, and a thread that takes the lock first and then asks for the context deadlocks with a waiting paint. A handover needs a "context is away" flag, set by the main thread, that these methods wait on too.
+
 #### canvas_window_base.py
 
 `CanvasWindowBase` — the shared outer-window wrapper each editor's `CanvasWindow` extends via
@@ -61,6 +69,46 @@ virtual size") for ugly letterboxing from FOV-recompute and a visible resize "sh
 tried and rejected before landing on this fixed-oversized-canvas-plus-clipping design. Also owns
 `request_fit_all`, which waits for a visible tab with a real (non-placeholder) size before
 computing the fit, since `required_zoom_scale` returns a meaningless 1.0 while hidden.
+
+#### render_thread.py
+
+(2026-12-09) `RenderThread(QThread)`, one per canvas of the MAIN window: it draws, the main thread only shows. Its own
+`QOpenGLContext` (shared with the canvas context, made on the main thread inside `paintGL` and moved to the thread -- one made on
+another thread while the canvas context is current claims to share and sees empty buffers), its own `QOffscreenSurface`, a
+multisampled framebuffer and three single-sampled pictures. `paintGL`: `request(size)` if `update()`/`repaint()` ran since the
+last paint or the size changed, then `present()` blits the newest picture. The thread sleeps on an `Event`, draws
+(`CanvasBase.draw_frame` -> `_on_draw`) holding `canvas.frame_lock`, `glFinish`es and emits `frame_ready` (queued to
+`CanvasBase._show_frame`, which paints without asking for another). Stopped on `aboutToQuit` and when `initializeGL` runs again.
+There is no switch back to drawing on the main thread (user, 2026-12-09: the design stays, what is wrong with it gets fixed).
+**Dialog canvases are not threaded** (`isinstance(mainframe, QDialog)`). Nor does a failed start fall back to the main thread
+(removed at the user's request, 2026-12-09): the error is logged once and the canvas stays blank until `initializeGL` runs again. A threaded canvas's widget has 0 samples (the thread does the MSAA).
+
+Rules for anything reached from `_on_draw`: no widgets (the axis overlay is told through `Canvas.axis_angle_changed`);
+`with canvas.context:` does nothing on a render thread (`CONTEXTS.use_own_context`); a vertex array must be made per context;
+module-level GL state must be per thread (`BATCH` and `FLOOR_OUTLINE` are `threading.local`). The object lists change on the main
+thread while a frame is drawn: `_scene_lock` is held only to change or copy them, and `_on_draw` works on the copy. The culling
+pool is one per process (`_CULL_LOCK`). Anything on the main thread that draws a canvas itself takes `canvas.frame_lock`
+(`pegboard_print/renderer.render_tile`).
+
+⚠ Needs `-X gil=0` (measured: 3 canvases of 150 ms each in 163 ms with the GIL off, 3 s with it on).
+⚠ Known, not handled: the visibility flags picking reads (`bounds.ArrayPool`) are reset and refilled during a draw, so a click
+while a frame is being drawn can miss; a buffer released on the main thread keeps its entry in `_vaos` for the render context,
+so a private VBO's `release()` no longer deletes its buffer; `repaint()` returns before the new picture is drawn, and
+`take_snapshot()` gets the last finished one.
+
+(2026-12-09) `request()` returns a number, `wait_for(number, timeout)` sleeps until that picture is finished (never call it on
+the main thread) and `has_new()` says whether a finished picture has not been shown.
+
+#### drag_pointer.py
+
+`Pointer` -- (2026-12-09) the mouse pointer drawn INTO the picture while an object is dragged or turned, so it cannot get ahead of the
+object (the system pointer is hidden meanwhile). A drag draws a cross hair across the whole canvas; a turn a small protractor with the
+angle beside it. Made on the main thread by `MouseHandlerBase._find_drag_pointer` (after each move step), kept by
+`CanvasBase.set_drag_pointer`, drawn after `_on_draw` with `shaders.texture` in pixel coordinates. A drag is an armed
+`DragHandlerBase`; a turn is a `RotationRings` whose `drag_reading()` is not `None` (inner band). Widget-internal drags (peg board
+table/section) are neither and keep their own cursors. Cleared on any button press or release; it also stops drawing as soon as its
+handler is no longer armed (deselect, escape). ⚠ Draws its own vertex array and textures for each picture and restores depth,
+cull and blend state; the blend keeps the framebuffer's alpha as it is.
 
 #### floor_base.py
 
@@ -98,6 +146,8 @@ omitted).
 
 #### mouse_handler_base.py
 
+**Mouse events are handled on the controlling worker (2026-12-08):** `canvas_base.CanvasEventFilter` calls `MouseHandlerBase.queue_event` instead of `handle_event`. It copies the Qt event into an immutable `event_records.MouseEvent` / `WheelEvent` (the Qt event is gone when the filter returns) and queues it with `app.CallOnWorker`; the worker runs `_apply` -> `handle_event`, so every `on_*` handler and `_pick_object` (pure CPU ray and bounds tests, no GL) run OFF the main thread, in the order the events arrived. A run of mouse moves is collapsed to its newest (`_MoveCell`: a move replaces the queued one until the worker has taken it; any other event ends the run). What only the main thread may touch goes through `app.CallAfter`, which from the worker waits and returns the result: `grabMouse`/`releaseMouse`, every `set_selected`, `_emit_event` (the signal the editors and add handlers listen to), the objects' `handle_interaction` / `handle_wheel`, the camera moves from a drag (`_move_camera_and_repaint`: every held button's move and the repaint in ONE trip, since a trip is a wait and this runs on every pixel of a drag) and `_wheel_notch` (orient the camera, accumulate the wheel and start its easing `QTimer`s, which are main-thread objects). Redraws are covered by `CanvasBase.Refresh/update/repaint`. **A canvas in a dialog (housing editor, part orientation, transition editor: `canvas.mainframe` is a `QDialog`) is not queued: `queue_event` handles it at once on the main thread** (user: dialogs stay on the main thread). The frame rate HUD's mouse timing (`_stats_mouse_*`) is measured in `_apply` and so now includes the waits on the main thread. All three canvases' handlers inherit this: their `MouseHandler` subclasses only override `_get_view_object`. **Not yet audited / known risks:** `_pick_object` and `camera.UnprojectPoint` read scene and camera data while the main thread may change it; drag handlers (`handle_interaction`) still do their work on the main thread, so the gain is the copy, the order, the picking and the moves collapsing until their compute is split out; key events are not converted (`KeyHandler` already has its own thread). `CanvasBase.__enter__/__exit__` now take `_ref_lock` because `with canvas:` is entered from the worker as well.
+
 `MouseHandlerBase` — the shared, editor-agnostic Qt mouse-event dispatcher; every editor's
 `MouseHandler` extends it by overriding only `_get_view_object` (maps an `ObjectBase` to its
 editor-specific view child: `.obj3d`/`.objschematic`/`.objpegboard`). Per its own module
@@ -112,6 +162,17 @@ hardware wheel notch is one discrete step with nothing to interpolate between no
 so each notch's contribution is eased in over several ~60Hz ticks instead of applied instantly, with
 a capped pending-distance buffer and an idle watchdog so a fast scroll burst can't leave the camera
 visibly "coasting" well after the user stopped turning the wheel.
+
+(2026-12-09) A drag or rotation step is **lock step**: the worker has the main thread apply the move (`_apply_move_step`),
+sleeps until that step's picture is drawn (`CanvasBase.wait_for_picture`), has it put on screen (`show_picture`), and only
+then takes the newest mouse move. Before this a finished picture waited behind the next step and the object trailed the
+pointer by 220 ms. ⚠ Do not go back to a posted `update()` for the step's picture.
+
+(2026-12-09) `_apply_move_step` takes its own canvas out of `one_redraw()`'s held set when a render thread will draw it, or the posted
+paint showed the old picture again before the new one. It also sets the drag pointer (see drag_pointer.py).
+
+(2026-12-09) While a project loads (`_is_loading`) nothing can be picked (`_pick_object` returns None; every click pick goes
+through it), the empty-space menu is not shown and tool handlers get no events. Camera movement still works.
 
 #### scene_light.py
 

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Shared block/slot storage engine behind both
@@ -61,6 +61,7 @@ the objects that actually got hit.
 
 from typing import TYPE_CHECKING, Union as _Union
 
+import threading
 import weakref
 import numpy as np
 
@@ -107,6 +108,9 @@ class ArrayPool:
         self._tags = np.empty((0,), dtype=np.uint8)
         self._free: list[int] = []
         self._issued_in_last_block = 0
+
+        # loader threads claim slots side by side
+        self._lock = threading.RLock()
 
     @_check_types.do
     def reset(self) -> None:
@@ -187,22 +191,23 @@ class ArrayPool:
         never derive one themselves.
         """
 
-        if self._free:
-            index = self._free.pop()
-        else:
-            if (
-                not self._blocks or
-                self._issued_in_last_block >= self._block_size
-            ):
-                self._add_block()
+        with self._lock:
+            if self._free:
+                index = self._free.pop()
+            else:
+                if (
+                    not self._blocks or
+                    self._issued_in_last_block >= self._block_size
+                ):
+                    self._add_block()
 
-            index = (((len(self._blocks) - 1) * self._block_size) +
-                     self._issued_in_last_block)
+                index = (((len(self._blocks) - 1) * self._block_size) +
+                         self._issued_in_last_block)
 
-            self._issued_in_last_block += 1
+                self._issued_in_last_block += 1
 
-        self._refs[index] = weakref.ref(obj)
-        return index
+            self._refs[index] = weakref.ref(obj)
+            return index
 
     @_check_types.do
     def release(self, index: int) -> None:
@@ -215,23 +220,24 @@ class ArrayPool:
         to reuse at this same address.
         """
 
-        if self._refs[index] is None:
-            # Already released (or never issued) -- a second call would
-            # push the same slot onto the free-list twice and hand it to
-            # two different objects.
-            return
+        with self._lock:
+            if self._refs[index] is None:
+                # Already released (or never issued) -- a second call would
+                # push the same slot onto the free-list twice and hand it to
+                # two different objects.
+                return
 
-        block, slot = divmod(index, self._block_size)
-        self._blocks[block][slot][:] = self._sentinel_row
+            block, slot = divmod(index, self._block_size)
+            self._blocks[block][slot][:] = self._sentinel_row
 
-        if self._visible[index]:
-            self._visible_refs.pop(
-                self._visible_refs.index(self._refs[index]))
+            if self._visible[index]:
+                self._visible_refs.pop(
+                    self._visible_refs.index(self._refs[index]))
 
-        self._refs[index] = None
-        self._visible[index] = False
-        self._tags[index] = TAG_NONE
-        self._free.append(index)
+            self._refs[index] = None
+            self._visible[index] = False
+            self._tags[index] = TAG_NONE
+            self._free.append(index)
 
     @_check_types.do
     def update(self, index: int, values: np.ndarray) -> None:
@@ -273,7 +279,8 @@ class ArrayPool:
         :meth:`rows_tagged` instead of walking objects in Python.
         """
 
-        self._tags[index] = tag
+        with self._lock:
+            self._tags[index] = tag
 
     @_check_types.do
     def rows_tagged(self, tag: int,

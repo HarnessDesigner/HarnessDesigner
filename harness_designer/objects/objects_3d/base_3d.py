@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Any, Union as _Union
 
@@ -12,6 +12,7 @@ from ... import config as _config
 from ... import utils as _utils
 from ...gl import materials as _materials
 from ...gl import vbo as _vbo
+from ...gl import context as _gl_context
 from ...shapes import text as _text
 from ...shapes import box as _box
 from ...shapes import cylinder as _cylinder
@@ -190,7 +191,9 @@ class Base3D(_objectsvar.BaseVar):
                 packed = packed.reshape(-1)
 
                 vbo = _vbo.PooledVBOHandler(uuid, packed, count, aabb=aabb, obb=obb)
-            vbo.acquire()
+            # a vertex array belongs to the context that made it: a loader thread leaves it to the view that first draws
+            if not _gl_context.CONTEXTS.has_own_context:
+                vbo.acquire()
 
             # This object is a user of the model. A model with two or more users lives in a long-term arena (see
             # gl/arena_pool.py); the move happens later, at idle time, not here. A repeat call with the same model counts once,

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -186,8 +186,8 @@ def add_wire(con: "_connector_base.ConnectorBase", part_number: str,
     core_material_id = _platings.get_plating_id(con, core_material)
     series_id = _series.get_series_id(con, series, mfg_id)
     family_id = _families.get_family_id(con, family, mfg_id)
-    color_id = _colors.get_color_id(con, color)
-    stripe_color_id = _colors.get_color_id(con, stripe_color)
+    color_id = _colors.get_color_id(con, color, _id_generator.NO_COLOR_UUID.bytes)
+    stripe_color_id = _colors.get_color_id(con, stripe_color, _id_generator.NO_COLOR_UUID.bytes)
     material_id = _materials.get_material_id(con, material)
     min_temp_id = _temperatures.get_temperature_id(con, min_temp)
     max_temp_id = _temperatures.get_temperature_id(con, max_temp)

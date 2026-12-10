@@ -38,6 +38,13 @@ Project-close cleanup sweep. Orphaned-point batch cleanup (removing peg-board po
 
 `PJTTables.slot_pools_pegboard` and `slot_pools_schematic` (2026-11-18) are created, reset and filled beside `slot_pools3d`.
 
+(2026-12-09) The row-instance metaclass's `__contains__` reads the weak reference once (same race as in `global_db/bases.py`).
+
+(2026-12-09) The gesture depth is read and changed under `table_data.BUFFER_LOCK`, so a change is either in the buffer
+before the flush takes it or written on its own. `PJTTableBase.insert` no longer reads the new row back when the caller gave
+every column (the read waited for the write): the cache takes the values as given, which matched the database in type and value
+for every insert type tried.
+
 #### pjt_boot.py
 
 `PJTBoot` — a placed boot instance (`Angle3DMixin`, `Position3DMixin`, `Scale3DMixin`, `HousingMixin`, `Visible3DMixin`, `NameMixin`, `NotesMixin`, `SmoothMixin`). Peg-board support is deferred — not yet added (the user has prep work to do first; see this file's DESIGN NOTES's Peg Board Editor database-layer entry).
@@ -90,7 +97,7 @@ Project-close cleanup sweep. Orphaned-point batch cleanup (removing peg-board po
 
 #### pjt_concentric_layer.py
 
-`PJTConcentricLayersTable`/`PJTConcentricLayer(PJTEntryBase, NotesMixin)` — one layer within a concentric-cable group (`pjt_concentric_layers`).
+`PJTConcentricLayersTable`/`PJTConcentricLayer(PJTEntryBase, NotesMixin)` — one layer within a concentric-cable group (`pjt_concentric_layers`). `lay_ratio` / `lay_length` / `lay_direction` properties (2026-11-21); the layer row is index 0 = the core cluster, then the rings outward.
 
 #### pjt_concentric_wire.py
 
@@ -118,6 +125,8 @@ Project-close cleanup sweep. Orphaned-point batch cleanup (removing peg-board po
 
 `PJTNote` — a free-floating project note (`pjt_notes`). The only `project_db` class using `Angle3DLockMixin` — a lock flag gating whether its `angle3d` participates in whatever would otherwise update it, alongside the full position/angle/visibility/scale mixin set (2D, 3D, and peg-board).
 
+(2026-12-09) `PJTNotesTable.insert` requires `color_id`: its old default (`DefaultStoredValue`) reached SQL and failed.
+
 #### pjt_pegboard_section.py
 
 `PJTPegboardSectionsTable`/`PJTPegboardSection(PJTEntryBase, PositionPegboardMixin, VisiblePegboardMixin)` (NEW 2026-10-25) -- the position and size of a concentric-twist cross-section widget on the Peg Board (`pjt_pegboard_sections`). ONE row per concentric (`concentric_id` is UNIQUE; `PJTPegboardSectionsTable.for_concentric()` finds it, `insert()` creates it). Position = `position_pegboard` through `point_pegboard_id`, a point this row OWNS (created by `insert()` at `SECTION_DEPTH_Y = 49.0`, one below the wire tables so a table dragged over a section draws on top; removed by `PJTPegboardSection.delete()`). `size` is `(width, height)` in world mm, default `DEFAULT_SECTION_WIDTH`/`HEIGHT` = 120.0 / 60.0. Registered in `pjt_bases.py` (import, `__init__`, `load`, `_ordered_project_tables`, `pjt_pegboard_sections_table` accessor) and in `PJTPointPegboard.is_referenced`. `get_object`/`set_object` (weakref, as the other rows) hold the live `objects.pegboard_section.PegboardSection`; `PJTConcentric.delete()` goes through it when one exists, so the widget's GL textures and hidden host are freed.
@@ -143,6 +152,10 @@ Project-close cleanup sweep. Orphaned-point batch cleanup (removing peg-board po
 `PJTPointPegboard`/`PJTPointsPegboardTable` — structurally identical to `pjt_point3d.py`'s `PJTPoint3D` (same singleton/attach/clone/self-heal lifecycle, same `parent_point_id` column, same `_skip_db_write` batch flag) against `pjt_points_pegboard` instead of `pjt_points3d` — uses an 8-byte `b'pegboard'` `Point.db_id` suffix for clone-detection (vs. the 2-byte `b'3d'`/`b'2d'` suffixes of the other two point tables).
 
 `point` asks `slot_pools_pegboard.build_point` first; `delete` unbinds the row (2026-11-18).
+
+#### pjt_project_plugin.py
+
+`PJTProjectPluginsTable` / `PJTProjectPlugin` (2026-11-22): the plugins a project lists; `for_plugin(guid)`; `insert` refuses a plugin that is listed already. Registered in `pjt_bases.py` (import, `__init__`, `load`, `_ordered_project_tables`, `pjt_project_plugins_table`).
 
 #### pjt_seal.py
 
@@ -176,7 +189,7 @@ Project-close cleanup sweep. Orphaned-point batch cleanup (removing peg-board po
 
 #### pjt_transition_branch.py
 
-`PJTTransitionBranch` — `PositionPegboardMixin` only (no angle, matching its 3D shape) + `VisiblePegboardMixin`, and NO table of its own (lost `TablePositionPegMixin`/`TableHiddenMixin` in the 2026-09-29 "one table per transition, not per branch" change — its `table_point_peg_id`/`table_hidden` schema columns are left unused). `offset`/`bulb_offset`/`angle` are literal world-space values, not rotated with the branch.
+`PJTTransitionBranch` — `PositionPegboardMixin` only (no angle, matching its 3D shape) + `VisiblePegboardMixin`, and NO table of its own (lost `TablePositionPegMixin`/`TableHiddenMixin` in the 2026-09-29 "one table per transition, not per branch" change — its `table_point_peg_id`/`table_hidden` schema columns are left unused). `offset`/`bulb_offset`/`angle` are literal world-space values, not rotated with the branch. The `diameter` setter tells the live transition object (when there is one) to resize that branch in both views.
 
 #### pjt_wire.py
 
@@ -200,7 +213,7 @@ Project-close cleanup sweep. Orphaned-point batch cleanup (removing peg-board po
 
 #### pjt_wire_service_loop.py
 
-`PJTWireServiceLoop` — a placed wire-service-loop instance. `AnglePegboardMixin`/`StartStopPositionPegboardMixin`/`VisiblePegboardMixin`, leaf. `load`: the current through the loop, from the circuit solver. Has the `operating_temp` column (NULL = nobody has set one) and the temperature API of `OperatingTempMixin` (`WireOperatingTempMixin` for a wire or loop): `ambient_c`, `max_temp_c`, `part_data()`, `temperature_c`, `over_temperature`; see `mixins/MAP.md`. `resistance` is `_resistance_over(self.length_mm)`, as on `PJTWire`, so `part_data()` computes the length once. **`length_mm` corrected 2026-10-25:** it is the centre-line length of the loop that is DRAWN (`shapes/cylinder_helix.create_vbo`), worked out from the wire diameter alone (no constants), in wire diameters: the helix's radius is one wire diameter (`Helix(radius=diameter, ...)` where `diameter` is the wire's), so the wire's centre track is TWO wire diameters across (the coil's inside diameter is one, its outside diameter three); pitch 1.15; one turn; and a straight lead-in and lead-out of one wire diameter each, added as `diameter * 2.0`. That is 8.39 x the wire's outside diameter. It used to be 4.35 x: the formula took the helix's diameter to be the wire's own and counted only one straight piece. The loop's weight and resistance, the solver and the circuit editor's totals all follow it. If the mesh's helix or straight pieces change, change the constants (a comment in `create_vbo` says so).
+`PJTWireServiceLoop` — a placed wire-service-loop instance. `AnglePegboardMixin`/`StartStopPositionPegboardMixin`/`VisiblePegboardMixin`, leaf. `load`: the current through the loop, from the circuit solver. Has the `operating_temp` column (NULL = nobody has set one) and the temperature API of `OperatingTempMixin` (`WireOperatingTempMixin` for a wire or loop): `ambient_c`, `max_temp_c`, `part_data()`, `temperature_c`, `over_temperature`; see `mixins/MAP.md`. `resistance` is `_resistance_over(self.length_mm)`, as on `PJTWire`, so `part_data()` computes the length once. **`length_mm` corrected 2026-10-25:** it is the centre-line length of the loop that is DRAWN (`shapes/cylinder_helix.py`), worked out from the wire diameter alone (no constants), in wire diameters: the helix's radius is one wire diameter (`_DIAMETER` for a unit wire), so the wire's centre track is TWO wire diameters across (the coil's inside diameter is one, its outside diameter three); pitch 1.15; one turn; and a straight lead-in and lead-out of one wire diameter each, added as `diameter * 2.0`. That is 8.39 x the wire's outside diameter. It used to be 4.35 x: the formula took the helix's diameter to be the wire's own and counted only one straight piece. The loop's weight and resistance, the solver and the circuit editor's totals all follow it. If the mesh's helix or straight pieces change, change `length_mm` with them (a comment beside the constants in `shapes/cylinder_helix.py` says so).
 
 **Cable leads (2026-11-09):** new column `cable_conductor_id` (like `pjt_wires`; `update_fields` adds it to an existing project database) and `insert(..., cable_conductor_id=None)`. A loop put in the lead of a cable's conductor has `part_id` = the cable's part (what the wire it replaces had) and `cable_conductor_id` = that conductor; `part` then resolves to the conductor's part (a `WireConductor`), as `PJTWire.part` does, so the loop is drawn, weighed and given a resistance as that conductor, not as the whole cable. `objects_3d/wire_service_loop.py` `start_add` passes the wire's id.
 
@@ -219,6 +232,10 @@ Project-close cleanup sweep. Orphaned-point batch cleanup (removing peg-board po
 #### table_data.py
 
 `TableData` — one project table's cache (`WRITE_DESIGN.md` section 4). One load per project, reads from memory, changes recorded per row and column, inserts and deletes cancelled or queued, and the flush's `DELETE`/`INSERT`/`UPDATE` statements built from the cache. `RowDeletedError` is raised on a read or change to a deleted row. `RAW_DELETE_IMMEDIATE` selects the immediate or deferred delete path. Project tables only; not yet wired into `PJTTables` for the general case. Distinct from the still-planned, NOT-yet-built per-gesture write manager described in this file's DESIGN NOTES ("Write manager for drag/rotate persistence") — that one is a `with`-scoped deferral of every mouse-move's DB write to one batched transaction at gesture end, a different mechanism from this row-cache-and-flush design. Since 2026-10-24 a `select` that names columns is answered from a LAZY PER-COLUMN INDEX instead of looking at every row: the first time a column is asked about (on a table of 32 rows or more) its values are mapped to the ids of the rows holding them, and `_store`/`_remove`/`_revalue` -- the only three places in the class that write `_rows`, each under an `RLock` because the circuit dock reads from a worker thread -- keep it current. The rows it finds come back in the order a scan would have found them (an `_order` counter per row) and each is re-checked against the whole `where`, so the answer is exactly the scan's. Still scanned: `OR` selects, NULL-only conditions, a value that cannot be hashed, and an index entry holding over half the table. Cost: the first select on a column builds its index (0.9 ms on 4,500 route rows, 40 ms on 90,000), writes cost about 0.4-1 us more, and each distinct value of an indexed column holds a small set (a few MB for 10,000 wires). Anything that writes `_rows` outside those three methods would silently desynchronise the index. Tested against the previous scan-only class on 106,557 random selects (order included) after random inserts, changes, deletes, mirror calls, deferred deletes and reloads, with five deliberately broken versions of the upkeep all caught, plus a threaded reader/writer run.
+
+**The write buffer (2026-12-09):** `BUFFER_LOCK` guards the pending inserts / updates / deletes of every project table
+(`change`, `insert`, `delete`, `mirror_*`, `take_pending`). `take_pending()` copies what is waiting and empties it in one step;
+it replaced `commit_flushed()`, which cleared after writing and could drop a change made in between.
 
 ## FOLDERS
 
@@ -264,4 +281,3 @@ Every mouse event during a 3D/schematic/peg-board drag or rotate writes the DB t
 Documented in full in the module docstring of `pjt_housing.py` ("POOLED 3D STORAGE"): what it is and why, the files, the pools / chunks / blocks, the layout of a housing's slots, when slots are allocated and released, how rows are bound to slots, how a `Point` / `Angle` gets its view, the rules that keep it correct (section 8), the step-by-step move and rotate, what differs from the old cascade, how to change it, the errors and what they mean, what was checked and what was not, and the open work. Read it before touching `housing_slots.py`, `slot_pool.py`, a point-id column of a housing, cavity or terminal, or how a `Point` / `Angle` of those rows is built; change it in the same edit as the code.
 
 **The peg board and the schematic (2026-11-18)** use the same mechanism, as subclasses of `housing_slots_base.py` (`housing_slots_pegboard.py`, `housing_slots_schematic.py`); the 3D classes were left as they were. Documented in section 15 of the same docstring. The schematic pools points only (the housing is the one thing with an angle). A terminal whose `cavity_id` is written (seated after it was free, moved, taken out) is rebound in all three views (`terminal_moved`), and the point columns of a terminal in no cavity are ignored in all three (the 3D hook used to raise `IndexError` for them, with stand-in tables).
-

@@ -1,8 +1,6 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Any
-
-import build123d
 
 from PySide6 import QtCore, QtWidgets
 
@@ -14,6 +12,7 @@ from ...shapes import text as _text
 from ... import check_types as _check_types
 from ... import bounds as _bounds
 from ... import config as _config
+from ... import ocp_ops as _ocp_ops
 
 
 if TYPE_CHECKING:
@@ -142,8 +141,8 @@ class Note(_base_schematic.BaseSchematic):
         """
         return _text.Text(
             self.db_obj.notes, self.db_obj.size,
-            build123d.FontStyle(self.db_obj.style),
-            build123d.TextAlign(self.db_obj.h_align),
+            _ocp_ops.FontStyle(self.db_obj.style),
+            _ocp_ops.TextAlign(self.db_obj.h_align),
             local_tilt=_text.TOP_DOWN_TILT, center_anchor=True)
 
     @_check_types.do

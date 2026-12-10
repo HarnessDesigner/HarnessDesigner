@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
@@ -302,7 +302,7 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
     def length_mm(self) -> float:
         """Return the length of wire in the loop, in millimeters.
 
-        The length of the loop that is drawn (``shapes/cylinder_helix.create_vbo``), measured along the wire's centre line: a
+        The length of the loop that is drawn (``shapes/cylinder_helix.py``), measured along the wire's centre line: a
         straight lead-in and lead-out of one wire diameter each, and one turn of a helix whose centre track is two wire diameters
         across (the coil's inside diameter is one wire diameter, its outside diameter three) with a pitch of 1.15 wire diameters.
         Every figure scales with the wire's outside diameter.
@@ -312,8 +312,8 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
         """
         diameter = float(self.part.od_mm)
 
-        # create_vbo sweeps the wire along Helix(radius=diameter, pitch=height=diameter + diameter * 0.15), so the helix's
-        # radius is one wire diameter: the centre line is a circle two wire diameters across
+        # the loop is modelled as a helix of radius _DIAMETER and pitch = height = _LOOP_PITCH (shapes/cylinder_helix.py), so the
+        # helix's radius is one wire diameter: the centre line is a circle two wire diameters across
         radius = diameter
         pitch = height = diameter + diameter * 0.15
         num_turns = height / pitch

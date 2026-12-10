@@ -1,14 +1,13 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import Iterable as _Iterable, TYPE_CHECKING
 
 import weakref
 from PySide6 import QtWidgets
-import build123d
 
 from ...ui import prop_ctrls as _prop_ctrls
 from ..common_db.lazy_tab_mixin import LazyTabMixin
-from .pjt_bases import PJTEntryBase, PJTTableBase, DefaultStoredValue, DefaultStoredValueType
+from .pjt_bases import PJTEntryBase, PJTTableBase, DefaultStoredValue
 from .mixins import (
     Angle3DMixin, Angle3DControl,
     Angle3DLockMixin, Angle3DLockControl,
@@ -25,6 +24,7 @@ from .mixins import (
     Scale3DMixin, Scale3DControl,
     ColorMixin, ColorControl
 )
+from ... import ocp_ops as _ocp_ops
 from ... import check_types as _check_types
 from ...crash_dump import capturable, dump_property
 
@@ -145,7 +145,7 @@ class PJTNotesTable(PJTTableBase):
         point3d_id: bytes | None, point2d_id: bytes | None,
         point_pegboard_id: bytes | None, notes: str,
         size: int, h_align: int, style: int,
-        color_id: bytes | DefaultStoredValueType = DefaultStoredValue) -> "PJTNote":
+        color_id: bytes) -> "PJTNote":
         """Execute the insert operation.
 
         A note belongs to exactly one view, never more than one --
@@ -469,8 +469,8 @@ class PJTNoteControl(QtWidgets.QTabWidget, LazyTabMixin):
             else:
                 self.style_ctrl.SetLabels(['Normal', 'Bold', 'Italic', 'Bold Italic'])
                 self.style_ctrl.SetItems(
-                    [build123d.FontStyle.REGULAR, build123d.FontStyle.BOLD,
-                     build123d.FontStyle.ITALIC, build123d.FontStyle.BOLDITALIC])
+                    [_ocp_ops.FontStyle.REGULAR, _ocp_ops.FontStyle.BOLD,
+                     _ocp_ops.FontStyle.ITALIC, _ocp_ops.FontStyle.BOLDITALIC])
                 self.style_ctrl.Enable(True)
                 self.style_ctrl.SetValue(self.db_obj.style)
         elif page is self._align_page:
@@ -479,8 +479,8 @@ class PJTNoteControl(QtWidgets.QTabWidget, LazyTabMixin):
             else:
                 self.align_ctrl.SetLabels(['Left', 'Center', 'Right'])
                 self.align_ctrl.SetItems(
-                    [build123d.TextAlign.LEFT, build123d.TextAlign.CENTER,
-                     build123d.TextAlign.RIGHT])
+                    [_ocp_ops.TextAlign.LEFT, _ocp_ops.TextAlign.CENTER,
+                     _ocp_ops.TextAlign.RIGHT])
                 self.align_ctrl.Enable(True)
                 self.align_ctrl.SetValue(self.db_obj.h_align)
         self._tab_loaded[index] = True

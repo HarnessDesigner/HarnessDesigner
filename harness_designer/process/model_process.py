@@ -1,15 +1,11 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Any
 
-import types
-import multiprocessing
 import os
 import re
-import time
 import threading
 import numpy as np
-import queue
 import pyfqmr
 import traceback
 import uuid as _uuid
@@ -17,7 +13,9 @@ from OCP.TopAbs import TopAbs_REVERSED
 from OCP.BRep import BRep_Tool
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.TopLoc import TopLoc_Location
-from OCP.Vrml import Vrml_Provider
+from OCP.VrmlAPI import VrmlAPI_CafReader
+from OCP.Message import Message_ProgressRange
+from OCP.TCollection import TCollection_AsciiString
 from OCP.STEPControl import STEPControl_Reader
 from OCP.IGESControl import IGESControl_Reader
 from OCP.IFSelect import IFSelect_RetDone
@@ -26,13 +24,16 @@ from OCP.TopAbs import TopAbs_FACE
 from OCP.TopoDS import TopoDS
 import pyassimp  # NOQA
 
+from . import pool as _pool
 from .. import utils as _utils
 from .. import resources as _resources
 from .. import config as _config
+from .. import logger as _logger
 
 
 if TYPE_CHECKING:
     from . import manager as _manager
+    from . import db_broker as _db_broker
     from OCP.TopoDS import TopoDS_Shape
 
 
@@ -70,7 +71,7 @@ def _ocp_read_shape(
     while anExpSF.More():
         aLoc = TopLoc_Location()
         poly_triangulation = BRep_Tool.Triangulation_s(
-            TopoDS.Face_s(anExpSF.Current()), aLoc)  # NOQA
+            TopoDS.Face(anExpSF.Current()), aLoc)  # NOQA
 
         if not poly_triangulation:
             anExpSF.Next()   # ← must advance before skipping
@@ -142,21 +143,31 @@ def _load_with_assimp(path: str) -> tuple[np.ndarray, np.ndarray]:
 
 def _load_vrml(file: str) -> tuple[np.ndarray, np.ndarray]:
     """
-    Load the vrml.
+    Load a VRML 2.0 file.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    :param file: Path to the VRML file.
+    :type file: str
 
-    :param file: Value for ``file``.
-    :type file: UNKNOWN
+    :returns: Packed vertices/faces arrays, in the numbers written in the file.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
 
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
+    :raises ModelLoadError: Raised when the file cannot be read or holds no geometry.
     """
 
-    reader = Vrml_Provider()
-    reader.ReadFile(file)
-    reader.TransferRoots()
-    shape = reader.Shape()
+    reader = VrmlAPI_CafReader()
+
+    # both units have to be given, left unset the reader negates every
+    # coordinate. Equal values mean the coordinates are not rescaled.
+    reader.SetFileLengthUnit(1.0)
+    reader.SetSystemLengthUnit(1.0)
+
+    if not reader.Perform(TCollection_AsciiString(file), Message_ProgressRange()):
+        raise ModelLoadError('could not be read')
+
+    shape = reader.SingleShape()
+    if shape.IsNull():
+        raise ModelLoadError(
+            'was read but no geometry could be transferred from it')
 
     vertices, faces = _ocp_read_shape(shape)
 
@@ -465,486 +476,344 @@ def _reduce_triangles(
     return vertices, faces
 
 
-class ThreadWorker(threading.Thread):
+# Titles of the dialogs that report a failed conversion.
+MODEL_ERROR_TITLE = '3D Model Conversion Error'
+MODEL_WATCHDOG_TITLE = '3D Model Conversion Watchdog timeout'
 
-    def __init__(self, db_broker: types.ModuleType, credentials: dict[str, Any],
-                 message: dict[str, Any], out_queue: multiprocessing.Queue):
 
-        self.db_broker = db_broker
-        self.credentials = credentials
-        self.message = message
-        self.out_queue = out_queue
+class _Cancelled(Exception):
+    """
+    Raised inside a conversion the watchdog gave up on, at its next step, so
+    that it stops without saving anything.
+    """
 
-        threading.Thread.__init__(self)
-        self.daemon = True
-        self.result = None
+
+class _Conversion(threading.Thread):
+    """
+    Downloads and converts one model. It runs on a thread of its own, with
+    its own database connection, so that its thread in the pool can give up
+    on it when it takes too long: a thread cannot be stopped from outside, so
+    a conversion that is given up on is left to finish, and ``cancelled``
+    stops it from saving anything once it does.
+    """
+
+    def __init__(self, handler: "ModelHandler", job: _pool.Job,
+                 use_loose_tessellation: bool, cancelled: threading.Event):
+
+        self.handler = handler
+        self.job = job
+        self.use_loose_tessellation = use_loose_tessellation
+        self.cancelled = cancelled
         self.exception = None
+
+        threading.Thread.__init__(self, name='model_conversion')
+        self.daemon = True
+
+    def _step(self, step: int) -> None:
+        if self.cancelled.is_set():
+            raise _Cancelled()
+
+        self.job.data['step'] = step
+        self.handler.manager.model_step(self.job, step)
+
+    def _error(self, **fields: Any) -> None:
+        if self.cancelled.is_set():
+            raise _Cancelled()
+
+        message = self.job.data
+
+        message.update(fields)
+
+        self.handler.manager.model_error(self.job, message, MODEL_ERROR_TITLE)
 
     def run(self) -> None:
         connector = None
 
         try:
-            connector = self.db_broker.connect_to_database(self.credentials)
-            if connector is None:
-                raise RuntimeError('database connection error')
+            connector = self.handler.connect()
+            self._convert(connector)
 
-            message = self.message
+        except _Cancelled:
+            pass
 
-            model_id = message['id']
-            model_dir = message['path']
+        except Exception as err:  # NOQA
+            self.exception = err
 
-            message['step'] = 1
-
-            self.out_queue.put(message)
-
-            connector.execute(f'SELECT target_count, aggressiveness, '
-                              f'update_rate, iterations, simplify, '
-                              f'path FROM models3d WHERE id=?;', (model_id,))
-
-            model_data = connector.fetchall()
-
-            if not model_data:
-                message['err_msg'] = 'invalid database row'
-                message['err_no'] = -10001
-                message['allow_retry'] = False,
-
-                self.out_queue.put(message)
-                connector.close()
-                return
-
-            message['step'] = 2
-            self.out_queue.put(message)
-
-            (target_count, aggressiveness, update_rate,
-             iterations, simplify, path) = model_data[0]
-
-            if not path:
-                message['err_msg'] = 'invalid model url/path'
-                message['err_no'] = -10002
-                message['allow_retry'] = True
-
-                self.out_queue.put(message)
-                connector.close()
-                return
-
-            message['step'] = 3
-            self.out_queue.put(message)
-
-            try:
-                file_path = _resources.collect_resource(
-                    connector, _resources.RESOURCE_TYPE_MODEL, path)
-            except _resources.RequestsError as err:
-                message['err_no'] = err.code
-                message['err_msg'] = err.__msg__
-                tb = traceback.format_exception(err)
-                message['traceback'] = ''.join(tb)
-                message['allow_retry'] = True
-                self.out_queue.put(message)
+        finally:
+            if connector is not None:
                 connector.close()
 
-                return
-            # catchall for all other resource exceptions
-            except _resources.ResourceException as err:
-                message['err_no'] = err.code  # NOQA
-                message['err_msg'] = err.__msg__
-                message['err_path'] = err.path  # NOQA
-                tb = traceback.format_exception(err)
-                message['traceback'] = ''.join(tb)
-                message['allow_retry'] = False
-                self.out_queue.put(message)
-                connector.close()
+    def _convert(self, connector: "_db_broker.BaseConnector") -> None:
+        message = self.job.data
 
-                return
-            except Exception as err:
-                tb = traceback.format_exception(err)
-                message['traceback'] = ''.join(tb)
-                message['allow_retry'] = False
-                self.out_queue.put(message)
-                self.out_queue.put(message)
-                connector.close()
+        model_id = message['id']
+        model_dir = message['path']
 
-                return
+        self._step(1)
 
-            if file_path is None:
-                message['err_no'] = -10003
-                message['err_msg'] = f'This should not occur "models3d" ({model_id})'
-                message['allow_retry'] = False
-                self.out_queue.put(message)
-                self.out_queue.put(message)
-                connector.close()
+        connector.execute(f'SELECT target_count, aggressiveness, '
+                          f'update_rate, iterations, simplify, '
+                          f'path FROM models3d WHERE id=?;', (model_id,))
 
-                return
+        model_data = connector.fetchall()
 
-            message['step'] = 4
-            self.out_queue.put(message)
+        if not model_data:
+            self._error(err_msg='invalid database row', err_no=-10001,
+                        allow_retry=False)
+            return
 
-            model_path, file_type_id = file_path
+        self._step(2)
 
-            connector.execute(
-                f'SELECT extension FROM file_types WHERE id=?;', (file_type_id,))
+        (target_count, aggressiveness, update_rate,
+         iterations, simplify, path) = model_data[0]
 
-            rows = connector.fetchall()
+        if not path:
+            self._error(err_msg='invalid model url/path', err_no=-10002,
+                        allow_retry=True)
+            return
 
-            if not rows:
-                message['err_msg'] = 'unsupported file type'
-                message['err_no'] = -10004
-                message['allow_retry'] = False
-                self.out_queue.put(message)
-                connector.close()
-                return
+        self._step(3)
 
-            ext = rows[0][0]
+        try:
+            file_path = _resources.collect_resource(
+                connector, _resources.RESOURCE_TYPE_MODEL, path)
+        except _resources.RequestsError as err:
+            self._error(err_no=err.code, err_msg=err.__msg__,
+                        traceback=''.join(traceback.format_exception(err)),
+                        allow_retry=True)
+            return
 
-            message['step'] = 5
-            self.out_queue.put(message)
+        # catchall for all other resource exceptions
+        except _resources.ResourceException as err:
+            self._error(err_no=err.code, err_msg=err.__msg__,  # NOQA
+                        err_path=err.path,  # NOQA
+                        traceback=''.join(traceback.format_exception(err)),
+                        allow_retry=False)
+            return
 
-            if not os.path.exists(model_path):
-                message['err_msg'] = f'file does not exist ("{model_path}")'
-                message['err_no'] = -10005
-                message['allow_retry'] = False
+        if file_path is None:
+            self._error(
+                err_no=-10003, allow_retry=False,
+                err_msg=f'This should not occur "models3d" ({model_id})')
+            return
 
-                self.out_queue.put(message)
-                connector.close()
-                return
+        self._step(4)
 
-            if ext.lower() in ('step', 'stp'):
-                assembly_markers = _find_assembly_markers(model_path)
+        model_path, file_type_id = file_path
 
-                if assembly_markers:
-                    message['err_msg'] = (
+        connector.execute(
+            f'SELECT extension FROM file_types WHERE id=?;', (file_type_id,))
+
+        rows = connector.fetchall()
+
+        if not rows:
+            self._error(err_msg='unsupported file type', err_no=-10004,
+                        allow_retry=False)
+            return
+
+        ext = rows[0][0]
+
+        self._step(5)
+
+        if not os.path.exists(model_path):
+            self._error(err_msg=f'file does not exist ("{model_path}")',
+                        err_no=-10005, allow_retry=False)
+            return
+
+        if ext.lower() in ('step', 'stp'):
+            assembly_markers = _find_assembly_markers(model_path)
+
+            if assembly_markers:
+                self._error(
+                    err_msg=(
                         f'Manufacturer "{message["mfg"]}", part number '
                         f'"{message["part_number"]}": this STEP file bundles multiple '
                         f'assembled part instances instead of a single part (found: '
                         f'{", ".join(assembly_markers)}). Mesh simplification has no '
                         f'way to reduce triangle count across bodies it does not know '
                         f'are related, so this file needs to be split into separate '
-                        f'model files -- one per part -- before it can be imported.'
-                    )
-                    message['err_no'] = -10006
-                    message['allow_retry'] = False
-                    message['model_path'] = model_path
-
-                    self.out_queue.put(message)
-                    connector.close()
-                    return
-
-            try:
-                vertices, faces = _load(
-                    model_path,
-                    use_loose_tessellation=message.get('use_loose_tessellation', False))
-            except ModelLoadError as err:
-                message['err_msg'] = (
-                    f'Manufacturer "{message["mfg"]}", part number '
-                    f'"{message["part_number"]}": the {ext.upper()} file {err}')
-                message['err_no'] = -10007
-                message['allow_retry'] = False
-                message['model_path'] = model_path
-
-                self.out_queue.put(message)
-                connector.close()
+                        f'model files -- one per part -- before it can be imported.'),
+                    err_no=-10006, allow_retry=False, model_path=model_path)
                 return
 
-            vertices = _center_model(vertices)
-
-            if simplify:
-                message['step'] = 6
-                self.out_queue.put(message)
-
-                vertices, faces = _reduce_triangles(
-                    vertices, faces, target_count, aggressiveness, iterations
-                )
-
-            message['step'] = 7
-            self.out_queue.put(message)
-
-            packed, vertex_count = _utils.compute_normals(vertices, faces)
-
-            message['step'] = 8
-            self.out_queue.put(message)
-
-            # The packed array is saved as an uncompressed .hdm file: a
-            # short text header (see utils/hdm.py) followed by the plain
-            # .npy data. The parent opens the file as a numpy memory map
-            # and streams it straight into the GPU vertex buffer.
-            unpacked_verts = packed[:vertex_count * 3].reshape(-1, 3)
-            aabb1, aabb2 = _utils.compute_aabb(unpacked_verts)
-
-            aabb = np.array(
-                [aabb1.as_float, aabb2.as_float], dtype=np.float32)
-
-            aabb = [[float(str(item2)) for item2 in item1]
-                    for item1 in aabb.tolist()]
-
-            obb = _utils.compute_obb(aabb1,  aabb2)
-
-            obb = [[float(str(item2)) for item2 in item1]
-                   for item1 in obb.tolist()]
-
-            uuid = str(_uuid.uuid4())
-
-            directory = os.path.join(model_dir, uuid[:2])
-            os.makedirs(directory, exist_ok=True)
-
-            _utils.save_hdm(os.path.join(
-                directory, f'{uuid}{_utils.HDM_EXTENSION}'), packed)
-
-            message['step'] = 9
-            self.out_queue.put(message)
-
-            # Only DB writes permitted from child: uuid, file_type_id and
-            # the model metadata (vertex_count, aabb, obb).
-            connector.execute('UPDATE models3d SET file_type_id=?, uuid=?, '
-                              'vertex_count=?, aabb=?, obb=? WHERE id=?;',
-                              (file_type_id, uuid, vertex_count,
-                               str(aabb), str(obb), model_id))
-
-            connector.commit()
-
-            message['step'] = 10
-            self.out_queue.put(message)
-
-            os.remove(model_path)
-
-            # Step 10: final success; parent updates resource_state.
-            message['step'] = 11
-            self.out_queue.put(message)
-
-            connector.close()
-        except Exception as err:  # NOQA
-            self.exception = err
-            if connector is not None:
-                connector.close()
-
-
-def _process_worker(
-    in_queue: multiprocessing.Queue,
-    out_queue: multiprocessing.Queue,
-    exit_event: multiprocessing.Event,
-    print_lock: multiprocessing.Lock
-) -> None:
-
-    """
-    Downloads and converts the models
-
-    :param in_queue: Queue used to receive messages from the monitor thread.
-    :type in_queue: multiprocessing.Queue
-
-    :param out_queue: Queue used to send notifications back to the monitor thread.
-    :type out_queue: multiprocessing.Queue
-
-    :param exit_event: Process event used to coordinate startup and shutdown.
-    :type exit_event: multiprocessing.Event
-
-    :param print_lock: Lock used when printing diagnostics.
-    :type print_lock: multiprocessing.Lock
-
-    :returns: ``None``.
-    :rtype: None
-    """
-    exit_event.set()  # signal parent: alive and handle duplication succeeded
-
-    while exit_event.is_set():
-        pass  # wait for parent to clear
-
-    while in_queue.empty():
-        pass
-
-    ppid = in_queue.get_nowait()
-
-    while in_queue.empty():
-        pass
-
-    is_primary = in_queue.get_nowait()
-
-    from . import manager
-
-    # Regenerate service ID from inherited stealth environment variables
-    cred_manager = manager.CredManager(print_lock, pid=ppid)
-
-    credentials = cred_manager.retrieve_credentials(print_lock)
-    if credentials is None:
-        out_queue.put({'log': 'MODEL DOWNLOADER: error collecting credentials'})
-        return
-
-    from . import db_broker
-    from .. import config as _config
-
-    heartbeat_interval = _config.Config.resources.heartbeat_interval
-    secondary_idle_deadline = time.time() + 120
-
-    # Ping/pong ride the same queue as real job data (both flow parent ->
-    # child on in_queue here), so a job can genuinely overtake a pong
-    # that's already in flight -- waiting_for_pong + exit_deadline track a
-    # single outstanding ping across that race instead of assuming the
-    # very next message read is necessarily the reply to it.
-    waiting_for_pong = False
-    exit_deadline = None
-
-    while not exit_event.is_set():
-        # Heartbeat only applies here, while idle waiting for the next job --
-        # a job actually running is proof enough the process isn't stuck, so
-        # it's never pinged/timed-out mid-job (see ThreadWorker below).
         try:
-            message = in_queue.get(timeout=heartbeat_interval)
-        except queue.Empty:
-            message = None
+            vertices, faces = _load(
+                model_path,
+                use_loose_tessellation=self.use_loose_tessellation)
+        except ModelLoadError as err:
+            self._error(
+                err_msg=(f'Manufacturer "{message["mfg"]}", part number '
+                         f'"{message["part_number"]}": the {ext.upper()} '
+                         f'file {err}'),
+                err_no=-10007, allow_retry=False, model_path=model_path)
+            return
 
-        if message is None:
-            if waiting_for_pong and time.time() >= exit_deadline:
-                # No reply within one heartbeat window of the ping going
-                # out -- the parent crashed or was killed without a chance
-                # to clean up daemonic children (daemon=True only helps on
-                # a clean interpreter shutdown, see ProcessWorker.__init__).
-                # No retries -- self-terminate now rather than being left
-                # orphaned.
-                os._exit(1)
+        vertices = _center_model(vertices)
 
-            if not waiting_for_pong:
-                out_queue.put({'ping': True})
-                waiting_for_pong = True
-                exit_deadline = time.time() + heartbeat_interval
+        if simplify:
+            self._step(6)
 
-            if not is_primary and time.time() >= secondary_idle_deadline:
-                # No real job in 120s -- same self-exit policy as before.
-                break
+            vertices, faces = _reduce_triangles(
+                vertices, faces, target_count, aggressiveness, iterations
+            )
 
-            continue
+        self._step(7)
 
-        if 'pong' in message:
-            waiting_for_pong = False
-            continue
+        packed, vertex_count = _utils.compute_normals(vertices, faces)
 
-        # Real job data -- busy processing is exempt from the heartbeat.
-        # Receiving it at all is proof the parent is alive (whether or not
-        # this cycle's pong has separately shown up yet), so treat it the
-        # same as a pong: the next Empty timeout starts a fresh ping cycle
-        # instead of judging this one against the old deadline.
-        waiting_for_pong = False
-        secondary_idle_deadline = time.time() + 120
+        self._step(8)
 
-        timeout = _config.Config.resources.model_watchdog_timeout
+        # The packed array is saved as an uncompressed .hdm file: a
+        # short text header (see utils/hdm.py) followed by the plain
+        # .npy data. The main thread opens the file as a numpy memory map
+        # and streams it straight into the GPU vertex buffer.
+        unpacked_verts = packed[:vertex_count * 3].reshape(-1, 3)
+        aabb1, aabb2 = _utils.compute_aabb(unpacked_verts)
 
-        thread = ThreadWorker(db_broker, credentials, message, out_queue)
-        start_time = time.time()
+        aabb = np.array(
+            [aabb1.as_float, aabb2.as_float], dtype=np.float32)
 
-        thread.start()
+        aabb = [[float(str(item2)) for item2 in item1]
+                for item1 in aabb.tolist()]
 
-        stop_time = time.time()
-        while stop_time - start_time <= timeout:
-            if thread.is_alive():
-                exit_event.wait(0.1)
-            else:
-                break
+        obb = _utils.compute_obb(aabb1, aabb2)
 
-            stop_time = time.time()
+        obb = [[float(str(item2)) for item2 in item1]
+               for item1 in obb.tolist()]
 
-        if thread.exception is not None:
-            # Unhandled exception: pass error info to parent for DB update.
-            message['err_no'] = -10000
-            message['err_msg'] = 'Unknown Error'
-            message['allow_retry'] = False
-            tb = traceback.format_exception(thread.exception)
-            message['tb'] = ''.join(tb)
+        uuid = str(_uuid.uuid4())
 
-            out_queue.put(message)
-            continue
+        directory = os.path.join(model_dir, uuid[:2])
+        os.makedirs(directory, exist_ok=True)
 
-        if stop_time - start_time > timeout:
-            # Watchdog timeout: parent will persist as a blocking issue.
-            message['watchdog_restart'] = True
-            message['is_primary'] = is_primary
-            message['err_msg'] = 'watchdog timeout'
-            message['err_no'] = -10100
-            message['allow_retry'] = False
-            out_queue.put(message)
-            exit_event.set()
+        # nothing is written for a conversion the watchdog gave up on
+        if self.cancelled.is_set():
+            raise _Cancelled()
 
-    message = {'exit_loop': 1}
-    out_queue.put(message)
+        _utils.save_hdm(os.path.join(
+            directory, f'{uuid}{_utils.HDM_EXTENSION}'), packed)
+
+        self._step(9)
+
+        # Only DB writes permitted here: uuid, file_type_id and the model
+        # metadata (vertex_count, aabb, obb).
+        connector.execute('UPDATE models3d SET file_type_id=?, uuid=?, '
+                          'vertex_count=?, aabb=?, obb=? WHERE id=?;',
+                          (file_type_id, uuid, vertex_count,
+                           str(aabb), str(obb), model_id))
+
+        connector.commit()
+
+        self._step(10)
+
+        os.remove(model_path)
+
+        # Step 11: final success; the main thread updates resource_state.
+        self._step(11)
 
 
-class ProcessWorker:
+class ModelHandler(_pool.Handler):
+    """
+    Downloads and converts models. Each job is converted on a thread of its
+    own that the pool's thread waits for, up to the watchdog time.
+    """
 
-    def __init__(self, manager: "_manager.ProcessManager",
-                 print_lock: multiprocessing.Lock):
+    def __init__(self, credentials: dict[str, Any],
+                 manager: "_manager.ProcessManager"):
 
+        """
+        :param credentials: How to open the database, as
+                            ``db_broker.connect_to_database`` wants it.
+        :type credentials: dict[str, Any]
+
+        :param manager: Gets the progress and the errors.
+        :type manager: _manager.ProcessManager
+        """
+
+        self._credentials = credentials
         self.manager = manager
-        self.exit_event = multiprocessing.Event()
-        self.in_queue = multiprocessing.Queue()
-        self.out_queue = multiprocessing.Queue()
 
-        self.process = multiprocessing.Process(
-            target=_process_worker,
-            args=(self.out_queue, self.in_queue, self.exit_event, print_lock))
+    def connect(self) -> "_db_broker.BaseConnector":
+        from . import db_broker
 
-        self.process.daemon = True
+        connector = db_broker.connect_to_database(self._credentials)
 
-    def start(self, is_primary: bool) -> None:
-        """
-        Start the model child process.
+        if connector is None:
+            raise RuntimeError('MODEL DOWNLOADER: unknown database type')
 
-        :returns: ``None``.
-        :rtype: None
+        return connector
 
-        :raises RuntimeError: Raised when the connector or worker
-                              enters an unexpected state.
-        """
+    def open(self) -> None:
+        # a conversion opens the connection it uses itself
+        return None
 
-        self.process.start()
-        self.exit_event.wait(timeout=10.0)
-        if not self.exit_event.is_set():
-            raise RuntimeError(
-                'image process_worker failed to start within 10 seconds')
-
-        self.exit_event.clear()
-
-        self.out_queue.put(os.getpid())
-        self.out_queue.put(is_primary)
-
-    def is_alive(self) -> bool:
-        return self.process.is_alive()
-
-    def send(self, message: dict[str, Any]) -> None:
-        """
-        Queue an image identifier for background resource collection.
-
-        :param message: message to send.
-        :type message: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
-        """
-
-        self.out_queue.put(message)
-
-    def recv(self) -> dict[str, Any] | None:  # NOQA
-        if not self.in_queue.empty():
-            message = self.in_queue.get_nowait()
-
-            if message is not None and 'ping' in message:
-                # Heartbeat keep-alive -- see _process_worker. The parent's
-                # only job here is to echo it back immediately; it never
-                # initiates one itself.
-                self.out_queue.put({'pong': True})
-                return None
-
-            return message
-
-    def reset(self) -> None:
+    def close(self, state: None) -> None:
         pass
 
-    def stop(self) -> None:
+    def _convert(self, job: _pool.Job, use_loose_tessellation: bool,
+                 timeout: float) -> bool:
+
         """
-        Signal the worker child processes to stop.
+        Convert on a new thread and wait for it.
 
-        :returns: ``None``.
-        :rtype: None
+        :returns: ``False`` when it did not finish in ``timeout`` seconds.
+        :rtype: bool
         """
-        self.exit_event.set()
-        self.out_queue.put(None)
 
-        from .. import config as _config
+        cancelled = threading.Event()
 
-        self.process.join(_config.Config.resources.model_watchdog_timeout + 3.0)
-        if self.process.is_alive():
-            print('model process is stuck')
+        conversion = _Conversion(
+            self, job, use_loose_tessellation, cancelled)
+
+        conversion.start()
+        conversion.join(timeout)
+
+        if conversion.is_alive():
+            cancelled.set()
+
+            return False
+
+        if conversion.exception is not None:
+            trace = ''.join(traceback.format_exception(conversion.exception))
+
+            self.fail(job, -10000, 'Unknown Error', trace)
+
+        return True
+
+    def run(self, state: None, job: _pool.Job) -> None:
+        timeout = float(_config.Config.resources.model_watchdog_timeout)
+
+        if self._convert(job, job.data['use_loose_tessellation'], timeout):
+            return
+
+        if not job.data['use_loose_tessellation']:
+            # The default (tight) tessellation hung the watchdog: try once
+            # more with the coarser settings, without bothering the user.
+            # Only a second timeout is a failure.
+            _logger.info(
+                f'MODEL PROCESS: watchdog timeout on default tessellation '
+                f'for part "{job.data["part_number"]}" -- retrying with '
+                f'coarser tessellation settings.')
+
+            job.data['use_loose_tessellation'] = True
+
+            if self._convert(job, True, timeout):
+                return
+
+        message = job.data
+
+        message['err_no'] = -10100
+        message['err_msg'] = 'watchdog timeout'
+        message['allow_retry'] = False
+
+        self.manager.model_error(job, message, MODEL_WATCHDOG_TITLE)
+
+    def fail(self, job: _pool.Job, err_no: int, err_msg: str, trace: str) -> None:
+        message = job.data
+
+        message['err_no'] = err_no
+        message['err_msg'] = err_msg
+        message['tb'] = trace
+        message['allow_retry'] = err_no == -20000
+
+        self.manager.model_error(job, message, MODEL_ERROR_TITLE)

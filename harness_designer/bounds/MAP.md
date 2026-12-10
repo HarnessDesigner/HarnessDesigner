@@ -36,6 +36,8 @@ OBB/AABB slot. Frustum culling (`gl.culling.cull`) and bounds-pool registration 
 unconditionally regardless of `is_visible3d`; only the per-frame `mark_visible` call is gated on
 it, so neither culling nor registration state tells you anything about pickability on its own.
 
+(2026-12-09) `allocate`, `release` and `set_tag` hold the pool's `RLock`: loader threads register objects side by side.
+
 #### manager.py
 
 `Manager`, with one `View` per editor (`editor_3d`/`editor_schematic`/`editor_pegboard`), each
@@ -64,3 +66,5 @@ per-wire index pairs. `segments(exclude, window)` returns every wire's segments 
 this is what the router's wire-to-wire lane/spacing check (`wire_routing/routing.py`) reads,
 registered by `objects/objects_schematic/wire.py`. `register`/`release`/`_acquire`/`_drop` manage
 slot lifetime; `_on_dead` is the weakref cleanup callback for a garbage-collected owner.
+
+(2026-12-09) `register`, `release` and `_on_dead` hold the pool's `RLock` (loader threads).

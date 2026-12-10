@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """3D-editor add-placement handlers -- one module per object type that
 can be placed in this view (see ``objects.objects_3d.<type>.<Type>.

@@ -20,6 +20,9 @@ Unused.
 
 (~1300 lines) Table base classes — `EntryBase`/`TableBase`/`GLBTables`, plus `_EntrySingleton` (the per-row singleton metaclass) and `DefaultStoredValue`/`DefaultStoredValueType`. `TableBase._row_cache` is a per-row read/write-through cache (`db_id -> {column: value}`), NOT a per-table bulk load (see `WRITE_DESIGN.md` section 4.9 at the repo root for the full design) — populated once in `EntryBase.__init__` (every row is an `_EntrySingleton`, so this only runs once per row) and evicted by `_EntrySingleton`'s existing weakref cleanup once nothing references that row's wrapper anymore. `select()`/`update()`/`delete()`/`insert()` all read or write through it. **Pitfall:** a write made on another database connection (the image/model worker processes' `UPDATE ... SET uuid=...`) bypasses the cache, so `select()` keeps returning the old value for as long as that row's wrapper is alive -- resetting an entry's own `_stored_*` fields is not enough. Call `TableBase.reload_row(db_id)` first (what `Image.download_complete` and `Model3D.download_complete` do); without it a freshly downloaded image never appeared until the app restarted, and a freshly converted model's `uuid`, `file_type_id`, `vertex_count`, `aabb` and `obb` (the columns its worker's `UPDATE` writes, `model_process.py`) would be served stale from the row cache -- `aabb`/`obb` included, since `Model3D` re-reads those through `select()` instead of caching them on the instance. `GLBTables` also creates the `deratings` table (`deratings_table`) right after the wires table.
 
+(2026-12-09) The row-instance metaclass's `__contains__` reads the weak reference once: testing and then reading raised
+`KeyError` when another thread's collection removed it in between.
+
 #### boot.py
 
 `Boot` row/table class for the `boots` global-catalog table.
@@ -43,6 +46,10 @@ Unused.
 #### color.py
 
 `Color` row/table class for the `colors` global lookup table.
+
+#### concentric_decision.py
+
+`ConcentricDecisionsTable` for the `concentric_decisions` table (2026-11-21). Deliberately NO per-row entry class: rows are read and written as plain dictionaries by `harness_designer/concentric/decisions.py` (`add`, `records(user_id, kind)`, `change`, `remove`, `remove_all`; the last three only touch rows of the given `user_id`). Registered in `GLBTables` (`bases.py`: import, creation next to `resource_state`, `concentric_decisions_table` property). Checked with a private sqlite file (`D:\harness_designer_tmp\scripts\decisions_check.py`); never run through the real application.
 
 #### cover.py
 
@@ -103,6 +110,9 @@ Unused.
 #### model3d.py
 
 `Models3DTable`/`Model3D` — 3D model storage. `angle3d`/`quat3d` NULL on this table is meaningful (triggers the part-orientation dialog on first download) — don't default those away the way a position column would be. `Model3D.data_path` is `<model_path>/<uuid[:2]>/<uuid>.hdm`; a model saved before the `.hdm` format (`<uuid>.npy`) is upgraded in place there the first time it is asked for (see `utils/hdm.py`).
+
+(2026-12-09) `load` and `download_complete` hand their callbacks to `_deliver`, which asks for the orientation (dialog) on
+the main thread first. `load` of a model already on disk no longer goes through the shared callback list.
 
 #### plating.py
 

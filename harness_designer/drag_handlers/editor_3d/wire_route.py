@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Wire-into-skeleton drag-and-drop for the 3D editor -- BUNDLE_PLACEMENT.md
 section 12. Thin per-view glue around :class:`~harness_designer.handlers.

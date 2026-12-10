@@ -1,10 +1,9 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
 
-import build123d
 import numpy as np
 from PySide6 import QtWidgets
 from PySide6 import QtCore
@@ -33,6 +32,7 @@ from ...shapes import sphere as _sphere
 from ...shapes import torus as _torus
 from ...handlers import terminal_handler as _terminal_handler
 from ... import utils as _utils
+from ... import ocp_ops as _ocp_ops
 from ...crash_dump import Attr, capturable
 
 
@@ -224,7 +224,7 @@ class Terminal(_base_schematic.BaseSchematic):
             # context current.
             with parent.mainframe.editor2d.editor.context:
                 built = [_text.Text(line, max_font_size,
-                                    build123d.FontStyle.REGULAR,
+                                    _ocp_ops.FontStyle.REGULAR,
                                     local_tilt=_text.TOP_DOWN_TILT)
                          for line in lines]
 
@@ -266,13 +266,13 @@ class Terminal(_base_schematic.BaseSchematic):
             # visually for the common single-line-name case (see
             # shapes/text.py's own h_align docstring).
             if _is_180(angle.y):
-                name_h_align = build123d.TextAlign.RIGHT
+                name_h_align = _ocp_ops.TextAlign.RIGHT
             else:
-                name_h_align = build123d.TextAlign.LEFT
+                name_h_align = _ocp_ops.TextAlign.LEFT
 
             with parent.mainframe.editor2d.editor.context:
                 vbo = _text.Text(self.db_obj.name, name_font_size,
-                                 build123d.FontStyle.REGULAR,
+                                 _ocp_ops.FontStyle.REGULAR,
                                  local_tilt=_text.TOP_DOWN_TILT,
                                  h_align=name_h_align,
                                  center_anchor=True)
@@ -335,7 +335,7 @@ class Terminal(_base_schematic.BaseSchematic):
             # geometry actually placed it.
             with parent.mainframe.editor2d.editor.context:
                 self._bracket = _text.Text('(', cavity_geometry.bracket_font_size,
-                                           build123d.FontStyle.REGULAR,
+                                           _ocp_ops.FontStyle.REGULAR,
                                            local_tilt=_text.TOP_DOWN_TILT,
                                            center_anchor=True)
 
@@ -350,7 +350,7 @@ class Terminal(_base_schematic.BaseSchematic):
             # is exactly the "(" mirrored.
             with parent.mainframe.editor2d.editor.context:
                 self._bracket_close = _text.Text(')', cavity_geometry.bracket_font_size,
-                                                 build123d.FontStyle.REGULAR,
+                                                 _ocp_ops.FontStyle.REGULAR,
                                                  local_tilt=_text.TOP_DOWN_TILT,
                                                  center_anchor=True)
 
@@ -715,13 +715,13 @@ class Terminal(_base_schematic.BaseSchematic):
         # docstring), not on every angle push.
         if _is_180(angle.y) != _is_180(self._o_angle.y):
             if _is_180(angle.y):
-                name_h_align = build123d.TextAlign.RIGHT
+                name_h_align = _ocp_ops.TextAlign.RIGHT
             else:
-                name_h_align = build123d.TextAlign.LEFT
+                name_h_align = _ocp_ops.TextAlign.LEFT
 
             with self.parent.mainframe.editor2d.editor.context:
                 self._vbo = _text.Text(self.db_obj.name, self._name_font_size,
-                                       build123d.FontStyle.REGULAR,
+                                       _ocp_ops.FontStyle.REGULAR,
                                        local_tilt=_text.TOP_DOWN_TILT,
                                        h_align=name_h_align,
                                        center_anchor=True)

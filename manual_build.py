@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Full local build, start to finish, with no stale state left over from a
 # previous run: wipe every build-output directory, uninstall any existing

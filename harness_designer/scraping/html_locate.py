@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Element-based snippets: find the HTML element a selection sits in and
 write a CSS selector or XPath for it.

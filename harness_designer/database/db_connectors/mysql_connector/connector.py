@@ -1,28 +1,27 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """MySQL connector dialogs and connection management classes."""
 
 from typing import TYPE_CHECKING, Union as _Union
-from collections.abc import Generator as _Generator
 
 import threading
-import mysql.connector
-from mysql.connector import errorcode
-from mysql.connector.cursor import MySQLCursor as _MySQLCursor
 from decimal import Decimal as _Decimal
 from time import struct_time as _struct_time
-import mysql.connector.constants
 from datetime import (date as _date,
                       datetime as _datetime,
                       time as _time,
                       timedelta as _timedelta)
+
+import pymysql
+from pymysql.constants import ER as _ER
+from pymysql.cursors import Cursor as _MySQLCursor
 from PySide6 import QtCore, QtWidgets
 
 from .. import base as _base
+from . import pymysql_setup as _setup
 from . import row_id_functions as _row_id_functions
 from ....ui.widgets import auto_complete
 from .... import logger as _logger
-from .... process import manager as _manager
 from .... import config as _config
 from .... import check_types as _check_types
 
@@ -34,14 +33,10 @@ if TYPE_CHECKING:
 Config = _config.Config.database.mysql
 
 
-if Config.client_flags is None:
-    Config.client_flags = mysql.connector.constants.ClientFlag.get_default()
-
-
 _StrOrBytes = _Union[str, bytes]
 _ToMysqlInputTypes = _Union[int, float, _Decimal, _StrOrBytes, bool, _datetime, _date, _time, _struct_time, _timedelta] | None
-_ToPythonOutputTypes = _Union[float, int, _Decimal, _StrOrBytes, _date, _timedelta, _datetime, set[str]] | None
-_ParamsSequenceType = list[_ToMysqlInputTypes] | tuple[_ToMysqlInputTypes]
+_ToPythonOutputTypes = _Union[float, int, _Decimal, _StrOrBytes, _date, _timedelta, _datetime] | None
+_ParamsSequenceType = list | tuple
 _ParamsDictType = dict[str, _ToMysqlInputTypes]
 _ParamsSequenceOrDictType = _Union[_ParamsDictType, _ParamsSequenceType]
 _RowType = tuple[_ToPythonOutputTypes, ...]
@@ -133,7 +128,13 @@ class LoginDialog(QtWidgets.QDialog):
 class SQLConnector(_base.ConnectorBase):
 
     """
-    Implement database access through :mod:`mysql.connector`.
+    Implement database access through :mod:`pymysql`.
+
+    One connection is shared by the whole app. PyMySQL connections cannot be
+    used by two threads at once, so every exchange with the server is made
+    under a lock, and each thread gets a cursor of its own so that its
+    ``execute`` and the ``fetch`` that follows belong together. The cursors
+    are buffered: a result is read completely inside ``execute``.
     """
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
@@ -145,9 +146,23 @@ class SQLConnector(_base.ConnectorBase):
         """
 
         super().__init__(mainframe, Config.database_name)
-        self._connection: mysql.connector.MySQLConnection = None
-        self._cursor: _MySQLCursor = None
-        self.cred_manager: _manager.CredManager = None
+        self._connection: pymysql.connections.Connection = None
+        self._local = threading.local()
+        self._lock = threading.RLock()
+
+    @property
+    def _cursor(self) -> _MySQLCursor | None:
+        """The cursor of the calling thread (made on first use), or ``None`` while there is no connection."""
+        if self._connection is None:
+            return None
+
+        local = self._local
+
+        if getattr(local, 'connection', None) is not self._connection:
+            local.cursor = self._connection.cursor()
+            local.connection = self._connection
+
+        return local.cursor
 
     @_check_types.do
     def connect(self) -> bool:
@@ -169,40 +184,23 @@ class SQLConnector(_base.ConnectorBase):
             raise RuntimeError('This should not happen')
 
         try:
-            self._connection = mysql.connector.connect(
-                user=username,
-                password=password,
-                host=Config.host,
-                port=Config.port,
-                compress=Config.compress,
-                oci_config_file=Config.oci_config_file,
-                oci_config_profile=Config.oci_config_profile,
-                kerberos_auth_mode=Config.kerberos_auth_mode,
-                force_ipv6=Config.force_ipv6,
-                ssl_verify_identity=Config.ssl_verify_identity,
-                ssl_verify_cert=Config.ssl_verify_cert,
-                ssl_key=Config.ssl_key,
-                ssl_disabled=Config.ssl_disabled,
-                ssl_cert=Config.ssl_cert,
-                ssl_ca=Config.ssl_ca,
-                tls_versions=Config.tls_versions,
-                buffered=Config.buffered,
-                write_timeout=Config.write_timeout,
-                read_timeout=Config.read_timeout,
-                connection_timeout=Config.connection_timeout,
-                client_flags=Config.client_flags,
-                sql_mode=Config.sql_mode,
-                auth_plugin=Config.auth_plugin,
-                openid_token_file=Config.openid_token_file,
-                database=self.db_name,
-            )
-        except mysql.connector.Error as err:
-            if err.errno == errorcode.ER_ACCESS_DENIED_ERROR:
+            self._connection = _setup.open_connection(
+                host=Config.host, port=Config.port, user=username,
+                password=password, database=self.db_name)
+        except pymysql.MySQLError as err:
+            code = err.args[0] if err.args else None
+
+            if code == _ER.ACCESS_DENIED_ERROR:
                 _logger.database("Something is wrong with your user name or password")
-            elif err.errno == errorcode.ER_BAD_DB_ERROR:
+            elif code == _ER.BAD_DB_ERROR:
                 _logger.database("Database does not exist")
             else:
                 _logger.traceback(err, 'MYSQL DATABASE')
+            return False
+        except (OSError, RuntimeError, ValueError) as err:
+            # an unreadable certificate file, a bad setting, or a missing
+            # "cryptography" package for password authentication without TLS
+            _logger.traceback(err, 'MYSQL DATABASE')
             return False
 
         if username in Config.recent_users:
@@ -212,20 +210,14 @@ class SQLConnector(_base.ConnectorBase):
         while len(Config.recent_users) > 5:
             Config.recent_users = Config.recent_users[:-1]
 
-        self._cursor = self._connection.cursor()
-
         from .. import CONNECTOR_MYSQL
-
-        printlock = threading.Lock()
-        self.cred_manager = _manager.CredManager(printlock)
-
-        self.cred_manager.store_credentials(
-            printlock, CONNECTOR_MYSQL, host=Config.host, port=Config.port,
-            user=username, password=password, database=self.db_name)
 
         self._ensure_row_id_functions()
 
-        self.mainframe.process_manager.start()
+        # the download threads open connections of their own
+        self.mainframe.process_manager.start(
+            dict(type=CONNECTOR_MYSQL, host=Config.host, port=Config.port,
+                 user=username, password=password, database=self.db_name))
 
         return True
 
@@ -242,10 +234,11 @@ class SQLConnector(_base.ConnectorBase):
         :returns: ``None``.
         :rtype: None
         """
-        for statement in _row_id_functions.ROW_ID_STATEMENTS:
-            self._cursor.execute(statement)
+        with self._lock:
+            for statement in _row_id_functions.ROW_ID_STATEMENTS:
+                self._cursor.execute(statement)
 
-        self._connection.commit()
+            self._connection.commit()
 
     @_check_types.do
     def get_tables(self) -> list[str]:
@@ -262,44 +255,56 @@ class SQLConnector(_base.ConnectorBase):
         return [item[0] for item in res]
 
     @_check_types.do
-    def execute(self, operation: _StrOrBytes,
+    def execute(self, operation: str,
                 params: _ParamsSequenceOrDictType | None = None,
-                multi: bool = False) -> _Generator[_MySQLCursor, None, None] | None:
+                multi: bool = False) -> None:
 
         """
-        Execute a MySQL operation using the active cursor.
+        Execute a MySQL operation using the calling thread's cursor.
 
-        :param operation: SQL statement to execute.
-        :type operation: _StrOrBytes
+        :param operation: SQL statement to execute, with ``?`` placeholders for
+            a sequence of parameters (``%(name)s`` for a dict).
+        :type operation: str
         :param params: Parameters supplied for the SQL operation.
         :type params: _ParamsSequenceOrDictType | None
-        :param multi: Whether the connector should execute multiple statements.
+        :param multi: Not supported; run the statements one at a time.
         :type multi: bool
 
-        :returns: The connector-specific cursor result, if one is returned.
-        :rtype: _Generator[_MySQLCursor, None, None] | None
+        :returns: ``None``.
+        :rtype: None
+        :raises NotImplementedError: If ``multi`` is set.
         """
 
-        self._cursor.execute(operation, params, multi)
+        if multi:
+            raise NotImplementedError('execute one statement at a time')
+
+        if isinstance(params, (list, tuple)):
+            operation = _setup.to_format_style(operation)
+
+        with self._lock:
+            self._cursor.execute(operation, params)
 
     @_check_types.do
-    def executemany(
-        self, operation: str, seq_params: list[_ParamsSequenceOrDictType] | tuple[_ParamsSequenceOrDictType]
-    ) -> _Generator[_MySQLCursor, None, None] | None:
+    def executemany(self, operation: str, seq_params: list | tuple) -> None:
 
         """
         Execute a MySQL operation for multiple parameter sets.
 
-        :param operation: SQL statement to execute.
+        :param operation: SQL statement to execute, with ``?`` placeholders for
+            sequences of parameters (``%(name)s`` for dicts).
         :type operation: str
         :param seq_params: Sequence of parameter sets to execute.
-        :type seq_params: list[_ParamsSequenceOrDictType] | tuple[_ParamsSequenceOrDictType]
+        :type seq_params: list | tuple
 
-        :returns: The connector-specific cursor result, if one is returned.
-        :rtype: _Generator[_MySQLCursor, None, None] | None
+        :returns: ``None``.
+        :rtype: None
         """
 
-        self._cursor.executemany(operation, seq_params)
+        if seq_params and isinstance(seq_params[0], (list, tuple)):
+            operation = _setup.to_format_style(operation)
+
+        with self._lock:
+            self._cursor.executemany(operation, seq_params)
 
     @property
     @_check_types.do
@@ -337,7 +342,7 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: list[_RowType]
         """
 
-        return self._cursor.fetchmany(size)
+        return list(self._cursor.fetchmany(size))
 
     @_check_types.do
     def fetchall(self) -> list[_RowType]:
@@ -348,7 +353,7 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: list[_RowType]
         """
 
-        return self._cursor.fetchall()
+        return list(self._cursor.fetchall())
 
     @_check_types.do
     def commit(self) -> None:
@@ -359,7 +364,8 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: None
         """
 
-        self._connection.commit()
+        with self._lock:
+            self._connection.commit()
 
     @_check_types.do
     def close(self) -> None:
@@ -370,12 +376,11 @@ class SQLConnector(_base.ConnectorBase):
         :rtype: None
         """
 
-        self.commit()
+        with self._lock:
+            self.commit()
 
-        self._cursor.close()
-        self._connection.close()
+            self._cursor.close()
+            self._connection.close()
 
-        self._cursor = None
-        self._connection = None
-
-        self.cred_manager.cleanup()
+            self._local = threading.local()
+            self._connection = None

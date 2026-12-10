@@ -1,5 +1,5 @@
 ; Harness Designer — Inno Setup installer script
-; © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+; © 2025-2026 Kevin G. Schlosser
 ;
 ; Prerequisites (run in order before compiling):
 ;   1. python -m builder.prepare_installer_assets
@@ -65,11 +65,6 @@ Name: "desktopicon"; \
     Description: "{cm:CreateDesktopIcon}"; \
     GroupDescription: "{cm:AdditionalIcons}"
 
-Name: "mysqlconnector"; \
-    Description: "MySQL Connector/Python (required for shared multi-seat installations using a MySQL database)"; \
-    GroupDescription: "Optional Components:"; \
-    Flags: unchecked
-
 [Files]
 ; Main application — all files from the PyInstaller onedir build
 Source: "{#AppSrcDir}\*"; \
@@ -117,8 +112,6 @@ begin
   // [Run] section's comments for why. The xcopy step right after this one
   // moves the result into {app} for real.
   Result := '--phase install "' + ExpandConstant('{tmp}\deps') + '"';
-  if IsTaskSelected('mysqlconnector') then
-    Result := Result + ' --with-mysql';
 end;
 
 // ── Pre-install checks: dep_installer.exe --phase pre ──

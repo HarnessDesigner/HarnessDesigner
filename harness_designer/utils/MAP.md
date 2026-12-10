@@ -26,7 +26,7 @@ Mesh surface picking (ray/triangle hit testing). `split_into_components()`'s vec
 
 #### model_utils.py
 
-`compute_edges()`, `convert_model_to_mesh()`.
+`compute_edges()`. Triangulating a CAD solid is done inside `harness_designer/ocp_ops.py`.
 
 #### natural_sort.py
 

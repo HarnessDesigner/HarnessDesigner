@@ -1,6 +1,13 @@
 # Plan: remove build123d, use OCP (OCCT) directly
 
-Written 2026-11-11. Status: PLAN ONLY, no code has been changed. build123d 0.10.0 and cadquery-ocp 7.8.1.1 are what is installed
+**Status 2026-12-03: carried out; build123d is no longer imported or listed as a dependency.** Not run in the app. How it differs
+from the plan below: `ocp_ops.py` stayed one module (no `ocp_ops/` package), so the enums live there and importing them starts the
+OCP thread; the module is written for OCCT 8.0 and does not import against cadquery-ocp 7.8; long twist stripes are built from
+quarter-turn copies because OCCT 8.0 cannot sweep them in one go. Decisions 1 and 2 of section 7: the 1 degree turns were
+reproduced; the difference between the two transition bulb builders was kept and is still open (`TRANSITION_DESIGN.md` 8.13).
+`harness_designer/MAP.md`'s `ocp_ops.py` entry describes the code as it is.
+
+Original plan, written 2026-11-11, when no code had been changed. build123d 0.10.0 and cadquery-ocp 7.8.1.1 are what is installed
 (`C:\python3.11.14`), and every statement below about what build123d "does" was read from that installed source, not from memory.
 
 ## 1. Summary

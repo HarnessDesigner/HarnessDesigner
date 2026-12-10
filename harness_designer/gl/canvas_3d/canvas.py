@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -85,6 +85,9 @@ class Canvas(_canvas_base.CanvasBase):
     _mouse_handler: _mouse_handler3d.MouseHandler = None
     _editor_name = 'editor3d'
 
+    # the camera's new direction for the axis overlay: a widget, so it is told on the main thread
+    axis_angle_changed = QtCore.Signal(object)
+
     @_check_types.do
     def __init__(self, mainframe: _Union["_ui.MainFrame", "_part_orientation.PartOrientationDialog", "_housing_editor.HousingEditorDialog", "_transition_editor.TransitionEditorDialog"],
                  config: _config.ConfigEditor3DType,
@@ -111,6 +114,9 @@ class Canvas(_canvas_base.CanvasBase):
 
         self._headlight: _headlight.Headlight = None
         self._focal_target: _focal_target.FocalTarget = None
+
+        # queued when emitted by the render thread, a plain call when the main thread draws
+        self.axis_angle_changed.connect(self._set_axis_angle)
 
     @property
     @_check_types.do
@@ -259,6 +265,11 @@ class Canvas(_canvas_base.CanvasBase):
 
         self.camera.set_view(projection, modelview, fov_deg)
 
+    @_check_types.do
+    def _set_axis_angle(self, angle: object) -> None:
+        if self.axis_overlay is not None:
+            self.axis_overlay.set_angle(angle)
+
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_3d.Base3D":
@@ -293,6 +304,4 @@ class Canvas(_canvas_base.CanvasBase):
             except Exception as err:  # NOQA
                 _logger.traceback(err, 'focal target error')
 
-        if self.axis_overlay is not None:
-            self.axis_overlay.set_angle(
-                (self.camera.position - self.camera.focal_position).inverse)
+        self.axis_angle_changed.emit((self.camera.position - self.camera.focal_position).inverse)

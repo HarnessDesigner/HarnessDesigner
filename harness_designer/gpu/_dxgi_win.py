@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Windows-only: hand-bound DXGI COM interfaces (via ``comtypes``) backing
 :func:`.os_vram_usage.get_current_usage_bytes`.

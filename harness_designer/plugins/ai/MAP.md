@@ -12,16 +12,13 @@ see `base.py` below), before touching anything here.
 
 #### __init__.py
 
-Re-exports `AIBase`, `Job`, `Session`, `CancelToken`, `Cancelled`, `REASON_CLOSE`, `REASON_STEER` from
-`base.py`/`job.py`/`session.py`/`cancel.py`.
+Re-exports `AIBase`, `Job`, `Session`, `Tool`, `Result`, `CancelToken`, `Cancelled`, `REASON_CLOSE`, `REASON_STEER` from
+`base.py`/`job.py`/`messages.py`/`session.py`/`cancel.py`.
 
 #### base.py
 
-`AIBase` — the base a concrete backend subclasses, *alongside* `Plugin` (never through it — see
-`../plugin.py`'s `_PluginMeta` adjacency requirement, which an abstract intermediate base like this can't
-satisfy; a concrete backend combines both via multiple inheritance, e.g. `class ClaudePlugin(AIBase,
-Plugin): ...`, with `start_registration()` called immediately before that one class statement). Owns the
-`Session`'s thread and `Job` dispatch (`_session_loop`); `_run(session, job, cancel)` is the abstract hook a
+`AIBase` — the base a concrete backend subclasses; `plugins.plugin.AIPlugin` is this class as a MIXIN: a backend derives from `Plugin` and `AIPlugin` (optionally more category mixins) below its `RegisterPlugin(...)` call. Owns the
+`Session`'s thread and `Job` dispatch (`_session_loop`); `create_session(name=, system=, tools=, output_schema=)` makes the Session; `_run(session, job, cancel)` is the abstract hook a
 concrete backend implements: make the real API call(s), run any tool loop, call `job.on_progress`/
 `job.on_usage` as it goes, and call `job.on_complete(result)` itself when done. **`_run` must NEVER call
 `job.on_error`** — let the error propagate; `_session_loop` is the one place that calls it, so it's only ever
@@ -45,22 +42,28 @@ assume a call runs to completion. A steering cancel must never be reported to a 
 `Job` — one instruction a call site hands to an AI `Session`; subclassed by the call site itself, never by a
 plugin. `on_progress`/`on_usage` may fire any number of times; exactly one of `on_complete`/`on_error` fires
 once, terminal. None of these run on the GUI thread — `call_after(fn, *args)` (forwards to `app.CallAfter`)
-is the only sanctioned way a subclass touches a widget. Request-data shape is deliberately undefined here
-(see `AI_PLUGIN_DESIGN.md` "Open questions") — a concrete `Job` subclass carries whatever its own call site
-needs as plain attributes.
+is the only sanctioned way a subclass touches a widget. The request is `instruction` (a `str`, the one thing that changes per Job; 2026-11-21, provisional until the first call site migrates);
+what stays the same for a whole Session (system prompt, tools, output schema) is given to the Session. Besides
+`on_progress`/`on_usage` a Job has `on_text(text)` (streamed answer) and `on_tool(name, arguments, result, is_error)`, both
+no-ops by default, so a call site can show what the Qt-facing `ClaudeJob` shows today.
+
+#### messages.py
+
+`Tool` (name, description, JSON-Schema `input_schema`, `handler`, `strict`; validated like `claude_ai`'s) and `Result` (text, data, model, input/output tokens, estimated cost or `None`), the provider-agnostic data a Session is given and a Job's `on_complete` receives (2026-11-21). A plugin converts them to its provider's shapes (`claude_plugin/adapter.py` builds `claude_ai.Tool`s). No SDK, no Qt.
 
 #### session.py
 
-`Session` — one open-ended activity (named from its first message — mechanism not yet built); holds
+`Session` — one open-ended activity (named from its first message — mechanism not yet built); created with `system`, `tools` and
+`output_schema` (fixed for every Job; a provider's append-only conversation is built from them once); holds
 history; runs `Job`s one at a time on its own plain `threading.Thread` (never `QThread`). Created by an
 `AIBase.create_session()`, never directly; closed only when the user closes the owning dialog, never merely
 because a `Job` completed. `steer(message)` is "Send now": cancels whatever call is in flight with
 `REASON_STEER` and folds the new message into the SAME `Job` — a genuinely new `Job` only ever comes from an
 explicit, distinct user action, never inferred from message content.
 
-**Contract-only status** (applies to this whole package): `Job`/`Session`/`AIBase`/`CancelToken` are built
-and logic-checked, but there is no concrete backend wired to this contract yet — don't assume a
-Claude-via-`plugins.ai` or Gemini backend exists just because this package does. No Qt, no provider SDK is
+**Status** (applies to this whole package, 2026-11-21): `Job`/`Session`/`AIBase`/`CancelToken` are built and logic-checked, and the
+first concrete backend exists: `../plugins/claude_plugin/` (Claude, checked with a fake client). No call site uses the contract yet:
+the scraper assistant still talks to `claude_ai` directly. There is no Gemini backend. No Qt, no provider SDK is
 imported anywhere in this package.
 
 ## DESIGN NOTES

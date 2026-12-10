@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -28,6 +28,7 @@ class FileMenu(QtWidgets.QMenu):
         self.mainframe = mainframe
 
         self.addAction('Load Project...').triggered.connect(self.on_load_project)
+        self.addAction('Project Plugins...').triggered.connect(self.on_project_plugins)
         self.addSeparator()
         self.addAction('Print Peg Board...').triggered.connect(self.on_print_pegboard)
 
@@ -38,6 +39,15 @@ class FileMenu(QtWidgets.QMenu):
         """
 
         self.mainframe.load_project()
+
+    @_check_types.do
+    def on_project_plugins(self) -> None:
+        """
+        Handle the project plugins action: edit the plugins the open project lists.
+        """
+        from ..dialogs import project_plugins_dialog as _project_plugins_dialog  # NOQA -- avoid a cycle at import time
+
+        _project_plugins_dialog.edit_project_plugins(self.mainframe)
 
     @_check_types.do
     def on_print_pegboard(self) -> None:

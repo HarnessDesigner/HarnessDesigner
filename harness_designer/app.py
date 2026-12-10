@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Qt application bootstrap helpers for :mod:`harness_designer`."""
 
@@ -10,6 +10,7 @@ import sys
 import time
 import datetime
 import faulthandler
+import functools
 import threading
 import traceback as _traceback
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -20,6 +21,8 @@ from . import config as _config
 from . import themes as _themes
 from . import qt_settings as _qt_settings
 from . import check_types as _check_types
+from . import controlling_worker as _controlling_worker
+from . import task_threads as _task_threads
 
 QtWidgets.QApplication.setAttribute(QtCore.Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
 
@@ -32,6 +35,14 @@ QtWidgets.QApplication.setAttribute(QtCore.Qt.ApplicationAttribute.AA_ShareOpenG
 os.environ.setdefault('QSG_RHI_BACKEND', 'opengl')
 
 _call_on_main = None
+
+# The main thread: the one that imports this module when the application starts. ``call_on_main_now`` compares the calling
+# thread with it.
+_main_thread = threading.current_thread()
+
+# The thread that runs the application's events, in order (controlling_worker.py, THREADING_DESIGN.md section 2).
+# Made and started by App.__init__; None before that.
+_worker: _controlling_worker.ControllingWorker | None = None
 
 # How long the main thread may be blocked before the watchdog writes the stacks (App._start_hang_watchdog). A project's load runs
 # in the main thread but handles events as it goes, so it does not count as blocked.
@@ -91,18 +102,24 @@ def CallLater(func: Callable, *args: tuple[Any]) -> None:
     """Schedule a callable to execute after the current event handler returns.
 
     Unlike :func:`CallAfter`, this always defers ``func`` until the event loop
-    regains control, even when called from the main thread.
+    regains control, even when called from the main thread. ``func`` runs on the
+    main thread after every job the controlling worker had queued when this was
+    called. Safe to call from any thread.
 
     :param func: Callable to invoke.
     :type func: collections.abc.Callable
     :param args: Positional arguments passed to ``func``.
     :type args: tuple
     """
-    QtCore.QTimer.singleShot(0, lambda f=func, a=args: f(*a))
+    if _worker is None:
+        QtCore.QTimer.singleShot(0, lambda f=func, a=args: f(*a))
+        return
+
+    _worker.call_later(func, *args)
 
 
 @_check_types.do
-def CallAfter(func: Callable, *args: tuple[Any]) -> None:
+def CallAfter(func: Callable, *args: tuple[Any]) -> object:
     """Schedule a callable to execute on the Qt main thread.
 
     A no-op before :class:`App` is constructed (e.g. the package gets
@@ -111,15 +128,89 @@ def CallAfter(func: Callable, *args: tuple[Any]) -> None:
     such as a CI build importing the package to compile extensions).
     There's no main thread to dispatch to yet, so there's nothing to do.
 
+    Called on the main thread it runs ``func`` at once and returns its result.
+    Called on the controlling worker thread this waits until the main thread
+    has run ``func`` and returns what it returned (``None`` once the worker is
+    stopping). Called on any other thread it only queues the call and returns
+    ``None``.
+
     :param func: Callable to invoke later.
     :type func: collections.abc.Callable
     :param args: Positional arguments passed to ``func``.
     :type args: tuple
     """
     if _call_on_main is None:
-        return
+        return None
 
-    _call_on_main.emit(lambda f=func, a=args: f(*a))  # NOQA
+    return _worker.call_after(func, *args)
+
+
+@_check_types.do
+def CallOnWorker(func: Callable, *args: tuple[Any]) -> None:
+    """Run ``func(*args)`` on the controlling worker thread, after every job already queued.
+
+    The function runs off the main thread: it must not touch widgets or GL. Use
+    :func:`CallAfter` from inside it to hand work to the main thread (that call waits).
+    """
+    _worker.call_on_worker(func, *args)
+
+
+@_check_types.do
+def CallWhenIdle(func: Callable, *args: tuple[Any]) -> None:
+    """Run ``func(*args)`` on the main thread once the application has been idle for a second.
+
+    It runs once, unless it returns ``True``: then it runs again at the next idle step. Each run is one step through
+    :func:`CallLater`, so keep a step short. Activity between two steps puts the rest off until the next quiet second.
+    """
+    _worker.call_when_idle(func, *args)
+
+
+@_check_types.do
+def call_on_main_now(func: Callable) -> Callable:
+    """Decorator: the function runs on the main thread whichever thread calls it, as soon as the main thread can.
+
+    For the methods that update widgets, so that the controlling worker (or any thread) can call them. On the main thread it
+    is a plain call and returns what the function returns. From any other thread it goes through ``CallAfter``: called on the
+    worker it waits for the main thread and returns the result; called on any other thread it is only queued and returns
+    ``None``, so use it on methods whose result is not needed from there.
+    """
+
+    @functools.wraps(func)
+    def _wrapper(*args: tuple[Any], **kwargs: dict[str, Any]) -> object:
+        ct = threading.current_thread()
+
+        if ct is _main_thread:
+            return func(*args, **kwargs)
+
+        return CallAfter(functools.partial(func, *args, **kwargs))
+
+    return _wrapper
+
+
+@_check_types.do
+def call_on_main_later(func: Callable) -> Callable:
+    """Decorator: the function runs on the main thread later, after the jobs the controlling worker has queued.
+
+    Whichever thread calls it (the main thread included) the call goes through ``CallLater``: it is never run inside the
+    caller, and the caller does not wait and gets ``None`` back, so use it on methods whose result is not needed.
+    """
+
+    @functools.wraps(func)
+    def _wrapper(*args: tuple[Any], **kwargs: dict[str, Any]) -> None:
+        CallLater(functools.partial(func, *args, **kwargs))
+
+    return _wrapper
+
+
+@_check_types.do
+def StopWorker() -> None:
+    """Stop the controlling worker. Safe to call more than once, and from any thread.
+
+    Call it before the pool and the database writer are stopped (THREADING_DESIGN.md section 5), and only once nothing
+    needs ``CallLater`` any more: after it the worker runs no more jobs.
+    """
+    if _worker is not None:
+        _worker.stop()
 
 
 _after_start_cbs: list[tuple[Callable, tuple[Any]]] = []
@@ -149,7 +240,7 @@ class App(QtCore.QObject):
         :param args: Command-line arguments passed to the application.
         :type args: list[str]
         """
-        global _call_on_main
+        global _call_on_main, _worker
 
         QtCore.QObject.__init__(self)  # must call this
 
@@ -171,6 +262,17 @@ class App(QtCore.QObject):
         self._signals.call_on_main.connect(self._dispatch)
 
         _call_on_main = self._signals.call_on_main
+
+        # Emitted from the worker thread the call is queued to the main thread; the worker waits on it.
+        _worker = _controlling_worker.ControllingWorker(self._signals.call_on_main.emit)
+        _worker.start()
+
+        # the database writer is there for as long as the application is; the other task threads come and go
+        _task_threads.start()
+
+        # changed settings are saved on it too
+        from . import config
+        config.set_writer(_task_threads.write)
 
     @_check_types.do
     def setStyleSheet(self, style_sheet: str) -> None:
@@ -442,15 +544,27 @@ class App(QtCore.QObject):
         :rtype: None
         """
         if not self._init():
+            _task_threads.stop()
             return
 
-        result = self._qt_app.exec()
+        try:
+            result = self._qt_app.exec()
+        finally:
+            self.OnExit()
+
         sys.exit(result)
 
     @_check_types.do
     def OnExit(self) -> None:
-        """Called automatically by MainLoop when the event loop ends."""
+        """Called by MainLoop when the event loop ends: the work that has to happen after the windows are gone."""
         from . import config
+
+        # every queued database write is finished before anything else is closed
+        from .database.db_connectors.sqlite_connector import write_queue as _write_queue
+
+        config.set_writer(None)
+        _write_queue.flush_all()
+        _task_threads.stop()
 
         if _HANG_WATCHDOG:
             faulthandler.cancel_dump_traceback_later()
@@ -464,7 +578,11 @@ class App(QtCore.QObject):
 
         if self.logger:
             self.logger.info('Saving Config Data...')
-        config.Config.close()
+        try:
+            config.Config.close()
+        except Exception as err:  # NOQA -- the log still has to be closed
+            if self.logger:
+                self.logger.traceback(err, 'the settings could not be saved at exit')
 
         if self.logger:
             self.logger.info('Exiting Application...')

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """3D rotation gizmo -- the actual per-axis torus/protractor rings and
 their pick/activate/drag/snap interaction, built around a selected
@@ -435,6 +435,20 @@ class Rings3D(_base_3d.Base3D):
             return False
 
         return self._rings[self._active_axis].inner.is_dragging
+
+    @_check_types.do
+    def drag_reading(self) -> tuple | None:
+        """What the mouse pointer shows while the inner band is dragged: ``(degrees, direction, rgba)``, ``None`` when it is not.
+
+        *direction* is ``InnerRing.drag_sign``.
+        """
+        if not self.is_inner_dragging:
+            return None
+
+        axis = self._active_axis
+
+        return (float(_axis.get_axis(self._obj_angle, axis)), self._rings[axis].inner.drag_sign,
+                tuple(_axis.axis_color(Config.rotation_handler, axis)))
 
     @_check_types.do
     def begin_inner_drag(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> bool:

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
@@ -10,15 +10,20 @@ import types
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 from PySide6 import QtGui
+from OpenGL import GL
 
 from .. import config as _config
 # from .dialogs import closing_dialog as _closing_dialog
 from . import toolbar as _toolbar
+from . import idle_notifier as _idle_notifier
 from .. import gl as _gl
 from ..gl.canvas_base import interaction as _interaction
 from ..gl import vbo as _vbo
+from ..gl import context as _gl_context
 from .. import handlers as _handlers
 from .. import app as _app
+from .. import task_threads as _task_threads
+from .. import plugins as _plugins
 from .. import qt_settings as _qt_settings
 from .. import check_types as _check_types
 from .. import memory_diagnostics as _memory_diagnostics
@@ -79,19 +84,40 @@ class MainFrame(QtWidgets.QMainWindow):
     _project: "_project.Project" = None
     _project_opened: bool = False
 
-    # True while a project's objects are being built (see loading_project): the load handles events as it goes, so the views can be
-    # looked around, but what is half built cannot be dragged.
+    # True while a project loads (see loading_project): the objects are built on a loader thread, so the views can be looked
+    # around, but nothing can be picked or edited.
     project_loading: bool = False
+    # the window was asked to close during a load: it closes when the load is over
+    _close_after_load: bool = False
 
     @contextlib.contextmanager
     def loading_project(self):
-        """A ``with`` block around a project's load: :attr:`project_loading` is true in it (also when the load raises)."""
+        """A ``with`` block around a project's load: :attr:`project_loading` is true in it and everything that edits the project is
+        disabled (both are undone also when the load raises)."""
         self.project_loading = True
+        locked = [widget for widget in self._editing_widgets() if widget.isEnabled()]
+
+        for widget in locked:
+            widget.setEnabled(False)
 
         try:
             yield
         finally:
+            for widget in locked:
+                widget.setEnabled(True)
+
             self.project_loading = False
+
+            if self._close_after_load:
+                self._close_after_load = False
+                QtCore.QTimer.singleShot(0, self.close)
+
+    @_check_types.do
+    def _editing_widgets(self) -> list[QtWidgets.QWidget]:
+        """What a user can edit a project with, apart from the three views."""
+        return [self.system_menu, self.general_toolbar, self.editor_toolbar, self.note_toolbar, self.object_toolbar,
+                self.settings3d_toolbar, self.pegboard_toolbar, self.object_browser.dock, self.editor_db.dock,
+                self.editor_circuit.dock, self.editor_obj.dock, self.editor_assembly.dock]
 
     @property
     @_check_types.do
@@ -435,6 +461,14 @@ class MainFrame(QtWidgets.QMainWindow):
         self.system_menu = system_menu.SystemMenu(self)
         self.setMenuBar(self.system_menu)
 
+        splash.SetText('Loading plugins...')
+        splash.flush()
+
+        from . import plugin_host
+
+        self.plugin_host = plugin_host.PluginHost(self)
+        self.plugin_host.start()
+
         splash.SetText('Starting boot editor...')
         splash.flush()
         from ..database.project_db import pjt_boot
@@ -574,17 +608,12 @@ class MainFrame(QtWidgets.QMainWindow):
 
         # ------------------------------------------------------------------
         # Idle processing — replaces wx.EVT_IDLE.
-        # A zero-interval QTimer fires as fast as the event loop allows when
-        # no other events are pending, giving the same semantics as wx idle.
-        # The timer is started lazily (after initializeGL) to avoid GL calls
-        # before the context is ready; we use a 0ms single-shot here which
-        # chains itself only when there is remaining work, matching the
-        # original event.RequestMore() pattern.
+        # _on_idle runs once each time the event queue goes from populated to
+        # empty (see idle_notifier). Do not use a zero-interval QTimer for
+        # this: it is always due, so the loop never sleeps and one processor
+        # core is consumed.
         # ------------------------------------------------------------------
-        self._idle_timer = QtCore.QTimer(self)
-        self._idle_timer.setInterval(0)
-        self._idle_timer.timeout.connect(self._on_idle)  # NOQA
-        self._idle_timer.start()
+        self._idle_notifier = _idle_notifier.IdleNotifier(self, self._on_idle)
         self._splash = splash
 
         splash.SetText('Loading Process Manager...')
@@ -935,6 +964,12 @@ class MainFrame(QtWidgets.QMainWindow):
             event.accept()
             return
 
+        if self.project_loading:
+            # the loader thread is building the project: unloading it now would pull it out from under that thread
+            self._close_after_load = True
+            event.ignore()
+            return
+
         self._is_closing = True
 
         # No more status bar coordinate hand-overs once the window is going.
@@ -970,6 +1005,10 @@ class MainFrame(QtWidgets.QMainWindow):
         @_check_types.do
         def _finished() -> None:
             # close_dlg.close()
+
+            # This call is itself running through the controlling worker (CallLater), so stopping it here releases the wait
+            # it is in; nothing after this needs CallLater.
+            _app.StopWorker()
             QtWidgets.QApplication.instance().quit()
 
         @_check_types.do
@@ -1054,28 +1093,27 @@ class MainFrame(QtWidgets.QMainWindow):
     # ------------------------------------------------------------------
 
     @_check_types.do
-    def _on_idle(self) -> None:
+    def _on_idle(self) -> bool:
         """
-        Called by the zero-interval QTimer whenever the event loop is idle.
+        Idle callback: the event queue is empty.
 
-        Delegates one chunk of orphan-point cleanup to the project's
-        ProjectCleanup instance.  Stops the timer when there is no more
-        work so the loop is not spinning while the application is truly
-        idle.  The timer restarts itself the next time it runs — because
-        it fires continuously while running — so there is no explicit
-        restart needed when new work arrives.
+        Does one chunk of work and returns ``True`` if more remains, in which
+        case it is called again once the queue is empty (see
+        ``idle_notifier``). It also runs between bursts of events while the
+        application is in use: keep a chunk short, and when there is no work
+        do not post events or request repaints from here, or each call brings
+        on the next one.
+
+        Meant for orphan-point cleanup by the project's ProjectCleanup
+        instance; that is currently switched off.
         """
 
-        return
+        return False
 
         # if self.project is None:
-        #     return
+        #     return False
         #
-        # if not self.project.cleanup.process_chunk():
-        #     # No remaining work; pause idle processing.  The timer will
-        #     # still fire on the next Qt event-loop pass and re-check, which
-        #     # is effectively the same cost as the original wx idle pattern.
-        #     pass
+        # return self.project.cleanup.process_chunk()
 
     # ------------------------------------------------------------------
     # Status bar helpers (public API used by canvas handlers)
@@ -1203,8 +1241,16 @@ class MainFrame(QtWidgets.QMainWindow):
             # of only at this one manually-chosen point. See that module for
             # the crash investigation this all traces back to.
             from .. import shapes
+            from .. import task_threads as _task_threads
 
-            shapes.cache_primitives(self, self._splash)
+            # Built on a task thread. The wait runs the event loop, so the window and the splash stay alive; the user's input
+            # is held back until it is done.
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
+
+            try:
+                _task_threads.submit(shapes.cache_primitives, self, self._splash, estimate=5.0, gl=True).wait()
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
 
             if self._splash is not None:
                 import time
@@ -1337,6 +1383,7 @@ class MainFrame(QtWidgets.QMainWindow):
             obj.obj3d._context_menu_click_pos = evt.GetPosition()  # NOQA
             context_menu = obj.obj3d.get_context_menu()
             if context_menu is not None:
+                self.plugin_host.extend_context_menu(context_menu, obj, _plugins.VIEW_3D)
                 # QMenu.exec() takes a global screen position.
                 # evt.GetPosition() returns a Point in _canvas local coords
                 # (the inner QOpenGLWidget, not the Canvas3D container).
@@ -1970,6 +2017,7 @@ class MainFrame(QtWidgets.QMainWindow):
 
             context_menu = obj.objschematic.get_context_menu()
             if context_menu is not None:
+                self.plugin_host.extend_context_menu(context_menu, obj, _plugins.VIEW_SCHEMATIC)
                 x, y, _ = evt.GetPosition().as_int
                 canvas_widget = self.editor2d.editor._canvas  # NOQA
                 global_pos = canvas_widget.mapToGlobal(
@@ -2534,6 +2582,7 @@ class MainFrame(QtWidgets.QMainWindow):
             obj.objpegboard._context_menu_click_pos = evt.GetPosition()  # NOQA
             context_menu = obj.objpegboard.get_context_menu()
             if context_menu is not None:
+                self.plugin_host.extend_context_menu(context_menu, obj, _plugins.VIEW_PEGBOARD)
                 x, y, _ = evt.GetPosition().as_int
                 gl_widget = self.editor_pegboard.editor._canvas  # NOQA
                 global_pos = gl_widget.mapToGlobal(
@@ -3100,10 +3149,15 @@ class MainFrame(QtWidgets.QMainWindow):
         :type obj: UNKNOWN
         """
 
+        if _gl_context.CONTEXTS.has_own_context:
+            # built on a loader thread: what it uploaded has to be on the GPU before a view draws it
+            GL.glFinish()
+
         self.editor2d.add_object(obj)
         self.editor3d.add_object(obj)
         self.editor_pegboard.add_object(obj)
-        self._add_to_object_browser(obj)
+        # the browser is a widget: the main thread's
+        _task_threads.run_on_main(self._add_to_object_browser, obj)
 
     @_check_types.do
     def _add_to_object_browser(self, obj: "_objects.ObjectBase") -> None:

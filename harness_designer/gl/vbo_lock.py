@@ -1,0 +1,154 @@
+# (c) 2025-2026 Kevin G. Schlosser
+
+"""One lock for the GPU buffers the canvases share: any number of threads drawing from them, or one thread changing them.
+
+The buffer classes take it themselves (``vbo.py``, ``arena_buffer.py``, ``wire_pool.py``, ``wire_batch.py``), so nothing that
+uses a VBO has to know about it.
+
+``threading.Lock`` is used as a binary semaphore: it is released by whichever thread is last, a thread waiting on one sleeps in
+the operating system, and it costs about a seventh of ``threading.Semaphore``, which matters because the read side is taken once
+per draw call.
+
+Rules:
+
+* The order is GL context first, then this lock, then ``VBOSingleton._instances_lock``.
+* A thread that is reading may not ask to write; it would be waiting for itself.
+* Nothing that holds the lock may wait on another thread.
+"""
+
+import contextlib
+import functools
+import threading
+from collections.abc import Callable as _Callable
+from collections.abc import Iterator as _Iterator
+from OpenGL import GL
+from PySide6 import QtGui
+
+from .. import check_types as _check_types
+
+
+class _Held(threading.local):
+    """What the CURRENT thread already holds; a lock does not remember who took it."""
+
+    def __init__(self):
+        super().__init__()
+
+        self.reads = 0
+        self.writes = 0
+
+
+class _ReadSide:
+    """``with VBO_LOCK.read():``. A class with the two methods, not a generator: this runs for every draw call."""
+
+    def __init__(self, held: _Held):
+        self._held = held
+
+        # held by the group of readers (first one in takes it, last one out frees it) or by one writer
+        self.room = threading.Lock()
+        # held by the group of writers, so that new readers queue up behind them
+        self.new_readers = threading.Lock()
+
+        self.readers = 0
+        self._readers_count = threading.Lock()
+
+    def __enter__(self) -> None:
+        held = self._held
+
+        # A thread that already holds either side goes straight in, or it would end up waiting on itself.
+        if not held.reads and not held.writes:
+            with self.new_readers:
+                with self._readers_count:
+                    if not self.readers:
+                        self.room.acquire()
+
+                    self.readers += 1
+
+        held.reads += 1
+
+    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+        held = self._held
+        held.reads -= 1
+
+        if not held.reads and not held.writes:
+            with self._readers_count:
+                self.readers -= 1
+
+                if not self.readers:
+                    self.room.release()
+
+
+class VBOLock:
+    """Any number of threads reading the shared buffers, or one thread writing them. Reentrant."""
+
+    @_check_types.do
+    def __init__(self, finish: _Callable):
+        self._finish = finish
+        self._held = _Held()
+        self._read_side = _ReadSide(self._held)
+
+        self._writers = 0
+        self._writers_count = threading.Lock()
+
+    def read(self) -> _ReadSide:
+        """Hold while drawing from a shared buffer."""
+        return self._read_side
+
+    @contextlib.contextmanager
+    @_check_types.do
+    def write(self) -> _Iterator[None]:
+        """Hold while changing a shared buffer, or anything a draw reads along with it (offsets, counts, which buffer)."""
+        held = self._held
+
+        if not held.writes:
+            if held.reads:
+                raise RuntimeError('VBO_LOCK.write() while this thread is reading would deadlock')
+
+            with self._writers_count:
+                if not self._writers:
+                    self._read_side.new_readers.acquire()
+
+                self._writers += 1
+
+            self._read_side.room.acquire()
+
+        held.writes += 1
+
+        try:
+            yield
+        finally:
+            try:
+                if held.writes == 1:
+                    self._finish()
+            finally:
+                held.writes -= 1
+
+                if not held.writes:
+                    self._read_side.room.release()
+
+                    with self._writers_count:
+                        self._writers -= 1
+
+                        if not self._writers:
+                            self._read_side.new_readers.release()
+
+
+@_check_types.do
+def _finish_writes() -> None:
+    """Wait until the GPU has what was written, so the other contexts can use it. Without a current context nothing was."""
+    if QtGui.QOpenGLContext.currentContext() is not None:
+        GL.glFinish()
+
+
+VBO_LOCK = VBOLock(_finish_writes)
+
+
+@_check_types.do
+def writes(func: _Callable) -> _Callable:
+    """Decorator for a method that changes a shared buffer: the whole call holds ``VBO_LOCK.write()``."""
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        with VBO_LOCK.write():
+            return func(*args, **kwargs)
+
+    return wrapper

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Read-only, syntax-highlighted view of a document (page source, an XHR
 text response) whose selections turn into code.

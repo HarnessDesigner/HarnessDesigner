@@ -1,4 +1,4 @@
-# (c) 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# (c) 2025-2026 Kevin G. Schlosser
 
 """GL-free bookkeeping and planning for the pooled model arenas of ``gl/vbo.py``.
 

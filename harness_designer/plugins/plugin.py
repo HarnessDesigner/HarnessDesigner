@@ -1,35 +1,71 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
-from .. import check_types as _check_types
+"""``Plugin`` and the category mixins. See PLUGIN_DESIGN.md.
 
+A plugin class always derives from ``Plugin`` and, for each category it
+belongs to, from that category's mixin (``AIPlugin``, ``DatabasePlugin``,
+``ScraperPlugin``, ``UIPlugin``); the mixins are optional and stack, so a plugin
+that spans categories lists several::
 
-_registering = None
+    class MyScraper(harness_designer.plugins.Plugin,
+                    harness_designer.plugins.ScraperPlugin,
+                    harness_designer.plugins.DatabasePlugin):
+        ...
 
+The plugin module calls ``RegisterPlugin(...)`` first and defines its classes
+below it; the loader adds every class that derives from ``Plugin`` to the
+plugin's ``PluginContainer``. The ``PLUGIN_TYPE_*`` bits ORed into
+``RegisterPlugin(plugin_type=...)`` must be the ones the classes' mixins carry.
+"""
 
-@_check_types.do
-def start_registration(instance):
-    global _registering
-
-    if _registering is not None:
-        raise RuntimeError('plugin registration conflict')
-
-    _registering = instance
-
-
-class _PluginMeta(type):
-
-    @_check_types.do
-    def __init__(cls, name, bases, dct):
-        super().__init__(name, bases, dct)
-
-        global _registering
-
-        if _registering is None:
-            raise RuntimeError
-
-        cls._registration = _registering
+from . import container as _container
+from . import register as _register
+from .ai import base as _ai_base
+from .scraper import base as _scraper_base
 
 
-class Plugin(metaclass=_PluginMeta):
-    _registration = None
+class Plugin:
+    """Base of every plugin class. Subclass it, plus any category mixins that apply.
 
+    ``plugin_type`` of a subclass is the OR of the ``plugin_type`` of every
+    mixin in its bases (a mixin declares its own bit; ``Plugin`` itself is
+    ``PLUGIN_TYPE_MISC``). A mixin on its own is not a plugin class: only a
+    class that derives from ``Plugin`` is reported to the loader.
+    """
+
+    plugin_type = _register.PLUGIN_TYPE_MISC
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+
+        bits = 0
+
+        for base in cls.__mro__:
+            bits |= base.__dict__.get('plugin_type', 0)
+
+        cls.plugin_type = bits
+        _container.class_defined(cls)
+
+
+class AIPlugin(_ai_base.AIBase):
+    """Mixin: the plugin provides an AI backend."""
+
+    plugin_type = _register.PLUGIN_TYPE_AI
+
+
+class DatabasePlugin:
+    """Mixin: the plugin provides a database."""
+
+    plugin_type = _register.PLUGIN_TYPE_DATABASE
+
+
+class ScraperPlugin(_scraper_base.ScraperBase):
+    """Mixin: the plugin provides a source of part data (see ``plugins.scraper``)."""
+
+    plugin_type = _register.PLUGIN_TYPE_SCRAPER
+
+
+class UIPlugin:
+    """Mixin: the plugin adds UI."""
+
+    plugin_type = _register.PLUGIN_TYPE_UI

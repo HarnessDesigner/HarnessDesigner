@@ -128,7 +128,7 @@ Built here (seams only):
   model calls and the answer returns as the tool result.
 - `Conversation.note()` for decisions made mid-conversation.
 
-Not built (user: "we aren't doing that at the moment"): the decision log itself and the concentric feature. Notes
+Not built (user: "we aren't doing that at the moment"; 2026-11-21: the user asked for it again, the design is now in `CONCENTRIC_TWIST_DESIGN.md` section 14 and goes through the provider-agnostic `plugins/ai` contract, not this package directly): the decision log itself and the concentric feature. Notes
 for whoever builds it, so the intent survives:
 
 1. **What "learn" means.** Not training. Each time the feature has to ask the user a question about where wires

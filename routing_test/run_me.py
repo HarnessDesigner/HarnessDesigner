@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Entry point for the routing/collision benchmark harness.
 
@@ -100,7 +100,7 @@ class MainWindow(QMainWindow):
         # Should be near-empty now -- every glyph this housing needs was
         # already built above, so building it is just cheap lookups
         # (see shapes/glyph.py's get()) plus per-character Point/VBO
-        # bookkeeping, no build123d/OCCT calls at all.
+        # bookkeeping, no OCCT calls at all.
         print('\n--- housing build timing (one 16-cavity housing) ---')
         print(_profiling.report())
 

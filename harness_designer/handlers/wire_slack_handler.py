@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """A per-wire safety net for peg-board/3D slack and rope-pull reconcile.
 
@@ -32,6 +32,7 @@ import weakref
 
 from . import rope_pull_handler as _rope_pull_handler
 from .. import check_types as _check_types
+from .. import step_batch as _step_batch
 from .. import debug as _debug
 
 
@@ -269,6 +270,10 @@ class WireSlackHandler:
 
     @_check_types.do
     def _on_3d_changed(self, point) -> None:  # NOQA -- point unused, Point.bind's own callback contract
+        # during a drag step: once, when the step ends and the wires have been rebuilt
+        if _step_batch.later(self._reconcile, last=True):
+            return
+
         self._reconcile()
 
     @_debug.logfunc

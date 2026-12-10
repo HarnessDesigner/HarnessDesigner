@@ -1,27 +1,18 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """AIBase -- the base an AI backend plugin subclasses. See AI_PLUGIN_DESIGN.md.
 
-Deliberately does NOT inherit from plugins.plugin.Plugin. That metaclass
-requires a start_registration() call immediately before every class
-statement that uses it -- including an abstract intermediate base, which
-AIBase is, never itself registered. A concrete backend combines both:
-
-    _plugin.start_registration(_register.RegisterPlugin(
-        name='Claude', plugin_type=_register.PLUGIN_TYPE_AI, ...,
-    ))
-
-
-    class ClaudePlugin(_ai_base.AIBase, _plugin.Plugin):
-        ...
-
-See plugins/PLUGIN_DESIGN.md for why that ordering matters. Not changed
-here -- the registration mechanism is the user's to harden, not this
-package's to work around.
+``plugins.plugin.AIPlugin`` is this class as a mixin: a concrete backend derives
+from ``Plugin`` and ``AIPlugin`` and sits below the plugin's ``RegisterPlugin(...)``
+call; the loader then adds it to the plugin's container. See
+plugins/PLUGIN_DESIGN.md.
 """
+
+from typing import Any
 
 from . import cancel as _cancel
 from . import job as _job
+from . import messages as _messages
 from . import session as _session
 from ... import check_types as _check_types
 
@@ -47,8 +38,16 @@ class AIBase:
     """
 
     @_check_types.do
-    def create_session(self, *, name: str = '') -> _session.Session:
-        session = _session.Session(name=name)
+    def create_session(
+        self,
+        *,
+        name: str = '',
+        system: str | None = None,
+        tools: list[_messages.Tool] | None = None,
+        output_schema: dict[str, Any] | None = None
+    ) -> _session.Session:
+        """A new Session; ``system`` / ``tools`` / ``output_schema`` are fixed for all of its Jobs."""
+        session = _session.Session(name=name, system=system, tools=tools, output_schema=output_schema)
         session._start(self._session_loop)
         return session
 

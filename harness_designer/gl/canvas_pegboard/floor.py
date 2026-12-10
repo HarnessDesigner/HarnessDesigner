@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Procedural top-down dot-grid floor for the peg board editor.
 
@@ -22,6 +22,7 @@ import math
 from ...geometry.decimal import Decimal as _d
 from ..canvas_base import floor_base as _floor_base
 from ... import check_types as _check_types
+from .. import vbo_lock as _vbo_lock
 
 
 if TYPE_CHECKING:
@@ -59,24 +60,24 @@ class Floor(_floor_base.FloorBase):
         self.grid_spacing = 1.0
 
     @_check_types.do
-    def _initialize_grid(self) -> tuple[int, int]:
+    def _initialize_grid(self) -> int:
         # placeholder bounds, updated every render()
         verts = _build_quad(-1.0, 1.0, -1.0, 1.0)
 
-        vao = GL.glGenVertexArrays(1)
         vbo = GL.glGenBuffers(1)
 
-        GL.glBindVertexArray(vao)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, vbo)
         GL.glBufferData(GL.GL_ARRAY_BUFFER, verts.nbytes, verts, GL.GL_DYNAMIC_DRAW)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
 
+        return vbo
+
+    @_check_types.do
+    def _describe_vertices(self) -> None:
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._vbo)
         GL.glEnableVertexAttribArray(0)
         GL.glVertexAttribPointer(0, 2, GL.GL_FLOAT, GL.GL_FALSE, 2 * 4, ctypes.c_void_p(0))
-
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
-        GL.glBindVertexArray(0)
-
-        return vao, vbo
 
     @_check_types.do
     def set(self, flag: bool) -> None:
@@ -84,22 +85,19 @@ class Floor(_floor_base.FloorBase):
         Enable or disable the floor, rebuilding GPU resources as needed.
         """
 
-        with self.canvas.context:
-            if self._vao is not None:
-                try:
-                    GL.glDeleteVertexArrays(1, [self._vao])
-                except Exception:  # NOQA
-                    pass
+        with self.canvas.context, _vbo_lock.VBO_LOCK.write():
+            if self._vbo is not None:
+                self._forget_vertex_arrays()
+
                 try:
                     GL.glDeleteBuffers(1, [self._vbo])
                 except Exception:  # NOQA
                     pass
 
-                self._vao = None
                 self._vbo = None
 
             if flag:
-                self._vao, self._vbo = self._initialize_grid()
+                self._vbo = self._initialize_grid()
 
         self.canvas.Refresh(False)
 
@@ -133,7 +131,7 @@ class Floor(_floor_base.FloorBase):
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """Draw the procedural floor in a single pass."""
 
-        if not self.config.enable or self._vao is None:
+        if not self.config.enable or self._vbo is None:
             return
 
         program = shaders.grid
@@ -165,7 +163,10 @@ class Floor(_floor_base.FloorBase):
 
         self.grid_spacing = self._current_spacing(world_per_pixel)
 
-        with self.canvas.context, program:
+        with self.canvas.context, _vbo_lock.VBO_LOCK.read(), program:
+            if self._vbo is None:
+                return
+
             verts = _build_quad(left, right, bottom, top)
 
             GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._vbo)
@@ -180,6 +181,6 @@ class Floor(_floor_base.FloorBase):
             program.world_per_pixel = world_per_pixel
             program.dot_color = self.config.dot_color
 
-            GL.glBindVertexArray(self._vao)
+            GL.glBindVertexArray(self._vertex_array())
             GL.glDrawArrays(GL.GL_TRIANGLES, 0, 6)
             GL.glBindVertexArray(0)

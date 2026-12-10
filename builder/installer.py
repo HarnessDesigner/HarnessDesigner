@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Creates a platform-specific installer for Harness Designer from the compiled
 # build outputs produced by:  python -m builder
@@ -394,7 +394,7 @@ def _control_file(pkg_version, arch):
         'Priority: optional\n'
         f'Architecture: {arch}\n'
         f'Depends: {depends}\n'
-        'Maintainer: Kevin G. Schlosser <kevin.g.schlosser@gmail.com>\n'
+        'Maintainer: Kevin G. Schlosser\n'
         'Description: design and document electrical wire harnesses\n'
         ' Harness Designer is a desktop application for designing and\n'
         ' documenting electrical wire harnesses.\n'

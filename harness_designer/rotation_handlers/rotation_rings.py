@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Protractor-style rotation gizmo for mouse-driven angle changes.
 
@@ -255,6 +255,11 @@ class RotationRings(_object_base.ObjectBase):
         :raises NotImplementedError: Raised when the operation cannot be completed.
         """
         raise NotImplementedError
+
+    @_check_types.do
+    def drag_reading(self) -> tuple | None:
+        """The angle being dragged, for the mouse pointer; see ``drag_reading`` on the view's own gizmo."""
+        return self._render_target.drag_reading()
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Flat annulus ("disc ring") mesh generation helpers.
 
@@ -18,7 +18,6 @@ package.
 
 import math
 import numpy as np
-import build123d
 
 from .. import utils as _utils
 from ..gl import vbo as _vbo_handler

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 name: Release
 
@@ -49,14 +49,17 @@ jobs:
     needs: check-version
     uses: ./.github/workflows/unix.yml
 
-  macos:
-    name: macOS build
-    needs: check-version
-    uses: ./.github/workflows/macos.yml
+  # macOS is disabled until GitHub's macOS runners pick jobs up again (see
+  # macos.yml). To restore it, uncomment this job and add it back to publish's
+  # needs.
+  # macos:
+  #   name: macOS build
+  #   needs: check-version
+  #   uses: ./.github/workflows/macos.yml
 
   publish:
     name: Publish release
-    needs: [check-version, windows, linux, macos]
+    needs: [check-version, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write

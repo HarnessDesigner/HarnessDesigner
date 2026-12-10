@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Terminal-placement geometry helpers, reused by
 ``objects.objects_3d.terminal.Terminal.start_add``/``add_handlers.

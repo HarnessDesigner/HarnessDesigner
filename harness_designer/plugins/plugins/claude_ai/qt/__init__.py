@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The Qt side of the Claude package: run calls on a thread, let a tool ask
 the user a question, and the shared key / settings dialog.

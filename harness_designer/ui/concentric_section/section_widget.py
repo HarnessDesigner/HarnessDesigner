@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The concentric twisting widget: the cross-section on the left, an
 information pane on the right, side by side with a draggable sash between

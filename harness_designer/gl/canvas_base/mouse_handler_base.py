@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Editor-agnostic mouse dispatch.
 
@@ -21,16 +21,24 @@ from collections.abc import Iterable, Callable
 from typing import TYPE_CHECKING
 
 import math
+import threading
+import time
 from PySide6 import QtCore
 from PySide6 import QtGui
+from PySide6 import QtWidgets
 
 from .. import object_picker as _object_picker
+from ... import app as _app
+from ... import event_records as _event_records
 from ...geometry import point as _point
 from ... import config as _config
 from .. import events as _events
+from . import drag_pointer as _drag_pointer
 from . import interaction as _interaction
 from ...objects import housing as _housing
 from ... import check_types as _check_types
+from .. import scene_gate as _scene_gate
+from ... import step_batch as _step_batch
 
 
 if TYPE_CHECKING:
@@ -92,7 +100,7 @@ _WHEEL_IDLE_MS = 500
 
 
 @_check_types.do
-def _qt_pos(qt_event: QtGui.QMouseEvent | QtGui.QWheelEvent) -> _point.Point:
+def _qt_pos(qt_event: _event_records.MouseEvent | _event_records.WheelEvent) -> _point.Point:
     """Execute the qt pos operation.
 
     UNKNOWN details are inferred from the callable name and signature.
@@ -102,14 +110,13 @@ def _qt_pos(qt_event: QtGui.QMouseEvent | QtGui.QWheelEvent) -> _point.Point:
     :returns: Return value. UNKNOWN details.
     :rtype: :class:`_point.Point`
     """
-    p = qt_event.position().toPoint()
-    return _point.Point(p.x(), p.y())
+    return _point.Point(qt_event.x, qt_event.y)
 
 
 @_check_types.do
-def _qt_buttons_flag(qt_event: QtGui.QMouseEvent) -> int:
+def _qt_buttons_flag(qt_event: _event_records.MouseEvent | _event_records.WheelEvent) -> int:
     """Convert Qt mouse buttons bitmask to our internal BTN_* flags."""
-    btns = qt_event.buttons()
+    btns = qt_event.buttons
     flags = 0
     if btns & QtCore.Qt.MouseButton.LeftButton:
         flags |= _events.BTN_LEFT
@@ -122,6 +129,19 @@ def _qt_buttons_flag(qt_event: QtGui.QMouseEvent) -> int:
     if btns & QtCore.Qt.MouseButton.XButton2:
         flags |= _events.BTN_AUX2
     return flags
+
+
+class _MoveCell:
+    """The newest mouse move waiting for the controlling worker.
+
+    A move that arrives before the worker has taken the one queued just before it replaces it: a move carries only a position,
+    and it is the newest that is wanted.
+    """
+
+    @_check_types.do
+    def __init__(self, record: _event_records.MouseEvent):
+        self.record = record
+        self.taken = False
 
 
 class MouseHandlerBase:
@@ -144,6 +164,11 @@ class MouseHandlerBase:
 
         self._is_motion = False
         self._mouse_pos = None
+
+        # Events reach the handlers through the controlling worker, in order (queue_event). A run of mouse moves is kept as
+        # only its newest one: _last_move_cell is the move still waiting for the worker, if the last thing queued was a move.
+        self._queue_lock = threading.Lock()
+        self._last_move_cell: _MoveCell | None = None
 
         self._gl_mouse_event: _events.GLEvent | _events.GLObjectEvent | None = None
 
@@ -169,20 +194,95 @@ class MouseHandlerBase:
         self._wheel_idle_timer.timeout.connect(self._on_wheel_idle)  # NOQA
 
     # ------------------------------------------------------------------
-    # Qt event filter dispatcher
+    # Qt event filter entry: copy, then handle on the controlling worker
     # ------------------------------------------------------------------
 
     @_check_types.do
-    def handle_event(self, event: QtGui.QMouseEvent | QtGui.QWheelEvent) -> bool:
+    def queue_event(self, event: QtGui.QMouseEvent | QtGui.QWheelEvent) -> None:
+        """Copy a Qt mouse or wheel event and hand the copy to the controlling worker, which handles it off the main thread.
+
+        Called on the main thread by the canvas's event filter: the Qt event is gone when that returns, so only the copy
+        (``event_records``) travels. Events are handled in the order they arrived; a run of moves is collapsed to its newest.
+        A canvas in a dialog is not queued: its events are handled here, on the main thread.
+        """
+        t = event.type()
+
+        if t == QtCore.QEvent.Type.Wheel:
+            record = _event_records.wheel_event_from_qt(event)
+        else:
+            record = _event_records.mouse_event_from_qt(event)
+
+        if isinstance(self.canvas.mainframe, QtWidgets.QDialog):
+            # a canvas in a dialog (housing editor, part orientation, transition editor) stays on the main thread
+            self._apply(record)
+            return
+
+        if t == QtCore.QEvent.Type.MouseMove:
+            self._queue_move(record)
+            return
+
+        with self._queue_lock:
+            # whatever is queued from here on comes after this event, so a later move must not join an earlier one
+            self._last_move_cell = None
+
+        _app.CallOnWorker(self._handle_queued, record)
+
+    @_check_types.do
+    def _queue_move(self, record: _event_records.MouseEvent) -> None:
+        with self._queue_lock:
+            cell = self._last_move_cell
+
+            if cell is not None and not cell.taken:
+                cell.record = record
+                return
+
+            cell = _MoveCell(record)
+            self._last_move_cell = cell
+
+        _app.CallOnWorker(self._handle_queued_move, cell)
+
+    @_check_types.do
+    def _handle_queued(self, record: _event_records.MouseEvent | _event_records.WheelEvent) -> None:
+        """Controlling worker: handle one event."""
+        self._apply(record)
+
+    @_check_types.do
+    def _handle_queued_move(self, cell: _MoveCell) -> None:
+        """Controlling worker: take the newest move that is waiting and handle it."""
+        with self._queue_lock:
+            cell.taken = True
+            record = cell.record
+
+        self._apply(record)
+
+    @_check_types.do
+    def _apply(self, record: _event_records.MouseEvent | _event_records.WheelEvent) -> None:
+        """Controlling worker: handle one event, timed for the frame rate HUD (events per second, ms each).
+
+        The handlers run here, off the main thread. What only the main thread may touch (widgets, the mouse grab, timers,
+        the camera, the scene objects, the signals the editors listen to) goes through ``app.CallAfter``, which runs it on the
+        main thread and, called from here, waits for it and returns its result.
+        """
+        start = time.perf_counter()
+        self.handle_event(record)
+        self.canvas._stats_mouse_total += time.perf_counter() - start  # NOQA
+        self.canvas._stats_mouse_events += 1  # NOQA
+
+    # ------------------------------------------------------------------
+    # Event dispatcher (controlling worker)
+    # ------------------------------------------------------------------
+
+    @_check_types.do
+    def handle_event(self, event: _event_records.MouseEvent | _event_records.WheelEvent) -> bool:
         """
         Handle the event.
 
         :param event: Event object.
         """
-        t = event.type()
+        t = event.type
 
         if t == QtCore.QEvent.Type.MouseButtonPress:
-            btn = event.button()
+            btn = event.button
             if btn == QtCore.Qt.MouseButton.LeftButton:
                 self.on_left_down(event)
             elif btn == QtCore.Qt.MouseButton.MiddleButton:
@@ -197,7 +297,7 @@ class MouseHandlerBase:
             return False
 
         if t == QtCore.QEvent.Type.MouseButtonRelease:
-            btn = event.button()
+            btn = event.button
             if btn == QtCore.Qt.MouseButton.LeftButton:
                 self.on_left_up(event)
             elif btn == QtCore.Qt.MouseButton.MiddleButton:
@@ -211,7 +311,7 @@ class MouseHandlerBase:
             return False
 
         if t == QtCore.QEvent.Type.MouseButtonDblClick:
-            btn = event.button()
+            btn = event.button
             if btn == QtCore.Qt.MouseButton.LeftButton:
                 self.on_left_dclick(event)
             elif btn == QtCore.Qt.MouseButton.MiddleButton:
@@ -267,6 +367,13 @@ class MouseHandlerBase:
 
         return isinstance(view_obj._active_handler, _rotation_rings.RotationRings)
 
+    @property
+    @_check_types.do
+    def _is_loading(self) -> bool:
+        """A project is loading: the views can be looked around, but nothing in them can be picked or edited."""
+        # (a canvas in a dialog, such as the housing editor, has a dialog for its ``mainframe``, which loads no project)
+        return getattr(self.canvas.mainframe, 'project_loading', False)
+
     @_check_types.do
     def _pick_object(self, mouse_pos: "_point.Point", current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union["_objects.ObjectBase", None]:
         """
@@ -274,6 +381,8 @@ class MouseHandlerBase:
         the rotation rings) never come back -- they set a negative
         ``_pick_priority``, which ``gl.object_picker.find_object`` honors.
         """
+        if self._is_loading:
+            return None
 
         return _object_picker.find_object(
             mouse_pos, self.canvas.camera, self.canvas,
@@ -305,10 +414,8 @@ class MouseHandlerBase:
         every other picking call site in this module already hands out.
         """
 
-        # Nothing is dragged, rotated or armed while a project is still loading: its objects are half built and its database is being
-        # read; the views can still be looked around.
-        # (a canvas in a dialog, such as the housing editor, has a dialog for its ``mainframe``, which loads no project)
-        if getattr(self.canvas.mainframe, 'project_loading', False):
+        # Nothing is dragged, rotated or armed while a project is still loading
+        if self._is_loading:
             return False
 
         target = self.canvas.active_handler_obj
@@ -316,13 +423,36 @@ class MouseHandlerBase:
             target = self._get_view_object(clicked_object)
 
         if target is None:
+            # a drag cancelled from the keyboard leaves its pointer behind
+            if self.canvas.has_drag_pointer:
+                _app.CallAfter(self.canvas.set_drag_pointer, None)
+
             return False
 
         last_pos = self._last_dispatch_pos
         self._last_dispatch_pos = mouse_pos
 
-        consumed = target.handle_interaction(
-            last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
+        if interaction_type == _interaction.MouseInteraction.MOVE:
+            # a drag step: it is drawn once, when all of it is done
+            with _scene_gate.SCENE.change():
+                step = _app.CallAfter(
+                    self._apply_move_step, target, last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
+
+            # None: the call failed, which has been logged
+            consumed, picture = step if step is not None else (False, None)
+
+            if picture is not None:
+                # Lock step: this step's picture is on the screen before the next mouse position is taken, so what is
+                # shown is never more than the one step behind the pointer.
+                self.canvas.wait_for_picture(picture)
+                _app.CallAfter(self.canvas.show_picture)
+        else:
+            consumed = _app.CallAfter(
+                target.handle_interaction, last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
+
+            # the pointer of a drag lasts until a button goes up or down
+            if self.canvas.has_drag_pointer:
+                _app.CallAfter(self.canvas.set_drag_pointer, None)
 
         # The pointer has to be reconciled with the handler's own state on
         # EVERY call, not just a consumed one: a handler can finish itself
@@ -343,8 +473,60 @@ class MouseHandlerBase:
         return consumed
 
     @_check_types.do
+    def _apply_move_step(self, target: object, last_pos: _Union[_point.Point, None], mouse_pos: _point.Point,
+                         had_motion: bool, interaction_type: _interaction.MouseInteraction,
+                         clicked_object: _Union["_objects.ObjectBase", None] = None) -> tuple:
+        """Main thread: let the handler take one move, then ask for its picture: once, however much it changed.
+
+        :returns: ``(consumed, picture)``; *picture* is for ``CanvasBase.wait_for_picture``, ``None`` if there is nothing
+            to wait for.
+        """
+        picture = None
+
+        with _scene_gate.one_redraw() as held:
+            with _step_batch.one_pass():
+                consumed = target.handle_interaction(last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
+
+            # drawn into the same picture as what the step moved
+            self.canvas.set_drag_pointer(self._find_drag_pointer(target, mouse_pos))
+
+            if consumed:
+                picture = self.canvas.request_picture()
+
+            if picture is not None:
+                # show_picture puts it on the screen; the paint posted at the end of one_redraw would only show the old
+                # picture again while this one is being drawn
+                held.discard(self.canvas)
+
+        # a canvas in a dialog draws on this thread
+        if consumed and picture is None:
+            self.canvas.repaint()
+
+        return consumed, picture
+
+    @_check_types.do
+    def _find_drag_pointer(self, target: object, mouse_pos: _point.Point) -> _Union[_drag_pointer.Pointer, None]:
+        """Main thread: the pointer for the drag or turn *target* is in the middle of, ``None`` if it is in neither."""
+        from ...drag_handlers import base as _drag_base  # NOQA -- avoid a cycle at import time
+        from ...rotation_handlers import rotation_rings as _rotation_rings
+
+        handler = target._active_handler  # NOQA
+        reading = None
+
+        if isinstance(handler, _rotation_rings.RotationRings):
+            reading = handler.drag_reading()
+
+            if reading is None:
+                return None
+
+        elif not isinstance(handler, _drag_base.DragHandlerBase):
+            return None
+
+        return _drag_pointer.Pointer(self.canvas, target, handler, float(mouse_pos.x), float(mouse_pos.y), reading)
+
+    @_check_types.do
     def _dispatch_wheel_to_active_handler(self, mouse_pos: _point.Point,
-                                          qt_wheel_event: QtGui.QWheelEvent,
+                                          qt_wheel_event: _event_records.WheelEvent,
                                           clicked_object: _Union["_objects.ObjectBase", None] = None) -> bool:
 
         """
@@ -368,7 +550,7 @@ class MouseHandlerBase:
         if target is None:
             return False
 
-        return target.handle_wheel(mouse_pos, qt_wheel_event, clicked_object)
+        return _app.CallAfter(target.handle_wheel, mouse_pos, qt_wheel_event, clicked_object)
 
     @_check_types.do
     def _process_mouse(self, code: int) -> Callable[[float, float], None]:
@@ -640,8 +822,13 @@ class MouseHandlerBase:
         return self._gl_mouse_event
 
     @_check_types.do
+    def _emit_event(self, event: _events.GLEvent | _events.GLObjectEvent) -> None:
+        """Main thread: tell the listeners (the editors, the add handlers, the drag handlers) about the event."""
+        self.canvas.event_signal(event.GetType()).emit(event)
+
+    @_check_types.do
     def _send_event(self, new_event: _events.GLEvent | _events.GLObjectEvent,
-                    qt_event: QtGui.QMouseEvent) -> bool:
+                    qt_event: _event_records.MouseEvent) -> bool:
         """
         Execute the send event operation.
 
@@ -669,7 +856,7 @@ class MouseHandlerBase:
         else:
             self._gl_mouse_event = None
 
-        self.canvas.event_signal(new_event.GetType()).emit(new_event)
+        _app.CallAfter(self._emit_event, new_event)
 
         return new_event.ShouldPropagate()
 
@@ -687,12 +874,12 @@ class MouseHandlerBase:
         event = _events.GLCaptureLostEvent(_events.EVT_GL_CAPTURE_LOST)
         event.SetId(id(self.canvas))
         event.SetEventObject(self.canvas)
-        self.canvas.gl_capture_lost.emit(event)
+        _app.CallAfter(self.canvas.gl_capture_lost.emit, event)
 
         self._is_motion = False
 
     @_check_types.do
-    def on_left_down(self, evt: QtGui.QMouseEvent) -> None:
+    def on_left_down(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the left down event.
         """
@@ -706,7 +893,7 @@ class MouseHandlerBase:
             mouse_pos, _interaction.MouseInteraction.LEFT_DOWN,
             False, clicked_object
         ):
-            self.canvas.grabMouse()
+            _app.CallAfter(self.canvas.grabMouse)
             # A consumed click can change visible state on its own (e.g.
             # RotationRing.activate()'s newly-shown protractor, or an
             # outer-tick click snapping the object's angle) with no
@@ -720,10 +907,10 @@ class MouseHandlerBase:
         if self._send_event(event, evt):
             return
 
-        self.canvas.grabMouse()
+        _app.CallAfter(self.canvas.grabMouse)
 
     @_check_types.do
-    def on_left_up(self, evt: QtGui.QMouseEvent) -> None:
+    def on_left_up(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the left up event.
         """
@@ -736,7 +923,7 @@ class MouseHandlerBase:
             mouse_pos, _interaction.MouseInteraction.LEFT_UP,
             self._is_motion, clicked_object
         ):
-            self.canvas.releaseMouse()
+            _app.CallAfter(self.canvas.releaseMouse)
             self._mouse_pos = None
             self._is_motion = False
             # See on_left_down's own repaint -- a consumed release (e.g.
@@ -786,18 +973,18 @@ class MouseHandlerBase:
                             selected = cavity.parent
 
                 if cur_selected is None and selected is not None:
-                    selected.set_selected(True)
+                    _app.CallAfter(selected.set_selected, True)
 
                     event = _events.GLObjectEvent(_events.EVT_GL_OBJECT_SELECTED)
                     event.SetGLObject(selected)
                     if not self._send_event(event, evt):
-                        selected.set_selected(False)
+                        _app.CallAfter(selected.set_selected, False)
 
                 elif (
                     selected is None and cur_selected is not None and
                     not self._blocks_deselection(cur_selected)
                 ):
-                    cur_selected.set_selected(False)
+                    _app.CallAfter(cur_selected.set_selected, False)
 
                     event = _events.GLObjectEvent(
                         _events.EVT_GL_OBJECT_UNSELECTED)
@@ -805,7 +992,7 @@ class MouseHandlerBase:
                     event.SetGLObject(selected)
 
                     if not self._send_event(event, evt):
-                        cur_selected.set_selected(True)
+                        _app.CallAfter(cur_selected.set_selected, True)
 
                 elif (
                     selected is not None and
@@ -813,21 +1000,21 @@ class MouseHandlerBase:
                     selected == cur_selected and
                     not self._blocks_deselection(cur_selected)
                 ):
-                    selected.set_selected(False)
+                    _app.CallAfter(selected.set_selected, False)
                     event = _events.GLObjectEvent(
                         _events.EVT_GL_OBJECT_UNSELECTED)
 
                     event.SetGLObject(selected)
 
                     if not self._send_event(event, evt):
-                        selected.set_selected(True)
+                        _app.CallAfter(selected.set_selected, True)
 
                 elif (
                     selected is not None and
                     cur_selected is not None and
                     selected != cur_selected
                 ):
-                    cur_selected.set_selected(False)
+                    _app.CallAfter(cur_selected.set_selected, False)
 
                     event = _events.GLObjectEvent(
                         _events.EVT_GL_OBJECT_UNSELECTED)
@@ -835,10 +1022,10 @@ class MouseHandlerBase:
                     event.SetGLObject(cur_selected)
 
                     if not self._send_event(event, evt):
-                        cur_selected.set_selected(True)
+                        _app.CallAfter(cur_selected.set_selected, True)
 
                     else:
-                        selected.set_selected(True)
+                        _app.CallAfter(selected.set_selected, True)
 
                         event = _events.GLObjectEvent(
                             _events.EVT_GL_OBJECT_SELECTED)
@@ -846,20 +1033,20 @@ class MouseHandlerBase:
                         event.SetGLObject(selected)
 
                         if not self._send_event(event, evt):
-                            selected.set_selected(False)
+                            _app.CallAfter(selected.set_selected, False)
 
                 refresh = True
 
         self._mouse_pos = None
         self._is_motion = False
 
-        self.canvas.releaseMouse()
+        _app.CallAfter(self.canvas.releaseMouse)
 
         if refresh:
             self.canvas.repaint()
 
     @_check_types.do
-    def on_left_dclick(self, evt: QtGui.QMouseEvent) -> None:
+    def on_left_dclick(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the left dclick event.
         """
@@ -876,7 +1063,7 @@ class MouseHandlerBase:
 
         event = _events.GLEvent(_events.EVT_GL_LEFT_DCLICK)
         if self._send_event(event, evt):
-            selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+            selected = self._pick_object(mouse_pos)
 
             with self.canvas:
                 if selected:
@@ -887,7 +1074,7 @@ class MouseHandlerBase:
                     self._send_event(event, evt)
 
     @_check_types.do
-    def on_middle_up(self, evt: QtGui.QMouseEvent) -> None:
+    def on_middle_up(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the middle up event.
         """
@@ -900,7 +1087,7 @@ class MouseHandlerBase:
             mouse_pos, _interaction.MouseInteraction.MIDDLE_UP,
             self._is_motion, clicked_object
         ):
-            self.canvas.releaseMouse()
+            _app.CallAfter(self.canvas.releaseMouse)
             return
 
         event = _events.GLEvent(_events.EVT_GL_MIDDLE_UP)
@@ -908,7 +1095,7 @@ class MouseHandlerBase:
             if not self._is_motion:
                 with self.canvas:
                     mouse_pos = _qt_pos(evt)
-                    selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+                    selected = self._pick_object(mouse_pos)
 
                     if selected:
                         event = _events.GLObjectEvent(
@@ -917,13 +1104,13 @@ class MouseHandlerBase:
                         event.SetGLObject(selected)
                         self._send_event(event, evt)
 
-        self.canvas.releaseMouse()
+        _app.CallAfter(self.canvas.releaseMouse)
 
         if refresh:
             self.canvas.repaint()
 
     @_check_types.do
-    def on_middle_down(self, evt: QtGui.QMouseEvent) -> None:
+    def on_middle_down(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the middle down event.
         """
@@ -936,19 +1123,19 @@ class MouseHandlerBase:
             mouse_pos, _interaction.MouseInteraction.MIDDLE_DOWN,
             False, clicked_object
         ):
-            self.canvas.grabMouse()
+            _app.CallAfter(self.canvas.grabMouse)
             self._mouse_pos = mouse_pos
             return
 
         event = _events.GLEvent(_events.EVT_GL_MIDDLE_DOWN)
         self._send_event(event, evt)
 
-        self.canvas.grabMouse()
+        _app.CallAfter(self.canvas.grabMouse)
 
         self._mouse_pos = _qt_pos(evt)
 
     @_check_types.do
-    def on_middle_dclick(self, evt: QtGui.QMouseEvent) -> None:
+    def on_middle_dclick(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the middle dclick event.
         """
@@ -958,7 +1145,7 @@ class MouseHandlerBase:
         event = _events.GLEvent(_events.EVT_GL_MIDDLE_DCLICK)
         if self._send_event(event, evt):
 
-            selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+            selected = self._pick_object(mouse_pos)
 
             with self.canvas:
                 if selected:
@@ -969,7 +1156,7 @@ class MouseHandlerBase:
                     self._send_event(event, evt)
 
     @_check_types.do
-    def on_right_up(self, evt: QtGui.QMouseEvent) -> None:
+    def on_right_up(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the right up event.
         """
@@ -983,7 +1170,7 @@ class MouseHandlerBase:
             mouse_pos, _interaction.MouseInteraction.RIGHT_UP,
             self._is_motion, clicked_object
         ):
-            self.canvas.releaseMouse()
+            _app.CallAfter(self.canvas.releaseMouse)
             return
 
         event = _events.GLEvent(_events.EVT_GL_RIGHT_UP)
@@ -1037,17 +1224,17 @@ class MouseHandlerBase:
 
                         # Nothing under the cursor at all (not just an
                         # already-selected object): the empty-space menu.
-                        if selected is None:
+                        if selected is None and not self._is_loading:
                             event = _events.GLEvent(_events.EVT_GL_EMPTY_RIGHT_CLICK)
                             self._send_event(event, evt)
 
-        self.canvas.releaseMouse()
+        _app.CallAfter(self.canvas.releaseMouse)
 
         if refresh:
             self.canvas.repaint()
 
     @_check_types.do
-    def on_right_down(self, evt: QtGui.QMouseEvent) -> None:
+    def on_right_down(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the right down event.
 
@@ -1071,16 +1258,16 @@ class MouseHandlerBase:
             mouse_pos, _interaction.MouseInteraction.RIGHT_DOWN,
             False, clicked_object
         ):
-            self.canvas.grabMouse()
+            _app.CallAfter(self.canvas.grabMouse)
             return
 
         event = _events.GLEvent(_events.EVT_GL_RIGHT_DOWN)
         self._send_event(event, evt)
 
-        self.canvas.grabMouse()
+        _app.CallAfter(self.canvas.grabMouse)
 
     @_check_types.do
-    def on_right_dclick(self, evt: QtGui.QMouseEvent) -> None:
+    def on_right_dclick(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the right dclick event.
         """
@@ -1090,7 +1277,7 @@ class MouseHandlerBase:
         event = _events.GLEvent(_events.EVT_GL_RIGHT_DCLICK)
         if self._send_event(event, evt):
 
-            selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+            selected = self._pick_object(mouse_pos)
 
             with self.canvas:
                 if selected:
@@ -1101,7 +1288,7 @@ class MouseHandlerBase:
                     self._send_event(event, evt)
 
     @_check_types.do
-    def on_mouse_wheel(self, evt: QtGui.QWheelEvent) -> None:
+    def on_mouse_wheel(self, evt: _event_records.WheelEvent) -> None:
         """
         Handle the mouse wheel event.
         """
@@ -1115,13 +1302,20 @@ class MouseHandlerBase:
             self.canvas.repaint()
             return
 
-        delta = 1.0 if evt.angleDelta().y() > 0 else -1.0
+        delta = 1.0 if evt.angle_delta_y > 0 else -1.0
+
+        # the camera and the easing timers are the main thread's
+        _app.CallAfter(self._wheel_notch, mouse_pos, delta)
+
+    @_check_types.do
+    def _wheel_notch(self, mouse_pos: _point.Point, delta: float) -> None:
+        """Main thread: orient the camera to the pointer and queue this notch for the easing timer."""
 
         if (
             self.config.walk.mouse is not None and
             self.config.walk.mouse & MOUSE_WHEEL
         ):
-            self._orient_to_mouse_on_focal_plane(_qt_pos(evt), delta)
+            self._orient_to_mouse_on_focal_plane(mouse_pos, delta)
 
         # Accumulate rather than apply instantly -- _on_wheel_tick eases
         # this notch's contribution in over several frames instead of
@@ -1249,7 +1443,7 @@ class MouseHandlerBase:
         camera.PanTilt(yaw_delta / 6, pitch_delta / 6)
 
     @_check_types.do
-    def on_mouse_motion(self, evt: QtGui.QMouseEvent) -> None:
+    def on_mouse_motion(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the mouse motion event.
 
@@ -1296,15 +1490,10 @@ class MouseHandlerBase:
             # placement, confirmed live 2026-09-29 with bundle placement
             # (BUNDLE_PLACEMENT.md section 3) -- the first of these
             # sessions anyone actually finished exercising end to end.
-            if evt.buttons() != QtCore.Qt.MouseButton.NoButton:
+            if evt.buttons != QtCore.Qt.MouseButton.NoButton:
                 self._is_motion = True
 
-            # A consumed MOVE (e.g. the inner ring's own free-rotation
-            # drag advancing) has no button-drag delta of its own to
-            # reach the refresh below -- repaint now so the drag's
-            # in-progress motion is actually visible, not just its final
-            # state once the mouse eventually stops.
-            self.canvas.repaint()
+            # _apply_move_step has repainted the canvas
             return
 
         # A handler can still be armed (e.g. the rotation gizmo's outer-
@@ -1320,7 +1509,7 @@ class MouseHandlerBase:
         if not self._send_event(event, evt):
             return
 
-        btns = evt.buttons()
+        btns = evt.buttons
         if btns != QtCore.Qt.MouseButton.NoButton:
             if self._mouse_pos is None:
                 self._mouse_pos = mouse_pos
@@ -1328,39 +1517,53 @@ class MouseHandlerBase:
             delta = mouse_pos - self._mouse_pos
             self._mouse_pos = mouse_pos
 
-            with self.canvas:
-                if btns & QtCore.Qt.MouseButton.LeftButton:
-                    self._is_motion = True
-                    self._process_mouse(MOUSE_LEFT)(*list(delta)[:-1])
-                    refresh = True
+            codes = []
 
-                if btns & QtCore.Qt.MouseButton.MiddleButton:
-                    self._is_motion = True
-                    self._process_mouse(MOUSE_MIDDLE)(*list(delta)[:-1])
-                    refresh = True
+            if btns & QtCore.Qt.MouseButton.LeftButton:
+                self._is_motion = True
+                codes.append(MOUSE_LEFT)
 
-                if btns & QtCore.Qt.MouseButton.RightButton:
-                    self._is_motion = True
+            if btns & QtCore.Qt.MouseButton.MiddleButton:
+                self._is_motion = True
+                codes.append(MOUSE_MIDDLE)
 
-                    self._process_mouse(MOUSE_RIGHT)(*list(delta)[:-1])
+            if btns & QtCore.Qt.MouseButton.RightButton:
+                self._is_motion = True
+                codes.append(MOUSE_RIGHT)
 
-                    refresh = True
+            if btns & QtCore.Qt.MouseButton.XButton1:
+                self._is_motion = True
+                codes.append(MOUSE_AUX1)
 
-                if btns & QtCore.Qt.MouseButton.XButton1:
-                    self._is_motion = True
-                    self._process_mouse(MOUSE_AUX1)(*list(delta)[:-1])
-                    refresh = True
+            if btns & QtCore.Qt.MouseButton.XButton2:
+                self._is_motion = True
+                codes.append(MOUSE_AUX2)
 
-                if btns & QtCore.Qt.MouseButton.XButton2:
-                    self._is_motion = True
-                    self._process_mouse(MOUSE_AUX2)(*list(delta)[:-1])
-                    refresh = True
+            if codes:
+                # One trip to the main thread for the camera moves and the repaint: this runs on every pixel of a drag, and
+                # each trip is a wait for the main thread.
+                with _scene_gate.SCENE.change():
+                    _app.CallAfter(self._move_camera_and_repaint, tuple(codes), *list(delta)[:-1])
+
+                return
 
         if refresh:
             self.canvas.repaint()
 
     @_check_types.do
-    def on_aux1_up(self, evt: QtGui.QMouseEvent) -> None:
+    def _move_camera_and_repaint(self, codes: tuple[int, ...], dx: float, dy: float) -> None:
+        """Main thread: apply the camera move of each held button, then repaint once.
+
+        ``with self.canvas`` holds back the ``Refresh`` each camera move asks for, so the repaint after it is the only one.
+        """
+        with _scene_gate.one_redraw(), self.canvas:
+            for code in codes:
+                self._process_mouse(code)(dx, dy)
+
+        self.canvas.repaint()
+
+    @_check_types.do
+    def on_aux1_up(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the aux 1 up event.
         """
@@ -1368,7 +1571,7 @@ class MouseHandlerBase:
         if not self._is_motion:
             with self.canvas:
                 mouse_pos = _qt_pos(evt)
-                selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+                selected = self._pick_object(mouse_pos)
 
                 if selected:
                     event = _events.GLObjectEvent(
@@ -1377,26 +1580,26 @@ class MouseHandlerBase:
                     event.SetGLObject(selected)
                     self._send_event(event, evt)
 
-        self.canvas.releaseMouse()
+        _app.CallAfter(self.canvas.releaseMouse)
 
     @_check_types.do
-    def on_aux1_down(self, evt: QtGui.QMouseEvent) -> None:
+    def on_aux1_down(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the aux 1 down event.
         """
 
         self._is_motion = False
-        self.canvas.grabMouse()
+        _app.CallAfter(self.canvas.grabMouse)
         self._mouse_pos = _qt_pos(evt)
 
     @_check_types.do
-    def on_aux1_dclick(self, evt: QtGui.QMouseEvent) -> None:
+    def on_aux1_dclick(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the aux 1 dclick event.
         """
 
         mouse_pos = _qt_pos(evt)
-        selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+        selected = self._pick_object(mouse_pos)
 
         with self.canvas:
             if selected:
@@ -1407,7 +1610,7 @@ class MouseHandlerBase:
                 self._send_event(event, evt)
 
     @_check_types.do
-    def on_aux2_up(self, evt: QtGui.QMouseEvent) -> None:
+    def on_aux2_up(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the aux 2 up event.
         """
@@ -1415,7 +1618,7 @@ class MouseHandlerBase:
         if not self._is_motion:
             with self.canvas:
                 mouse_pos = _qt_pos(evt)
-                selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+                selected = self._pick_object(mouse_pos)
 
                 if selected:
                     event = _events.GLObjectEvent(
@@ -1424,26 +1627,26 @@ class MouseHandlerBase:
                     event.SetGLObject(selected)
                     self._send_event(event, evt)
 
-        self.canvas.releaseMouse()
+        _app.CallAfter(self.canvas.releaseMouse)
 
     @_check_types.do
-    def on_aux2_down(self, evt: QtGui.QMouseEvent) -> None:
+    def on_aux2_down(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the aux 2 down event.
         """
 
         self._is_motion = False
-        self.canvas.grabMouse()
+        _app.CallAfter(self.canvas.grabMouse)
         self._mouse_pos = _qt_pos(evt)
 
     @_check_types.do
-    def on_aux2_dclick(self, evt: QtGui.QMouseEvent) -> None:
+    def on_aux2_dclick(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle the aux 2 dclick event.
         """
 
         mouse_pos = _qt_pos(evt)
-        selected = _object_picker.find_object(mouse_pos, self.canvas.camera, self.canvas)
+        selected = self._pick_object(mouse_pos)
 
         with self.canvas:
             if selected:

@@ -26,11 +26,8 @@ Rotation and move math over many points / angles at once (`compose`, `to_matrice
 **Not a procedural mesh generator like `shapes/`** — this computes 2D layout geometry for
 engraving/placing cavity-number text around a housing's cavity stack (`compute_stack_geometry`,
 `CavityStackGeometry`, `CavityGeometry.point_at_180`/`z_shift_at_180`,
-`compute_housing_cavity_geometry`). It imports `build123d` directly (via `shapes.text`'s
-`Text`/`CHARACTER_HEIGHT`/`TOP_DOWN_TILT`) — a deliberate exception to the "`shapes/` is NOT
-build123d" rule, not a drift from it, since it's about engraved text geometry rather than
-primitive mesh generation (see `shapes/MAP.md`'s `text.py` entry for the other half of this
-exception).
+`compute_housing_cavity_geometry`). It measures that text with `shapes.text`'s `Text`
+(`CHARACTER_HEIGHT`, `TOP_DOWN_TILT`) and takes the font style enum from `ocp_ops`.
 
 #### decimal.py
 

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Rewrite of :mod:`harness_designer.ui.dialogs.part_search`.
@@ -851,6 +851,39 @@ def without_column(params: SearchParameters, column: str) -> SearchParameters:
         (k, v) for k, v in params.columns.items() if k != column)
 
     return SearchParameters(remaining)
+
+
+@_check_types.do
+def _searched_part_number(params: SearchParameters) -> str:
+    """
+    The one part number *params* searches for, ``''`` when it is not a
+    part number search: a single term in the part number column, or a
+    single unscoped term, that has a digit in it and no space.
+    """
+
+    search = params.columns.get('part_number')
+
+    if search is None:
+        search = params.columns.get(DEFAULT_KEY)
+
+    if search is None or len(search.groups) != 1 or len(search.groups[0]) != 1:
+        return ''
+
+    term = search.groups[0][0]
+
+    if term.operator is None:
+        value = term.phrase or term.word or ''
+    elif term.operator in ('==', '~='):
+        value = term.value or ''
+    else:
+        value = ''
+
+    value = value.strip()
+
+    if len(value) < 4 or ' ' in value or not any(c.isdigit() for c in value):
+        return ''
+
+    return value
 
 
 # =====================================================================
@@ -2085,6 +2118,8 @@ class SearchDialog(_dialog_base.BaseDialog):
         self._help_window: HelpDialog | None = None
         self._filter_panels: list[_FilterPanelBase] = []
 
+        # the queries run on connections of their own: they have to see what has been written
+        self.conn.drain()
         self._scope = QueryScope(self.conn.db_name, self)
 
         self._build_ui()
@@ -2147,8 +2182,20 @@ class SearchDialog(_dialog_base.BaseDialog):
         self.filter_scroll.setWidget(self._filter_container)
         outer.addWidget(self.filter_scroll)
 
+        status_row = QtWidgets.QHBoxLayout()
         self.status = QtWidgets.QLabel('', self.panel)
-        outer.addWidget(self.status)
+        status_row.addWidget(self.status)
+
+        # shown when a part number search finds nothing (see _offer_add_part)
+        self._missing_part_number = ''
+        self.add_part_button = QtWidgets.QPushButton('Add Part…', self.panel)
+        self.add_part_button.setStyleSheet('padding-left: 12px; padding-right: 12px;')
+        self.add_part_button.setAutoDefault(False)
+        self.add_part_button.setVisible(False)
+        self.add_part_button.clicked.connect(self._on_add_part)
+        status_row.addWidget(self.add_part_button)
+        status_row.addStretch(1)
+        outer.addLayout(status_row)
 
         # Same page-class-driven results widget today's part_search.py
         # already uses (an EditorList subclass -- e.g. TerminalsPage) --
@@ -2320,6 +2367,7 @@ class SearchDialog(_dialog_base.BaseDialog):
 
             self.status.setStyleSheet('color: red;')
             self.status.setText(result.problems[0].message)
+            self.add_part_button.setVisible(False)
 
             return
 
@@ -2345,7 +2393,60 @@ class SearchDialog(_dialog_base.BaseDialog):
 
             self.status.setText(f'{total:,} result{plural}')
 
+        self._offer_add_part(result.params, total)
         record_search(self._table_name, text)
+
+    # ------------------------------------------------------------------
+    # Adding a part that is not in the catalog
+    # ------------------------------------------------------------------
+
+    @_check_types.do
+    def _offer_add_part(self, params: SearchParameters, total: int) -> None:
+        """
+        Show the Add Part button when a part number search found nothing
+        and this table really has no part of that number (another filter
+        in the search could be what hid it).
+        """
+
+        from .part_download import part_types as _part_types
+
+        self._missing_part_number = ''
+        number = ''
+
+        if total == 0 and self._table_name in _part_types.PART_TYPES:
+            number = _searched_part_number(params)
+
+        if number:
+            self.conn.execute(
+                f'SELECT COUNT(*) FROM {self._table_name} WHERE part_number IN (?, ?);',
+                [number, number.upper()])
+
+            rows = self.conn.fetchall()
+
+            if rows and not rows[0][0]:
+                self._missing_part_number = number
+
+        self.add_part_button.setVisible(bool(self._missing_part_number))
+
+    @_check_types.do
+    def _on_add_part(self, _: bool = False) -> None:
+        # imported here: it loads QtWebEngine, which is heavy
+        from .part_download import dialog as _part_download_dialog
+
+        dlg = _part_download_dialog.PartDownloadDialog(
+            self, self.mainframe, self._table_name, self._missing_part_number)
+
+        dlg.exec()
+
+        numbers = [number for table, number in dlg.added if table == self._table_name]
+        dlg.deleteLater()
+
+        # show what was just added so it can be picked
+        if numbers:
+            params = SearchParameters.from_part_numbers(numbers)
+            self.search_edit.setPlainText(params.to_text(self.schema))
+
+        self.do_search()
 
     @_check_types.do
     def _zero_result_message(self, params: SearchParameters) -> str:

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -41,7 +41,7 @@ def add_transition(con: "_connector_base.ConnectorBase", part_number: str,
                    material: str | None = None, shape: str | None = None,
                    protection: str | None = None, branch_count: int = 0,
                    adhesive_ids: list[bytes] | None = None, weight: float = 0.0,
-                   branches: list[dict] = [], commit: bool = True) -> None:
+                   branches: list[dict] | None = None, commit: bool = True) -> bytes | None:
 
     """
     Add a transition.
@@ -101,14 +101,20 @@ def add_transition(con: "_connector_base.ConnectorBase", part_number: str,
     :type weight: float
 
     :param branches: Value for ``branches``.
-    :type branches: list[dict]
+    :type branches: list[dict] | None
 
     :param commit: Value for ``commit``.
     :type commit: bool
+
+    :returns: The new row's id when ``commit`` is set.
+    :rtype: bytes | None
     """
 
     if adhesive_ids is None:
         adhesive_ids = []
+
+    if branches is None:
+        branches = []
 
     mfg, family, series = _manufacturers.inspect_mfg_fam_series(mfg, family, series)
 
@@ -144,6 +150,9 @@ def add_transition(con: "_connector_base.ConnectorBase", part_number: str,
             _transition_branches.add_transition_branch(con, i, transition_id, commit=commit, **branch)
         except Exception as err:
             _logger.traceback(err)
+
+    if commit:
+        return transition_id
 
 
 @_check_types.do

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -17,45 +17,6 @@ if TYPE_CHECKING:
 
 
 @_check_types.do
-def _offset_to_text(offset: list | tuple | None) -> str:
-    """
-    Convert a branch offset from the catalog JSON into the stored
-    ``"[x, y, z]"`` text. The JSON still uses the old form -- missing, or
-    ``[x, y]`` -- so a missing value becomes the origin and a missing z
-    becomes 0.0. Remove the 2 value handling once the JSON is updated.
-    """
-
-    if offset is None:
-        return '[0.0, 0.0, 0.0]'
-
-    values = [float(v) for v in offset]
-
-    if len(values) == 2:
-        values.append(0.0)
-
-    return str(values)
-
-
-@_check_types.do
-def _angle_to_text(angle: int | float | list | tuple | None) -> str:
-    """
-    Convert a branch angle from the catalog JSON into the stored
-    ``"[x, y, z]"`` euler-degrees text. The JSON still holds the old single
-    float, which was a rotation about Z (so it becomes ``[0, 0, angle]``);
-    a missing value becomes no rotation. Remove the single float handling
-    once the JSON is updated.
-    """
-
-    if angle is None:
-        return '[0.0, 0.0, 0.0]'
-
-    if isinstance(angle, (list, tuple)):
-        return str([float(v) for v in angle])
-
-    return str([0.0, 0.0, float(angle)])
-
-
-@_check_types.do
 def add_transition_branch(
     con: "_connector_base.ConnectorBase",
     idx: int,
@@ -66,7 +27,7 @@ def add_transition_branch(
     max_dia: float = 0.0,
     length: float = 0.0,
     offset: list[float] | tuple[float, ...] | None = None,
-    angle: int | float | list[float] | tuple[float, ...] | None = None,
+    angle: list[float] | tuple[float, ...] | None = None,
     flange_height: float | None = None,
     flange_width: float | None = None,
     commit: bool = True
@@ -103,7 +64,7 @@ def add_transition_branch(
     :type offset: list[float] | tuple[float, ...] | None
 
     :param angle: Value for ``angle``.
-    :type angle: int | float | list[float] | tuple[float, ...] | None
+    :type angle: list[float] | tuple[float, ...] | None
 
     :param flange_height: Value for ``flange_height``.
     :type flange_height: float | None
@@ -118,19 +79,26 @@ def add_transition_branch(
     :rtype: bytes
     """
 
-    offset = _offset_to_text(offset)
-    angle = _angle_to_text(angle)
+    if offset is None:
+        offset = [0.0, 0.0, 0.0]
+
+    offset_str = str([float(v) for v in offset])
+
+    if angle is None:
+        angle = [0.0, 0.0, 0.0]
+
+    angle_str = str([float(v) for v in angle])
 
     bulb_offset_str = None
     if bulb_offset is not None:
-        bulb_offset_str = str(bulb_offset)
+        bulb_offset_str = str([float(v) for v in bulb_offset])
 
     new_id = _id_generator.generate_global_row_id(con).bytes
     con.execute('INSERT INTO transition_branches (id, transition_id, idx, bulb_offset, '
                 'bulb_length, min_dia, max_dia, length, offset, angle, flange_height, '
                 'flange_width) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
                 (new_id, transition_id, idx, bulb_offset_str, bulb_length, min_dia, max_dia,
-                 length, offset, angle, flange_height, flange_width))
+                 length, offset_str, angle_str, flange_height, flange_width))
 
     _logger.database(f'transition branch added {idx} - {transition_id}')
 

@@ -1,17 +1,12 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Any, Union as _Union
-
-from .. import config as _config
-
-
-Config = _config.Config.database
 
 
 if TYPE_CHECKING:
     import sqlite3
-    from mysql.connector.connection import MySQLConnection
-    from mysql.connector.cursor import MySQLCursor
+    from pymysql.connections import Connection as MySQLConnection
+    from pymysql.cursors import Cursor as MySQLCursor
 
 
 class BaseConnector:
@@ -116,38 +111,45 @@ class MySQLConnector(BaseConnector):
         :type database: UNKNOWN
         """
 
-        import mysql.connector
+        from ..database.db_connectors.mysql_connector import pymysql_setup as _setup
 
-        con = mysql.connector.connect(
-            user=user,
-            password=password,
-            host=host,
-            port=port,
-            compress=Config.mysql.compress,
-            oci_config_file=Config.mysql.oci_config_file,
-            oci_config_profile=Config.mysql.oci_config_profile,
-            kerberos_auth_mode=Config.mysql.kerberos_auth_mode,
-            force_ipv6=Config.mysql.force_ipv6,
-            ssl_verify_identity=Config.mysql.ssl_verify_identity,
-            ssl_verify_cert=Config.mysql.ssl_verify_cert,
-            ssl_key=Config.mysql.ssl_key,
-            ssl_disabled=Config.mysql.ssl_disabled,
-            ssl_cert=Config.mysql.ssl_cert,
-            ssl_ca=Config.mysql.ssl_ca,
-            tls_versions=Config.mysql.tls_versions,
-            buffered=Config.mysql.buffered,
-            write_timeout=Config.mysql.write_timeout,
-            read_timeout=Config.mysql.read_timeout,
-            connection_timeout=Config.mysql.connection_timeout,
-            client_flags=Config.mysql.client_flags,
-            sql_mode=Config.mysql.sql_mode,
-            auth_plugin=Config.mysql.auth_plugin,
-            openid_token_file=Config.mysql.openid_token_file,
-            database=database,
-        )
-        cur = con.cursor()
+        # every statement commits by itself: a transaction left open by a
+        # SELECT would go on showing the worker the tables as they were then
+        con = _setup.open_connection(host=host, port=port, user=user, password=password,
+                                     database=database, autocommit=True)
 
-        super().__init__(con, cur)
+        super().__init__(con, con.cursor())
+
+        self._to_format_style = _setup.to_format_style
+
+    def execute(self, cmd: str, params: tuple | list | None = None) -> None:
+        """
+        Execute a SQL statement written with ``?`` placeholders.
+
+        :param cmd: SQL command string to execute.
+        :type cmd: str
+
+        :param params: Bound parameters for ``cmd``, if any.
+        :type params: tuple | list | None
+
+        :returns: ``None``.
+        :rtype: None
+        """
+
+        if params is not None:
+            cmd = self._to_format_style(cmd)
+
+        super().execute(cmd, params)
+
+    def fetchall(self) -> list[tuple]:
+        """
+        Fetch all rows from the wrapped cursor.
+
+        :returns: All remaining rows from the cursor.
+        :rtype: list[tuple]
+        """
+
+        return list(super().fetchall())
 
 
 class SQLiteConnector(BaseConnector):
@@ -171,11 +173,11 @@ class SQLiteConnector(BaseConnector):
         super().__init__(con, cur)
 
 
-def connect_to_database(credentials: dict[str, Any]) -> _Union["BaseConnector", None]:
+def connect_to_database(credentials: dict[str, Any]) -> _Union[BaseConnector, None]:
     """
-    Create a monitor connector from stored credentials.
+    Create a connector for a worker thread from the app's credentials.
 
-    :param credentials: Credential dictionary previously stored in the keyring.
+    :param credentials: The connection details the app's own connector was opened with.
     :type credentials: UNKNOWN
 
     :returns: A connector instance for the supplied credentials.

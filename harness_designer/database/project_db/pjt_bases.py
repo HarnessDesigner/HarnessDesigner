@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import Any, Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
@@ -211,7 +211,9 @@ class _PJTEntrySingleton(type):
 
     @_check_types.do
     def __contains__(cls, db_id: int | bytes) -> bool:
-        return db_id in cls._instances and cls._instances[db_id]() is not None
+        # one look at the dict: the row can be dropped by another thread between a membership test and a second look
+        ref = cls._instances.get(db_id)
+        return ref is not None and ref() is not None
 
     @_check_types.do
     def __call__(cls, table: _Union["PJTTableBase", None], db_id: int | bytes) -> "PJTEntryBase":
@@ -728,9 +730,10 @@ class PJTTableBase:
             # to discover that kwargs doesn't already have). The
             # outermost end_gesture() flushes everything that
             # accumulated in one transaction.
-            if self.db.gesture_depth > 0:
-                cache.insert(id=new_id.bytes, **kwargs)
-                return new_id.bytes
+            with _table_data.BUFFER_LOCK:
+                if self.db.gesture_depth > 0:
+                    cache.insert(id=new_id.bytes, **kwargs)
+                    return new_id.bytes
 
             fields = ['id'] + list(kwargs.keys())
             values = ['?'] * len(fields)
@@ -741,6 +744,13 @@ class PJTTableBase:
             self._con.execute(
                 f'INSERT INTO {self.__table_name__} ({fields_sql}) VALUES ({values_sql});', args)
             self._con.commit()
+
+            given = dict(kwargs, id=new_id.bytes)
+
+            if set(given) == set(self.field_names):
+                # every column is known, so there is no need to wait for the write and read the row back
+                cache.mirror_insert(**given)
+                return new_id.bytes
 
             # Read the row back rather than assembling it from kwargs, since
             # kwargs can omit columns that the database fills with a default.
@@ -845,9 +855,11 @@ class PJTTableBase:
         # now (so anything that reads this table during the same gesture
         # sees it gone -- WRITE_DESIGN.md section 4.5a); the outermost
         # end_gesture() flushes the real DELETE in one transaction.
-        if cache is not None and self.db.gesture_depth > 0:
-            cache.delete(db_id)
-            return
+        if cache is not None:
+            with _table_data.BUFFER_LOCK:
+                if self.db.gesture_depth > 0:
+                    cache.delete(db_id)
+                    return
 
         self._con.execute(f'DELETE FROM {self.__table_name__} WHERE id = ?;',
                           (db_id,))
@@ -874,9 +886,11 @@ class PJTTableBase:
         # defers this into the cache instead of touching the database. The
         # outermost end_gesture() flushes everything that accumulated in one
         # transaction. Outside a gesture, behavior is unchanged.
-        if cache is not None and self.db.gesture_depth > 0:
-            cache.change(db_id, **kwargs)
-            return
+        if cache is not None:
+            with _table_data.BUFFER_LOCK:
+                if self.db.gesture_depth > 0:
+                    cache.change(db_id, **kwargs)
+                    return
 
         fields = []
         values = []
@@ -909,10 +923,12 @@ class PJTTableBase:
         cache = self._require_cache() if self.__uses_uuid_id__ else None
 
         # Same deferral as update() above -- see WRITE_DESIGN.md section 4.12.
-        if cache is not None and self.db.gesture_depth > 0:
-            for row in rows:
-                cache.change(row[-1], **dict(zip(field_names, row[:-1])))
-            return
+        if cache is not None:
+            with _table_data.BUFFER_LOCK:
+                if self.db.gesture_depth > 0:
+                    for row in rows:
+                        cache.change(row[-1], **dict(zip(field_names, row[:-1])))
+                    return
 
         set_clause = ', '.join(f'{f} = ?' for f in field_names)
         sql = f'UPDATE {self.__table_name__} SET {set_clause} WHERE id = ?'
@@ -1239,6 +1255,7 @@ from .pjt_transition_branch import PJTTransitionBranchesTable  # NOQA
 from .pjt_point_pegboard import PJTPointsPegboardTable  # NOQA
 from .pjt_pegboard_table import PJTPegboardTablesTable  # NOQA
 from .pjt_pegboard_section import PJTPegboardSectionsTable  # NOQA
+from .pjt_project_plugin import PJTProjectPluginsTable  # NOQA
 
 from .project import ProjectsTable  # NOQA
 
@@ -1336,6 +1353,7 @@ class PJTTables:
         self._pjt_cables_table = None
         self._pjt_cable_paths_table = None
         self._pjt_cable_conductors_table = None
+        self._pjt_project_plugins_table = None
 
         self._points2d = []
         self._points3d = []
@@ -1453,6 +1471,7 @@ class PJTTables:
         self._pjt_cables_table = PJTCablesTable(self, project_id, tables, Splash)
         self._pjt_cable_paths_table = PJTCablePathsTable(self, project_id, tables, Splash)
         self._pjt_cable_conductors_table = PJTCableConductorsTable(self, project_id, tables, Splash)
+        self._pjt_project_plugins_table = PJTProjectPluginsTable(self, project_id, tables, Splash)
 
         for table in self._ordered_project_tables():
             table.load_cache()
@@ -1490,7 +1509,7 @@ class PJTTables:
             self._pjt_concentric_wires_table, self._pjt_transition_branches_table,
             self._pjt_points_pegboard_table, self._pjt_pegboard_tables_table,
             self._pjt_pegboard_sections_table, self._pjt_cables_table, self._pjt_cable_conductors_table,
-            self._pjt_cable_paths_table,
+            self._pjt_cable_paths_table, self._pjt_project_plugins_table,
         ]
 
     @_check_types.do
@@ -1558,10 +1577,11 @@ class PJTTables:
         4.12. Nested calls just increment the depth; only the outermost
         :meth:`end_gesture` flushes.
         """
-        self._gesture_depth += 1
+        with _table_data.BUFFER_LOCK:
+            self._gesture_depth += 1
 
-        if self._gesture_depth == 1:
-            self._gesture_serial += 1
+            if self._gesture_depth == 1:
+                self._gesture_serial += 1
 
     @_check_types.do
     def end_gesture(self) -> None:
@@ -1570,13 +1590,14 @@ class PJTTables:
 
         :raises RuntimeError: Called with no gesture open.
         """
-        if self._gesture_depth == 0:
-            raise RuntimeError('end_gesture() called with no gesture open')
+        with _table_data.BUFFER_LOCK:
+            if self._gesture_depth == 0:
+                raise RuntimeError('end_gesture() called with no gesture open')
 
-        self._gesture_depth -= 1
+            self._gesture_depth -= 1
 
-        if self._gesture_depth == 0:
-            self._flush_gesture()
+            if self._gesture_depth == 0:
+                self._flush_gesture()
 
     @_check_types.do
     def gesture(self) -> "_GestureContext":
@@ -1607,34 +1628,37 @@ class PJTTables:
         another table's row existing).
         """
         tables = [table for table in self._ordered_project_tables() if table is not None]
-        dirty = [table for table in tables if table._cache is not None and table._cache.is_dirty]
 
-        if not dirty:
-            return
+        # held until the writes are on their way, so nothing recorded after them can be written before them
+        with _table_data.BUFFER_LOCK:
+            dirty = [table for table in tables if table._cache is not None and table._cache.is_dirty]
 
-        dirty_set = set(dirty)
-        insert_order = [table for table in self._insert_safe_project_tables() if table in dirty_set]
+            if not dirty:
+                return
 
-        for table in reversed(insert_order):
-            statement = table._cache.delete_statement()
-            if statement is not None:
-                sql, rows = statement
-                self.connector.executemany(sql, rows)
+            # a copy of everything waiting, taken out of the buffer
+            pending = {table: table._cache.take_pending() for table in dirty}
 
-        for table in insert_order:
-            statement = table._cache.insert_statement()
-            if statement is not None:
-                sql, rows = statement
-                self.connector.executemany(sql, rows)
+            dirty_set = set(dirty)
+            insert_order = [table for table in self._insert_safe_project_tables() if table in dirty_set]
 
-        for table in dirty:
-            for sql, rows in table._cache.update_statements():
-                self.connector.executemany(sql, rows)
+            for table in reversed(insert_order):
+                statement = pending[table][0]
+                if statement is not None:
+                    sql, rows = statement
+                    self.connector.executemany(sql, rows)
 
-        self.connector.commit()
+            for table in insert_order:
+                statement = pending[table][1]
+                if statement is not None:
+                    sql, rows = statement
+                    self.connector.executemany(sql, rows)
 
-        for table in dirty:
-            table._cache.commit_flushed()
+            for table in dirty:
+                for sql, rows in pending[table][2]:
+                    self.connector.executemany(sql, rows)
+
+            self.connector.commit()
 
     @property
     @_check_types.do
@@ -2017,3 +2041,13 @@ class PJTTables:
         :rtype: :class:`PJTCableConductorsTable`
         """
         return self._pjt_cable_conductors_table
+
+    @property
+    @_check_types.do
+    def pjt_project_plugins_table(self) -> PJTProjectPluginsTable:
+        """Return the table of the plugins the project lists.
+
+        :returns: The project plugins table for the loaded project.
+        :rtype: :class:`PJTProjectPluginsTable`
+        """
+        return self._pjt_project_plugins_table

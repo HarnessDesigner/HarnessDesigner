@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Directional-arrow gizmo for a wire-marker drag, oriented along the
 wire the marker is constrained to instead of a world axis.

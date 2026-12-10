@@ -141,6 +141,41 @@ single-buffer meshes (e.g. decals, gizmo geometry). `VBOHandlerBase.render_raw(p
 
 (NEW 2026-11-08) The outline a selected wire, bundle or cable casts on the floor, `WAYPOINT_REWORK_DESIGN.md`. `silhouette_loops(chords, radius)` traces the path seen from above (runs of the drawn chords, left side out and right side back, mitred corners capped at 3 radii, a vertical piece dropped, a circle for a path that is vertical throughout); `outline_vertices(loops, width, y)` makes thin flat strips lying on the floor, both faces; `FLOOR_OUTLINE.draw(program, material, vertices)` draws them through the faces program from its own interleaved buffer (position, smooth normal, face normal; one buffer, a vertex array per context). Everything but the draw is numpy. Checked offscreen from above.
 
+#### scene_gate.py
+
+(2026-12-09) Why a drag does not bounce. The render threads draw while the main thread changes the scene, so a step that moves
+two things one after the other was drawn half done (the two ends of a cable). `SCENE.change()` around such a step: no frame is
+being drawn while it runs, and the frames that waited for it are drawn before the next change is let in (one picture per
+step). `one_redraw()` around the main-thread part: every `Refresh`/`update`/`repaint` inside is made once, at its end.
+`SCENE.frame(abandon)` is what `RenderThread._draw` draws inside. Used by `mouse_handler_base.py` for a handler's MOVE (object
+and rotation drags) and for camera drags. ⚠ Anything else that changes several things of the scene in steps while frames can be
+drawn needs it too; the wheel and keyboard camera movement do not use it. ⚠ `change()` is taken by the controlling worker
+while it waits for the main thread, so the main thread must never wait for a frame that has not been let in (a render thread
+takes the gate BEFORE `frame_lock` for that reason).
+
+(2026-12-09) `one_redraw()` gives the set of canvases it is holding. The drag step takes its own canvas out when a render
+thread will draw it (`show_picture` puts it on screen), or the posted paint showed the old picture again first.
+
+#### vbo_lock.py
+
+`VBO_LOCK`, the one read/write lock on the GPU buffers the canvases share (new 2026-12-09): any number of threads drawing, or one
+thread writing; a waiting writer holds back new readers; reentrant per thread; `write()` ends with `glFinish` (when a context is
+current) so the other contexts see the data. **The buffer classes take it themselves, callers never do**: `vbo.py` (`render` /
+`render_raw` read; building, `update`, `release`, `evict` write, through the `@_vbo_lock.writes` decorator), `wire_pool.set_rows`
+and the maintenance pass in `arena_buffer.py` write, `wire_batch.flush` reads. A new method that changes a shared buffer must be
+decorated, and a new draw from one must hold `read()`. Its semaphores are `threading.Lock` (binary), not `threading.Semaphore`,
+which cost 6 us a draw. Order: GL context, then `VBO_LOCK`, then `VBOSingleton._instances_lock` (which is why a model lookup
+that finds nothing takes the write side before `_instances_lock`). `write()` while the same thread is reading raises (it would
+deadlock), so nothing inside a `read()` block may build or change a buffer. `release_model_allocation` and `WirePool.release`
+are bookkeeping and stay unlocked: a weak-reference callback can run them in the middle of a draw. Not locked, because only one
+canvas uses them: `wire_batch.py`'s entry buffers, `floor_outline.py`'s buffer (both `threading.local`: each canvas draws on its
+own thread, `canvas_base/render_thread.py`), peg-board textures. The floors take it (`set` writes, `render` reads).
+
+⚠ The lock is per draw call, not per frame: `wire_batch` gathers offsets during the object loop and draws later, so a wire arena
+compacted by another thread in between would be drawn from stale offsets for that frame.
+⚠ A second context made (`create()`) while the context it shares with is current on another thread reports `shareContext()` set
+but sees every buffer empty (measured 2026-12-09, NVIDIA); make it while that context is released.
+
 #### wire_batch.py
 
 All the wires, cables and bundles of a frame in ONE draw call (new 2026-11-08, `TWISTED_WIRE_DESIGN.md`; always on since the same day: the `batched_wires` switch and every older way of drawing a wire are gone). A canvas calls `BATCH.begin()` when it starts

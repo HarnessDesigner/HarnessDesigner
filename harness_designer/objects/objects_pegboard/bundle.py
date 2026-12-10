@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -611,8 +611,12 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
                 return True
 
             if interaction_type is _interaction.MouseInteraction.LEFT_UP:
-                self._active_handler.delete()
-                self._active_handler = None
+                # Released even if delete() raises -- see base_pegboard.py's same release.
+                try:
+                    self._active_handler.delete()
+                finally:
+                    self._active_handler = None
+
                 # No real drag happened -- let a plain click-release fall
                 # through to the default select/deselect toggle instead of
                 # being eaten here (see objects_3d.base_3d.handle_interaction).
@@ -688,6 +692,16 @@ class BundleMenu(QtWidgets.QMenu):
         action.setEnabled(not self.selected.concentric_section_visible(self._find_concentric()))
         action.triggered.connect(self.on_show_concentric_section)
 
+        action = self.addAction('Re-pack Concentric...')
+        action.setEnabled(self._find_concentric() is not None)
+        action.setToolTip('Lay the concentric out again with the twist rules (asks only what you must decide)')
+        action.triggered.connect(self.on_repack_concentric)
+
+        action = self.addAction('Re-pack Concentric with AI...')
+        action.setEnabled(self._find_concentric() is not None)
+        action.setToolTip('The AI recommends one of the layouts the rules allow; you decide')
+        action.triggered.connect(self.on_repack_concentric_ai)
+
         self.addSeparator()
         action = self.addAction('Select')
         action.triggered.connect(self.on_select)
@@ -760,6 +774,26 @@ class BundleMenu(QtWidgets.QMenu):
         midpoint = _point.Point((start.x + stop.x) / 2.0, 0.0, (start.z + stop.z) / 2.0)
 
         self.selected.show_concentric_section(concentric, midpoint)
+
+    @_check_types.do
+    def on_repack_concentric(self) -> None:
+        """Lay this bundle's concentric out again with the layer rules (``ui.dialogs.concentric_layout_dialog``)."""
+        from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
+
+        concentric = self._find_concentric()
+
+        if concentric is not None:
+            _layout_dialog.repack_concentric(self.selected.parent.mainframe, concentric)
+
+    @_check_types.do
+    def on_repack_concentric_ai(self) -> None:
+        """Lay this bundle's concentric out again, with an AI recommendation (``ui.dialogs.concentric_layout_dialog``)."""
+        from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
+
+        concentric = self._find_concentric()
+
+        if concentric is not None:
+            _layout_dialog.repack_concentric_with_ai(self.selected.parent.mainframe, concentric)
 
     @_check_types.do
     def on_select(self) -> None:

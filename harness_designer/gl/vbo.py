@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -17,6 +17,7 @@ from ..geometry import angle as _angle
 from .. import check_types as _check_types
 from . import arena_pool as _arena_pool
 from . import arena_buffer as _arena_buffer
+from . import vbo_lock as _vbo_lock
 
 if TYPE_CHECKING:
     from ..database.global_db import model3d as _model3d
@@ -211,6 +212,19 @@ class VBOSingleton(type):
             return item in cls._primitives
 
     @_check_types.do
+    def _existing(cls, id_: str, arena_kind: int) -> _Union["VBOHandlerBase", None]:
+        """The VBO ``cls(id_)`` would hand back without building one, or ``None``. Needs ``_instances_lock``."""
+        if arena_kind == VBO_TYPE_PRIMITIVE:
+            return cls._primitives.get(id_)
+
+        instance = cls._live(id_)
+
+        if instance is None:
+            instance = cls._live(id_ + _NEW)
+
+        return instance
+
+    @_check_types.do
     def __call__(cls, id_: str, data: np.ndarray | None = None,
                  count: int = 0,
                  aabb: np.ndarray | None = None,
@@ -219,6 +233,13 @@ class VBOSingleton(type):
                  arena_kind: int = VBO_TYPE_MODEL) -> "PooledVBOHandler":
 
         with cls._instances_lock:
+            instance = cls._existing(id_, arena_kind)
+
+        if instance is not None:
+            return instance
+
+        # Building one writes a buffer. VBO_LOCK comes before _instances_lock (maintenance holds it and then takes that).
+        with _vbo_lock.VBO_LOCK.write(), cls._instances_lock:
             if arena_kind == VBO_TYPE_PRIMITIVE:
                 if id_ not in cls._primitives:
                     instance = super().__call__(
@@ -514,8 +535,6 @@ class VBOHandlerBase:
         """
         ctx = self.ctx
         ctx_id = id(ctx)
-        if ctx_id not in self._vaos:
-            self.acquire()
 
         if smooth is not None and program.has_normal_mode:
             # gl/shaders/faces.py and edges.py both resolve normalMode as
@@ -532,10 +551,15 @@ class VBOHandlerBase:
         # into the VAO, so drawing always starts at vertex 0.  Compaction
         # moves allocations but also clears the affected VAOs, which forces
         # a re-acquire with fresh offsets.
-        vao = self._vaos[ctx_id]
-        GL.glBindVertexArray(vao)
-        GL.glDrawArrays(GL.GL_TRIANGLES, 0, self._vert_count)
-        GL.glBindVertexArray(0)
+        # held from looking up where the mesh is to drawing it, so it cannot move in between
+        with _vbo_lock.VBO_LOCK.read():
+            if ctx_id not in self._vaos:
+                self.acquire()
+
+            vao = self._vaos[ctx_id]
+            GL.glBindVertexArray(vao)
+            GL.glDrawArrays(GL.GL_TRIANGLES, 0, self._vert_count)
+            GL.glBindVertexArray(0)
 
     @_check_types.do
     def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
@@ -555,8 +579,6 @@ class VBOHandlerBase:
         with. *smooth* is as in :meth:`render`.
         """
         ctx_id = id(self.ctx)
-        if ctx_id not in self._vaos:
-            self.acquire()
 
         if smooth is not None and program.has_normal_mode:
             program.normal_mode = int(not smooth)
@@ -565,12 +587,16 @@ class VBOHandlerBase:
         program.rotation = rotation
         program.scale = scale
 
-        if count is None:
-            count = self._vert_count - first
+        with _vbo_lock.VBO_LOCK.read():
+            if ctx_id not in self._vaos:
+                self.acquire()
 
-        GL.glBindVertexArray(self._vaos[ctx_id])
-        GL.glDrawArrays(GL.GL_TRIANGLES, first, count)
-        GL.glBindVertexArray(0)
+            if count is None:
+                count = self._vert_count - first
+
+            GL.glBindVertexArray(self._vaos[ctx_id])
+            GL.glDrawArrays(GL.GL_TRIANGLES, first, count)
+            GL.glBindVertexArray(0)
 
     @_check_types.do
     def acquire(self) -> None:
@@ -614,9 +640,12 @@ class NonPooledVBOHandler(VBOHandlerBase):
                  *, endpoint: _point.Point | None = None):
 
         super().__init__(data, count, aabb, obb, endpoint=endpoint)
-        self._vbo = self._create_vbo(self._data)
+        with _vbo_lock.VBO_LOCK.write():
+            self._vbo = self._create_vbo(self._data)
+
         self._dirty_vaos = {}
 
+    @_vbo_lock.writes
     @_check_types.do
     def release(self) -> None:
         super().release()
@@ -668,6 +697,7 @@ class NonPooledVBOHandler(VBOHandlerBase):
 
         return vbo
 
+    @_vbo_lock.writes
     @_check_types.do
     def update(self, data: np.ndarray, count: int) -> None:
         self._data = data
@@ -730,17 +760,19 @@ class NonPooledVBOHandler(VBOHandlerBase):
     def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
                position: _point.Point, angle: _angle.Angle, scale: _point.Point,
                smooth: bool | None) -> None:
-        self._rebuild()
+        with _vbo_lock.VBO_LOCK.read():
+            self._rebuild()
 
-        super().render(program, position, angle, scale, smooth)
+            super().render(program, position, angle, scale, smooth)
 
     @_check_types.do
     def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
                    position: tuple[float, float, float], rotation: list[float], scale: tuple[float, float, float],
                    smooth: bool | None, first: int = 0, count: int | None = None) -> None:
-        self._rebuild()
+        with _vbo_lock.VBO_LOCK.read():
+            self._rebuild()
 
-        super().render_raw(program, position, rotation, scale, smooth, first, count)
+            super().render_raw(program, position, rotation, scale, smooth, first, count)
 
 
 class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VBOSingleton):
@@ -907,6 +939,7 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
 
         return int(buffer_id), int(base), int(base + block_size), int(base + 2 * block_size)
 
+    @_vbo_lock.writes
     @_check_types.do
     def update(self, data: np.ndarray, count: int) -> None:
         new_vert_count = self._normalize_vertex_count(count, len(data))
@@ -1094,6 +1127,7 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
             break
 
     @classmethod
+    @_vbo_lock.writes
     @_check_types.do
     def evict(cls, key: str) -> None:
         """Remove a key from the singleton cache and free its arena slot.
@@ -1116,6 +1150,7 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
                     instance._clear_vaos()  # NOQA
                     instance._model_arena = None  # NOQA
 
+    @_vbo_lock.writes
     @_check_types.do
     def release(self) -> None:
         super().release()

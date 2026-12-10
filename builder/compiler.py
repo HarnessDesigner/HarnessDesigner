@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Per-platform compile/link for the .c files Cython generates. Every file
 # gets the exact same arguments — there's no per-module customization here,
@@ -138,6 +138,11 @@ def _posix_link_cmd(obj_path, out_path):
 
 def _windows_compile_cmd(c_path, obj_path, include_dirs):
     cmd = ['cl.exe', '/c', '/nologo', '/O2', '/W3', '/GL', '/DNDEBUG', '/MD']
+
+    # One pyconfig.h serves both Windows builds of CPython, so a free-threaded
+    # one has to be named here. It also picks the python3XXt.lib to link.
+    if sysconfig.get_config_var('Py_GIL_DISABLED'):
+        cmd.append('/DPy_GIL_DISABLED=1')
 
     for macro, value in _DEFINES:
         cmd.append(f'/D{macro}={value}')

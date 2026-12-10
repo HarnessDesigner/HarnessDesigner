@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """A placed cable: a shielded wire or one with more than one conductor.
 
@@ -24,6 +24,7 @@ from .objects_pegboard import cable as _cable_pegboard
 from .objects_schematic import cable as _cable_schematic
 from ..shapes import sleeve as _sleeve_shape
 from .. import check_types as _check_types
+from .. import task_threads as _task_threads
 from ..crash_dump import capturable
 
 
@@ -128,7 +129,7 @@ class Cable(_ObjectBase):
     def refresh_browser(self) -> None:
         """Make the object browser list the cable's conductors and leads as they are now (after the conductors were made, or
         an end was split or joined)."""
-        self.mainframe.object_browser.refresh_cable(self)
+        _task_threads.run_on_main(self.mainframe.object_browser.refresh_cable, self)
 
     @_check_types.do
     def conductors_made(self) -> None:

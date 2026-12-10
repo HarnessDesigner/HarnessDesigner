@@ -1,9 +1,8 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
 import numpy as np
-import build123d
 
 from . import base_pegboard as _base_pegboard
 from ...shapes import box as _box
@@ -14,6 +13,7 @@ from ... import check_types as _check_types
 from ... import config as _config
 from ...geometry import point as _point
 from ... import utils as _utils
+from ... import ocp_ops as _ocp_ops
 from ...crash_dump import Attr, capturable
 
 
@@ -23,40 +23,6 @@ if TYPE_CHECKING:
 
 
 Config = _config.Config.editor_pegboard
-
-
-@_check_types.do
-def _build_sws(length: float, o_dia: float, i_dia: float) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Build the sws.
-
-    :param length: Value for ``length``.
-    :type length: float
-
-    :param o_dia: Value for ``o_dia``.
-    :type o_dia: float
-
-    :param i_dia: Value for ``i_dia``.
-    :type i_dia: float
-
-    :returns: Return value. UNKNOWN details.
-    :rtype: tuple[np.ndarray, np.ndarray]
-    """
-
-    o_radius = round(o_dia / 2.0, 6)
-    i_radius = round(i_dia / 2.0, 6)
-
-    model1 = build123d.Cylinder(o_radius, length * 0.50)
-    model2 = build123d.Cylinder(o_radius * 0.66, length)
-
-    model1.move(build123d.Location((0, 0, -length * 0.25)))
-    model = model1 + model2
-
-    hole = build123d.Cylinder(i_radius, length)
-    model -= hole
-
-    vertices, faces = _utils.convert_model_to_mesh(model)
-    return vertices, faces
 
 
 @capturable()
@@ -120,7 +86,7 @@ class Seal(_base_pegboard.BasePegboard):
                     vbo = _vbo.PooledVBOHandler(vbo_id)
                 else:
                     i_dia = self._part.i_dia
-                    vertices, faces = _build_sws(length, o_dia, i_dia)
+                    vertices, faces = _ocp_ops.build_sws_seal_mesh(length, o_dia, i_dia)
 
                     packed, count = _utils.compute_normals(vertices, faces)
                     vertices = packed[:count * 3].reshape(-1, 3)

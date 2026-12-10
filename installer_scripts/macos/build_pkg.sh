@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Harness Designer — macOS package builder
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Produces a signed (or unsigned) .pkg installer using Apple's native
 # pkgbuild + productbuild tools (included with Xcode Command Line Tools).

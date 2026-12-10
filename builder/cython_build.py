@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Pure file-discovery + Cython transpile — no setuptools involved. Every
 # discovered module compiles with identical flags (see builder/compiler.py),
@@ -103,11 +103,19 @@ def cythonize_to_c(modules, build_dir, nthreads=None):
     """
     from Cython.Build import cythonize
 
+    # freethreading_compatible: importing a module that does not declare it
+    # turns the GIL back on for the whole process on a free-threaded Python.
+    # It applies to everything compiled here, so a new .pyx has to be safe to
+    # run without the GIL.
+    #
+    # force: Cython only compares timestamps, so a .c left in build_dir by an
+    # earlier build would be reused with the directives it was made with.
     cythonize(
         [path for _, path in modules],
         build_dir=build_dir,
-        compiler_directives={'language_level': '3'},
+        compiler_directives={'language_level': '3', 'freethreading_compatible': True},
         nthreads=nthreads or os.cpu_count(),
+        force=True,
     )
 
     generated = {}

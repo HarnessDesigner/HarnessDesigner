@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Builds the PyInstaller onedir/onefile app bundle and the dependency
 # installer from the harness_designer wheel installed by `pip install .`

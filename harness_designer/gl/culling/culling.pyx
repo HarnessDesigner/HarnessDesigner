@@ -3,7 +3,7 @@
 # cython: boundscheck=False
 # cython: wraparound=False
 
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 import numpy as np
 cimport numpy as np
@@ -65,6 +65,10 @@ def cull_batch(list object_rows, float[:, ::1] frustum_normals_2d,
 
     Returns list of ORIGINAL row objects that are visible, sorted for rendering.
     """
+
+    # A private copy: the caller's list is the canvas's live one, and without
+    # the GIL another thread could change it while its rows are read unchecked.
+    object_rows = list(object_rows)
 
     cdef int n = <int>len(object_rows)
 

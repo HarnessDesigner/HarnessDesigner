@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Builds assimp from source (CMake + Ninja) and installs pyassimp's Python
 # bindings against it, vendoring the compiled assimp shared library into

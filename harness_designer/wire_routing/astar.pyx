@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 # astar.pyx
 # cython: language_level=3
@@ -8,7 +8,7 @@
 # cython: initializedcheck=False
 # cython: nonecheck=False
 
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 The search loop behind ``wire_routing.routing`` -- 4-directional A* over a

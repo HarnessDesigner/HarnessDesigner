@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Wire-compat search-param builders reused by the object-owned wire
 add-handlers (``add_handlers.editor_3d.wire``/``add_handlers.editor_

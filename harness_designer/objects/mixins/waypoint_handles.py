@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Waypoints are not objects of their own to see or pick: the wire, bundle or cable that owns them drags them (WAYPOINT_REWORK_DESIGN.md).
 
@@ -188,9 +188,13 @@ class WaypointOwnerMixin:
         # project is deferred while one is), so one left open would keep later moves, additions and deletions of waypoints
         # from being saved
         if interaction_type in (_interaction.MouseInteraction.LEFT_UP, _interaction.MouseInteraction.CANCEL):
-            self._active_handler.delete()
-            self._active_handler = None
-            self._waypoint_drag = False
+            # Released even if delete() raises -- a handler left armed would be deleted (and its gesture closed) a second time
+            try:
+                self._active_handler.delete()
+            finally:
+                self._active_handler = None
+                self._waypoint_drag = False
+
             return True
 
         return False

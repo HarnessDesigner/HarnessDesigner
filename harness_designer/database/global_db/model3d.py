@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 from collections.abc import Callable
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
@@ -15,6 +15,7 @@ from ... import resources as _resources
 from ... import utils as _utils
 from ... import logger as _logger
 from ... import check_types as _check_types
+from ... import task_threads as _task_threads
 from .. import id_generator as _id_generator
 
 if TYPE_CHECKING:
@@ -776,36 +777,40 @@ class Model3D(EntryBase):
         self._stored_file_type_id = DefaultStoredValue
         self._stored_file_type = DefaultStoredValue
 
-        file = self.data_path
-        if file is not None:
-            # The packed geometry is opened as a memory mapped array and
-            # handed to the callback as-is; the VBO streams it straight
-            # from the mapping into the GPU vertex buffer.
+        if self.data_path is not None:
+            self._deliver(self._download_callbacks.pop(self.db_id, []))
 
-            # angle3d the property never returns None anymore (NULL means
-            # identity), so "never oriented" has to be read from the raw
-            # column - it is what gates the one-time orientation dialog.
+    @_check_types.do
+    def _deliver(self, callbacks: list) -> None:
+        """Hand this model, whose file is there, to *callbacks* (``WeakMethod``), after asking for its orientation if it has none."""
+        # The packed geometry is opened as a memory mapped array and handed to the callback as-is; the VBO streams it straight
+        # from the mapping into the GPU vertex buffer.
 
-            if self._table.select('angle3d', id=self._db_id)[0][0] is None:
-                from ...ui.dialogs import part_orientation as _part_orientation
-                from ... import app as _app
+        # angle3d the property never returns None anymore (NULL means identity), so "never oriented" has to be read from the
+        # raw column - it is what gates the one-time orientation dialog.
+        if self._table.select('angle3d', id=self._db_id)[0][0] is None:
+            self.angle3d = [0.0, 0.0, 0.0]
+            self.position3d = [0.0, 0.0, 0.0]
 
-                self.angle3d = [0.0, 0.0, 0.0]
-                self.position3d = [0.0, 0.0, 0.0]
+            _task_threads.run_on_main(self._ask_orientation)
 
-                dlg = _part_orientation.PartOrientationDialog(self._table.db.mainframe)
-                _app.CallAfter(dlg.SetValue, self)
-                dlg.exec()
+        for ref in callbacks:
+            cb = ref()
 
-            for ref in self._download_callbacks[self.db_id]:
-                cb = ref()
+            if cb is None:
+                continue
 
-                if cb is None:
-                    continue
+            cb(self)
 
-                cb(self)
+    @_check_types.do
+    def _ask_orientation(self) -> None:
+        """Main thread: the one-time orientation dialog of a model."""
+        from ...ui.dialogs import part_orientation as _part_orientation
+        from ... import app as _app
 
-            del self._download_callbacks[self.db_id]
+        dlg = _part_orientation.PartOrientationDialog(self._table.db.mainframe)
+        _app.CallAfter(dlg.SetValue, self)
+        dlg.exec()
 
     @_check_types.do
     def load(self, mfg: str, part_number: str, callback: Callable[..., None]) -> None:
@@ -871,8 +876,7 @@ class Model3D(EntryBase):
                     self._table.db.mainframe.process_manager.get_model(
                         self, resource_state, mfg, part_number, model_dir)
         else:
-            if self.db_id not in self._download_callbacks:
-                self._download_callbacks[self.db_id] = []
-
-            self._download_callbacks[self.db_id].append(weakref.WeakMethod(callback))
-            self.download_complete()
+            # Loader threads load models side by side: this one is handed over without going through the list of the callbacks
+            # that wait for a download.
+            self._table.reload_row(self.db_id)
+            self._deliver([weakref.WeakMethod(callback)])

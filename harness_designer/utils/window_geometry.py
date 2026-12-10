@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Multi-monitor-safe window centering, shared by every borderless window
 that centers itself over another rectangle (a parent window, or -- for the

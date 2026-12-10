@@ -46,6 +46,14 @@ Schema for `pjt_cables` (NEW 2026-11-05): a placed cable, i.e. a wire part that 
 
 **Shield ring (2026-11-12):** `pjt_splices.ring_size` (REAL, 0 = not placed), `ring_dir` (INTEGER 0 +X, 1 +Z, 2 -X, 3 -Z) and `ring_hard` (INTEGER) hold the dashed ellipse of a solder sleeve in the schematic (see `wire_routing/shield_ring.py`); the connected narrow end is the splice's own `point2d_id`. `update_fields` adds them to an existing project.
 
+#### concentric_decisions.py
+
+DDL for the `concentric_decisions` GLOBAL table (2026-11-21): one row per question the user answered about a concentric-twist layout (kind, JSON signature, situation, question, options, answer, reason, source, rules version, created, and `user_id`). NOT keyed to a project, created by the application itself on first run (like `resource_state`), NOT part of the downloaded catalog build (it is the user's data: do not mirror it into the sibling `harness_designer_database` repo). On MySQL every read filters on the user. See `CONCENTRIC_TWIST_DESIGN.md` section 14.
+
+#### project_plugins.py
+
+`pjt_project_plugins` (2026-11-22): one row per plugin a project lists: `plugin_id` (GUID text), `name`, `version`, `required`. No project column: the row id carries the project, like every `pjt_*` table.
+
 #### wires.py (cable_conductor_id)
 
 `pjt_wires` has a nullable `cable_conductor_id` (2026-11-05): set on a wire that is a LEAD of a cable conductor; no reference (`cable_conductors.py` imports this module).
@@ -76,7 +84,7 @@ DDL/seed for the `colors` global lookup table.
 
 #### concentric_layers.py
 
-DDL/seed for `pjt_concentric_layers`, per-project concentric-cable layer rows.
+DDL/seed for `pjt_concentric_layers`, per-project concentric-cable layer rows. `lay_ratio`, `lay_length`, `lay_direction` columns (2026-11-21), written by the layer solver's re-pack (0 / empty until one ran).
 
 #### concentric_wires.py
 
@@ -283,6 +291,9 @@ Schema, default rows ("Wire" is the nil-UUID default row, plus "Coaxial"/"Ribbon
 DDL/seed for the `wires` global-catalog table; has the `wire_type_id` column matching `wire_types.py` and `add_wire(wire_type=...)`. Its project table `pjt_wires` has a nullable `operating_temp` (degrees Celsius, NULL = not set), added 2026-10-24 on the project side only: the global parts database is built by the sibling repo, so nothing global changed. Only the SCHEMA matters here: its `color_id` and `stripe_color_id` column defaults are the "no color" id (`id_generator.NO_COLOR_UUID`), not the nil id (Black), to match the catalog the sibling repo builds; a "no color" `color_id` means the cable has no outer jacket (2026-11-03). `add_wire` here is dead seeding code and was left alone: the catalog is generated only in the `harness_designer_database` repo. The individual conductors of a multi-conductor wire are in `wire_conductors.py`.
 
 ## DESIGN NOTES
+
+#### The `add_<part>` and lookup functions mirror the database builder (user, 2026-11-27)
+The `harness_designer_database` repository (`builder/create_database/`) is the most up to date: the functions here that insert parts and resolve lookup names are written to behave like its ones. Compare with it before relying on or changing one. The builder loads most tables through its `add_records`, not through `add_<part>`, so read both (it has no `add_housing` at all). Kept different on purpose, because the application runs against a live database: row ids come from `generate_global_row_id` (the builder's static ids come from its own ledger), the lookup helpers commit and keep no cache, and `get_image_id` / `get_cad_id` / `get_datasheet_id` / `get_model3d_id` still take a local file (the builder skips local paths; here the file is moved into the application's resource folder, which `global_db`'s table `insert` methods use). The `pjt_*` project tables are the application's own and are newer here.
 
 Lasting rules and design notes moved here from the repo-root `MEMORY.md` on 2026-11-01 and trimmed the
 same day: bug-fix narratives were dropped (git history has them), keeping only what still constrains

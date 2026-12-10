@@ -8,6 +8,8 @@ Package init; no real logic of its own.
 
 `ConnectorBase` — abstract base wrapping a `con`+`cursor` pair, the common surface both concrete connectors (`mysql_connector/`, `sqlite_connector/`) implement.
 
+(2026-12-09) `drain()` returns once every write is in the database; a no-op here, so the MySQL connector writes as before.
+
 ## FOLDERS
 
 #### mysql_connector/

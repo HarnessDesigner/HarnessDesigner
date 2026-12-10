@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Shared attribute-value holder for :mod:`harness_designer.gpu`."""
 from .. import check_types as _check_types

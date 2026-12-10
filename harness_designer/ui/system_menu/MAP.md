@@ -14,7 +14,7 @@ Re-exports the module as `_system_menu` only; no public symbols of its own.
 
 #### file.py
 
-`FileMenu(QMenu)` -- File menu (new/open/save project, export, etc.). Also "Print Peg Board..." (2026-10-31), which opens `MainFrame.show_pegboard_print()`.
+`FileMenu(QMenu)` -- File menu (new/open/save project, export, etc.). Also "Print Peg Board..." (2026-10-31), which opens `MainFrame.show_pegboard_print()`. "Project Plugins..." (2026-11-22): `ui.dialogs.project_plugins_dialog.edit_project_plugins`.
 
 #### help.py
 
@@ -22,7 +22,7 @@ Re-exports the module as `_system_menu` only; no public symbols of its own.
 
 #### settings.py
 
-`SettingsMenu(QMenu)` -- Settings menu: "Preferences" (`ui/dialogs/preferences`, UI/graphics/mouse/keyboard settings, 2026-11-14) and "Debug Settings".
+`SettingsMenu(QMenu)` -- Settings menu: "Preferences" (`ui/dialogs/preferences`, UI/graphics/mouse/keyboard settings, 2026-11-14) and "Debug Settings". "Plugins..." (2026-11-20) opens `dialogs/plugins_dialog.PluginsDialog` and hands the ticked ids to `mainframe.plugin_host.apply_selection`. "Concentric Decisions..." (2026-11-21) opens `ui/dialogs/concentric_decisions_dialog.py`. "AI Plugin..." (2026-11-21) picks which active AI plugin the application uses (`concentric_layout_dialog.choose_ai_plugin(change=True)`).
 
 #### system_menu.py
 

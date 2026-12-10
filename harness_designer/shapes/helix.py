@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Helical stripe mesh generation helpers.
 
@@ -6,10 +6,10 @@ The stripe is modeled as a swept solid around a cylinder and converted into a
 mesh for use by the OpenGL renderer.
 """
 
-import build123d
 import numpy as np
 
 from .. import utils as _utils
+from .. import ocp_ops as _ocp_ops
 from ..gl import vbo as _vbo_handler
 from .. import check_types as _check_types
 
@@ -45,6 +45,9 @@ _ANG_DEFLECTION_RAD = 0.15
 # needs to be large enough for OCCT to build a non-degenerate solid -- kept
 # small to keep the stripe visually flush with the wire.
 _STRIPE_THICKNESS_MM = 0.01
+
+# How far the stripe reaches around the wire.
+_STRIPE_ARC_RAD = 2.0 / 3.0
 
 _vbo: _vbo_handler.PooledVBOHandler = None
 _current_length: float = 0.0
@@ -106,32 +109,12 @@ def create(radius: float, length: float, pitch: float) -> tuple[np.ndarray, np.n
     :returns: Vertex and face arrays for the stripe mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
-    # Create the wire
-    model = build123d.Cylinder(radius, length, align=build123d.Align.NONE)
-
-    # Extract the axis of rotation from the wire to create the stripe
-    wire_axis = model.faces().filter_by(build123d.GeomType.CYLINDER)[0].axis_of_rotation
-
-    edges = model.edges().filter_by(build123d.GeomType.CIRCLE)
-    edges = edges.sort_by(lambda e: e.distance_to(wire_axis.position))[0]
-    edges = edges.trim_to_length(0, radius * 2 / 3.0)
-
-    stripe_arc = build123d.Face(edges.offset_2d(_STRIPE_THICKNESS_MM, side=build123d.Side.RIGHT))
-
-    # Define the twist path to follow the wire
-    twist = build123d.Helix(pitch=pitch, height=length, radius=radius,
-                            center=wire_axis.position, direction=wire_axis.direction)
-
-    # Sweep the arc to create the stripe
-    s_line = build123d.Line(wire_axis.position, length * wire_axis.direction)
-    stripe = build123d.sweep(stripe_arc, s_line, binormal=twist)
-
     # The stripe is a shared mesh grown to cover the longest wire in the
     # project (see create_vbo), so its bounding box is dominated by length,
     # not by the small-radius curvature that actually needs tessellating
-    # smoothly. A relative deflection (the default) scales off that
-    # bounding box and ends up far coarser than the stripe itself -- use a
-    # fixed absolute deflection instead (see _LIN_DEFLECTION_MM above).
-    return _utils.convert_model_to_mesh(
-        stripe, lin_deflection=_LIN_DEFLECTION_MM,
-        ang_deflection=_ANG_DEFLECTION_RAD, is_relative=False)
+    # smoothly. A relative deflection scales off that bounding box and ends
+    # up far coarser than the stripe itself, so the deflection used here is
+    # a fixed absolute one (see _LIN_DEFLECTION_MM above).
+    return _ocp_ops.build_helix_stripe_mesh(
+        radius, length, pitch, _STRIPE_THICKNESS_MM, _STRIPE_ARC_RAD,
+        _LIN_DEFLECTION_MM, _ANG_DEFLECTION_RAD)

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Turns a selection in a document string (page source, an XHR text
 response, ...) into Python code that finds the same text again.

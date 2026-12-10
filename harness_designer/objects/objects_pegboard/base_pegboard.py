@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union, Any
 
@@ -10,6 +10,7 @@ from ... import utils as _utils
 from ...gl import materials as _materials
 from .. import objectsvar as _objectsvar
 from ...gl import vbo as _vbo
+from ...gl import context as _gl_context
 from ...gl.canvas_base import interaction as _interaction
 from ...shapes import text as _text
 from . import chain_edges as _chain_edges
@@ -17,6 +18,7 @@ from . import table_placement as _table_placement
 
 from ... import debug as _debug
 from ... import check_types as _check_types
+from ... import task_threads as _task_threads
 from ...crash_dump import Attr, capturable
 
 
@@ -290,7 +292,8 @@ class BasePegboard(_objectsvar.BaseVar):
 
         from ...objects import pegboard_table as _pegboard_table_obj
 
-        _pegboard_table_obj.PegboardTable(self.parent.mainframe, table_row)
+        # a table is widgets: they are made on the main thread, also while the project loads on its own thread
+        _task_threads.run_on_main(_pegboard_table_obj.PegboardTable, self.parent.mainframe, table_row)
 
     @_check_types.do
     def has_visible_table(self) -> bool:
@@ -459,7 +462,9 @@ class BasePegboard(_objectsvar.BaseVar):
 
                 vbo = _vbo.PooledVBOHandler(uuid, packed, count, aabb=aabb, obb=obb)
 
-            vbo.acquire()
+            # a vertex array belongs to the context that made it: a loader thread leaves it to the view that first draws
+            if not _gl_context.CONTEXTS.has_own_context:
+                vbo.acquire()
 
             self._vbo = vbo
             try:
@@ -540,8 +545,10 @@ class BasePegboard(_objectsvar.BaseVar):
         self._delete_table_overlay()
 
         if self._active_handler is not None:
-            self._active_handler.delete()
-            self._active_handler = None
+            try:
+                self._active_handler.delete()
+            finally:
+                self._active_handler = None
 
         self._release_bounds()
         self.pegboard.Refresh()
@@ -573,8 +580,15 @@ class BasePegboard(_objectsvar.BaseVar):
                 return True
 
             if interaction_type is _interaction.MouseInteraction.LEFT_UP:
-                self._active_handler.delete()
-                self._active_handler = None
+                # Released even if delete() raises: a handler whose delete()
+                # has run (and closed its gesture) must never be left armed,
+                # or every later release deletes it a second time and its
+                # end_gesture() fails with no gesture open.
+                try:
+                    self._active_handler.delete()
+                finally:
+                    self._active_handler = None
+
                 # No real drag happened -- let a plain click-release fall
                 # through to the default select/deselect toggle instead of
                 # being eaten here (see objects_3d.base_3d.handle_interaction).

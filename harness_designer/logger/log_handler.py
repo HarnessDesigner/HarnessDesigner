@@ -1,10 +1,12 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """CSV-backed logging helpers for :mod:`harness_designer.logger`."""
 
 from collections.abc import Callable
 
+import atexit
 import platform
+import queue
 import datetime
 import io
 import multiprocessing
@@ -27,7 +29,7 @@ Config = _config.Config.logging
 
 
 class RotationEvent(typing.NamedTuple):
-    """Sent to LogHandler's bound callback (via CallAfter) when the active
+    """Sent to LogHandler's bound callback when the active
     file rotates. `closed_path` is always where the just-closed file now
     lives; `archive_path` is set too if that same rotation also bundled it
     (and other closed files) into a new archive - in which case
@@ -60,6 +62,13 @@ _message_mapping = {
 }
 
 
+# The column order of every log file, of the DataFrames built from them and of the log viewer's table.
+LOG_COLUMNS = ['timestamp', 'level', 'thread', 'message']
+
+# Queued to tell the writer thread to finish (see LogHandler.run).
+_STOP = object()
+
+
 def build_message(msg_type: int, msg: str) -> dict[str, typing.Any]:
     """Build a single log entry dict for a DataFrame row.
 
@@ -70,10 +79,15 @@ def build_message(msg_type: int, msg: str) -> dict[str, typing.Any]:
     assignment machinery warns about). There's no separate string column
     for it either; formatting for display happens where it's displayed,
     not cached here.
+
+    This runs on the thread that is logging (the writer thread only sees the
+    finished dict), which is what makes ``threading.current_thread()`` the
+    name of the thread that posted the entry.
     """
     return {
         'timestamp': datetime.datetime.now(),
         'level': _message_mapping.get(msg_type, 'UNKNOWN'),
+        'thread': threading.current_thread().name,
         'message': msg,
     }
 
@@ -146,20 +160,14 @@ class LogHandler(threading.Thread):
 
     def __init__(self):
         """Initialize log file rotation state and open the current CSV file."""
-        super().__init__(daemon=True)
+        super().__init__(name='Log Writer', daemon=True)
 
         self._callback = self._fake_callback
 
-        # FIFO work queue for the worker thread: append()/pop(0) are each
-        # a single atomic operation under the GIL, and there's exactly one
-        # consumer (run(), on this thread), so nothing else needs to guard
-        # access to this list.
-        self._queue = []
-        # Starts at 0 so run()'s first acquire() blocks immediately;
-        # write()/flush() each call release() exactly once per item they
-        # add, which is always valid on a Semaphore (unlike a Lock, it has
-        # no "already unlocked" error state to race into).
-        self._signal = threading.Semaphore(0)
+        # Everything the writer thread does arrives through this queue: log entries, flush barriers (threading.Event)
+        # and the stop marker. put() never blocks and needs no lock of the caller's, so logging cannot stall the logging
+        # thread; the writer sleeps in get() while the queue is empty, and is the only consumer.
+        self._queue = queue.SimpleQueue()
         self._exit_event = threading.Event()
 
         if not os.path.exists(Config.save_path):
@@ -196,6 +204,10 @@ class LogHandler(threading.Thread):
         # Track current file size
         self._current_size = os.path.getsize(active)
 
+        # The writer is a daemon thread: whatever is still queued when the interpreter exits would be lost with it.
+        # stop() writes it out first, and does nothing more if the log has already been closed.
+        atexit.register(self.stop)
+
     @staticmethod
     def _scan(*patterns: re.Pattern) -> list[str]:
         """Enumerate ``Config.save_path`` for names matching ``patterns``.
@@ -227,13 +239,16 @@ class LogHandler(threading.Thread):
         start = datetime.datetime.now().strftime(_TS_FMT)
         path = _unique_path(f'{start} - pending.log')
 
-        df = pd.DataFrame(columns=['timestamp', 'level', 'message'])
+        df = pd.DataFrame(columns=LOG_COLUMNS)
         df.to_csv(path, index=False, encoding='utf-8', lineterminator='\n')
         return path
 
     def bind(self, callback: Callable[..., None]) -> None:
-        """Bind a callback invoked (via CallAfter, on the main thread) after
-        writes and file rotation events.
+        """Bind a callback invoked after writes and file rotation events.
+
+        It is called on the writer thread. A callback that touches the GUI passes itself to the main thread (the log
+        viewer's ``new_data`` is decorated with ``app.call_on_main_now``) and handles its own errors there without
+        logging them.
 
         :param callback: Callable receiving either the written entry's
             DataFrame, or - on rotation - a RotationEvent.
@@ -377,28 +392,53 @@ class LogHandler(threading.Thread):
         if not log_entry or not log_entry.get('message', '').strip():
             return
 
-        self._queue.append(log_entry)
-        self._signal.release()
+        if self._exit_event.is_set():
+            # stopped: the file is closed and nothing will ever write this
+            return
+
+        self._queue.put(log_entry)
 
     def run(self) -> None:
         """Worker thread body: the only code that writes/rotates log files."""
-        while not self._exit_event.is_set():
-            self._signal.acquire()
+        while True:
+            # Sleeps here while there is nothing to do.
+            item = self._queue.get()
 
-            while self._queue:
-                item = self._queue.pop(0)
+            while True:
+                if item is _STOP:
+                    # Anything queued behind the marker will never be written, but a flush() waiting on a barrier
+                    # there must not wait for ever.
+                    self._flush_file()
+                    self._release_barriers()
+                    return
+
                 if isinstance(item, threading.Event):
-                    # A flush()/stop() barrier: flush what's been written so
-                    # far *before* releasing the caller waiting on it - that
-                    # ordering is the guarantee flush() makes.
+                    # A flush() barrier: flush what's been written so far *before* releasing the caller waiting on
+                    # it - that ordering is the guarantee flush() makes.
                     self._flush_file()
                     item.set()
                 else:
                     self._process_entry(item)
 
+                try:
+                    item = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+
             # Queue's empty: one flush for however many entries were just
             # batched through in this pass, instead of one per entry.
             self._flush_file()
+
+    def _release_barriers(self) -> None:
+        """Release every flush() barrier still queued (the thread is ending)."""
+        while True:
+            try:
+                item = self._queue.get_nowait()
+            except queue.Empty:
+                return
+
+            if isinstance(item, threading.Event):
+                item.set()
 
     def _flush_file(self) -> None:
         if self._logfile is not None:
@@ -419,12 +459,7 @@ class LogHandler(threading.Thread):
             self._logfile.write(data)
             self._current_size += len(data.encode('utf-8'))
 
-            # Deferred: this module is imported synchronously as part of
-            # harness_designer.app's own module-level `from . import
-            # logger`, so `..app` isn't fully loaded yet at that point. By
-            # the time a write actually happens, it is.
-            from .. import app as _app
-            _app.CallAfter(self._callback, df)
+            self._callback(df)
 
             if self._current_size >= Config.max_logfile_size:
                 closed_path = self._close_current_file()
@@ -438,8 +473,7 @@ class LogHandler(threading.Thread):
                 # A RotationEvent (as opposed to write()'s DataFrame) tells
                 # the viewer this is a rotation, and where the file it
                 # might currently be showing now lives.
-                _app.CallAfter(
-                    self._callback, RotationEvent(closed_path, archive_path))
+                self._callback(RotationEvent(closed_path, archive_path))
 
         except Exception as e:
             # Write straight to the real stderr, bypassing sys.stdout/stderr.
@@ -460,8 +494,10 @@ class LogHandler(threading.Thread):
         """
         self.flush()
         self._exit_event.set()
-        self._signal.release()
-        self.join()
+
+        if self.is_alive():
+            self._queue.put(_STOP)
+            self.join()
 
         if self._logfile is not None:
             self._logfile.close()
@@ -478,11 +514,22 @@ class LogHandler(threading.Thread):
         error()/traceback()/database() rely on to guarantee their line is
         actually on disk before they return. The flush itself happens on
         the worker thread, in run(), before it releases this barrier.
+
+        Returns at once when the worker is not running (stopped, or never
+        started): nothing will ever release a barrier then, and the file may
+        already be closed.
         """
+        if self._exit_event.is_set() or not self.is_alive():
+            return
+
         barrier = threading.Event()
-        self._queue.append(barrier)
-        self._signal.release()
-        barrier.wait()
+        self._queue.put(barrier)
+
+        # The writer releases the barrier, or releases every barrier as it ends. The timed wait covers the one gap
+        # between the check above and the thread ending just before the barrier was queued.
+        while not barrier.wait(0.5):
+            if not self.is_alive():
+                break
 
         if self._logfile is not None:
             self._logfile.flush()

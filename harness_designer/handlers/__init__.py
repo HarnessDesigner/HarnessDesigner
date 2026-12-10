@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Shared classes/helpers reused by the object-owned add-handler system
 (``add_handlers``) and by ``objects.*``'s own ``start_add`` classmethods

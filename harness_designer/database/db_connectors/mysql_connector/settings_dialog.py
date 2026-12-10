@@ -1,12 +1,11 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Qt dialog helpers for editing MySQL connector settings."""
 
 from typing import Any
 from typing import TYPE_CHECKING
 
-import sys
-import mysql.connector.constants
+from pymysql.constants import CLIENT as _CLIENT
 from PySide6 import QtWidgets, QtCore, QtGui
 
 from .... import config as _config
@@ -61,6 +60,15 @@ MODE_TOOLTIPS = {
     'TRADITIONAL': (
         'Equivalent to STRICT_TRANS_TABLES, STRICT_ALL_TABLES, NO_ZERO_IN_DATE, '
         'NO_ZERO_DATE, ERROR_FOR_DIVISION_BY_ZERO, and NO_ENGINE_SUBSTITUTION.'),
+}
+
+# optional capability flags: PyMySQL already sets the ones the protocol needs
+CLIENT_FLAG_TOOLTIPS = {
+    'FOUND_ROWS': 'An UPDATE reports the number of rows it matched instead of the number it changed.',
+    'IGNORE_SPACE': 'Allow a space between a function name and its "(".',
+    'INTERACTIVE': 'Use the server\'s interactive_timeout for an idle connection instead of wait_timeout.',
+    'MULTI_STATEMENTS': 'Allow several statements separated by ";" in a single query.',
+    'NO_SCHEMA': 'Do not allow the database.table.column form of a name.'
 }
 
 
@@ -135,32 +143,11 @@ class SQLOptionsDialog(QtWidgets.QDialog):
         self.port_ctrl.setValue(Config.port)
         con_lay.addWidget(self.port_ctrl)
 
-        ipv6_row = QtWidgets.QHBoxLayout()
-        ipv6_row.addWidget(QtWidgets.QLabel('Force IPV6:', con_group))
-        self.force_ipv6_ctrl = QtWidgets.QCheckBox(con_group)
-        self.force_ipv6_ctrl.setChecked(Config.force_ipv6)
-        ipv6_row.addWidget(self.force_ipv6_ctrl)
-        con_lay.addLayout(ipv6_row)
-
-        comp_row = QtWidgets.QHBoxLayout()
-        comp_row.addWidget(QtWidgets.QLabel('Compress Protocol:', con_group))
-        self.compress_ctrl = QtWidgets.QCheckBox(con_group)
-        self.compress_ctrl.setChecked(Config.compress)
-        comp_row.addWidget(self.compress_ctrl)
-        con_lay.addLayout(comp_row)
-
         top_row.addWidget(con_group)
 
         # Misc Settings
         misc_group = QtWidgets.QGroupBox('Misc Settings', self)
         misc_lay = QtWidgets.QVBoxLayout(misc_group)
-
-        buf_row = QtWidgets.QHBoxLayout()
-        buf_row.addWidget(QtWidgets.QLabel('Buffer responses:', misc_group))
-        self.buffer_ctrl = QtWidgets.QCheckBox(misc_group)
-        self.buffer_ctrl.setChecked(Config.buffered)
-        buf_row.addWidget(self.buffer_ctrl)
-        misc_lay.addLayout(buf_row)
 
         @_check_types.do
         def _timeout_spin(parent: QtWidgets.QWidget, label: str, value: int | None) -> QtWidgets.QSpinBox:
@@ -197,64 +184,8 @@ class SQLOptionsDialog(QtWidgets.QDialog):
 
         mid_row = QtWidgets.QHBoxLayout()
 
-        # Auth Settings
-        auth_group = QtWidgets.QGroupBox('Authentication Settings', self)
-        auth_lay = QtWidgets.QVBoxLayout(auth_group)
-
-        auth_lay.addWidget(QtWidgets.QLabel('Auth plugin:', auth_group))
-        self.auth_plugin_ctrl = QtWidgets.QLineEdit(Config.auth_plugin, auth_group)
-        self.auth_plugin_ctrl.textChanged.connect(self._on_auth_plugin)
-        auth_lay.addWidget(self.auth_plugin_ctrl)
-
-        # OCI
-        oci_group = QtWidgets.QGroupBox('OCI Settings', auth_group)
-        oci_lay = QtWidgets.QVBoxLayout(oci_group)
-        oci_file_widget, self.oci_file_ctrl = _file_browse_button(
-            oci_group, 'File:', Config.oci_config_file or '')
-        self.oci_file_ctrl.textChanged.connect(self._on_oci_file)
-        oci_lay.addWidget(oci_file_widget)
-        oci_profile_row = QtWidgets.QHBoxLayout()
-        self.oci_config_profile_label = QtWidgets.QLabel('Config Profile:', oci_group)
-        oci_profile_row.addWidget(self.oci_config_profile_label)
-        self.oci_config_profile_ctrl = QtWidgets.QLineEdit(Config.oci_config_profile or '', oci_group)
-        oci_profile_row.addWidget(self.oci_config_profile_ctrl)
-        oci_lay.addLayout(oci_profile_row)
-        if not Config.oci_config_file:
-            self.oci_config_profile_ctrl.setEnabled(False)
-            self.oci_config_profile_label.setEnabled(False)
-        auth_lay.addWidget(oci_group)
-
-        # Open ID
-        openid_group = QtWidgets.QGroupBox('Open ID Settings', auth_group)
-        openid_lay = QtWidgets.QVBoxLayout(openid_group)
-        openid_widget, self.openid_token_file_ctrl = _file_browse_button(
-            openid_group, 'Token File:', Config.openid_token_file or '')
-        if Config.auth_plugin != 'authentication_openid_connect_client':
-            openid_widget.setEnabled(False)
-        openid_lay.addWidget(openid_widget)
-        auth_lay.addWidget(openid_group)
-
-        # Kerberos (Windows only)
-        if sys.platform.startswith('win'):
-            kerb_group = QtWidgets.QGroupBox('Kerberos Settings', auth_group)
-            kerb_lay = QtWidgets.QVBoxLayout(kerb_group)
-            kerb_row = QtWidgets.QHBoxLayout()
-            self.kerberos_auth_mode_label = QtWidgets.QLabel('Auth Mode:', kerb_group)
-            kerb_row.addWidget(self.kerberos_auth_mode_label)
-            self.kerberos_auth_mode_ctrl = QtWidgets.QComboBox(kerb_group)
-            self.kerberos_auth_mode_ctrl.addItems(['SSPI', 'GSSAPI'])
-            idx = self.kerberos_auth_mode_ctrl.findText(
-                getattr(Config, 'kerberos_auth_mode', 'SSPI'))
-            self.kerberos_auth_mode_ctrl.setCurrentIndex(max(0, idx))
-            kerb_row.addWidget(self.kerberos_auth_mode_ctrl)
-            kerb_lay.addLayout(kerb_row)
-            enabled = Config.auth_plugin == 'authentication_kerberos_client'
-            self.kerberos_auth_mode_label.setEnabled(enabled)
-            self.kerberos_auth_mode_ctrl.setEnabled(enabled)
-            auth_lay.addWidget(kerb_group)
-
         # SSL
-        ssl_group = QtWidgets.QGroupBox('SSL', auth_group)
+        ssl_group = QtWidgets.QGroupBox('SSL', self)
         ssl_lay = QtWidgets.QVBoxLayout(ssl_group)
 
         ssl_top = QtWidgets.QHBoxLayout()
@@ -277,6 +208,9 @@ class SQLOptionsDialog(QtWidgets.QDialog):
         self.tls_13_ctrl.setChecked('TLSv1.3' in Config.tls_versions)
         ssl_top.addWidget(self.tls_13_ctrl)
         ssl_lay.addLayout(ssl_top)
+
+        for w in (self.tls_12_ctrl, self.tls_13_ctrl):
+            w.setToolTip('With only one version selected the server must offer TLS, using that version.')
 
         ssl_key_widget, self.ssl_key_file_ctrl = _file_browse_button(
             ssl_group, 'Key File:', Config.ssl_key or '')
@@ -312,8 +246,8 @@ class SQLOptionsDialog(QtWidgets.QDialog):
                   ssl_ca_widget, self.ssl_verify_identity_ctrl):
             w.setEnabled(ssl_enabled)
 
-        auth_lay.addWidget(ssl_group)
-        mid_row.addWidget(auth_group)
+        ssl_lay.addStretch(1)
+        mid_row.addWidget(ssl_group)
 
         # Database Settings
         db_group = QtWidgets.QGroupBox('Database Settings', self)
@@ -334,7 +268,7 @@ class SQLOptionsDialog(QtWidgets.QDialog):
         gbs = QtWidgets.QGridLayout(modes_container)
 
         current_modes = Config.sql_mode
-        modes = mysql.connector.constants.SQLMode.get_full_info()
+        modes = list(MODE_TOOLTIPS)
         self.available_modes = {}
         row_count = -1
 
@@ -343,9 +277,8 @@ class SQLOptionsDialog(QtWidgets.QDialog):
             label = QtWidgets.QLabel(name + ': ', modes_container)
             ctrl = QtWidgets.QCheckBox(modes_container)
             ctrl.setChecked(is_set)
-            if name in MODE_TOOLTIPS:
-                label.setToolTip(MODE_TOOLTIPS[name])
-                ctrl.setToolTip(MODE_TOOLTIPS[name])
+            label.setToolTip(MODE_TOOLTIPS[name])
+            ctrl.setToolTip(MODE_TOOLTIPS[name])
             if not i % 2:
                 row_count += 1
                 gbs.addWidget(label, row_count, 0)
@@ -368,14 +301,12 @@ class SQLOptionsDialog(QtWidgets.QDialog):
         cf_gbs = QtWidgets.QGridLayout(cf_container)
 
         available_client_flags = {}
-        for line in mysql.connector.constants.ClientFlag.get_full_info():
-            name, description = line.split(' : ')
-            value = getattr(mysql.connector.constants.ClientFlag, name)
-            available_client_flags[name] = dict(description=description, value=value)
+        for name, description in CLIENT_FLAG_TOOLTIPS.items():
+            available_client_flags[name] = dict(description=description, value=getattr(_CLIENT, name))
 
         row_count = -1
         for i, (name, flag_data) in enumerate(list(available_client_flags.items())):
-            is_set = bool(Config.client_flags & flag_data['value'])
+            is_set = bool(Config.extra_client_flags & flag_data['value'])
             label = QtWidgets.QLabel(name + ': ', cf_container)
             ctrl = QtWidgets.QCheckBox(cf_container)
             ctrl.setChecked(is_set)
@@ -437,13 +368,9 @@ class SQLOptionsDialog(QtWidgets.QDialog):
             if value['ctrl'].isChecked():
                 client_flags |= value['value']
 
-        res = dict(
+        return dict(
             host=self.host_ctrl.text(),
             port=self.port_ctrl.value(),
-            compress=self.compress_ctrl.isChecked(),
-            oci_config_file=self.oci_file_ctrl.text(),
-            oci_config_profile=self.oci_config_profile_ctrl.text(),
-            force_ipv6=self.force_ipv6_ctrl.isChecked(),
             ssl_verify_identity=self.ssl_verify_identity_ctrl.isChecked(),
             ssl_verify_cert=self.ssl_verify_cert_ctrl.isChecked(),
             ssl_key=self.ssl_key_file_ctrl.text(),
@@ -451,36 +378,13 @@ class SQLOptionsDialog(QtWidgets.QDialog):
             ssl_cert=self.ssl_cert_file_ctrl.text(),
             ssl_ca=self.ssl_ca_file_ctrl.text(),
             tls_versions=tls_versions,
-            buffered=self.buffer_ctrl.isChecked(),
             write_timeout=_timeout(self.write_timeout_ctrl),
             read_timeout=_timeout(self.read_timeout_ctrl),
             connection_timeout=_timeout(self.connection_timeout_ctrl),
-            client_flags=client_flags,
+            extra_client_flags=client_flags,
             sql_mode=sql_mode,
-            auth_plugin=self.auth_plugin_ctrl.text(),
-            openid_token_file=self.openid_token_file_ctrl.text(),
             database_name=self.database_name_ctrl.text(),
         )
-
-        if sys.platform.startswith('win'):
-            res['kerberos_auth_mode'] = self.kerberos_auth_mode_ctrl.currentText()
-
-        return res
-
-    @_check_types.do
-    def _on_oci_file(self, value: str) -> None:
-        """Enable or disable OCI profile controls based on the selected file.
-
-        :param value: Value or state to persist.
-        :type value: UNKNOWN
-
-        :returns: ``None``.
-        :rtype: None
-        """
-        import os
-        has_file = bool(value) and os.path.exists(value)
-        self.oci_config_profile_ctrl.setEnabled(has_file)
-        self.oci_config_profile_label.setEnabled(has_file)
 
     @_check_types.do
     def _on_size(self, evt: QtGui.QResizeEvent) -> None:
@@ -528,25 +432,3 @@ class SQLOptionsDialog(QtWidgets.QDialog):
                   self.ssl_verify_identity_label, self.ssl_verify_cert_label,
                   self.tls_12_label, self.tls_13_label):
             w.setEnabled(value)
-
-    @_check_types.do
-    def _on_auth_plugin(self) -> None:
-        """Refresh auth-plugin dependent controls after the plugin changes.
-
-        :returns: ``None``.
-        :rtype: None
-        """
-        @_check_types.do
-        def _do() -> None:
-            """Apply delayed auth-plugin UI updates.
-            """
-            value = self.auth_plugin_ctrl.text()
-            self.openid_token_file_ctrl.setEnabled(
-                value == 'authentication_openid_connect_client')
-
-            if sys.platform.startswith('win'):
-                is_kerb = value == 'authentication_kerberos_client'
-                self.kerberos_auth_mode_label.setEnabled(is_kerb)
-                self.kerberos_auth_mode_ctrl.setEnabled(is_kerb)
-
-        QtCore.QTimer.singleShot(0, _do)

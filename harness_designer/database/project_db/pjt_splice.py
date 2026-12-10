@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 # TODO: Rewrite the splices so they accept models and a set number
 #       of splice points. It also needs to be written so there can be a

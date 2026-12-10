@@ -1,9 +1,10 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
 import threading
 import os
+import sys
 import types
 import pandas as pd
 
@@ -12,11 +13,15 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 
 from harness_designer import app as _app
-from ...logger.log_handler import RotationEvent
+from ...logger.log_handler import RotationEvent, LOG_COLUMNS
 from ... import check_types as _check_types
 
 if TYPE_CHECKING:
     from ... import logger as _logger
+
+
+# The message is the one wide, multiline column: the table gives it all the room that is left.
+_MESSAGE_COL = LOG_COLUMNS.index('message')
 
 
 # ---------------------------------------------------------------------------
@@ -41,7 +46,7 @@ class _LogMessageDelegate(QtWidgets.QStyledItemDelegate):
 
     @_check_types.do
     def paint(self, painter: QtGui.QPainter, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> None:
-        if index.column() != 2:
+        if index.column() != _MESSAGE_COL:
             super().paint(painter, option, index)
             return
 
@@ -95,7 +100,7 @@ class _LogMessageDelegate(QtWidgets.QStyledItemDelegate):
     @_check_types.do
     def sizeHint(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> QtCore.QSize:
         size = super().sizeHint(option, index)
-        if index.column() != 2:
+        if index.column() != _MESSAGE_COL:
             return size
 
         text = index.data(QtCore.Qt.ItemDataRole.DisplayRole)
@@ -133,11 +138,11 @@ class _LogModel(QtCore.QAbstractTableModel):
     """
 
     # Column order is fixed and matches self._data's column order exactly
-    # (build_message(), _create_logfile() and the CSV header all agree on
-    # it), so index.column() can be used as a DataFrame column position
-    # directly instead of going through a name.
-    _HEADERS = ['Timestamp', 'Level', 'Message']
-    _COLS = ['timestamp', 'level', 'message']
+    # (build_message(), _create_logfile() and the CSV header all take it from
+    # LOG_COLUMNS), so index.column() can be used as a DataFrame column
+    # position directly instead of going through a name.
+    _HEADERS = ['Timestamp', 'Level', 'Thread', 'Message']
+    _COLS = LOG_COLUMNS
     _LEVEL_COL = _COLS.index('level')
 
     @_check_types.do
@@ -152,7 +157,7 @@ class _LogModel(QtCore.QAbstractTableModel):
         """
 
         super().__init__(parent)
-        self._data = pd.DataFrame(columns=['timestamp', 'level', 'message'])
+        self._data = pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def rowCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
@@ -182,7 +187,7 @@ class _LogModel(QtCore.QAbstractTableModel):
         :rtype: UNKNOWN
         """
 
-        return 3
+        return len(self._HEADERS)
 
     @_check_types.do
     def headerData(self, section: int, orientation: QtCore.Qt.Orientation, role: int = QtCore.Qt.ItemDataRole.DisplayRole) -> str | None:
@@ -248,7 +253,7 @@ class _LogModel(QtCore.QAbstractTableModel):
         if not df.empty:
             self._data = df
         else:
-            self._data = pd.DataFrame(columns=['timestamp', 'level', 'message'])
+            self._data = pd.DataFrame(columns=LOG_COLUMNS)
 
         self.endResetModel()
 
@@ -308,12 +313,14 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
         self.verticalHeader().setSectionResizeMode(
             QtWidgets.QHeaderView.ResizeMode.Fixed)
 
-        self.setItemDelegateForColumn(2, _LogMessageDelegate(self))
+        self.setItemDelegateForColumn(_MESSAGE_COL, _LogMessageDelegate(self))
 
         hdr = self.horizontalHeader()
         hdr.resizeSection(0, 180)
         hdr.resizeSection(1, 100)
-        hdr.setSectionResizeMode(2, QtWidgets.QHeaderView.ResizeMode.Stretch)
+        hdr.resizeSection(2, 160)
+        hdr.setSectionResizeMode(
+            _MESSAGE_COL, QtWidgets.QHeaderView.ResizeMode.Stretch)
         hdr.sectionResized.connect(self._on_section_resized)
 
         self._is_destroyed = False
@@ -455,7 +462,7 @@ class ViewerPanel(QtWidgets.QSplitter):
         # active file's tree node reads from here instead of re-parsing it
         # off disk, and avoids re-reading a file the writer thread might
         # be appending to at that exact moment.
-        self._active_buffer = pd.DataFrame(columns=['timestamp', 'level', 'message'])
+        self._active_buffer = pd.DataFrame(columns=LOG_COLUMNS)
         # True only when the tree's unfiltered active-file node is what's
         # currently selected - date/hour-filtered views and other files
         # are snapshots and don't live-update.
@@ -483,9 +490,10 @@ class ViewerPanel(QtWidgets.QSplitter):
         self.treectrl.itemExpanded.connect(self.on_tree_expanding)
         self.treectrl.itemCollapsed.connect(self.on_tree_collapsed)
 
-        # new_data() below is always invoked via CallAfter (from write()'s
-        # worker thread or from this thread on rotation), so it always
-        # runs on the main thread regardless of caller.
+        # set while new_data() keeps failing, so the failure is reported once for each run of failures
+        self._new_data_failed = False
+
+        # The log's writer thread calls new_data(); its call_on_main_now decorator passes each call to the main thread.
         logger.log_handler.bind(self.new_data)
 
         @_check_types.do
@@ -520,7 +528,7 @@ class ViewerPanel(QtWidgets.QSplitter):
     def _clear_active_buffer(self) -> None:
         """Empty the active-file buffer - called when a new, empty log
         file starts, so nothing from the rotated-out file lingers in it."""
-        self._active_buffer = pd.DataFrame(columns=['timestamp', 'level', 'message'])
+        self._active_buffer = pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def _extend_active_buffer(self, df: pd.DataFrame) -> None:
@@ -555,19 +563,40 @@ class ViewerPanel(QtWidgets.QSplitter):
         except Exception as e:
             self.logger.error(f"Failed to load initial log: {e}")
 
+    @_app.call_on_main_now
     @_check_types.do
     def new_data(self, data: pd.DataFrame | RotationEvent) -> None:
-        """Called via CallAfter, always on the main thread: `data` is a
-        DataFrame for a new entry, or a RotationEvent for a rotation - see
-        LogHandler.bind()."""
+        """
+        The log handler's bound callback (see ``LogHandler.bind()``): `data` is a DataFrame for a new entry, or a
+        RotationEvent for a rotation. The log writer thread calls it; ``call_on_main_now`` runs it on the main thread,
+        without making the writer wait.
+
+        A failure is written once for each run of failures to the real stderr, and NOT logged: this panel is fed by the
+        log, so logging the failure would send it straight back here, and a failure that lasts becomes an endless chain
+        of errors (seen 2026-12-09, when the widgets were already deleted at shutdown).
+        """
 
         if self._is_destroyed:
             return
 
-        if isinstance(data, RotationEvent):
-            self._handle_rotation(data)
-        else:
-            self._handle_new_row(data)
+        try:
+            if isinstance(data, RotationEvent):
+                self._handle_rotation(data)
+            else:
+                self._handle_new_row(data)
+
+            self._new_data_failed = False
+        except Exception as e:  # NOQA
+            if self._new_data_failed:
+                return
+
+            self._new_data_failed = True
+
+            if sys.__stderr__ is not None:
+                try:
+                    sys.__stderr__.write(f"Error in the log viewer: {e}\n")
+                except Exception:  # NOQA
+                    pass
 
     @_check_types.do
     def _handle_new_row(self, df: pd.DataFrame) -> None:
@@ -1040,7 +1069,7 @@ class ViewerPanel(QtWidgets.QSplitter):
             return self.logger.log_handler.read_log(log_path)
         except Exception as e:
             self.logger.error(f"Failed to read log file {log_path}: {e}")
-            return pd.DataFrame(columns=['timestamp', 'level', 'message'])
+            return pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def _read_archive_file(self, archive_path: str, filename: str) -> pd.DataFrame:
@@ -1050,7 +1079,7 @@ class ViewerPanel(QtWidgets.QSplitter):
             return self.logger.log_handler.read_archived_log(archive_path, filename)
         except Exception as e:
             self.logger.error(f"Failed to read archive file {filename}: {e}")
-            return pd.DataFrame(columns=['timestamp', 'level', 'message'])
+            return pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def _get_dates_in_log(self, log_path: str) -> list[str]:

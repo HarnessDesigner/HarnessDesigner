@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Peg-board reconciliation for the ``rope_pull`` solver -- see
 ``BUNDLE_PLACEMENT.md`` sections 6/6b for the design, and

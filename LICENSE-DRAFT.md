@@ -2,7 +2,7 @@
 
 > **DRAFT. Not reviewed by an attorney.** Do not replace `LICENSE` with this until it has been.
 
-Copyright © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com> ("Licensor")
+Copyright © 2025-2026 Kevin G. Schlosser ("Licensor")
 
 ## Plain-language summary (not part of the license)
 

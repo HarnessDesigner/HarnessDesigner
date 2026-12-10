@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 # wire_service_loop_search.pyx
 # cython: language_level=3
@@ -8,7 +8,7 @@
 # cython: initializedcheck=False
 # cython: nonecheck=False
 
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The roll/slide collision search behind ``WireServiceLoop._resolve_collision``.
 

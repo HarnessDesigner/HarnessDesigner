@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """BOM Builder dialog: parts list, housing tree, wire cut sheet, cable
 cut sheet and bundle cut sheet, with live wire (and cable) / bundle

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The 3D view of a placed cable (``TWISTED_WIRE_DESIGN.md`` section 8a).
 

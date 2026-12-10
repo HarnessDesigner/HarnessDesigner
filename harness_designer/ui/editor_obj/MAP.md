@@ -11,3 +11,5 @@ Defines `EditorObj(DockBase)` — the dock wrapper, and `EditorObjPanel(QtWidget
 #### prop_grid.py
 
 Defines `PropertyGrid(QtWidgets.QTabWidget)` — a minimal tab-per-category container with `Clear()`/`Append(item)`. The actual per-type field widgets it hosts (float/int/string/color/position/angle/scale/model3d/image/path/enum/choice/combobox controls) live in the sibling `ui/prop_ctrls/` package, not here — this directory only hosts the dock shell and the tab container, the real per-value-type editing widgets are not duplicated here.
+
+**Main-thread guard (2026-12-08):** `EditorObj.set_selected` carries `@app.call_on_main_now`, so the controlling worker (or any thread) can call it; the property controls are swapped on the main thread.

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Global-DB table class for ``resource_state``.
 
@@ -292,9 +292,7 @@ class ResourceState(EntryBase):
     @_check_types.do
     def set_error(self, step: int, allow_retry: bool, **error_blob) -> None:
         # This resource's own row can already be gone by the time this
-        # runs -- a straggling/duplicate worker message (see
-        # process.image_process.ImageProcess.recv's own docstring on the
-        # matching guard there) can arrive for a job whose successful
+        # runs -- an error can be reported for a job whose successful
         # completion already deleted this same row. Every property read
         # below assumes the row still exists (`select(...)[0][0]`, which
         # raises IndexError on zero rows) -- nothing useful to record an

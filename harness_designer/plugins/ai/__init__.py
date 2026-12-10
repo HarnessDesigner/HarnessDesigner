@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The provider-agnostic AI plugin contract -- Job/Session/AIBase.
 
@@ -19,12 +19,15 @@ the GUI thread uses ``call_after``, forwarding to ``app.CallAfter``.
 from . import base as _base
 from . import cancel as _cancel
 from . import job as _job
+from . import messages as _messages
 from . import session as _session
 
 
 AIBase = _base.AIBase
 
 Job = _job.Job
+Tool = _messages.Tool
+Result = _messages.Result
 
 Session = _session.Session
 
@@ -34,4 +37,4 @@ REASON_CLOSE = _cancel.REASON_CLOSE
 REASON_STEER = _cancel.REASON_STEER
 
 
-del _base, _cancel, _job, _session
+del _base, _cancel, _job, _messages, _session

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 # Importing this package imports QtWebEngine (Chromium). Import it only when
 # the browser is first opened, never at application start.

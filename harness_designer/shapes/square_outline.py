@@ -1,8 +1,8 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Square outline (picture-frame) mesh generation.
 
-Built with :mod:`build123d` as one box minus a second, taller box
+Built as a CAD solid: one box minus a second, taller box
 punched through its middle -- the frame equivalent of
 :mod:`harness_designer.shapes.box`. Meant to be scaled non-uniformly at
 render time (X = length, Y = thickness, Z = width) to trace an outline
@@ -10,10 +10,10 @@ around an arbitrary rectangle, e.g. an object's OBB footprint projected
 onto the floor.
 """
 
-import build123d
 import numpy as np
 
 from .. import utils as _utils
+from .. import ocp_ops as _ocp_ops
 from ..gl import vbo as _vbo_handler
 from . import mesh_cache as _mesh_cache
 from .. import check_types as _check_types
@@ -21,9 +21,9 @@ from .. import check_types as _check_types
 
 _vbo: _vbo_handler.PooledVBOHandler = None
 
-# Bump if this module's own build123d geometry ever changes -- see
+# Bump if this module's own geometry changes -- see
 # shapes/mesh_cache.py's own docstring for why.
-_MESH_CACHE_VERSION = 1
+_MESH_CACHE_VERSION = 2
 
 # Inner box's width/depth as a fraction of the outer box's -- controls
 # how thick the frame's border reads relative to its own footprint.
@@ -37,11 +37,10 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
     The geometry is one ``1 x 1 x 1`` box with a second, taller
     (``0.9 x 1.2 x 0.9``) box subtracted from its middle -- since the
     inner box is taller than the outer one, the subtraction punches
-    straight through along Y, leaving a hollow picture-frame. Built with
-    :mod:`build123d`, converted to a mesh with
-    :func:`harness_designer.utils.convert_model_to_mesh`, and cached to
+    straight through along Y, leaving a hollow picture-frame. Built by
+    :func:`harness_designer.ocp_ops.build_box_frame_mesh` and cached to
     disk the same way :func:`harness_designer.shapes.arrow.create_vbo`
-    caches its own build123d mesh.
+    caches its own mesh.
 
     :returns: Cached VBO data for a ``1 x 1 x 1`` square outline frame.
     :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
@@ -59,11 +58,8 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
             arena_kind=_vbo_handler.VBO_TYPE_PRIMITIVE)
         return _vbo
 
-    outer = build123d.Box(1.0, 1.0, 1.0)
-    inner = build123d.Box(_INNER_FRACTION, 1.2, _INNER_FRACTION)
-    frame = outer - inner
-
-    vertices, faces = _utils.convert_model_to_mesh(frame)
+    vertices, faces = _ocp_ops.build_box_frame_mesh(
+        (1.0, 1.0, 1.0), (_INNER_FRACTION, 1.2, _INNER_FRACTION))
     packed, count = _utils.compute_normals(vertices, faces)
 
     unpacked_verts = packed[:count * 3].reshape(-1, 3)

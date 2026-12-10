@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Wires in a concentric: adding one, planning where they sit, and building
 what the concentric section widget (``ui.concentric_section``) shows.
@@ -29,11 +29,17 @@ bundle has right now (its wires' estimate, else the attached branch's own
 diameter, else the wire's own OD), which changes nothing; an existing layer's
 diameter is never rewritten.
 
-**The layout is interim.** :func:`replan` packs every cable of the concentric
-as tightly as it can inside a circle (``ui.concentric_section.packing``) and
-stores each cable's place in its ``point2d``. It does NOT yet follow the layer
-rules of MIL-STD-339 (CONCENTRIC_TWIST_DESIGN.md sections 4-8) -- when that
-solver exists it replaces :func:`replan`, and nothing else here changes.
+**The layout is interim until the user asks for a re-pack.** :func:`replan` packs
+every cable of the concentric as tightly as it can inside a circle
+(``ui.concentric_section.packing``) and stores each cable's place in its
+``point2d``; it is what runs when a wire is added. The layer rules (MIL-STD-339
+and the user's own, CONCENTRIC_TWIST_DESIGN.md sections 4-8 and 14.8) run only
+when the user asks: :func:`repack` solves the layers (``concentric.pack``), asks
+the user the questions only they can answer (and saves the answers, see
+``concentric.decisions``), and :func:`apply_layout` writes the result. That one
+DOES write each layer's ``diameter`` -- the true diameter of the twisted cable --
+and ``bundle_diameter`` reads the outermost layer's, so a re-pack can resize the
+bundle on purpose.
 
 **The cables are drawn from what the catalog knows**, which has no jacket flag
 and no jacket or shield thickness: a coaxial part or a shielded part gets a
@@ -41,9 +47,15 @@ shield and a jacket (``_SHIELD_FRACTION`` / ``_JACKET_FRACTION`` of its OD), any
 other wire none (several conductors are a twisted group).
 """
 
-from typing import TYPE_CHECKING, Union as _Union, Any
+from typing import TYPE_CHECKING, Union as _Union, Any, Callable
+import dataclasses
+import re
 
 from . import bundle_diameter as _bundle_diameter
+from ..concentric import ai as _concentric_ai
+from ..concentric import decisions as _decisions
+from ..concentric import pack as _pack
+from ..concentric import positions as _positions
 from ..database import id_generator as _id_generator
 from ..ui.concentric_section import packing as _packing
 from ..ui.concentric_section import section_model as _section_model
@@ -354,3 +366,253 @@ def build_section(concentric: "_pjt_concentric.PJTConcentric") -> tuple[_section
     section.envelope_dia_mm = 2.0 * (section.content_radius_mm() + _OUTLINE_MARGIN_MM)
 
     return section, details
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The layer solver: re-pack on request
+
+# What the user is asked through: ``ask(title, text, options, default)`` returns ``(index of the chosen option, the user's
+# reason)``, or ``None`` when the user cancels. The dialog lives in ``ui.dialogs.concentric_layout_dialog``.
+Asker = Callable[[str, str, list[str], int | None], tuple[int, str] | None]
+
+_CORE_OF = re.compile(r'core of (\d+)')
+
+
+@_check_types.do
+def elements_for(concentric: "_pjt_concentric.PJTConcentric") -> tuple[list[_pack.Element], dict[bytes, "_pjt_concentric_wire.PJTConcentricWire"]]:
+    """The wires of the concentric as the solver sees them, and the row of each (keyed by the wire's row id).
+
+    A wire is one element whatever it is: a cable (a twisted or jacketed multi-conductor part) counts as ONE wire.
+    The diameter is the part's overall (maximum) diameter. The breakout order is not known yet (``None``): nothing
+    writes which transition branch a wire takes, see ``database/project_db/MAP.md`` (``pjt_wire_path.py``).
+
+    :raises ValueError: when a wire's part has no outer diameter.
+    """
+    elements = []
+    rows = {}
+
+    for _layer, concentric_wire in _entries(concentric):
+        wire = concentric_wire.wire
+        diameter = float(wire.part.od_mm or 0.0)
+
+        if diameter <= 0.0:
+            raise ValueError(f'wire {wire.part.part_number or wire.db_id.hex()} has no outer diameter in the catalog')
+
+        elements.append(_pack.Element(wire.db_id, diameter))
+        rows[wire.db_id] = concentric_wire
+
+    return elements, rows
+
+
+@_check_types.do
+def _default_index(options: list[str], precedent: Any) -> int | None:
+    """Which option an earlier decision points at: the same text, else the option with the same core size."""
+    if precedent is None:
+        return None
+
+    answer = precedent.decision.answer
+
+    if answer in options:
+        return options.index(answer)
+
+    wanted = _CORE_OF.search(answer)
+
+    if wanted is not None:
+        for index, option in enumerate(options):
+            found = _CORE_OF.search(option)
+
+            if found is not None and found.group(1) == wanted.group(1):
+                return index
+
+    return None
+
+
+@dataclasses.dataclass
+class RepackPlan:
+    """A concentric that has been solved but not yet written: what :func:`complete_repack` needs."""
+
+    concentric: Any
+    elements: list
+    rows: dict
+    result: Any  # pack.Result
+    store: Any  # decisions.DecisionStore
+
+    @property
+    def diameters(self) -> dict:
+        return {element.id: element.diameter for element in self.elements}
+
+
+@_check_types.do
+def _ask_question(store: _decisions.DecisionStore, asker: Callable, question: "_pack.Unresolved",
+                  proposal: _concentric_ai.Proposal | None = None) -> int | None:
+    """Ask one question: the AI's recommendation (else an earlier decision for a similar situation) is the preselected
+    answer, and the answer is saved: as ``accepted_ai`` / ``corrected_ai`` when the AI recommended, else as the user's.
+
+    :returns: The index of the chosen option, or ``None`` when the user cancelled (nothing is saved then).
+    """
+    precedent = store.default_for(question.situation)
+    default = _default_index(question.options, precedent)
+    text = question.situation.text
+
+    if proposal is not None:
+        default = proposal.index
+        text += f'\n\nThe AI recommends option {proposal.index + 1}: {proposal.explanation}'
+
+    if precedent is not None:
+        text += f'\n\nEarlier you answered a very similar question: "{precedent.decision.answer}"'
+
+        if precedent.decision.reason:
+            text += f' ({precedent.decision.reason})'
+
+    answer = asker(question.question, text, question.options, default)
+
+    if answer is None:
+        return None
+
+    index, reason = answer
+    source = _decisions.SOURCE_USER
+
+    if proposal is not None:
+        source = _decisions.SOURCE_ACCEPTED_AI if index == proposal.index else _decisions.SOURCE_CORRECTED_AI
+
+    store.record(question.situation, question.question, question.options, question.options[index], reason, source)
+    return index
+
+
+@_check_types.do
+def apply_layout(ptables: "_pjt_bases.PJTTables", concentric: "_pjt_concentric.PJTConcentric", layout: "_pack.Layout",
+                 rows: dict[bytes, "_pjt_concentric_wire.PJTConcentricWire"], places: dict[bytes, tuple[float, float]]) -> None:
+    """Write a solved layout into the concentric: one layer row per layer of the layout (the core is layer 0), every wire
+    row moved to its layer and place, and each layer's wire count, filler count, diameter, lay ratio, lay length and
+    direction. A layer row the layout no longer needs is deleted."""
+    existing = sorted(concentric.layers, key=lambda row: row.idx)
+    layers = []
+
+    for index, planned in enumerate(layout.layers):
+        if index < len(existing):
+            layer = existing[index]
+        else:
+            layer = ptables.pjt_concentric_layers_table.insert(index, 0, 0, concentric.db_id, planned.diameter)
+
+        layers.append(layer)
+
+    for index, planned in enumerate(layout.layers):
+        layer = layers[index]
+        placed = planned.element_ids + planned.valley_ids
+
+        for n, wire_id in enumerate(placed):
+            row = rows[wire_id]
+            row.layer_id = layer.db_id
+            row.idx = n
+            x, y = places[wire_id]
+            point = row.position2d
+
+            with point:
+                point.x = x
+                point.y = y
+
+            # `with point:` batches the writes but does not fire the bound callbacks, which is what stores the point
+            point._process_callbacks()  # NOQA
+
+        layer.idx = index
+        layer.num_wires = len(placed)
+        layer.num_fillers = planned.fillers
+        layer.diameter = planned.diameter
+        layer.lay_ratio = planned.lay_ratio
+        layer.lay_length = planned.lay_length
+        layer.lay_direction = planned.direction
+
+    for layer in existing[len(layout.layers):]:
+        layer.delete()
+
+
+@_check_types.do
+def plan_repack(mainframe: Any, concentric: "_pjt_concentric.PJTConcentric") -> RepackPlan | None:
+    """Solve the concentric's layers (writing nothing). ``None`` when the concentric holds no wires.
+
+    :raises ValueError: when a wire has no outer diameter.
+    """
+    elements, rows = elements_for(concentric)
+
+    if not elements:
+        return None
+
+    glb = mainframe.global_db
+    store = _decisions.DecisionStore(glb.concentric_decisions_table, _decisions.current_user_id(glb.connector))
+    return RepackPlan(concentric, elements, rows, _pack.solve(elements), store)
+
+
+@_check_types.do
+def tradeoff_question(plan: RepackPlan) -> "_pack.Unresolved | None":
+    """The ``core_tradeoff`` question of a plan: the user has to choose between layouts. ``None`` when there is one layout."""
+    for question in plan.result.unresolved:
+        if question.kind == 'core_tradeoff':
+            return question
+
+    return None
+
+
+@_check_types.do
+def complete_repack(mainframe: Any, plan: RepackPlan, asker: Callable,
+                    proposal: _concentric_ai.Proposal | None = None) -> bool:
+    """Ask the user what only they can decide, save the answers and write the layout.
+
+    :param proposal: What the AI recommended for the ``core_tradeoff`` question, if it was asked. It is preselected,
+        and what the user picks is saved as ``accepted_ai`` or ``corrected_ai``. Questions the AI put to the user
+        meanwhile are saved too (kind ``ai_question``).
+    :returns: ``True`` when a layout was written, ``False`` when the user cancelled (nothing is written or saved).
+    """
+    chosen = plan.result.layouts[0]
+    question = tradeoff_question(plan)
+    saved_before = len(plan.store.all())
+
+    if question is not None:
+        index = _ask_question(plan.store, asker, question, proposal)
+
+        if index is None:
+            return False
+
+        chosen = question.layouts[index]
+
+    for follow_up in _pack.unresolved_for(plan.elements, chosen):
+        index = _ask_question(plan.store, asker, follow_up)
+
+        if index is None or index != 0:
+            # the user backed out: forget what this run saved
+            for decision in plan.store.all()[saved_before:]:
+                plan.store.delete(decision.id)
+
+            return False
+
+    if proposal is not None and question is not None:
+        signature = question.situation.signature
+
+        for asked in proposal.asked:
+            plan.store.record(_decisions.Situation('ai_question', signature, asked.question), asked.question, asked.options,
+                              asked.answer, asked.reason, _decisions.SOURCE_USER)
+
+    apply_layout(mainframe.project_db, plan.concentric, chosen, plan.rows,
+                 _positions.place(chosen, plan.diameters))
+    return True
+
+
+@_check_types.do
+def repack(mainframe: Any, concentric: "_pjt_concentric.PJTConcentric", asker: Callable) -> bool:
+    """Lay the concentric out again with the layer rules, asking the user what only they can decide (no AI).
+
+    The solver returns every layout that no other beats; when there is more than one the user chooses (with an earlier
+    similar choice offered as the default), and so for a wire that has to sit inside one that leaves later. Every answer
+    is saved in the decision memory. Nothing is written when the user cancels.
+
+    :param mainframe: The main window (``global_db`` holds the decision memory, ``project_db`` the project).
+    :param concentric: The concentric to lay out.
+    :param asker: How to ask the user: ``asker(title, text, options, default)`` returns ``(index, reason)`` or ``None``.
+    :returns: ``True`` when a layout was written, ``False`` when there was nothing to lay out or the user cancelled.
+    :raises ValueError: when a wire has no outer diameter.
+    """
+    plan = plan_repack(mainframe, concentric)
+
+    if plan is None:
+        return False
+
+    return complete_repack(mainframe, plan, asker)

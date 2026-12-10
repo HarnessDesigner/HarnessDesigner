@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The Preferences pages that are not tied to one editor: Graphics,
 Appearance, Project, Logging, Models & Resources, Database, Bundles,
@@ -376,11 +376,9 @@ def logging_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -
 @_check_types.do
 def resources_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> _SimplePage:
     return _SimplePage(parent, mainframe, [
-        ('Worker processes', [
+        ('Download workers', [
             _fields.integer('resources', 'model_watchdog_timeout',
-                            'Model processing watchdog (seconds)', 1, 86400),
-            _fields.real('resources', 'heartbeat_interval',
-                         'Heartbeat interval (seconds)', 0.5, 600.0, 0.5, 1)
+                            'Model processing watchdog (seconds)', 1, 86400)
         ]),
         ('Model import', [
             _fields.integer('model_processing', 'max_triangle_count',
@@ -401,8 +399,6 @@ def database_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") 
         ('Database', [
             _fields.file('database.sqlite', 'database_path', 'SQLite database file',
                          restart=True),
-            _fields.integer('database', 'monitor_duration', 'Monitor duration',
-                            1, 86400),
             _fields.integer('database.maintenance', 'point_batch_size',
                             'Point maintenance batch size', 1, 100000)
         ])

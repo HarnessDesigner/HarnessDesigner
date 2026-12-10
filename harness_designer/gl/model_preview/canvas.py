@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Model preview canvas — wx.glcanvas.GLCanvas → QOpenGLWidget
@@ -43,7 +43,7 @@ def _calculate_obb(vertices: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nda
     centered = vertices - center
     cov = np.cov(centered.T)
 
-    eigenvalues, eigenvectors = np.linalg.eig(cov)
+    eigenvalues, eigenvectors = np.linalg.eigh(cov)
     idx = eigenvalues.argsort()[::-1]
     eigenvalues = eigenvalues[idx]
     axes = eigenvectors[:, idx]

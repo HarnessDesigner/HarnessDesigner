@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Locate things in a Python codebase without grepping: what a file imports
 and uses, where a type/class/function is defined, who calls it, and how

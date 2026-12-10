@@ -12,8 +12,9 @@ the real app -- see section 7's per-step status. The scratch tool itself
 has done its job (validating the design, then fixing all of section 6's
 catalog data problems) and is not being extended further.
 
-Last updated: 2026-09-27 (section 7 ported into the real app; see
-`TRANSITION_EDITOR_DIALOG.md` for the in-app dialog built on top of it).
+Last updated: 2026-12-03 (section 8.13: build123d replaced by direct OCP
+calls). `TRANSITION_EDITOR_DIALOG.md` covers the in-app dialog built on top
+of this.
 
 Sections:
 1. Scope
@@ -745,6 +746,30 @@ too, kept apart from the 3D view's for the same reason
 `_branch_direction` is duplicated rather than imported -- this whole
 apparatus belongs directly in each view's own file (a pre-existing,
 pre-this-session convention in this exact module).
+
+## 8.13 build123d removed: the bulb union calls OCP directly (2026-12-03)
+
+Where sections 8.8-8.12 say build123d, `build_bulb_solid()`, `convert_model_to_mesh()`
+or `ShapeList`, this is the current code:
+
+- Each view's branch class has `bulb_spec()`, which returns plain numbers
+  (`ocp_ops.TransitionBulb`: diameter, length, euler angle, start point,
+  near cap sphere or `None`, far cap sphere). `_build_body_model` hands the
+  list to `ocp_ops.build_transition_bulbs_mesh`, which builds and unites the
+  solids on the OCP thread and returns `(vertices, faces)`. Pooling by part
+  number, `_FAILED_BODY_IDS` and the logged `try`/`except` are unchanged.
+- Bulbs that do not reach each other no longer raise (there is no
+  `ShapeList` any more): they are separate pieces of the one body mesh, in
+  line with 8.10 point 3 (no solid-count check).
+- Meshes were compared with the build123d ones on OCCT 8.0 with throwaway
+  scripts: same vertex and triangle counts except one three-branch case
+  (4117 against 4113 vertices), surfaces within 0.001 mm. Not run in the app.
+- **Open:** the two views' `bulb_spec` differ. The peg board's always puts a
+  cap sphere at the starting end; the 3D view's only when the branch has a
+  `bulb_offset`. Both pool the mesh under `part_number + ':transition'`, so
+  for a branch without a `bulb_offset` whichever view builds a part number
+  first decides the mesh for both. Kept as it was; which one is intended is
+  the user's call.
 
 ## 9. Open questions
 

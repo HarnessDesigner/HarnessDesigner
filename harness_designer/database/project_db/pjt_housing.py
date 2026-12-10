@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The housing row object, and the documentation of POOLED 3D STORAGE (and, in section 15, of the same
 for the peg board and the schematic).

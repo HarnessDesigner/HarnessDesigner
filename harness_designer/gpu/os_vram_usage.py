@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Vendor-agnostic *current VRAM usage* reading, straight from the OS --
 used as the "used" half of a size/usage pair for any vendor whose own SDK

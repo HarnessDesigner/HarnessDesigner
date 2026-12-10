@@ -1,11 +1,11 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Resolves PyInstaller --collect-all/--hidden-import flags automatically
 # from harness_designer's own installed dependency metadata, instead of a
 # hand-maintained list of import names. A hand-maintained list is prone to
 # exactly the bug that motivated this rewrite: a PyPI distribution name
-# (what's in pyproject.toml, e.g. "cadquery-ocp") is frequently *not* the
-# same as its actual import name (e.g. "OCP") — get it wrong, or simply
+# (what's in pyproject.toml, e.g. "beautifulsoup4") is frequently *not* the
+# same as its actual import name (e.g. "bs4") — get it wrong, or simply
 # forget to add a newly-introduced dependency, and PyInstaller silently
 # fails to bundle it, surfacing only as a runtime ModuleNotFoundError in
 # the frozen app.
@@ -30,13 +30,6 @@ from packaging.utils import canonicalize_name
 # analysis phase to pull those hooks in; this walker should never emit
 # flags for this family.
 #
-# `vtk` rides in transitively (cadquery-ocp==7.8.1.1 has a hard, unconditional
-# `vtk==9.3.1` dependency, confirmed via PyPI metadata) purely to back OCP's
-# IVtkOCC viewer, which harness_designer's own custom OpenGL 3D viewer never
-# calls. Bundling it would also drag in `vtk`'s own hard `matplotlib`
-# dependency (and matplotlib's own dependency chain: contourpy, cycler,
-# fonttools, kiwisolver, pyparsing) -- none of which harness_designer uses.
-#
 # apple_smi is a GPU/SoC vendor SMI binding, installed at runtime by
 # dep_installer.py (see REQUIRED_PACKAGES there) for the same reason PySide6
 # is: CI build machines have no GPU driver installed, so PyInstaller can't
@@ -48,7 +41,7 @@ from packaging.utils import canonicalize_name
 # Names are pre-canonicalized (packaging.utils.canonicalize_name: lowercased,
 # separators normalized to '-').
 _EXCLUDED_DISTRIBUTIONS = frozenset({
-    'pyside6', 'pyside6-essentials', 'pyside6-addons', 'shiboken6', 'vtk',
+    'pyside6', 'pyside6-essentials', 'pyside6-addons', 'shiboken6',
     'apple-smi'})
 
 
@@ -159,7 +152,9 @@ def _resolve_import_names():
             # trace the way a hand-maintained list's gaps would.
             import_names.add(dist_name.replace('-', '_'))
 
-    return import_names
+    # Stub packages (OCP ships "OCP-stubs" beside OCP itself) hold type hints
+    # only: nothing imports them, so they stay out of the bundle.
+    return {name for name in import_names if not name.endswith('-stubs')}
 
 
 def get_modules():

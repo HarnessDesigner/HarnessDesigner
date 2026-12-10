@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -61,6 +61,24 @@ class BundleLayout(_base_3d.Base3D):
         """
 
         with parent.mainframe.editor3d.context:
+            # A PJTBundleLayout row is exclusive to exactly one view (see
+            # PJTWireLayout's own docstring) -- the facade always builds
+            # all three view wrappers unconditionally for every row
+            # (objects.bundle_layout.BundleLayout.__init__), regardless of
+            # which one it actually belongs to. So this branch is the
+            # normal, expected case for a row placed on the peg board --
+            # no vbo/angle/scale/material at all, mirroring
+            # objects_3d.wire_layout.WireLayout's and
+            # objects_pegboard.bundle_layout.BundleLayout's own identical
+            # guard. Without it the registration below read
+            # ``_position.db_id`` off a ``None`` position, raised out of the
+            # facade's __init__ and left a registered facade with no
+            # ``objpegboard`` at all.
+            if db_obj.position3d_id is None:
+                self._diameter = db_obj.diameter
+                super().__init__(parent, db_obj, None, None, None, None, None)
+                return
+
             bundles = db_obj.attached_bundles
 
             if bundles:

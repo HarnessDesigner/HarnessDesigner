@@ -20,7 +20,7 @@ The real Cython BVH builder -- GIL-free construction, pre-allocated buffers, ret
 anything that builds a BVH can run (no `.pyd` is checked in -- `*.pyd` and the generated `bvh.c` are gitignored).
 It is registered in `builder/cython_build.py`'s `_HAND_WRITTEN_EXTENSIONS`, so every wheel build compiles it with
 the same flags as the rest (`builder/compiler.py`); for a dev checkout, the same `cythonize_to_c` + `compile_one`
-steps with the output next to the source give `bvh.cp311-win_amd64.pyd` (compiled and smoke-tested 2026-10-31:
+steps with the output next to the source give `bvh.cp311-win_amd64.pyd` (`bvh.cp314t-win_amd64.pyd` with the free-threaded interpreter) (compiled and smoke-tested 2026-10-31:
 20k triangles -> 15k nodes in ~30 ms). The builder's flags have no `/openmp` / `-fopenmp`, so the `prange` loops
 run serially in every build (`calculate_centroids_parallel` and the bounds loop are cheap, so that is fine). `FastBVHBuilder` prints its own progress lines to stdout.
 

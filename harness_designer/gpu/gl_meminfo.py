@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """GL-extension/table VRAM and static-spec fallback for
 :mod:`harness_designer.gpu`.

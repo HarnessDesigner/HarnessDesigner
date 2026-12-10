@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The Claude settings dialog: the user's API key, the model, and how hard
 Claude should think. Shared by everything that uses Claude -- there is one

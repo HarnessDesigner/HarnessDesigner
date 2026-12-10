@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
@@ -312,6 +312,12 @@ class PJTTransitionBranch(PJTEntryBase, Position3DMixin, PositionPegboardMixin, 
         """
         self._table.update(self._db_id, diameter=value)
         self._populate('diameter')
+
+        # None while the project is loading and this branch's transition has
+        # no object yet -- its views read the stored value when they are made.
+        transition = self.transition.get_object()
+        if transition is not None:
+            transition.refresh_branch_diameter(self)
 
     _stored_part: _transition_branch.TransitionBranch | DefaultStoredValueType = DefaultStoredValue
 

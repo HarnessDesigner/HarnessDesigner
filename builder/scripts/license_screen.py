@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # Shared PySide6/Qt third-party license Accept/Cancel screen -- used by both
 # dep_installer.py (Windows/macOS, run during package installation) and
@@ -48,12 +48,21 @@ def license_text(licenses_dir):
     """
     sep = '\n\n' + ('=' * 78) + '\n\n'
     notice = (
-        'This application uses PySide6, the official Python bindings for the\n'
-        'Qt framework, provided by The Qt Company. PySide6 is used here under\n'
+        'This application uses PySide6 and Shiboken6 (Qt for Python) with the\n'
+        'Qt framework. These are a modified, unofficial build for free-threaded\n'
+        'Python, maintained by HarnessDesigner; it is not provided, endorsed or\n'
+        'supported by The Qt Company or the Qt Project. It is used here under\n'
         'the GNU Lesser General Public License, Version 3 (LGPLv3), dynamically\n'
         'linked as a separate, independently replaceable component -- it is not\n'
-        'compiled into this application\'s own code.\n\n'
+        'compiled into this application\'s own code. The Qt libraries are the\n'
+        'unmodified official binaries. Some parts of the package, among them the\n'
+        'Qt tools and some Qt modules, are under the GPLv3; the NOTICE.txt\n'
+        'shipped with the package names them.\n\n'
         'Copyright (C) The Qt Company Ltd. and contributors.\n\n'
+        'Source code, including the modifications:\n'
+        '    https://github.com/HarnessDesigner/pyside-setup\n'
+        'Qt source code:\n'
+        '    https://download.qt.io/official_releases/qt/\n\n'
         'The full text of the LGPLv3 and the GPLv3 (which the LGPLv3 '
         'incorporates by\nreference) follows, along with the commercial-license '
         'referral notice\nshipped in PySide6\'s own package metadata.\n'

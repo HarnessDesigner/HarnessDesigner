@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Turns a request the browser made (usually an XHR/fetch call found in the
 Network tab) into the ``requests`` code that makes the same call.

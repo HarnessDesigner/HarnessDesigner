@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -207,7 +207,7 @@ def add_splice(con: "_connector_base.ConnectorBase", part_number: str,
                 'wire_size_awg_max, wire_size_dia_min, wire_size_dia_max, '
                 'wire_size_cross_min, wire_size_cross_max, num_wires) '
                 'VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
-                '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
+                '?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
                 (new_id, part_number, description, mfg_id, family_id, series_id,
                  color_id, image_id, datasheet_id, cad_id, min_temp_id, max_temp_id,
                  model3d_id, material_id, plating_id, type_id, min_dia, max_dia,

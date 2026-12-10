@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """3D-editor rotation gizmo -- see :mod:`.generic` (``Rings3D``, built
 around :mod:`~..rotation_ring`'s torus + protractor rings -- shared with

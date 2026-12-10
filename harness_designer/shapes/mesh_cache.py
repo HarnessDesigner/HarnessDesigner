@@ -1,8 +1,8 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
-"""Disk cache for a single expensive build123d/OCCT-tessellated mesh --
+"""Disk cache for a single expensive OCCT-tessellated mesh --
 shared by every primitive shape module whose geometry is a fixed sweep/
-sphere/helix built from scratch via build123d rather than plain numpy
+sphere/helix built from scratch by the CAD kernel rather than plain numpy
 math (shapes/cylinder_helix.py, shapes/arrow.py -- NOT shapes/helix.py,
 whose mesh grows with the project's longest wire and so has no single
 fixed result to cache). Measured cost building these from scratch:

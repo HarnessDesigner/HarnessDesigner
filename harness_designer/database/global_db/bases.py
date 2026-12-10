@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import Any, Iterable as _Iterable, TYPE_CHECKING, IO, Union as _Union
 
@@ -122,7 +122,9 @@ class _EntrySingleton(type):
         skip the ``item in self`` DB existence-check query entirely when
         the row's Python wrapper already exists.
         """
-        return db_id in cls._instances and cls._instances[db_id]() is not None
+        # one look at the dict: the row can be dropped by another thread between a membership test and a second look
+        ref = cls._instances.get(db_id)
+        return ref is not None and ref() is not None
 
     @_check_types.do
     def __call__(cls, table: "TableBase", db_id: int | bytes) -> "EntryBase":
@@ -952,6 +954,7 @@ from .image import ImagesTable  # NOQA
 from .datasheet import DatasheetsTable  # NOQA
 from .cpa_lock_type import CPALockTypesTable  # NOQA
 from .resource_state import ResourceStateTable  # NOQA
+from .concentric_decision import ConcentricDecisionsTable  # NOQA
 from .used_part import UsedPartsTable  # NOQA
 from .derating import DeratingsTable  # NOQA
 from .wire_conductor import WireConductorsTable  # NOQA
@@ -985,6 +988,7 @@ class GLBTables:
         self._settings_table = SettingsTable(self, tables, splash, load_database)
         self._file_types_table = FileTypesTable(self, tables, splash, load_database)
         self._resource_state_table = ResourceStateTable(self, tables, splash, load_database)
+        self._concentric_decisions_table = ConcentricDecisionsTable(self, tables, splash, load_database)
         self._images_table = ImagesTable(self, tables, splash, load_database)
         self._datasheets_table = DatasheetsTable(self, tables, splash, load_database)
         self._cads_table = CADsTable(self, tables, splash, load_database)
@@ -1051,6 +1055,16 @@ class GLBTables:
         :rtype: :class:`ResourceStateTable`
         """
         return self._resource_state_table
+
+    @property
+    @_check_types.do
+    def concentric_decisions_table(self) -> ConcentricDecisionsTable:
+        """Return the table of the user's answers to concentric-twist layout questions.
+
+        :returns: The concentric decisions table (not tied to a project).
+        :rtype: :class:`ConcentricDecisionsTable`
+        """
+        return self._concentric_decisions_table
 
     @property
     @_check_types.do

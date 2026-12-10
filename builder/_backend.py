@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 #
 # PEP 517 build backend for harness_designer — no setuptools anywhere. See
 # builder/wheel_build.py for the actual wheel/sdist assembly and

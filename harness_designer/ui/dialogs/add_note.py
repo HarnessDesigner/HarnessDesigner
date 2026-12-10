@@ -1,8 +1,6 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
-
-import build123d
 
 from PySide6 import QtWidgets
 
@@ -12,6 +10,7 @@ from ..widgets import int_ctrl as _int_ctrl
 from ..widgets import color_ctrl as _color_ctrl
 from . import dialog_base as _dialog_base
 from ... import check_types as _check_types
+from ... import ocp_ops as _ocp_ops
 
 
 if TYPE_CHECKING:
@@ -19,16 +18,16 @@ if TYPE_CHECKING:
 
 
 TEXT_ALIGN = ['Left', 'Center', 'Right']
-TEXT_ALIGN_MAPPING = [build123d.TextAlign.LEFT.value,
-                      build123d.TextAlign.CENTER.value,
-                      build123d.TextAlign.RIGHT.value]
+TEXT_ALIGN_MAPPING = [_ocp_ops.TextAlign.LEFT.value,
+                      _ocp_ops.TextAlign.CENTER.value,
+                      _ocp_ops.TextAlign.RIGHT.value]
 
 
 FONT_STYLE = ['Regular', 'Bold', 'Italic', 'Bold Italic']
-FONT_STYLE_MAPPING = [build123d.FontStyle.REGULAR.value,
-                      build123d.FontStyle.BOLD.value,
-                      build123d.FontStyle.ITALIC.value,
-                      build123d.FontStyle.BOLDITALIC.value]
+FONT_STYLE_MAPPING = [_ocp_ops.FontStyle.REGULAR.value,
+                      _ocp_ops.FontStyle.BOLD.value,
+                      _ocp_ops.FontStyle.ITALIC.value,
+                      _ocp_ops.FontStyle.BOLDITALIC.value]
 
 
 class AddNoteDialog(_dialog_base.BaseDialog):

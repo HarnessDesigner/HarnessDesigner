@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 The object-space protractor ring -- ticks, text and washer, rotating
@@ -218,6 +218,12 @@ class InnerRing(ProtractorRingBase):
         self._dragging = False
         self._drag_prev_phi = None
         self._drag_total = 0.0
+
+    @property
+    @_check_types.do
+    def drag_sign(self) -> float:
+        """``1.0`` when turning the mouse counter clockwise raises the angle of the drag in progress, ``-1.0`` when it lowers it."""
+        return self._drag_sign
 
     @property
     @_check_types.do

@@ -1,4 +1,4 @@
-# (c) 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# (c) 2025-2026 Kevin G. Schlosser
 
 """The GPU side of the pooled arenas, and the idle-time maintenance both pools share.
 
@@ -21,6 +21,7 @@ from PySide6 import QtCore
 from .. import logger as _logger
 from .. import check_types as _check_types
 from . import arena_pool as _arena_pool
+from . import vbo_lock as _vbo_lock
 
 if TYPE_CHECKING:
     from ..ui import mainframe as _mainframe
@@ -315,7 +316,8 @@ class ArenaPoolBase:
             if ArenaPoolBase._owner is None:
                 raise RuntimeError('set_owner() has not been called')
 
-            with ArenaPoolBase._owner().editor3d.context:
+            # context first, then the lock: write() ends with a glFinish, which needs the context
+            with ArenaPoolBase._owner().editor3d.context, _vbo_lock.VBO_LOCK.write():
                 cls._maintain()
 
             # only once the pass has worked: one that failed leaves the request standing for the next trigger

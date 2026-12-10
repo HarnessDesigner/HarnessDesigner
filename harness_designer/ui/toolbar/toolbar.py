@@ -1,9 +1,8 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
-import build123d
 from PySide6 import QtCore
 from PySide6 import QtGui
 from PySide6 import QtWidgets
@@ -16,6 +15,7 @@ from . import snap_angle_button as _sab
 from . import pegboard_snap_button as _psb
 from . import pegboard_drag_mode_button as _pdmb
 from ... import config as _config
+from ... import ocp_ops as _ocp_ops
 from ...objects import project_model as _project_model
 from ...objects import bundle as _bundle
 from ...objects import wire as _wire
@@ -440,11 +440,11 @@ class NoteToolbar(QtWidgets.QToolBar):
 
         state = True
 
-        if align == build123d.TextAlign.LEFT.value:
+        if align == _ocp_ops.TextAlign.LEFT.value:
             left_icn = self._get_icon(True, icons.align_left_edge)
-        elif align == build123d.TextAlign.CENTER.value:
+        elif align == _ocp_ops.TextAlign.CENTER.value:
             center_icn = self._get_icon(True, icons.align_horizontal_center)
-        elif align == build123d.TextAlign.RIGHT.value:
+        elif align == _ocp_ops.TextAlign.RIGHT.value:
             right_icn = self._get_icon(True, icons.align_right_edge)
         else:
             state = False
@@ -459,18 +459,18 @@ class NoteToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_align_left(self) -> None:
-        self._obj.set_alignment(build123d.TextAlign.LEFT.value)
-        self.set_buttons(build123d.TextAlign.LEFT.value)
+        self._obj.set_alignment(_ocp_ops.TextAlign.LEFT.value)
+        self.set_buttons(_ocp_ops.TextAlign.LEFT.value)
 
     @_check_types.do
     def on_align_center(self) -> None:
-        self._obj.set_alignment(build123d.TextAlign.CENTER.value)
-        self.set_buttons(build123d.TextAlign.CENTER.value)
+        self._obj.set_alignment(_ocp_ops.TextAlign.CENTER.value)
+        self.set_buttons(_ocp_ops.TextAlign.CENTER.value)
 
     @_check_types.do
     def on_align_right(self) -> None:
-        self._obj.set_alignment(build123d.TextAlign.RIGHT.value)
-        self.set_buttons(build123d.TextAlign.RIGHT.value)
+        self._obj.set_alignment(_ocp_ops.TextAlign.RIGHT.value)
+        self.set_buttons(_ocp_ops.TextAlign.RIGHT.value)
 
     @staticmethod
     @_check_types.do

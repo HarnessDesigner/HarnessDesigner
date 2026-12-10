@@ -27,6 +27,7 @@ editors, a multi-process DB/model/image back end, and Cython-compiled release bu
     - editor_schematic/ — placement sessions in the schematic (housing, splice, terminal, wire)
   - app_mixins/ — application-level mixins, chiefly the `CallbackMixin` reactive backbone
   - bounds/ — pooled bounding-box and wire-path storage, one set per view
+  - concentric/ — the concentric-twist packer (Qt-free): rules, layer-building solver, decision memory
   - crash_dump/ — crash-dump capture and writing
     - extras/ — lazily-imported rendering support for optional stdlib/third-party types
     - writer/ — streaming NDJSON records plus the self-contained HTML dump file
@@ -88,11 +89,15 @@ editors, a multi-process DB/model/image back end, and Cython-compiled release bu
     - objectsvar/ — `BaseVar`, common ancestor of the per-view base classes
   - pegboard_print/ — true-scale tiled printing of the peg board with alignment marks
   - plugins/ — plugin registration framework
+    - scraper/ — parts provider plugin contract: base classes, web session, sign-in
     - ai/ — provider-agnostic AI plugin contract
     - plugins/ — concrete plugin implementations
-      - claude_ai/ — the Claude API plugin
+      - te_parts/ — TE Connectivity parts provider plugin (also the example of one)
+      - claude_ai/ — the Claude API client library (not a plugin itself; the scraper assistant imports it)
+      - claude_plugin/ — the Claude AI plugin (a thin AIBase adapter over claude_ai, plus its settings page)
+      - gemini_plugin/ — the Gemini AI plugin (an AIBase adapter on google-genai, its key store, settings and Preferences page)
         - qt/ — Qt-facing layer (job runner, API-key dialog)
-  - process/ — multiprocessing: DB, model and image worker processes
+  - process/ — worker thread pools that download images, datasheets, CAD files and models
     - clean_creds/ — Windows credential-store cleanup
   - ray_tracing/ — offline BVH-based ray tracer
   - rope_pull/ — peg-board rope-pull length solver
@@ -113,6 +118,7 @@ editors, a multi-process DB/model/image back end, and Cython-compiled release bu
     - datasheet_viewer/ — datasheet viewer dock
     - dialogs/ — standalone dialogs (About, part search, project, ...)
       - housing_editor/ — housing cavity/accessory editor
+      - part_download/ — Add Part dialog: look up a part that is not in the catalog and add it
       - preferences/ — Settings > Preferences: topic tree plus settings pages (graphics, mouse, keyboard, editors, ...)
       - transition_editor/ — transition catalog-part editor with live 3D preview
     - editor_3d/ — 3D editor dock

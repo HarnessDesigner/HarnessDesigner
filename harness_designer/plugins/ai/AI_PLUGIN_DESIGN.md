@@ -9,7 +9,9 @@ provider's own plugin module imports that provider's SDK. Add new decisions abou
 HERE, not in `plugins/PLUGIN_DESIGN.md` (the generic registration mechanism this builds on) and
 not in `MEMORY.md`.
 
-Status (2026-10-18): contract only, designed in conversation, not yet implemented against a real
+Status (2026-11-21): a second backend exists, `plugins/plugins/gemini_plugin/` (Gemini on `google-genai`, the free-tier option; one request at a time with an optional pause). The first backend exists, `plugins/plugins/claude_plugin/` (a thin `ClaudePlugin(Plugin, AIPlugin)`
+adapter over `claude_ai`, a registered plugin shown in Settings > Plugins); no call site uses the contract yet. The
+request shape below was settled provisionally for it (see "The `Job` contract"). Original status (2026-10-18): contract only, designed in conversation, not yet implemented against a real
 provider. `harness_designer/claude/` (see `CLAUDE_API_DESIGN.md`) is the first real AI backend and
 predates this contract; it is NOT yet wrapped as an `AIBase` plugin. That migration — a thin
 `ClaudePlugin(AIBase)` adapter over the existing `ClaudeClient`/`Conversation`/`CancelToken` — is
@@ -98,10 +100,18 @@ organizer) — never by a plugin. A plugin reads request data off the `Job` it w
 back into it; it never knows what the overridden methods do, and today that's exactly two call
 sites, though more may exist later.
 
-- Request data (instruction text, tools, context, model/effort hints) — provider-agnostic shape,
-  still being settled; `claude.Tool(name, description, input_schema, handler)` is already
-  provider-agnostic-looking (JSON Schema is universal across Claude's tool-use and Gemini's
-  function-calling) and is a reasonable starting point rather than inventing a parallel shape.
+- Request data (settled provisionally 2026-11-21, for the Claude plugin; revisit when a real call site
+  migrates): a Job carries `instruction` (a `str`). What is the same for every Job of a Session is given
+  to the Session when it is created, `AIBase.create_session(name=, system=, tools=, output_schema=)`,
+  because a provider's conversation (Claude's is append-only) is built from them once: `system` (the
+  system prompt), `tools` (`ai.Tool`: name, description, JSON-Schema `input_schema`, `handler`, `strict`,
+  the shape of `claude_ai.Tool` without the Claude-specific `to_param`) and `output_schema` (structured
+  output). The plugin converts them. Model / effort are the plugin's own settings, not request data.
+  What comes back: `ai.Result` (text, parsed `data`, model, input/output tokens, estimated cost or
+  `None`). Not covered yet: context providers, images in the instruction (Claude's `send` takes a list
+  of content blocks), a per-round usage callback.
+- `on_text(text)` (a streamed piece of the answer) and `on_tool(name, arguments, result, is_error)` (a tool
+  ran) — no-ops by default, the two things the Qt-facing `claude_ai.qt.ClaudeJob` already emits.
 - `on_progress(current, total)` / `on_usage(tokens_used, tokens_limit)` — called zero or more
   times while the Job runs; this is also how a shared status-bar display gets its numbers (see
   "Status display" below). Default implementation does nothing; a subclass that cares overrides
@@ -144,7 +154,10 @@ before.
 
 ## Open questions
 
-- Exact provider-agnostic request-data shape for `Job` (see above).
+- Whether the provisional request shape above survives the first real call site (the scraper assistant needs images,
+  context and tool-call display).
+- Moving the scraper assistant (`scraping/assistant_tools.py`, `scraping/json_extract.py`, `ui/editor_script/*`) from
+  `claude_ai` onto this contract, and where the user picks which AI plugin is the active one.
 - Whether a single Session can ever have more than one Job genuinely in flight at once, or whether
   "multiple Jobs running" only ever means multiple different Sessions. Current assumption: at most
   one active Job per Session; steering always folds into it rather than running alongside it.

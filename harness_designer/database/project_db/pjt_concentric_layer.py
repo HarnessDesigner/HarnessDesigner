@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
@@ -310,6 +310,45 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
         """
         self._table.update(self._db_id, diameter=value)
         self._populate('diameter')
+
+    @property
+    @dump_property(severity=2)
+    @_check_types.do
+    def lay_ratio(self) -> float:
+        """Lay length over the layer's diameter (8 to 12 in the standard; 0 until the layer solver ran)."""
+        return self._table.select('lay_ratio', id=self._db_id)[0][0]
+
+    @lay_ratio.setter
+    @_check_types.do
+    def lay_ratio(self, value: float) -> None:
+        self._table.update(self._db_id, lay_ratio=value)
+        self._populate('lay_ratio')
+
+    @property
+    @dump_property(severity=2)
+    @_check_types.do
+    def lay_length(self) -> float:
+        """Axial distance of one full turn of a wire of this layer (0 until the layer solver ran)."""
+        return self._table.select('lay_length', id=self._db_id)[0][0]
+
+    @lay_length.setter
+    @_check_types.do
+    def lay_length(self, value: float) -> None:
+        self._table.update(self._db_id, lay_length=value)
+        self._populate('lay_length')
+
+    @property
+    @dump_property(severity=2)
+    @_check_types.do
+    def lay_direction(self) -> str:
+        """``'left'`` or ``'right'`` hand lay (empty until the layer solver ran)."""
+        return self._table.select('lay_direction', id=self._db_id)[0][0]
+
+    @lay_direction.setter
+    @_check_types.do
+    def lay_direction(self, value: str) -> None:
+        self._table.update(self._db_id, lay_direction=value)
+        self._populate('lay_direction')
 
     @property
     @_check_types.do

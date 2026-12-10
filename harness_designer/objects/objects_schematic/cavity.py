@@ -1,8 +1,7 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
-import build123d
 import numpy as np
 
 from . import base_schematic as _base_schematic
@@ -16,6 +15,7 @@ from ...gl import materials as _materials
 from ...shapes import text as _text
 from ...shapes import cylinder as _cylinder
 from ... import utils as _utils
+from ... import ocp_ops as _ocp_ops
 from ... import check_types as _check_types
 from ...crash_dump import Attr, capturable, dump_property
 
@@ -62,7 +62,7 @@ def _glyph(editor: object, character: str, size: float) -> _text.Text:
 
     if glyph is None:
         with editor.context:
-            glyph = _text.Text(character, size, build123d.FontStyle.REGULAR, local_tilt=_text.TOP_DOWN_TILT, center_anchor=True)
+            glyph = _text.Text(character, size, _ocp_ops.FontStyle.REGULAR, local_tilt=_text.TOP_DOWN_TILT, center_anchor=True)
 
         _GLYPHS[key] = glyph
 

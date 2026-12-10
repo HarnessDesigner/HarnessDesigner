@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Peg-board floating wire table -- Peg Board Editor view object.
 
@@ -57,6 +57,7 @@ from ...crash_dump import Attr, capturable
 
 
 if TYPE_CHECKING:
+    from ... import event_records as _event_records
     from .. import ObjectBase as _ObjectBase
     from .. import pegboard_table as _pegboard_table
     from ...database.project_db import pjt_pegboard_table as _pjt_pegboard_table
@@ -1482,7 +1483,7 @@ class Table(_base_pegboard.BasePegboard):
         return False
 
     @_check_types.do
-    def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: "QtGui.QWheelEvent", clicked_object: _Union["_ObjectBase", None]) -> bool:
+    def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: "_event_records.WheelEvent", clicked_object: _Union["_ObjectBase", None]) -> bool:
         """Forward a wheel event into the hidden table's own viewport,
         only while this table is selected -- see module docstring.
         """
@@ -1508,12 +1509,7 @@ class Table(_base_pegboard.BasePegboard):
         local_point = target.mapFrom(self._host, panel_local.toPoint())
         global_point = target.mapToGlobal(local_point)
 
-        wheel = QtGui.QWheelEvent(
-            QtCore.QPointF(local_point), QtCore.QPointF(global_point),
-            qt_wheel_event.pixelDelta(), qt_wheel_event.angleDelta(),
-            qt_wheel_event.buttons(), qt_wheel_event.modifiers(),
-            qt_wheel_event.phase(), qt_wheel_event.inverted(), qt_wheel_event.source())
-        wheel.setTimestamp(qt_wheel_event.timestamp())
+        wheel = qt_wheel_event.to_qt(QtCore.QPointF(local_point), QtCore.QPointF(global_point))
         QtWidgets.QApplication.sendEvent(target, wheel)
 
         # Scrolling moves content under a cursor that hasn't itself

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Cached data for one project table: one load per project, reads from memory,
 and writes recorded here until the project flushes them in one transaction.
@@ -7,7 +7,9 @@ Only project tables (``pjt_*``) use this. Global tables are not cached here.
 See WRITE_DESIGN.md sections 4.1-4.8 for the flow this implements.
 """
 
+import functools
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from ... import check_types as _check_types
@@ -30,6 +32,21 @@ _INDEX_MIN_ROWS = 32
 
 # An index entry that holds more than this share of the table narrows nothing, so the table is scanned instead.
 _INDEX_MAX_SHARE = 0.5
+
+# The write buffer is the pending inserts, updates and deletes of every project table. This guards it: one thread at a time
+# records a change in it, or takes it out to be written.
+BUFFER_LOCK = threading.RLock()
+
+
+@_check_types.do
+def _guarded(func: Callable) -> Callable:
+    """Make *func* hold :data:`BUFFER_LOCK` while it runs."""
+    @functools.wraps(func)
+    def locked(*args, **kwargs):
+        with BUFFER_LOCK:
+            return func(*args, **kwargs)
+
+    return locked
 
 
 class RowDeletedError(Exception):
@@ -400,6 +417,7 @@ class TableData:
         """
         return row_id in self._rows
 
+    @_guarded
     @_check_types.do
     def change(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
         """Record new values for a row.
@@ -434,6 +452,7 @@ class TableData:
         if row_id not in self._inserts:
             self._updates.setdefault(row_id, dict()).update(values)
 
+    @_guarded
     @_check_types.do
     def insert(self, **values: dict[str, _CellValue]) -> None:
         """Add a new row. Nothing is written until the flush.
@@ -456,6 +475,7 @@ class TableData:
         self._store(row_id, dict(values))
         self._inserts.add(row_id)
 
+    @_guarded
     @_check_types.do
     def delete(self, row_id: bytes) -> None:
         """Mark a row for deletion.
@@ -538,13 +558,18 @@ class TableData:
 
         return statements
 
+    @_guarded
     @_check_types.do
-    def commit_flushed(self) -> None:
-        """Clear the pending state after the flush has committed.
+    def take_pending(self) -> tuple:
+        """A copy of everything waiting to be written, taken out of the buffer in one step.
 
-        Call this only after the transaction succeeded. On the deferred delete
-        path, the deleted rows leave the cache here.
+        A change made after this goes into the buffer again, so it is written by the next flush instead of being lost.
+
+        :returns: :meth:`delete_statement`, :meth:`insert_statement` and :meth:`update_statements`.
+        :rtype: tuple
         """
+        pending = (self.delete_statement(), self.insert_statement(), self.update_statements())
+
         if not RAW_DELETE_IMMEDIATE:
             for row_id in self._deletes:
                 self._remove(row_id)
@@ -553,6 +578,9 @@ class TableData:
         self._updates.clear()
         self._deletes.clear()
 
+        return pending
+
+    @_guarded
     @_check_types.do
     def mirror_insert(self, **values: dict[str, _CellValue]) -> None:
         """Store a row that was just written to the database. No pending write is recorded.
@@ -572,6 +600,7 @@ class TableData:
 
         self._store(row_id, dict(values))
 
+    @_guarded
     @_check_types.do
     def mirror_update(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
         """Apply a change that was just written to the database. No pending write is recorded.
@@ -593,6 +622,7 @@ class TableData:
 
         self._revalue(row_id, row, values)
 
+    @_guarded
     @_check_types.do
     def mirror_delete(self, row_id: bytes) -> None:
         """Remove a row that was just deleted from the database. No pending write is recorded.

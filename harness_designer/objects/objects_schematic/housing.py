@@ -1,14 +1,14 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Any, Union as _Union
 
-import build123d
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
 from . import base_schematic as _base_schematic
 from ... import config as _config
 from ... import color as _color
+from ... import ocp_ops as _ocp_ops
 from ... import check_types as _check_types
 from ... import bounds as _bounds
 from ...crash_dump import Attr, capturable
@@ -315,12 +315,12 @@ class Housing(_base_schematic.BaseSchematic):
         # flips to the opposite side to keep reading in the same
         # direction relative to its own anchor.
         if _is_180(degrees):
-            h_align = build123d.TextAlign.LEFT
+            h_align = _ocp_ops.TextAlign.LEFT
         else:
-            h_align = build123d.TextAlign.RIGHT
+            h_align = _ocp_ops.TextAlign.RIGHT
 
         vbo = _text.Text(text, Config.object_sizes.housing.font_size,
-                         build123d.FontStyle.ITALIC,
+                         _ocp_ops.FontStyle.ITALIC,
                          local_tilt=_text.TOP_DOWN_TILT,
                          h_align=h_align,
                          center_anchor=True)

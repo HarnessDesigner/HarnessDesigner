@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 # twisted_path.pyx
 # cython: language_level=3
@@ -8,7 +8,7 @@
 # cython: initializedcheck=False
 # cython: nonecheck=False
 
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 The path building behind ``objects.objects_3d.wire.Wire._twist_segments``, in C, on plain arrays.

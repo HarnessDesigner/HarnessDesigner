@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Shape helper modules used to build reusable geometry and 2D overlays.
@@ -35,10 +35,10 @@ _sleeve_vbo = None
 @_check_types.do
 def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.Splash", None] = None) -> dict[str, Any] | None:
     """Build every non-pooled primitive VBO (arrow/box/cylinder/sphere/etc.)
-    plus the full text-glyph set, using *mainframe*'s already-current GL
-    context. Called once, right after the mainframe first becomes visible
-    (see ui/mainframe.py's ``_open_project``) -- these VBOs need a real GL
-    context to upload to, so they can't be built any earlier in startup.
+    plus the full text-glyph set. Called once, right after the mainframe first
+    becomes visible, as a task on a task thread with a GL context (see
+    ui/mainframe.py's ``_open_project``): it touches no widget but the splash,
+    which hands its own updates to the main thread.
 
     :param mainframe: Mainframe whose 3D editor GL context is used.
     :type mainframe: _ui.MainFrame
@@ -47,8 +47,6 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.
         while these load. Left up to the caller to destroy afterward.
     :type splash: _splash_screen.Splash | None
     """
-
-    from PySide6 import QtCore, QtWidgets
 
     from . import arrow
     from . import box
@@ -86,7 +84,7 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.
 
     # Per-shape timing -- most primitives below are plain numpy (box,
     # cylinder, sphere, disc_ring) and already near-instant, but the
-    # build123d/OCCT-based ones (helix, cylinder_helix's two VBOs,
+    # OCCT-based ones (helix, cylinder_helix's two VBOs,
     # arrow) measured anywhere from tens of ms to several seconds each
     # before shapes/mesh_cache.py started caching all but helix (whose
     # mesh grows with the project's longest wire, so has no single
@@ -102,48 +100,44 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.
         timings.append((label, time.perf_counter() - t0))
         return result
 
-    QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
-    try:
-        with mainframe.editor3d.context:
-            overall_start = time.perf_counter()
+    with mainframe.editor3d.context:
+        overall_start = time.perf_counter()
 
-            splash.SetText('Loading helix shape...')
-            _helix_vbo = _timed('helix', lambda: helix.create_vbo(1999))
+        splash.SetText('Loading helix shape...')
+        _helix_vbo = _timed('helix', lambda: helix.create_vbo(1999))
 
-            splash.SetText('Loading arrow shape...')
-            _arrow_vbo = _timed('arrow', arrow.create_vbo)
+        splash.SetText('Loading arrow shape...')
+        _arrow_vbo = _timed('arrow', arrow.create_vbo)
 
-            splash.SetText('Loading box shape...')
-            _box_vbo = _timed('box', box.create_vbo)
+        splash.SetText('Loading box shape...')
+        _box_vbo = _timed('box', box.create_vbo)
 
-            splash.SetText('Loading cylinder shape...')
-            _cylinder_vbo = _timed('cylinder', cylinder.create_vbo)
+        splash.SetText('Loading cylinder shape...')
+        _cylinder_vbo = _timed('cylinder', cylinder.create_vbo)
 
-            splash.SetText('Loading cylinder helix shape...')
-            _cylinder_helix_vbo = _timed('cylinder_helix', cylinder_helix.create_vbo)
+        splash.SetText('Loading cylinder helix shape...')
+        _cylinder_helix_vbo = _timed('cylinder_helix', cylinder_helix.create_vbo)
 
-            splash.SetText('Loading cylinder helix stripe shape...')
-            _stripe_cylinder_helix_vbo = _timed(
-                'cylinder_helix_stripe', cylinder_helix.create_stripe_vbo)
+        splash.SetText('Loading cylinder helix stripe shape...')
+        _stripe_cylinder_helix_vbo = _timed(
+            'cylinder_helix_stripe', cylinder_helix.create_stripe_vbo)
 
-            splash.SetText('Loading sphere shape...')
-            _sphere_vbo = _timed('sphere', sphere.create_vbo)
+        splash.SetText('Loading sphere shape...')
+        _sphere_vbo = _timed('sphere', sphere.create_vbo)
 
-            splash.SetText('Loading solder sleeve shape...')
-            _sleeve_vbo = _timed('sleeve', sleeve.create_vbo)
+        splash.SetText('Loading solder sleeve shape...')
+        _sleeve_vbo = _timed('sleeve', sleeve.create_vbo)
 
-            splash.SetText('Loading disc ring shape...')
-            _disc_ring_vbo = _timed('disc_ring', disc_ring.create_vbo)
+        splash.SetText('Loading disc ring shape...')
+        _disc_ring_vbo = _timed('disc_ring', disc_ring.create_vbo)
 
-            text.build_chars(mainframe, _on_glyph_progress)
+        text.build_chars(mainframe, _on_glyph_progress)
 
-            # _rectangle_vbo = rectangle.create_vbo()
-            # _circle_vbo = circle.create_vbo()
+        # _rectangle_vbo = rectangle.create_vbo()
+        # _circle_vbo = circle.create_vbo()
 
-            overall_total = time.perf_counter() - overall_start
-            breakdown = ', '.join(f'{label}={dt * 1000:.1f}ms' for label, dt in timings)
-            mainframe.logger.info(
-                f'primitive shapes: {overall_total:.3f}s total '
-                f'(text glyphs timed separately, see above) -- {breakdown}')
-    finally:
-        QtWidgets.QApplication.restoreOverrideCursor()
+        overall_total = time.perf_counter() - overall_start
+        breakdown = ', '.join(f'{label}={dt * 1000:.1f}ms' for label, dt in timings)
+        mainframe.logger.info(
+            f'primitive shapes: {overall_total:.3f}s total '
+            f'(text glyphs timed separately, see above) -- {breakdown}')

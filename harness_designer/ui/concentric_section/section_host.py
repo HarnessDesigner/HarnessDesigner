@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Off-screen hosting for one peg-board concentric section widget.
 
@@ -32,6 +32,7 @@ from PySide6 import QtWidgets
 from . import section_widget as _section_widget
 from ..pegboard_table import mdi_host as _mdi_host
 from ... import check_types as _check_types
+from ... import event_records as _event_records
 
 
 PIXELS_PER_MM = _mdi_host.PIXELS_PER_MM
@@ -339,7 +340,7 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
         return None
 
     @_check_types.do
-    def dispatch_wheel(self, panel_local: QtCore.QPointF, qt_wheel_event: QtGui.QWheelEvent) -> bool:
+    def dispatch_wheel(self, panel_local: QtCore.QPointF, qt_wheel_event: _event_records.WheelEvent) -> bool:
         """Scroll whatever scroll area is under *panel_local* (the wheel is
         delivered to its viewport -- a wheel sent to a child inside it does
         not propagate up for a synthetic event).
@@ -356,11 +357,6 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
         local_point = viewport.mapFrom(self, point)
         global_point = viewport.mapToGlobal(local_point)
 
-        wheel = QtGui.QWheelEvent(
-            QtCore.QPointF(local_point), QtCore.QPointF(global_point),
-            qt_wheel_event.pixelDelta(), qt_wheel_event.angleDelta(),
-            qt_wheel_event.buttons(), qt_wheel_event.modifiers(),
-            qt_wheel_event.phase(), qt_wheel_event.inverted(), qt_wheel_event.source())
-        wheel.setTimestamp(qt_wheel_event.timestamp())
+        wheel = qt_wheel_event.to_qt(QtCore.QPointF(local_point), QtCore.QPointF(global_point))
         QtWidgets.QApplication.sendEvent(viewport, wheel)
         return True

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Compatibility-check helper for inserting splices into wires, reused
 by ``objects.objects_3d.splice.Splice.start_add``/``objects.objects_

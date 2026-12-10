@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Abstract base classes for database connector implementations."""
 
@@ -127,6 +127,11 @@ class ConnectorBase:
         :raises NotImplementedError: Raised by the abstract base implementation.
         """
         raise NotImplementedError
+
+    @_check_types.do
+    def drain(self) -> None:
+        """Return once every write given to the database is in it. A connector that writes as it is asked to has nothing
+        to wait for."""
 
     @_check_types.do
     def commit(self) -> None:

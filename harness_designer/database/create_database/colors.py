@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -80,7 +80,8 @@ def add_color(con: "_connector_base.ConnectorBase", name: str, rgb: int,  # NOQA
 
 
 @_check_types.do
-def get_color_id(con: "_connector_base.ConnectorBase", name: str) -> bytes:
+def get_color_id(con: "_connector_base.ConnectorBase", name: str | None,
+                 unset: bytes | None = None) -> bytes:
     """
     Return the color ID.
 
@@ -88,14 +89,23 @@ def get_color_id(con: "_connector_base.ConnectorBase", name: str) -> bytes:
     :type con: _connector_base.ConnectorBase
 
     :param name: Name value.
-    :type name: str
+    :type name: str | None
+
+    :param unset: The id returned when no color is named or the name is not
+                  known; the nil row ("Black") by default. A wire passes
+                  ``id_generator.NO_COLOR_UUID.bytes`` so that "not given"
+                  means no jacket / no stripe.
+    :type unset: bytes | None
 
     :returns: Return value. UNKNOWN details.
     :rtype: bytes
     """
 
+    if unset is None:
+        unset = _id_generator.NIL_UUID.bytes
+
     if not name:
-        return _id_generator.NIL_UUID.bytes
+        return unset
 
     con.execute('SELECT id FROM colors WHERE name=?;', (name,))
     res = con.fetchall()
@@ -107,9 +117,8 @@ def get_color_id(con: "_connector_base.ConnectorBase", name: str) -> bytes:
         res = con.fetchall()
 
     if not res:
-        print('MISSING COLOR:', name)
-        return _id_generator.NIL_UUID.bytes
-        # raise RuntimeError(name)
+        _logger.warning(f'MISSING COLOR: "{name}"')
+        return unset
 
     return res[0][0]
 

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The built-in browser: address bar, navigation, the page, and the
 plumbing that reports the page's fetch / XHR traffic and its source.

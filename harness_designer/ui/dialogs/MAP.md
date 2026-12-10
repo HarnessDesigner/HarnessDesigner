@@ -28,6 +28,14 @@ No imports found -- a plain empty package marker, no re-exports.
 
 `ClosingDialog` -- borderless, button-less progress dialog shown while the app shuts down (deliberately has no buttons at all, since there's nothing to confirm/cancel during shutdown).
 
+#### concentric_decisions_dialog.py
+
+Settings > Concentric Decisions...: the current user's saved concentric decisions (`DecisionStore`), newest last, with details, Edit, Delete and "Forget everything" (design 14.4: the memory must be visible and editable). Only the current user's rows are listed.
+
+#### concentric_layout_dialog.py
+
+`LayoutChoiceDialog` (a question, a list of options with the earlier answer preselected, an optional reason), `ask(...)` (the `asker` of `handlers.concentric_handler.repack`) and `repack_concentric(mainframe, concentric)`, the "Re-pack Concentric..." action: runs the repack, reports a missing outer diameter in a message box and reloads the visible concentric section (`row.get_object().objpegboard.reload()`). Opened from the pegboard Bundle / Transition right-click menus. **AI (2026-11-21):** `repack_concentric_with_ai` (progress box with Cancel, the AI runs on its Session thread, `ask_user` shows a dialog on the GUI thread through `_call_in_gui` = `app.CallAfter` + an event; a failing AI is reported and the user chooses without it; a cable with ONE possible layout is written without the AI), `active_ai_plugins` (container.instances that are an `AIBase`) and `choose_ai_plugin` (the saved choice, the only active plugin, else the user picks and it is remembered in `plugins.storage` under the pseudo plugin id `application`, key `ai_plugin`). **Pitfall:** Qt swallows an exception raised in a callback, so check scripts must install `sys.excepthook`; the first run of the check found `QDialog.WindowModality` (it is `QtCore.Qt.WindowModality`).
+
 #### database_error_dialog.py
 
 `DatabaseErrorDialog` -- shows a database error with its full context (table, row id, SQL and params) and traceback. OK is the only way out (no Escape, no native close, per the dialog design convention described under `dialog_base.py` below); the caller logs the error, this dialog only displays it.
@@ -68,9 +76,15 @@ No imports found -- a plain empty package marker, no re-exports.
 
 `SearchDialog` -- the part-search dialog, internally a full mini query-language engine: `SearchTerm`/`ColumnSearch`/`SearchParameters` (query model), `ParseProblem`/`ParseResult`/`ColumnInfo`/`TableSchema` (parsing/schema), `SearchTextEdit`/`_HistoryPopup` (the query text box + history popup), `_FilterPanelBase`/`FKFilterPanel`/`EnumFilterPanel`/`RangeFilterPanel` (filter-assist panels that write into the same query text), `_QueryWorker`/`QueryScope` (async query execution), `HelpDialog`. This is the from-scratch rewrite described in this file's DESIGN NOTES's "Part-search dialog rewrite" entry -- that entry names the file `ui/dialogs/new_part_search.py`, but the rewrite was committed directly into `part_search.py` (replacing the original `SearchDialog` in place) rather than landing as a separately-named file, so read `part_search.py` wherever MEMORY.md says `new_part_search.py`. Rationale for the rewrite: "what's shown is always exactly what's in the visible search-box text" (chasing a real bug where a terminal silently vanished from the dialog's results on its second placement, traced to a hidden IN-clause side-channel called `initial_results`, now gone). Confirmed (via `dep_trace.py --imported-by`, 2026-10-18) to now be imported by 7 call sites: `add_handlers/editor_3d/seal.py`, `handlers/seal_handler.py`, `handlers/wire_handler.py`, `objects/objects_3d/menu_ops.py`, `objects/objects_3d/terminal.py`, `objects/objects_schematic/terminal.py`, `ui/dialogs/transition_editor/dialog.py`. When wiring a new caller onto it, follow the `Terminal.start_add` pattern: build a `SearchParameters` instead of a raw part-number list, then construct `SearchDialog(mainframe, page_class, table, title, initial_params=...)`.
 
+(2026-12-09) Its queries run on connections of their own, so the dialog calls `connector.drain()` first.
+
 #### pegboard_print_dialog.py
 
 `PegboardPrintDialog(BaseDialog)` (NEW 2026-10-31) -- File > "Print Peg Board...". Modal; the main window keeps one instance (`MainFrame.show_pegboard_print`, which calls `refresh()` to re-read the peg board's content bounds, then `exec()`). Controls: paper (read from a hidden `QPrinter`; "Page Setup..." changes size/orientation), Scale % (100 = mm for mm, "1:1" button) or "Fit to N x M pages" (derives the scale), margin (floored at the printer's unprintable margin), overlap (min 10 mm: the alignment marks live in it), space around the drawing, render quality (150/300/600 dpi). `_LayoutPreview` draws the sheet grid over the content. "Print..." opens `QPrintDialog` then re-reads the layout (the dialog can change paper); "Save as PDF..." writes through a PDF `QPrinter`. Both go through `_run`, which shows a `QProgressDialog` and pumps events only BETWEEN pages. Settings live only as long as the dialog (nothing is stored in `Config`). All the real work is in `harness_designer/pegboard_print/`.
+
+#### plugins_dialog.py
+
+`PluginsDialog` (NEW 2026-11-20) -- Settings > Plugins: a sorted list (type, then name; header click re-sorts) of every plugin the loader found, each with a check box, version, author, license and status (Active / On / Off / Error), and a details pane (description, author, where it comes from, links, the libraries turning it on installs, any error, a trust warning). A plugin that could not be read is listed in red, unticked and not tickable. `selected_ids()` is the choice, handed to `PluginHost.apply_selection`. Opened from `ui/system_menu/settings.py`.
 
 #### project_dialog.py
 
@@ -79,6 +93,10 @@ No imports found -- a plain empty package marker, no re-exports.
 #### project_model_dialog.py
 
 `ProjectModelDialog` -- pick/change the project's own 3D model file and color; reached from the 3D empty-space menu's Add/Edit Project Model entry. Limitation: `objects.project.set_project_model` only sets the project model's file and color -- there are no position/scale/angle columns on `projects`, so a project model placed this way always renders at the origin; placing it at the click point would need new schema columns (in both `harness_designer/database/create_database/` and the sibling `harness_designer_database` repo's builder) -- asked about, not yet done.
+
+#### project_plugins_dialog.py
+
+File > Project Plugins... (2026-11-22): `ProjectPluginsDialog` (name, listed version, installed version, status, Required check box; Add, Remove, Use installed version) and `edit_project_plugins(mainframe)`, which saves through `handlers.project_plugins_handler.save` only when the list changed. `mainframe.project` is NOT used to test for an open project (its getter re-opens the project picker): `mainframe._project` is.
 
 #### properties_dialog.py
 
@@ -97,6 +115,10 @@ No imports found -- a plain empty package marker, no re-exports.
 `TransitionRoutingDialog` -- re-routes wires between a transition's output branches via drag-and-drop (`_WireList`, `_BranchGroup`).
 
 ## FOLDERS
+
+#### part_download/
+
+The Add Part dialog (2026-11-27): a part that is not in the catalog is looked up from its manufacturer, completed by hand next to the product web page, and added. Opened by `part_search.SearchDialog`'s "Add Part…" button, which shows when a single part number search finds nothing and the table has no part of that number. See `part_download/MAP.md`.
 
 #### housing_editor/
 

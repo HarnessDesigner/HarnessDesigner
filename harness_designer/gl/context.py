@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import Union as _Union
 
@@ -18,6 +18,8 @@ class _ThreadStack(threading.local):
     def __init__(self):
         super().__init__()
         self.frames: list = []
+        # True on a thread that draws in a GL context of its own (a render thread)
+        self.own_context = False
 
 
 class _Frame:
@@ -58,6 +60,17 @@ class ContextManager:
     def register(self, context: "GLContext") -> None:
         """Make a canvas's ``GLContext`` known, so a context that is current can be traced back to its canvas."""
         self._contexts.add(context)
+
+    @_check_types.do
+    def use_own_context(self) -> None:
+        """This thread keeps its own GL context current for good (a render thread, ``canvas_base/render_thread.py``): every
+        ``with canvas.context:`` on it does nothing. Its context shares the canvases' buffers, textures and shaders, and a
+        canvas's own context must never be made current off the main thread."""
+        self._local.own_context = True
+
+    @property
+    def has_own_context(self) -> bool:
+        return self._local.own_context
 
     @property
     def _stack(self) -> list[_Frame]:
@@ -201,6 +214,9 @@ class GLContext:
     def _acquire(self) -> None:
         """Internal: called only by __enter__. Not public -- see the
         class docstring for why acquire()/release() were removed."""
+        if CONTEXTS.has_own_context:
+            return
+
         self._lock.acquire()
         CONTEXTS.enter(self)
         self.ref += 1
@@ -209,6 +225,9 @@ class GLContext:
     def _release(self) -> None:
         """Internal: called only by __exit__. Not public -- see the
         class docstring for why acquire()/release() were removed."""
+        if CONTEXTS.has_own_context:
+            return
+
         self.ref -= 1
         CONTEXTS.exit(self)
         self._lock.release()

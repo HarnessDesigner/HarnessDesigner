@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 Pre-allocated, chunked slot storage for ``Point`` / ``Quaternion`` / ``Angle`` data.

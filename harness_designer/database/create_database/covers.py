@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -238,7 +238,7 @@ table = _con.SQLTable(
                                                      on_update=_con.REFERENCE_NO_ACTION)),
     _con.UUIDField('datasheet_id', default='NULL',
                    references=_con.SQLFieldReference(_datasheets.table,
-                                                     _directions.id_field,
+                                                     _datasheets.id_field,
                                                      on_update=_con.REFERENCE_NO_ACTION)),
     _con.UUIDField('cad_id', default='NULL',
                    references=_con.SQLFieldReference(_cads.table,

@@ -1,15 +1,13 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
-import build123d
 from OpenGL import GL
 from PySide6 import QtCore, QtWidgets
 
 from ...geometry import point as _point
 from ...geometry import angle as _angle
-from ...geometry import line as _line
 from . import base_3d as _base_3d
 from . import menu_ops as _menu_ops
 from ...shapes import cylinder as _cylinder
@@ -60,38 +58,6 @@ def sleeve_tube_material(part: "_global_splice.Splice") -> "_materials.GLMateria
         tube_rgb = _SLEEVE_COLOR
 
     return _materials.Plastic(_color.Color(*tube_rgb, _SLEEVE_ALPHA))
-
-
-@_check_types.do
-def _build_model(
-        p1: _point.Point, p2: _point.Point, diameter: float
-) -> tuple[build123d.Cylinder, tuple[_point.Point, _point.Point]]:
-    """Build the model.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param p1: Value for ``p1``.
-    :type p1: :class:`_point.Point`
-    :param p2: Value for ``p2``.
-    :type p2: :class:`_point.Point`
-    :param diameter: Value for ``diameter``.
-    :type diameter: float
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
-    """
-    line = _line.Line(p1, p2)
-    wire_length = line.length()
-    wire_radius = diameter / 2.0 + 0.1
-
-    # Create the wire
-    model = build123d.Cylinder(float(wire_radius), float(wire_length), align=build123d.Align.NONE)
-
-    bb = model.bounding_box()
-
-    corner1 = _point.Point(*[item for item in bb.min])
-    corner2 = _point.Point(*[item for item in bb.max])
-
-    return model, (corner1, corner2)
 
 
 @capturable()

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Pegboard-editor rotation gizmo -- a single Y-axis
 :class:`~..rotation_ring.RotationRing` (protractor only, no torus --
@@ -308,6 +308,20 @@ class RingsPegboard(_base_pegboard.BasePegboard):
             return False
 
         return self._rings[self._active_axis].inner.is_dragging
+
+    @_check_types.do
+    def drag_reading(self) -> tuple | None:
+        """What the mouse pointer shows while the inner band is dragged: ``(degrees, direction, rgba)``, ``None`` when it is not.
+
+        *direction* is ``InnerRing.drag_sign``.
+        """
+        if not self.is_inner_dragging:
+            return None
+
+        axis = self._active_axis
+
+        return (float(_axis.get_axis(self._obj_angle, axis)), self._rings[axis].inner.drag_sign,
+                tuple(Config.rotation_handler.y_color))
 
     @_check_types.do
     def begin_inner_drag(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> bool:

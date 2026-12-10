@@ -1,9 +1,8 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
-import build123d
 import math
 from PySide6 import QtCore, QtWidgets, QtGui
 
@@ -15,6 +14,7 @@ from . import menu_ops as _menu_ops
 from ...shapes import cylinder as _cylinder
 from ...shapes import sphere as _sphere
 from ... import utils as _utils
+from ... import ocp_ops as _ocp_ops
 from ...gl import vbo as _vbo
 from ...gl import materials as _materials
 from ...gl.canvas_base import interaction as _interaction
@@ -48,7 +48,7 @@ Config = _config.Config.editor_3d
 #       snap wire to branch
 
 
-# The OCC/build123d boolean-CSG model builder that used to live here
+# The OCC boolean-CSG model builder that used to live here
 # (`_build_model`) was replaced by the `Branch`/`_Body` classes below --
 # a transition's body is simply the sum of its branches' own tube, bulb
 # cylinder and bulb cap sphere(s), there is no separate "transition
@@ -76,22 +76,22 @@ Config = _config.Config.editor_3d
 # with the canvas -- retired entirely, see this module's own git
 # history for what it used to do.
 #
-# build123d is back (2026-09-28), but scoped much more narrowly than
+# A boolean union is back (2026-09-28), but scoped much more narrowly than
 # `_build_model` ever was: `_Body._build_body_model` unions ONLY the
-# bulb pieces (never the trunk cylinders) into one shared mesh, cached
-# by catalog part number (never rebuilt per placed instance),
-# specifically to fix the overlapping-primitives-look-bad-when-selected
-# problem the all-primitive design above has around every hub -- see
-# TRANSITION_DESIGN.md's own decision log. Falls back to this file's
-# original all-primitive rendering (unchanged) whenever a part's own
-# bulbs don't actually fuse into one solid.
+# bulb pieces (never the trunk cylinders) into one shared mesh
+# (`ocp_ops.build_transition_bulbs_mesh`), cached by catalog part number
+# (never rebuilt per placed instance), specifically to fix the
+# overlapping-primitives-look-bad-when-selected problem the all-primitive
+# design above has around every hub -- see TRANSITION_DESIGN.md's own
+# decision log. Falls back to this file's original all-primitive
+# rendering (unchanged) whenever the union fails.
 #
 # The separate `_Hub` sphere (one per shared branch-root point, papering
 # over the gap a bare flat-capped cylinder left there when nothing else
 # rounded it off) was removed entirely 2026-09-28, per the user: no
 # longer needed now that branches' own bulb pieces are unioned together
-# with build123d instead of just overlapping as untrimmed primitives.
-# If a part's own bulbs leave a visible gap at the hub now, that's a
+# instead of just overlapping as untrimmed primitives. If a part's own
+# bulbs leave a visible gap at the hub now, that's a
 # `_build_body_model`-level concern (e.g. widening the bulb cylinders,
 # or adding a sphere into the union itself), not a reason to bring
 # `_Hub` back.
@@ -99,13 +99,12 @@ Config = _config.Config.editor_3d
 
 _ZERO_ANGLE = _angle.Angle.from_euler(0.0, 0.0, 0.0)
 
-# Part numbers whose bulb pieces have already been tried and failed to
-# fuse into one single valid build123d solid this session (see _Body.
-# _build_body_model) -- skipped on every later attempt (by any other
-# placed instance of the same catalog part) rather than re-running the
-# same expensive, doomed build123d/OCC pass again. Never cleared; a
-# part's bulb geometry is catalog-fixed and can't start succeeding
-# without an app restart after the catalog data itself changes.
+# Part numbers whose bulb pieces have already failed to unite or mesh
+# this session (see _Body._build_body_model) -- skipped on every later
+# attempt (by any other placed instance of the same catalog part) rather
+# than re-running the same expensive, doomed OCC pass again. Never
+# cleared; a part's bulb geometry is catalog-fixed and can't start
+# succeeding without an app restart after the catalog data itself changes.
 _FAILED_BODY_IDS: set[str] = set()
 
 
@@ -315,7 +314,7 @@ class Branch:
     @_check_types.do
     def use_body_model(self, value: bool) -> None:
         """Tell this branch whether the owning _Body's shared, part-
-        number-cached build123d "body" VBO already covers its own bulb
+        number-cached "body" VBO already covers its own bulb
         pieces -- called by _Body._build_body_model() once right after a
         successful (or failed/skipped) build, same as update_diameter()/
         update_position()/update_angle() re-run _refresh_world() so every
@@ -409,13 +408,13 @@ class Branch:
         # world axis.
         self.bulb_angle = self.branch_angle
 
-        # Both branches below must match build_bulb_solid()'s own sphere
+        # Both branches below must match bulb_spec()'s own sphere
         # placement EXACTLY (round(bulb_length * cos/sin(this branch's
         # own angle.z), 6), added to bulb_offset/offset) -- this is what
         # determines bulb_end, which is what the trunk cylinder gets
         # trimmed back to start at (see _use_body_model below). The old
         # `(x - bulb_length, y, z)` local-X-shift only ever matched
-        # build_bulb_solid's own placement for a branch whose angle.z is
+        # bulb_spec's own placement for a branch whose angle.z is
         # exactly +-180 (the trunk) -- for any other angle (e.g. -90) it
         # computed a completely different point, leaving the trimmed
         # branch cylinder starting somewhere that doesn't match where the
@@ -534,18 +533,15 @@ class Branch:
         return dist_sq <= radius * radius
 
     @_check_types.do
-    def build_bulb_solid(self) -> build123d.Solid | build123d.Compound | None:
-        """This branch's own bulb geometry (bulb cylinder plus its one or
-        two cap sphere(s)) as a build123d solid, in LOCAL (catalog) space
-        -- or ``None`` if this branch has no bulb at all. Same two cases,
-        same geometry as the bulb block in ``_refresh_world`` (mirrors it
-        exactly, just building real build123d shapes instead of only the
-        primitive scale/position values that method caches) -- used ONLY
-        by the owning ``_Body`` to build the whole transition's shared,
-        part-number-cached "body" mesh (see TRANSITION_DESIGN.md and
-        ``_Body._build_body_model``). Never used for per-instance
-        rendering -- that stays on the cheap pooled-primitive path in
-        :meth:`render`.
+    def bulb_spec(self) -> _ocp_ops.TransitionBulb | None:
+        """This branch's own bulb (a cylinder plus its one or two cap
+        sphere(s)) described in LOCAL (catalog) space -- or ``None`` if this
+        branch has no bulb at all. Same two cases, same geometry as the bulb
+        block in ``_refresh_world``; used ONLY by the owning ``_Body`` to
+        build the whole transition's shared, part-number-cached "body" mesh
+        (see TRANSITION_DESIGN.md and ``_Body._build_body_model``). Never
+        used for per-instance rendering -- that stays on the cheap
+        pooled-primitive path in :meth:`render`.
         """
         branch = self.catalog_branch
 
@@ -554,59 +550,30 @@ class Branch:
         if not bulb_len:
             return None
 
-        max_dia = branch.max_dia
         angle = branch.angle
         bulb_offset = branch.bulb_offset
-        offset = branch.offset
 
         if bulb_offset is None:
-            pl = build123d.Plane(
-                origin=offset.as_float, z_dir=(1, 0, 0)).rotated(angle.as_euler_float)
-
+            base = branch.offset
+            near_center = None
         else:
-            pl = build123d.Plane(
-                origin=bulb_offset.as_float, z_dir=(1, 0, 0)).rotated(angle.as_euler_float)
+            base = bulb_offset
+            near_center = base.as_float
 
-        model = pl * build123d.extrude(build123d.Circle(max_dia / 2.0), bulb_len)
+        r = math.radians(angle.z)
+        far_center = _point.Point(round(bulb_len * math.cos(r), 6),
+                                  round(bulb_len * math.sin(r), 6),
+                                  0.0) + base
 
-        if bulb_offset is not None:
-            pl = build123d.Plane(origin=bulb_offset.as_float, z_dir=(1, 0, 0))
-
-            sphere = pl * build123d.Sphere(max_dia / 2.0)
-
-            model += sphere
-
-            r = math.radians(angle.z)
-            pos = _point.Point(round(bulb_len * math.cos(r), 6),
-                               round(bulb_len * math.sin(r), 6),
-                               0.0) + bulb_offset
-
-            pl = build123d.Plane(origin=pos.as_float, z_dir=(1, 0, 0))
-            sphere = pl * build123d.Sphere(max_dia / 2.0).rotate(
-                build123d.Axis(origin=(0, 0, 0), direction=(1, 0, 0)), angle.z)
-
-            model += sphere
-
-        else:
-            r = math.radians(angle.z)
-            pos = _point.Point(round(bulb_len * math.cos(r), 6),
-                               round(bulb_len * math.sin(r), 6),
-                               0.0) + offset
-
-            pl = build123d.Plane(origin=pos.as_float, z_dir=(1, 0, 0))
-
-            sphere = pl * build123d.Sphere(max_dia / 2.0).rotate(
-                build123d.Axis(origin=(0, 0, 0), direction=(1, 0, 0)), angle.z)
-
-            model += sphere
-
-        return model
+        return _ocp_ops.TransitionBulb(
+            diameter=branch.max_dia, length=bulb_len, angle=angle.as_euler_float,
+            origin=base.as_float, near_center=near_center, far_center=far_center.as_float)
 
 
 class _Body:
     """A transition's whole body -- every branch's own ``Branch`` plus
     (whenever ``_build_body_model`` below succeeds) one shared, part-
-    number-cached build123d mesh covering every branch's own bulb pieces
+    number-cached mesh covering every branch's own bulb pieces
     -- standing in directly as the owning ``Transition``'s own
     ``self._vbo`` (the same "compound handler" pattern ``shapes/text.py``'s
     ``Text`` already establishes for a multi-word string: ``BaseVar``'s
@@ -617,7 +584,7 @@ class _Body:
     No separate hub sphere any more (removed 2026-09-28, user decision) --
     it existed only to paper over the gap a bare flat-capped cylinder
     left at the shared vertex when nothing else rounded it off; now that
-    branches' own bulb pieces are unioned together with build123d, that
+    branches' own bulb pieces are unioned together, that
     gap-filling job belongs in the union itself if it's still needed
     (e.g. widening the bulb cylinders, or a sphere added into ``body`` in
     ``_build_body_model``), not a separate always-drawn piece here.
@@ -636,12 +603,12 @@ class _Body:
         self.local_aabb = np.zeros((2, 3), dtype=np.float32)
         self.local_obb = np.zeros((8, 3), dtype=np.float32)
 
-        # The whole-transition build123d "body" -- the union of every
+        # The whole-transition "body" mesh -- the union of every
         # branch's own bulb pieces -- pooled by this catalog part's OWN
         # part number, shared by every placed instance of it. None
         # whenever no branch has a bulb, a build for this exact part
-        # number is already known (_FAILED_BODY_IDS) to not fuse into one
-        # solid, or this attempt's own fuse just failed. See
+        # number is already known (_FAILED_BODY_IDS) to fail, or this
+        # attempt's own union just failed. See
         # _build_body_model.
         self._body_vbo: _vbo.PooledVBOHandler | None = None
 
@@ -687,9 +654,9 @@ class _Body:
     @_check_types.do
     def _build_body_model(self, part: "_g_transition.Transition") -> None:
         """Build (or, most of the time, just look up) this catalog PART's
-        shared build123d "body" -- the union of every one of its own
-        branches' bulb pieces -- and tell each branch whether the result
-        covers its own bulb (see ``Branch.use_body_model``).
+        shared "body" mesh -- the union of every one of its own branches'
+        bulb pieces -- and tell each branch whether the result covers its
+        own bulb (see ``Branch.use_body_model``).
 
         Pooled by *part*'s own ``part_number`` (with a literal
         ``':transition'`` suffix as the VBO id) rather than per placed
@@ -703,21 +670,19 @@ class _Body:
         unchanged (the always-safe pre-existing path) when: no branch has
         a bulb at all (nothing to build); this exact part number already
         failed once this session (``_FAILED_BODY_IDS``, never re-tried --
-        catalog geometry can't start succeeding mid-session); or building/
-        fusing/meshing the bulbs raises (below) -- most commonly
-        ``build_bulb_solid()`` returning a ``ShapeList`` instead of a
-        real ``Shape`` for some branch, which has no ``.wrapped``
-        attribute and fails as a plain ``AttributeError`` the moment
-        ``convert_model_to_mesh()`` touches it.
+        catalog geometry can't start succeeding mid-session); or uniting/
+        meshing the bulbs raises (below). Bulbs that don't reach each
+        other are not a failure: they come out as separate pieces of the
+        one body mesh.
 
-        Deliberately does NOT check ``is_valid``/``len(solids()) == 1``
-        (removed 2026-09-28, user decision) -- both rejected real parts
-        that render perfectly fine. Neither means anything about whether
-        the TRIANGULATED MESH looks right: OCC's own solid-validity/trim
-        semantics only matter for further CAD operations, never for what
-        an opaque, depth-tested render actually shows -- the same
-        reasoning TRANSITION_DESIGN.md section 4 already used to justify
-        no boolean ops at all for the trunk/hub.
+        Deliberately does NOT check the united solid's validity or that it
+        came out as one solid (user decision, 2026-09-28) -- both rejected
+        real parts that render perfectly fine. Neither means anything about
+        whether the TRIANGULATED MESH looks right: OCC's own
+        solid-validity/trim semantics only matter for further CAD
+        operations, never for what an opaque, depth-tested render actually
+        shows -- the same reasoning TRANSITION_DESIGN.md section 4 already
+        used to justify no boolean ops at all for the trunk/hub.
         """
         self._body_vbo = None
 
@@ -741,15 +706,8 @@ class _Body:
             return
 
         try:
-            body = bulb_branches[0].build_bulb_solid()
-            for branch in bulb_branches[1:]:
-                model = branch.build_bulb_solid()
-                if model is None:
-                    continue
-
-                body += model
-
-            vertices, faces = _utils.convert_model_to_mesh(body)
+            vertices, faces = _ocp_ops.build_transition_bulbs_mesh(
+                [branch.bulb_spec() for branch in bulb_branches])
             packed, count = _utils.compute_normals(vertices, faces)
 
             mesh_vertices = packed[:count * 3].reshape(-1, 3)
@@ -760,11 +718,9 @@ class _Body:
             self._body_vbo = _vbo.PooledVBOHandler(vbo_id, packed, count, aabb=aabb, obb=obb)
         except Exception as exc:
             # Logged, not swallowed silently -- this is the ONLY place a
-            # bug in build_bulb_solid()/the fuse/the mesh conversion would
-            # ever surface; without this, a real bug here looks IDENTICAL
-            # to a legitimate "bulbs don't intersect" fallback (both just
-            # render the old all-primitive way) and is impossible to tell
-            # apart from the live app alone.
+            # bug in bulb_spec()/the union/the meshing would ever surface;
+            # without this a failure just renders the old all-primitive
+            # way and is impossible to notice from the live app alone.
             _logger.traceback(exc, msg=f'transition body model build failed for {vbo_id}')
             _FAILED_BODY_IDS.add(vbo_id)
             for branch in self.branches:
@@ -773,6 +729,14 @@ class _Body:
 
         for branch in self.branches:
             branch.use_body_model(bool(branch.bulb_length))
+
+    @_check_types.do
+    def refresh_mesh(self) -> None:
+        """Drop the cached local mesh and re-derive the local bounds from it
+        -- call after a branch's own diameter changes.
+        """
+        self._mesh = None
+        self._compute_local_bounds()
 
     @_check_types.do
     def apply_transform(self, position: "_point.Point", angle: "_angle.Angle") -> None:
@@ -1161,6 +1125,22 @@ class Transition(_base_3d.Base3D):
         """Undo :meth:`highlight_branch` for every branch of this
         transition at once."""
         self._branch_materials.clear()
+
+    @_check_types.do
+    def refresh_branch_diameter(self, branch_db_obj: "_pjt_transition_branch.PJTTransitionBranch") -> None:
+        """Resize this view's own branch for *branch_db_obj* to the diameter
+        stored in that row, along with this object's own aabb/obb.
+
+        :param branch_db_obj: The branch row whose diameter changed.
+        """
+        for branch in self._body.branches:
+            if branch.db_obj is branch_db_obj:
+                branch.update_diameter(branch_db_obj.diameter)
+
+        self._body.refresh_mesh()
+        self._compute_obb()
+        self._compute_aabb()
+        self.editor3d.Refresh()
 
     @_check_types.do
     def highlight_branches_for_diameter(

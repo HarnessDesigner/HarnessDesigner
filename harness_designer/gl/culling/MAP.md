@@ -32,10 +32,10 @@ the moment of the next cull pass). **Confirmed still fixed in current source**: 
 list now tracks the actual dispatched worker indices, and the gather loop iterates exactly that
 list instead of `range(num_jobs)`. Any future change to the container-assignment scheme must
 preserve that invariant: the set of workers gathered from must exactly match the set actually
-dispatched to. Being a `.pyx` file, a source edit alone does nothing until `culling.c`/the `.pyd`
-below are regenerated — rebuilding needs the project's actual Python 3.11 (`C:\python3.11.14`),
-not whatever generic `python` resolves to on PATH (a mismatched Python/Cython pairing fails with
-unrelated-looking errors, e.g. a missing `libc.math.fabsf` pxd); a stale, currently-loaded `.pyd`
+dispatched to. `cull_batch` works on a private copy of the row list it is handed: it reads the rows unchecked, and the extension runs without the GIL, so the live list must not be read directly. Being a `.pyx` file, a source edit alone does nothing until `culling.c`/the `.pyd`
+below are regenerated — build with the interpreter the `.pyd` is for (`C:\python3.11.14`, or `C:\python3.14t` for the
+free-threaded `culling.cp314t-win_amd64.pyd`), not whatever generic `python` resolves to on PATH (a
+mismatched Python/Cython pairing fails with unrelated-looking errors, e.g. a missing `libc.math.fabsf` pxd); a stale, currently-loaded `.pyd`
 also can't be deleted/overwritten on Windows until every process that imported it (the running
 app, any lingering orphaned Python process from a prior crash) is closed first.
 
@@ -46,6 +46,8 @@ Type stub for the compiled `culling.cp311-win_amd64.pyd` extension below — giv
 or re-parsing the `.pyx` source.
 
 #### culling.cp311-win_amd64.pyd
+
+The free-threaded build sits beside it as `culling.cp314t-win_amd64.pyd`.
 
 The compiled Cython extension that actually runs at runtime (CPython 3.11, win_amd64 ABI) — must
 be regenerated from `culling.pyx` after any source change via the project's real build recipe
@@ -60,4 +62,4 @@ the code. Point-in-time -- verify claims against the current code before relying
 
 
 #### CullingThreadPool.cull() index-mismatch: a real deadlock, not a GL/context issue (2026-08-08)
-`CullingThreadPool` runs per-frame AABB-frustum culling on a fixed set of 10 persistent worker threads, each with a `Queue(maxsize=1)`; `Canvas._object_data` is a permanent list of 10 containers and `add_object()`/`remove_object()` fill the smallest / remove from the holder with no rebalancing. The bug (app hang at 0% CPU, immune to Ctrl+C, only on finalizing a wire-to-wire snap merge via `handlers.wire_handler.merge_wire_into`): the dispatch loop skipped workers with empty containers but only counted jobs (`num_jobs`), then the gather loop called `.finish()` (blocks on `Queue.get()`) for workers `0..num_jobs-1`, so once an early container emptied while a later one did not, it blocked forever on a worker never dispatched to. Debug `print()` placement had no causal effect; what varied was the object distribution at the next cull. Fixed by tracking the actually dispatched worker indices (`dispatched` list appended beside each `worker.cull(...)`) and gathering from exactly those. **Invariant to preserve:** the workers gathered from must exactly match the workers dispatched to. It is a `.pyx`, so a source edit does nothing until the `.c`/`.pyd` is regenerated (`builder/cython_build.py`/`compiler.py`), with the project's Python 3.11 at `C:\python3.11.14` (a mismatched Python/Cython fails with unrelated errors such as a missing `libc.math.fabsf` pxd), and a loaded `.pyd` cannot be overwritten on Windows until every process that imported it (the app, orphaned processes) is closed.
+`CullingThreadPool` runs per-frame AABB-frustum culling on a fixed set of 10 persistent worker threads, each with a `Queue(maxsize=1)`; `Canvas._object_data` is a permanent list of 10 containers and `add_object()`/`remove_object()` fill the smallest / remove from the holder with no rebalancing. The bug (app hang at 0% CPU, immune to Ctrl+C, only on finalizing a wire-to-wire snap merge via `handlers.wire_handler.merge_wire_into`): the dispatch loop skipped workers with empty containers but only counted jobs (`num_jobs`), then the gather loop called `.finish()` (blocks on `Queue.get()`) for workers `0..num_jobs-1`, so once an early container emptied while a later one did not, it blocked forever on a worker never dispatched to. Debug `print()` placement had no causal effect; what varied was the object distribution at the next cull. Fixed by tracking the actually dispatched worker indices (`dispatched` list appended beside each `worker.cull(...)`) and gathering from exactly those. **Invariant to preserve:** the workers gathered from must exactly match the workers dispatched to. It is a `.pyx`, so a source edit does nothing until the `.c`/`.pyd` is regenerated (`builder/cython_build.py`/`compiler.py`), with the interpreter it is for (a mismatched Python/Cython fails with unrelated errors such as a missing `libc.math.fabsf` pxd), and a loaded `.pyd` cannot be overwritten on Windows until every process that imported it (the app, orphaned processes) is closed.

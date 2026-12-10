@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """
 The washer, the 360 tick marks and the 36 degree labels of one protractor
@@ -201,7 +201,6 @@ Euler angles, 0.7 ms) and the matrix and quaternion read off it.
 
 from typing import TYPE_CHECKING
 
-import build123d
 import numpy as np
 
 from ...shapes import disc_ring as _disc_ring
@@ -213,6 +212,7 @@ from ...geometry import batch as _batch
 from ...gl import materials as _materials
 from ...gl import vbo as _vbo_handler
 from ... import utils as _utils
+from ... import ocp_ops as _ocp_ops
 from ... import check_types as _check_types
 from .. import rotation_mesh as _rotation_mesh
 from ... import color as _color
@@ -419,7 +419,7 @@ class ProtractorRingBase:
                 label_degrees = _rotation_mesh.wrap_angle(float(degrees[tick_index]))
 
                 label = _text.Text(str(int(round(label_degrees))),
-                                   label_size, build123d.FontStyle.ITALIC,
+                                   label_size, _ocp_ops.FontStyle.ITALIC,
                                    center_anchor=True, local_tilt=local_tilt)
 
                 self._labels.append(label)

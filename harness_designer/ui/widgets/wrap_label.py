@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """A label for text the application does not control -- a page's address, a
 server's answer, a script's name -- that can never make its window wider.

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Splash screen rendering used during application startup."""
 
@@ -14,6 +14,7 @@ from PySide6 import QtCore
 
 from . import config as _config
 from . import utils as _utils
+from . import task_threads as _task_threads
 from . import check_types as _check_types
 
 
@@ -183,21 +184,22 @@ class Splash:
             self.logger.info(text)
 
         self._status_text = text
-        self.draw(text)
 
         if threading.main_thread() != threading.current_thread():
-            event = threading.Event()
-
-            @_check_types.do
-            def _on_refresh() -> None:
-                self._signals.refreshRequested.disconnect(_on_refresh)
-                event.set()
-
-            self._signals.refreshRequested.connect(_on_refresh)
-            self._signals.refreshRequested.emit()
-            event.wait()
+            # a QPixmap is drawn on the main thread only; waiting for it keeps the caller from getting ahead of the screen
+            _task_threads.run_on_main(self._show_text, text)
         else:
+            self.draw(text)
             self._do_refresh()
+
+    @_check_types.do
+    def _show_text(self, text: str) -> None:
+        """Main thread. No ``processEvents``: the caller is another thread, so the event loop is already running."""
+        self.draw(text)
+
+        with self._draw_lock:
+            self._window.setPixmap(self._render_pixmap)
+            self._window.repaint()
 
     @_check_types.do
     def flush(self) -> None:  # NOQA

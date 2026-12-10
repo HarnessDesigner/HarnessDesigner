@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING
 
@@ -33,6 +33,16 @@ class LogViewer(_dock_base.DockBase):
         self._ui_obj = LogViewerPanel(mainframe, mainframe.logger)
         super().__init__(mainframe, 'Log Viewer', 'log_viewer',
                          QtCore.Qt.DockWidgetArea.LeftDockWidgetArea)
+
+    @_check_types.do
+    def Destroy(self) -> None:
+        """
+        Go through the panel's own ``Destroy`` (``DockBase.Destroy`` only calls ``deleteLater``): it marks the panel
+        destroyed, so the log lines still on their way to ``new_data`` are dropped instead of reaching widgets that
+        are already deleted.
+        """
+
+        self._ui_obj.Destroy()
 
     @property
     @_check_types.do

@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """The inspector: Source / Network / Response tabs plus the generated-script
 pane, and the wiring that lets a snippet from any tab reach the script."""

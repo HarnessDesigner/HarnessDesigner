@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 
@@ -25,6 +25,7 @@ from . import mixins as _mixins
 from ..mixins import tube as _tube
 from ..mixins import waypoint_handles as _handles
 from ... import check_types as _check_types
+from ... import step_batch as _step_batch
 from ...crash_dump import Attr, capturable
 
 if TYPE_CHECKING:
@@ -82,6 +83,8 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         """
         with parent.mainframe.editor3d.context:
             self._stripe_material = None
+            # the sections' corners while _update_scale makes both boxes from them
+            self._corners = None
 
             # None for a wire that is not a twisted pair / triple, else a TwistLook
             self._twist = None
@@ -382,6 +385,8 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
             return
 
         self._length = total_length
+        # Setting the length also computes the OBB and AABB: it fires _update_scale. (Calling _compute_obb and
+        # _compute_aabb here as well did all of it a second time.)
         self._scale.z = total_length
 
         # Aggregate angle: the overall start->stop chord direction. Not
@@ -395,8 +400,24 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
             angle = self._rotation_from_direction(chord / chord_length)
             self._angle._q = angle._q  # NOQA
 
-        self._compute_obb()
-        self._compute_aabb()
+    @_check_types.do
+    def _update_scale(self, scale: _point.Point) -> None:
+        """As the base's, with the sections' corners worked out once for both boxes."""
+        if self._vbo is not None:
+            self._corners = self._segment_world_corners()
+
+        try:
+            super()._update_scale(scale)
+        finally:
+            self._corners = None
+
+    @_check_types.do
+    def _box_corners(self) -> np.ndarray:
+        """The corners of every sub-segment's box: those :meth:`_update_scale` has just worked out, else new ones."""
+        if self._corners is not None:
+            return self._corners
+
+        return self._segment_world_corners()
 
     @_check_types.do
     def _update_position(self, _: _point.Point | None) -> None:
@@ -405,7 +426,13 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         interior waypoint (see _bind_waypoints), so any of them moving
         keeps the wire's aggregate length/OBB/AABB and the stripe's
         mesh capacity current before the next repaint.
+
+        During a drag step (``step_batch.one_pass``) the rebuild is made once, when the step ends, however many of the
+        points moved.
         """
+        if _step_batch.later(self._recalculate_geometry):
+            return
+
         self._recalculate_geometry()
 
     @_check_types.do
@@ -462,7 +489,7 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         if self._vbo is None:
             return
 
-        corners = self._segment_world_corners()
+        corners = self._box_corners()
         if corners is None:
             return
 
@@ -491,7 +518,7 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         if self._vbo is None:
             return
 
-        corners = self._segment_world_corners()
+        corners = self._box_corners()
         if corners is None:
             return
 

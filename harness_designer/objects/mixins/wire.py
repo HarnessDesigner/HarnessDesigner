@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Shared wire/bundle-chain geometry, used identically by the 3D and
 peg-board editors' own wire (and bundle) view objects.

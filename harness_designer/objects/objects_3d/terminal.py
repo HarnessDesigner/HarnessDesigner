@@ -1,9 +1,10 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
 import os
+from decimal import Decimal as _Decimal, ROUND_HALF_UP as _ROUND_HALF_UP
 
 import numpy as np
 from PySide6 import QtCore, QtWidgets
@@ -43,6 +44,43 @@ Config = _config.Config.editor_3d
 
 _BASE_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 _GENERIC_MODEL_PATH = os.path.join(_BASE_PATH, 'models')
+
+
+def _generic_blade_size(blade_size: float) -> float:
+    """*blade_size* rounded to its first decimal place (``2.79`` -> ``2.8``, ``0.64`` -> ``0.6``, ``1.57`` -> ``1.6``, ``6.35`` -> ``6.4``).
+
+    The size half of a ``generic terminal <gender> <size>[ round].stp`` file name. Catalog sizes that differ only in the second
+    decimal (``0.63`` / ``0.635`` / ``0.64``, ``2.79`` / ``2.8``) look for the same generic file; a size lands where it rounds
+    (user, 2026-11-19), so ``6.3`` and ``6.35`` are two files (``6.3`` and ``6.4``). Half rounds up, done in
+    :class:`~decimal.Decimal` from the number's own text: ``round()`` would round half to even on a float that is not exactly
+    the written value (``round(4.75, 1)`` -> ``4.8`` but ``round(6.35, 1)`` -> ``6.3``).
+    """
+    return float(_Decimal(str(blade_size)).quantize(_Decimal('0.1'), rounding=_ROUND_HALF_UP))
+
+
+def _generic_gender(part: '_global_terminal.Terminal', pjt_cavity: '_pjt_cavity_db.PJTCavity | None') -> str | None:
+    """``'male'`` / ``'female'`` for the generic model of *part*, None when neither is known.
+
+    The terminal's own gender when it has one. A terminal without one (catalog gender Unknown) is the gender of the housing it sits
+    in (user, 2026-11-19: a female housing holds female terminals, a male housing male ones), the same order
+    ``handlers.terminal_handler._resolve_is_male`` uses. No guess when the housing's gender is unknown too, or the terminal is not
+    in a cavity yet.
+    """
+    genders = [part.gender]
+
+    if pjt_cavity is not None:
+        pjt_housing = pjt_cavity.housing
+
+        if pjt_housing is not None:
+            genders.append(pjt_housing.part.gender)
+
+    for gender in genders:
+        name = ((gender.name if gender is not None else None) or '').strip().lower()
+
+        if name in ('male', 'female'):
+            return name
+
+    return None
 
 
 @capturable()
@@ -136,12 +174,12 @@ class Terminal(_base_3d.Base3D):
                                 if model is not None:
                                     self._part.model3d_id = model.db_id
                 else:
-                    gender = self._part.gender
+                    # a terminal with no gender of its own takes the gender of the housing it sits in
+                    gender = _generic_gender(self._part, pjt_cavity)
                     blade_size = self._part.blade_size
 
                     if gender is not None and blade_size:
-                        gender = gender.name
-                        filename = f'generic terminal {gender.lower()} {blade_size}'
+                        filename = f'generic terminal {gender} {_generic_blade_size(blade_size)}'
 
                         if is_round:
                             filename += ' round'

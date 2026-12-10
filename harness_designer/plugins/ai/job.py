@@ -1,14 +1,13 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 """Job -- one instruction handed to an AI Session. See AI_PLUGIN_DESIGN.md.
 
 Created and subclassed by the app's call site (the assistant panel, the
-bundle organizer) -- never by a plugin. A plugin reads whatever request data
-a Job subclass carries and calls back into it; it never knows what the
-overridden methods actually do with the result. Request-data shape is
-deliberately NOT defined here (see AI_PLUGIN_DESIGN.md "Open questions") --
-a concrete Job subclass carries whatever its own call site needs (an
-instruction, tools, context) as its own attributes.
+bundle organizer) -- never by a plugin. A plugin reads the Job's
+``instruction`` and calls back into it; it never knows what the overridden
+methods actually do with what it reports. What stays the same for a whole
+Session (system prompt, tools, output schema) is given to the Session, not to
+each Job (see ``AIBase.create_session``).
 """
 
 from typing import Any
@@ -28,13 +27,22 @@ class Job:
     """
 
     @_check_types.do
-    def __init__(self, *, name: str = ''):
+    def __init__(self, *, name: str = '', instruction: str = ''):
         self.name = name
+        self.instruction = instruction
 
     @_check_types.do
     def call_after(self, fn: Callable, *args: tuple[Any]) -> None:
         """Run ``fn(*args)`` on the GUI thread; forwards to ``app.CallAfter``."""
         _app.CallAfter(fn, *args)
+
+    @_check_types.do
+    def on_text(self, text: str) -> None:
+        """A piece of the answer as it streams in. Called zero or more times. No-op by default."""
+
+    @_check_types.do
+    def on_tool(self, name: str, arguments: dict[str, Any], result: str, is_error: bool) -> None:
+        """A tool the AI asked for has run (its name, arguments, result text and whether it failed). No-op by default."""
 
     @_check_types.do
     def on_progress(self, current: int | float, total: int | float) -> None:

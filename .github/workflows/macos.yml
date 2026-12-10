@@ -1,12 +1,20 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 name: macOS Build
 
+# DISABLED: GitHub's macOS runners are not picking jobs up
+# (https://github.com/actions/runner-images/issues/15291). Nothing starts this
+# workflow automatically. To turn it back on, restore the push / pull_request
+# triggers below and the macos job in release.yml. Two macOS wheels are needed
+# first, neither of which exists yet: PySide6 in the HarnessDesigner/pyside-setup
+# release, and OCP in the kdschlosser/OCP release named in
+# builder/scripts/ocp_release.py.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  # push:
+  #   branches: [main]
+  # pull_request:
+  #   branches: [main]
+  workflow_dispatch:
   workflow_call:
 
 permissions:
@@ -24,7 +32,7 @@ jobs:
 
       - uses: actions/setup-python@v6.2.0
         with:
-          python-version: '3.11'
+          python-version: '3.14t'
           check-latest: true
           cache: pip
           cache-dependency-path: requirements.txt
@@ -39,32 +47,37 @@ jobs:
           python -m pip install "pip==26.0.1"
           pip install "setuptools==62.0.0" "Cython==3.2.4" "wheel==0.46.3" "pyinstaller==6.19.0" "packaging"
 
+      # PyPI has no free-threaded (cp314t) PySide6: it comes from the releases of
+      # HarnessDesigner/pyside-setup, the same ones the installer downloads from.
+      - name: Install PySide6 (3.14t build)
+        run: python builder/scripts/pyside_release.py
+
+      # OCP is our own build as well (3.14t, OCCT 8), from the releases of
+      # kdschlosser/OCP. The token only raises GitHub's limit on API requests.
+      - name: Install OCP (3.14t build)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python builder/scripts/ocp_release.py
+
       - name: Install runtime dependencies
         run: |
-          # mysql-connector-python is not bundled (see build.py --exclude-module), but
-          # must be importable here so PyInstaller's --collect-all=harness_designer can
-          # analyze harness_designer.database.db_connectors.mysql_connector without
-          # raising ModuleNotFoundError and silently dropping unrelated sibling packages.
           pip install \
             "PyOpenGL==3.1.10" \
             "requests==2.33.1" \
-            "numpy==2.2.6" \
+            "numpy==2.5.5" \
             "pillow==12.2.0" \
             "mpmath==1.3.0" \
             "lib3mf==2.4.1.post1" \
             "ezdxf==1.4.3" \
             "scipy==1.17.1" \
             "sympy==1.14.0" \
-            "pyfqmr==0.4.0" \
+            "pyfqmr==0.5.0" \
             "meshio==5.3.5" \
-            "cadquery-ocp==7.8.1.1" \
-            "build123d==0.10.0" \
             "keyring==25.7.0" \
+            "PyMySQL[rsa]==1.2.4" \
             "pyopencl==2026.1.2" \
             "pandas==3.0.3" \
-            "apple_smi==0.1.4" \
-            "PySide6==6.11.1" \
-            "mysql-connector-python==9.5.0"
+            "apple_smi==0.1.4"
 
       - name: Build native dependencies (assimp + pyassimp)
         env:

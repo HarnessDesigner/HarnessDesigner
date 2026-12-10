@@ -1,4 +1,4 @@
-# © 2025-2026 Kevin G. Schlosser <kevin.g.schlosser@gmail.com>
+# © 2025-2026 Kevin G. Schlosser
 
 from typing import TYPE_CHECKING, Any, Union as _Union
 
@@ -28,6 +28,7 @@ from ...objects import wire_marker as _wire_marker
 from ...objects import wire_service_loop as _wire_service_loop
 
 from .. import dock_base as _dock_base
+from ... import app as _app
 from ... import check_types as _check_types
 from ...objects import object_base as _object_base
 
@@ -69,6 +70,7 @@ class ObjectBrowser(_dock_base.DockBase):
         super().__init__(mainframe, 'Object Browser', 'object_browser',
                          QtCore.Qt.DockWidgetArea.LeftDockWidgetArea)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_boot(self, obj: _boot.Boot) -> None:
         """
@@ -80,6 +82,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_boot(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_bundle(self, obj: _bundle.Bundle) -> None:
         """
@@ -91,6 +94,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_bundle(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_cavity(self, obj: _cavity.Cavity) -> None:
         """
@@ -102,6 +106,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_cavity(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_circuit(self, obj: _circuit.Circuit) -> None:
         """
@@ -113,6 +118,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_circuit(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_cover(self, obj: _cover.Cover) -> None:
         """
@@ -124,6 +130,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_cover(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_cpa_lock(self, obj: _cpa_lock.CPALock) -> None:
         """
@@ -135,6 +142,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_cpa_lock(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_housing(self, obj: _housing.Housing) -> None:
         """
@@ -146,6 +154,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_housing(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_note(self, obj: _note.Note) -> None:
         """
@@ -157,6 +166,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_note(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_seal(self, obj: _seal.Seal) -> None:
         """
@@ -168,6 +178,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_seal(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_splice(self, obj: _splice.Splice) -> None:
         """
@@ -179,6 +190,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_splice(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_terminal(self, obj: _terminal.Terminal) -> None:
         """
@@ -190,6 +202,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_terminal(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_tpa_lock(self, obj: _tpa_lock.TPALock) -> None:
         """
@@ -201,6 +214,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_tpa_lock(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_transition(self, obj: _transition.Transition) -> None:
         """
@@ -212,6 +226,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_transition(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_wire(self, obj: _wire.Wire) -> None:
         """
@@ -223,6 +238,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_wire(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_wire_marker(self, obj: _wire_marker.WireMarker) -> None:
         """
@@ -234,6 +250,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_wire_marker(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_wire_service_loop(self, obj: _wire_service_loop.WireServiceLoop) -> None:
         """
@@ -245,6 +262,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_wire_service_loop(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_cable(self, obj: _cable.Cable) -> None:
         """
@@ -256,6 +274,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_cable(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def refresh_cable(self, obj: _cable.Cable) -> None:
         """
@@ -267,6 +286,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.refresh_cable(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def reset(self) -> None:
         """
@@ -275,6 +295,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.reset()
 
+    @_app.call_on_main_now
     @_check_types.do
     def set_selected(self, obj: _Union["_object_base.ObjectBase", None]) -> None:
         """
@@ -286,6 +307,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.set_selected(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def add_object(self, obj: "_object_base.ObjectBase") -> None:
         """
@@ -297,6 +319,7 @@ class ObjectBrowser(_dock_base.DockBase):
 
         self._ui_obj.add_object(obj)
 
+    @_app.call_on_main_now
     @_check_types.do
     def remove_object(self, obj: "_object_base.ObjectBase") -> None:
         """
@@ -825,6 +848,7 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
         iter_tree(self._tree_root)
 
+    @_app.call_on_main_now
     @_check_types.do
     def __remove_refs(self, ref: weakref.ref) -> None:
         """
@@ -1452,6 +1476,7 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
             treeitem.removeChild(group)
 
+    @_app.call_on_main_now
     @_check_types.do
     def _on_circuit_members_changed(self, entry: "_pjt_circuit.PJTCircuit") -> None:
         """

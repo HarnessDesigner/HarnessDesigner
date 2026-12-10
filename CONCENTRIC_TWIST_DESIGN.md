@@ -666,3 +666,325 @@ Still to find, in priority order:
   `PJTWire.is_filler_wire` -- so `pjt_concentric_wires.wire_id` stays NOT NULL). The sibling
   `harness_designer_database` repo's `pjt_*` copies are old never-built copies (MEMORY.md) and were
   left alone.
+- 2026-11-21: [USER] wants AI used for concentric twisting, with a Gemini plugin as the free option, and the
+  feature to LEARN: when the user has to be asked what to do, the question and the answer are saved and fed to
+  the AI later as precedents for what the guidelines cannot settle. Guidelines reviewed with the user (section
+  14). Gemini plugin built (`plugins/plugins/gemini_plugin/`). NOT built: anything in section 14 below; the
+  AI cannot be wired in before the Stage A solver exists (section 14.1).
+
+## 14. AI orchestration and learning (proposal, 2026-11-21 -- for the user to decide on)
+
+### 14.1 Where things stand (checked against the code on 2026-11-21)
+
+- **Built:** the cross-section widget and its peg-board object, the tables (`pjt_concentrics`, `_layers`,
+  `_wires`, `pjt_pegboard_sections`), dropping a wire on a section, "Show Concentric Section", the interim
+  `replan` (circle pack, not MIL-STD-339). The AI side is built too: `plugins/ai` (Job / Session / Tool /
+  Result), the Claude plugin and the Gemini plugin, and the Claude library the scraper uses.
+- **Not built:** Stage A (`concentric_rules` + the lay-pattern calculator, section 8, acceptance test section
+  7), the lay length / direction / policy columns, the jacket flag, merging two concentrics. **So the AI has
+  nothing to call yet**: its job is the cases the rules cannot settle, and without the calculator nothing can
+  say which cases those are. Order of work: 14.5.
+- Section 8 still names Claude as the judgement layer. It is now "whichever AI plugin is active" (the call
+  site uses only the `plugins/ai` contract). Nothing yet picks the active plugin.
+
+### 14.2 What the rules settle and what they do not (this is the boundary the learning lives on)
+
+> Revised the same day by the user's own rules: see 14.8. `placement_conflict` is closed, `mixed_ring` is allowed, `leftover` becomes the solver's objective. The table below is the state BEFORE that.
+
+Settled by the guidelines, so computed, never asked: layer counts for equal wires (Table XXI), layer capacity
+for a mixed layer (5.1 / 5.2), envelope diameters, lay length (default 10x, 8-12x allowed), lay direction
+(alternating, outer layer left hand), filler size (Table XXII), the core valleys rule.
+
+NOT settled; each is a "situation" the calculator reports as `Unresolved` instead of guessing:
+
+| Kind | Why the rules do not decide it |
+|---|---|
+| `placement_conflict` | [STD]/[HPA] put large wires in the core, [TE] in the outer layers (6.1) |
+| `mixed_ring` | one wire size per layer is only implied; mixed sizes in a ring are not covered (6.4) |
+| `leftover` | wires left after a layer is full: valleys, an extra layer with fillers, or a shorter lay (6.6) |
+| `complex_element` | shielded pair / coax / jacketed cable as one round element, and may it sit in the centre (4.5) |
+| `branch_grouping` | which wires should be outermost so they can leave at a branch (4.5, [HPA]) |
+| `direction_exception` | an outer layer that cannot be left hand (shielded outer), unidirectional lay (6.3) |
+
+### 14.3 How the AI is used
+
+1. The calculator lays out everything the rules settle and lists the `Unresolved` situations.
+2. For each one the call site first looks for a SAVED decision for a similar situation (14.4). A close match is
+   offered to the user as the default, never applied silently.
+3. Otherwise the call site opens an AI Session (`create_session(system=..., tools=...)`; works with Claude or
+   Gemini). The system prompt is built ONCE per Session: a short digest of the rules, the situation, and the
+   most relevant saved decisions as PRECEDENTS ("in a similar case the user chose X because Y": evidence, not a
+   rule; the AI may differ but must say why). Tools: `run_solver(options)` (the AI proposes arrangements, the
+   solver checks them and returns diameters and warnings: the AI never computes geometry),
+   `recall_decisions(situation)` (more precedents mid-session) and `ask_user(question, options)`.
+4. `ask_user` blocks the worker thread, not the GUI (the `call_in_gui` pattern), shows the question with the
+   options and a free-text reason, and returns the answer to the AI as the tool result.
+5. Every answer is recorded (14.4). Anything the user chose from an AI proposal is recorded as accepted, a
+   correction as a correction (the more valuable one).
+6. The result is a layout the solver has verified; the AI's explanation is shown next to it.
+
+### 14.4 The decision memory
+
+One record per question the user answered:
+
+- `situation_kind` (the table above) and a structured **signature**: wire count, the set of wire sizes with
+  counts, the element kinds present (single / pair / shielded / coax), the placement policy, the layer being
+  filled, free numbers such as "left over: 3 wires of d = 0.058".
+- `situation_text` (what the user saw), `question`, `options` (as offered), `answer` (chosen option, or the
+  user's own wording), `reason` (free text, optional), `source` (`user` / `accepted_ai` / `corrected_ai`),
+  `rules_version` (so a decision made under old rules can be told from a recent one), when, and the project.
+- **Retrieval:** same `situation_kind` first, then closeness on the signature numbers (a plain distance: no
+  model needed); at most 5 go into the prompt (a cap, set in one place). The wording of a precedent is
+  generated from the record, so the user can read exactly what the AI is told.
+- **Storage (user, 2026-11-21): its own table, NOT keyed to a project** (14.8). A decision is about wire sizes and counts, never about a row id of one project.
+- **Visible and editable (required, CLAUDE_API_DESIGN.md):** a list in the UI with search, edit, delete and
+  "forget everything". A decision that is silently wrong for ever is worse than none.
+- **Is it helping?** a handful of recorded situations can be replayed with and without the precedents and the
+  answers compared (a diagnostic script, not a unit test).
+- **Privacy:** records hold wire sizes and kinds, not other people's part numbers; they leave the machine only
+  as text in the prompt sent to the AI, the same disclosure the AI plugins already make.
+
+### 14.5 Proposed order of work
+
+1. The user decides the questions in 14.7.
+2. Stage A (section 8): `concentric_rules` + `concentric_pack`, headless, acceptance test section 7, the
+   `Unresolved` list as part of its output; the new columns.
+3. The decision store (Qt-free) + retrieval + the viewer.
+4. `concentric_ai` (Qt-free orchestration: Session, tools, Job) + the `ask_user` dialog.
+5. An "active AI plugin" setting, and the "Re-pack with AI" action on a concentric.
+
+### 14.6 My recommended answers to sections 12 and 6 (to be confirmed)
+
+- Q1 display: closed, it is built. Q2 placement default `STD` with `TE` as a setting, always flagging a layout
+  that violates the chosen one (6.1). Q3 lay ratio default 10x, allowed 8-12x, warn up to 16x (6.2).
+- Q4 complex elements: ONE round element of their overall diameter in v1 (needs the jacket flag, 9.0 item 2).
+- Q5 recompute: NOT automatically on every change; an explicit "Re-pack", plus a warning when the layout no
+  longer fits. An automatic re-run would re-ask questions the user already answered.
+- Q6 rounding: the standard's own counts (Table XXI) for equal wires; for mixed layers `floor(N) - 1`, the
+  conservative reading ("always use maximum diameters"), checked against section 7.
+- Q7 columns: add them now (pre-release).
+- 6.3 v1 alternating lay only; 6.4 refuse mixed sizes in a ring and report `mixed_ring`; 6.5 core lay 10x (STD).
+
+### 14.7 Questions only the user can answer
+
+1. **Where do saved decisions live?** (a) the project database, so they follow the harness; (b) a user-level
+   store, so they follow the person across projects; (c) both, project over user. Recommended: (c), new
+   decisions saved to the user level by default with a per-decision "only this project" switch.
+2. **Does the AI ever decide alone?** (a) never: every unresolved case is shown to the user with the AI's
+   proposal and the precedents; (b) the AI applies a proposal when a saved decision for a near-identical
+   situation exists and tells the user. Recommended: (a) at first, (b) later once the memory has proven itself.
+3. Are the answers in 14.6 right?
+
+### 14.8 The user's rules for the packer (2026-11-21; these REPLACE the proposals above where they differ)
+
+The user's words first, then what each one does to the design.
+
+1. **"The name of the game is packing, and keeping the shape of the packed cable."** The objective is a compact, round,
+   stable cable. Everything below serves that; a layout that needs a mess of fillers is a worse layout, not a valid one.
+2. **Large wires, and multi-conductor cables, go in the core.** This CLOSES `placement_conflict` (14.2): the STD / HPA rule
+   is the rule, the TE rule (large wires outside) is dropped, and the "placement policy" setting from 14.6 Q2 goes away.
+   **The core is a CLUSTER (user, 2026-11-21): at most 7 large wires, and smaller wires may fill the gaps inside the core
+   too. The core should hold the FEWEST wires possible, because every wire in the core is strain when the cable bends.**
+   See "The core" below.
+3. **Each layer uses the same diameter as the layer inside it, or a smaller one.** Diameter never grows outward. Layers are
+   built from the biggest wires to the smallest.
+4. **Avoid a mess of fillers.** When fillers would be needed, first try to change from a larger to a smaller wire on a layer
+   if the counts work out. This REVERSES my 14.6 answer to 6.4 ("refuse mixed sizes in a ring"): a layer that steps down
+   from one size to another is allowed, and finding such a step is part of the solver's job. Fillers are the last resort,
+   and the count of fillers is what the solver minimises.
+5. **(DEFERRED, user 2026-11-21: note it, do not act on it yet.) Follow a wire to its ends and look for open cavities in the
+   housings it passes through, to split it into two smaller wires.** Prerequisite that must be built first: the user must be
+   able to mark housings as PLUGGED INTO EACH OTHER (an inline connector: housing A mates housing B). Until a mated pair is
+   known, "the housings a wire passes through" cannot be walked correctly. Nothing about splitting is implemented or
+   asked until then; the solver does not raise `split_suggestion` yet. The text below is the intent, kept for later.
+   When a wire's diameter is what makes the layers not work, and the connectors it passes through (not counting the
+   ends) have open cavities, the app SUGGESTS splitting the load over two wires so the diameter falls. A suggestion only:
+   it changes the harness, so the user accepts or rejects it, and the answer is recorded like any other decision.
+   Needs: the circuit path (`pjt_circuit` members), cavity occupancy of every housing on it, and the ampacity of the two
+   candidate wires (the `deratings` data) so that two smaller wires really carry the same current.
+6. **"There is no concrete way to do concentric twisting; if space can fit conductors, that is what is done."** A layer of
+   14 AWG leaves small gaps between its wires; a 24 AWG wire can fill a gap. A wire that is in the cable anyway may be placed
+   in a gap of a lower layer instead of in a layer of its own. **Whether to do it is decided WHILE the layers are built**
+   (user, 2026-11-21), by this test, see "Filling gaps" below. A valley wire may not push the next layer outward: it must fit
+   inside the envelope of the ring it sits in (the largest circle tangent to two neighbours, inside the ring's outer
+   envelope: deterministic geometry, the same idea as the core valleys rule).
+
+What this does to the calculator (section 8):
+
+- Stage A stops being "one size per layer, Table XXI counts" and becomes a SEARCH: order the wires large to small, choose for
+  each layer its wire size(s) (non-increasing), place small wires in valleys, count the fillers, keep the layout with the
+  fewest. Table XXI / XXII stay the check for equal-wire layers and the source of the filler size.
+- A mixed layer (a step-down inside one layer) and valley wires do not follow a closed formula: they need the geometry (the
+  Stage B relaxation / a contact-checked pack) to prove they fit. The calculator can propose, the geometry must confirm.
+  This is the main new work, and it is bigger than the Stage A of the original design.
+- The `Unresolved` kinds left: `branch_grouping` (only when the breakout order conflicts with the size order, see "Which wire goes on which layer"), `direction_exception`, and
+  `core_tradeoff` (core size against fillers / layers / diameter, see "The core": the user decides). `split_suggestion` is deferred (rule 5). `placement_conflict` and most `leftover` cases are no longer questions. (`core_arrangement` is gone: the core is a cluster, the geometry decides how it packs.)
+- That is fewer questions, which is what the user wants; the memory then learns from the ones that remain.
+
+#### A cable is ONE wire (user, 2026-11-21)
+
+A twisted or jacketed multi-conductor cable counts as a single wire in a concentric twist, whatever number of conductors it
+has: for the cap of 7 in the core, for "fewest wires in the core", for layer counts, for breakout. Its diameter is its overall
+diameter (the jacket flag, 9.0 item 2). This settles `complex_element` (14.2): no question is asked for a cable.
+
+#### Which wire goes on which layer (user, 2026-11-21)
+
+- **The position of a wire within a layer does not matter** and is never a difference between two layouts, never a question.
+- Size comes first: larger wires inward, diameters non-increasing outward (rules 2 and 3).
+- When two or more layers have the SAME wire size, the wires are shared out by **breakout order: the wires that break out first
+  go on the layers closest to the outside.** A breakout is a wire that, at a transition, takes a different branch than the
+  majority of the cable's wires. So the wire leaving soonest is the most outer, where it can be pulled out of the cable
+  without unwinding the layers above it.
+- This is a rule, not a question; the solver needs, per wire, WHERE it first leaves the majority (its route through the
+  transitions / branches of the harness). `branch_grouping` is raised only when the breakout order cannot be satisfied
+  because the size order forbids it (a wire that breaks out early but is large enough to be in the core).
+- A layout is only different from another when a measure differs (core wires, fillers, layers, outer diameter): there is no
+  tolerance that treats a near-equal diameter as a tie (user: those are the user's decisions). Two layouts that differ only
+  in arrangement within a layer are the same layout.
+
+#### Filling gaps (user, 2026-11-21)
+
+- A small wire is put into a gap of a lower layer only if that does NOT leave the layer it came from incomplete and in need of
+  fillers. Gap filling is judged per layer, not per wire: either the wires of a layer are moved into gaps and the layer
+  disappears, or they stay in their own layer.
+- Fillers are NEVER placed in gaps. A filler is used only to complete a layer. Example: a layer needs 30 wires and only 5 are
+  left. The rest would be 25 fillers, which is the "mess of fillers" to avoid; so the 5 wires are tried in the gaps between
+  the larger wires of the lower layers instead, the layer is not built, and no filler is needed. If the gaps cannot take all 5
+  (too few gaps, or not small enough), the layer is built the normal way, with fillers or a step-down (rule 4), and the
+  fewer-fillers / more-fillers candidates go to the user as a `core_tradeoff` where they differ.
+- A gap that nothing small enough can fill stays empty.
+
+#### The core (user, 2026-11-21)
+
+- The core is a cluster of 1 to 7 large wires or multi-conductor cables, packed against each other (1: a single wire;
+  2: side by side; 3: a triangle; 7: one in the middle and six around it). Small wires that are in the cable anyway may sit in
+  the gaps of the core (rule 6). The ring around the cluster is layer 1.
+- Seven is the cap because a hexagonal cluster of 7 equal wires is exactly the standard's 7-wire group (Table XXI, centre + 6);
+  for EQUAL wires "a core of 7" and "centre wire + first ring" are the same geometry, so the cap only changes anything when
+  the large wires differ from the rest. The cap is a constant in one place.
+- **Fewest wires in the core.** Bending strain is the reason (a wire at the centre of a bend has the least slack), so the
+  solver keeps the core as small as the layout allows: a candidate with a smaller core wins over one with a bigger core when
+  the cable is otherwise equally good. Only the LARGE wires count toward the 7; valley wires in the core gaps do not.
+- Which wires are "large": the solver takes the largest wires (and the multi-conductor cables, which are always core
+  candidates) in descending diameter, and stops at the smallest core that leaves every outer layer valid (non-increasing,
+  fillers minimal). It does not simply take the 7 biggest.
+- A cluster of 2, 3, 4, 5 or 6 is not round: its enclosing circle has empty corners. Layer 1 is laid around the cluster's
+  enclosing circle first, and the geometry stage (relaxation) lets the first ring settle into the corners; those corners are
+  also the first places a small wire is tried (rule 6) before any filler.
+
+**Strain versus fillers is the USER's call, not a built-in order (user, 2026-11-21: it "depends on what their wants
+are").** The solver does not rank a smaller core against fewer fillers / fewer layers. It enforces only what is not a
+matter of taste: a core of at most 7, non-increasing layers, a layout that fits. Among the valid layouts it keeps the
+non-dominated ones (no other layout is better on every measure: core wires, fillers, layers, outer diameter). When the best
+layout by core size and the best by fillers / layers / diameter are different layouts, that is an `Unresolved` situation of
+kind `core_tradeoff`:
+
+- the call site shows both (or all) candidates side by side with their numbers (wires in the core, fillers, layers, outer
+  diameter) and asks the user which they want; the AI may recommend one, and may use the precedents (14.3), but does not choose;
+- the answer and the reason are saved in the decisions table (14.4) with the numbers of the candidates in the signature, so
+  next time a similar trade-off is offered with the user's earlier choice as the default ("last time, for a similar cable, you
+  took one more filler to keep the core at 3");
+- when only one non-dominated layout exists there is nothing to ask;
+- a fixed preference (for example "strain first") may be offered later as a saved user setting once the memory shows the user
+  always answers the same way; it is never assumed up front.
+
+A multi-conductor cable counts as ONE wire toward the cap of 7 and toward the core wire count (confirmed by the user).
+
+#### The decisions table (user: "a new table ... not keyed to a specific project")
+
+- A GLOBAL table (no project id, no foreign key to `pjt_*`), created by the app itself on first run if missing, the way
+  `resource_state` is (`database/global_db/resource_state.py`, `database/create_database/resource_state.py`). It must NOT be
+  added to the sibling `harness_designer_database` build: it holds the user's data, not catalog data.
+- Why that is safe: the app has ONE database file (`Config.database.sqlite.database_path`), shared by the catalog and every
+  project, and only downloads a catalog when that file does not exist, so the table survives updates. It does NOT survive
+  deleting the file to force a re-download; an export to JSON is deferred (user: "can be handled later on").
+- Columns follow 14.4: kind, structured signature (sizes with counts, element kinds, layer being filled), situation text,
+  question, options, answer, reason, source (`user` / `accepted_ai` / `corrected_ai`; add `accepted_split` / `rejected_split`),
+  rules version, created, and NO project id. Row ids use the global scheme (`generate_global_row_id`).
+- **Per user (user, 2026-11-21):** the MySQL backend ties every decision to the user who made it. The table has a `user_id`
+  column, filled from the same user id the global row-id scheme packs into the id (`database/id_generator.py`), and every
+  read (retrieval, the viewer, edit, delete) filters on the current user. On SQLite there is one user, so the column holds
+  that user's constant and nothing changes. A user can never see, edit or be shown another user's decision.
+- The Qt-free decision store sits on top of it (retrieval, the viewer); the AI only ever sees text built from the rows.
+
+### 14.9 Questions from the user's rules
+
+1. ANSWERED 2026-11-21, see "The core" in 14.8 (it was: **Core with several large elements.** Two or three big cables / wires cannot all be at the centre. Does the core become a
+   small cluster of those elements (packed together, with the first ring around the cluster), or must one element be the
+   centre and the others form the first ring? The first is closer to "large wires in the core" and is geometry, not a table.)
+2. ANSWERED 2026-11-21 (see "Which wire goes on which layer"): arrangement within a layer never matters; among same-size
+   layers the wires that break out first go outermost; layouts that differ in a measure are the user's decision. Two details
+   remain, and (user, 2026-11-21) they are NOT decided here: the AI proposes an answer from the precedents and the user is
+   asked when one is actually met; the answer is saved in the decisions table:
+   a. **What is "the majority"?** At a transition the wires split between branches. Is the majority the branch most of the
+      cable's wires take at that transition? And when the split is even (3 and 3), which wires count as the breakout?
+   b. **Which end?** A cable has two ends and a wire may leave near either one. Should "breaks out first" mean closest to
+      the NEAREST end of the cable (the wire most easily reached from either end goes outermost), or measured from one end
+      only (which one)?
+3. DEFERRED, see rule 5 in 14.8: splitting a wire over several wires waits for "housings plugged into each other"
+   (inline connectors). Not asked, not implemented.
+4. ANSWERED 2026-11-21 (see "Filling gaps"): decided while the layers are built; a gap is filled only if it does not leave the
+   layer the wire came from incomplete; fillers never go in gaps, only complete a layer; a layer that would be mostly fillers
+   is dissolved into the gaps when the gaps can take it.
+5. CLOSED (user, 2026-11-21): on the MySQL backend the decisions are TIED TO THE USER: each user sees and learns from only their
+   own. (My earlier default, one set per server, is withdrawn.)
+
+### 14.10 State of the design (2026-11-21)
+
+Every question in 14.9 is answered, deferred or handed to run time:
+
+- **Settled by rules (computed, never asked):** core cluster of at most 7, a cable is one wire, size order outward, breakout order
+  among same-size layers, position within a layer irrelevant, gap filling by the per-layer test, fillers only to complete a layer.
+- **Asked of the user at run time (and saved):** `core_tradeoff` (strain against fillers / layers / diameter), `direction_exception`,
+  `branch_grouping` when size forbids the breakout order, plus the two breakout details (what is the majority, which end).
+  The AI proposes from the precedents; it never decides alone (14.7 Q2, recommended (a)).
+- **Per user on MySQL:** decisions are tied to the user (14.8, the decisions table).
+- **Deferred:** splitting a wire over several (needs housings marked as plugged into each other), the JSON export of decisions.
+- **Why the AI is in the application at all** (user): the cases nobody can write a rule for are handled by the AI with the saved
+  precedents, or by asking the user when they are met, and every answer makes the next one easier.
+
+Order of work: see 14.5. The decisions table and its Qt-free store do not depend on the solver and can come first; the solver
+(Stage A with the search of 14.8, then the geometry check) is the largest piece and comes before the AI orchestration.
+
+### 14.11 What was built (2026-11-21)
+
+- **The decisions table and store: built and checked.** `concentric_decisions` (global, not keyed to a project, per user),
+  `ConcentricDecisionsTable`, and `harness_designer/concentric/decisions.py` (record, list, edit, delete, forget, similar,
+  default, precedent text). Not yet reachable from the UI: no viewer, no `ask_user` dialog.
+- **The Stage A solver: built and checked** (`harness_designer/concentric/rules.py`, `pack.py`). It reproduces the standard's
+  worked example (section 7) and Table XXI for equal wires, applies the user's rules of 14.8 and returns the non-dominated
+  layouts plus the `core_tradeoff` / `branch_grouping` questions. Calibration worth knowing: `FIT_MARGIN` = 0.1 of a wire for
+  rings of 10 or more is what makes the example's 34 come out (the bare formula gives 35.06).
+- **Not built:** Stage B (positions and the relaxation pass), the columns on `pjt_concentric_layers` / `pjt_concentrics`, writing
+  a layout into the project, the AI orchestration (`concentric_ai`: Session, `run_solver` / `recall_decisions` / `ask_user`
+  tools), the `ask_user` dialog, the decisions viewer, an "active AI plugin" setting, `direction_exception`, and the wire-splitting
+  suggestion (needs housings marked as plugged into each other). Where the breakout order comes from (a wire's route through the
+  transitions) is also not wired: the solver takes it as an input number per wire.
+
+### 14.12 Wired into the application (2026-11-21)
+
+- **Where the user finds it:** right-click a bundle or a transition in the peg-board editor > "Re-pack Concentric..." (next to "Show
+  Concentric Section"), and Settings > "Concentric Decisions..." (the viewer: list, details, edit, delete, forget everything).
+- **What a re-pack does:** takes every wire of the concentric (a catalog part's `od_mm`; a cable is one wire; breakout order is `None`
+  because nothing writes which branch a wire takes), solves, asks the user when there is more than one layout (an earlier answer to
+  a similar question is preselected; the answer and the reason are saved) and when a wire that leaves early had to go inside one that
+  leaves later, then writes the layers (core = layer 0, rings outward), the wires' places, each layer's counts, diameter, lay ratio, lay
+  length and direction (new columns on `pjt_concentric_layers`).
+- **Known edges:** a re-pack writes the layers' true diameters, so it can resize the bundle (on purpose); adding a wire afterwards runs
+  the old interim circle pack, which moves the wires again (re-pack after adding wires); fillers are counted, not drawn; the AI is not
+  involved yet (the memory feeds the default answer only); breakout order, the AI orchestration and Stage B remain.
+- **Checked** only on stand-in rows and offscreen dialogs, never in the running application.
+
+### 14.13 The AI is wired in (2026-11-21)
+
+- **Where:** right-click a bundle or transition > "Re-pack Concentric with AI..."; Settings > "AI Plugin..." picks which active AI plugin (Claude, Gemini, ...) is used
+  (the only active one is used without asking).
+- **What the AI does:** only for the case the rules leave to the user (`core_tradeoff`: more than one layout nothing else beats). It gets the rules, your earlier
+  decisions for similar situations as precedents, the candidate layouts (sizes and counts, never part numbers) and tools to look at a layout, filter candidates and
+  ask you a question (at most 2). It RECOMMENDS one; you decide: the recommendation is preselected with its explanation, and what you pick is saved as `accepted_ai`
+  (you agreed) or `corrected_ai` (you did not: the most useful kind). Your answers to its questions are saved too (`ai_question`).
+- **What it does not do:** decide alone (14.7 Q2 (a)), compute geometry, or see ids. With one possible layout nothing is asked of it. If it fails (no key, no
+  network, an unusable answer) you are told and you choose yourself.
+- **Not done:** `direction_exception`; the wire-splitting suggestion (needs inline connectors); breakout order input; Stage B; a wire's route for `branch_grouping`
+  beyond the one question; a keyed run against a real model (never done: only a fake backend on the real contract) and the unverified free-tier limits of the
+  Gemini default model; frozen-build test.
