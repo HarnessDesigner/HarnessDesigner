@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Dialog for creating a new project.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -26,24 +30,29 @@ FILE_WILDCARD = "3D Model Files (*.obj *.fbx *.gltf *.glb *.stl *.ply *.dae *.3d
 
 
 class AddProjectDialog(_dialog_base.BaseDialog):
-    """Represent an add project dialog in :mod:`harness_designer.ui.dialogs.add_project`.
+    """
+    Dialog that asks for the details of a new project.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The fields are the name, creator, description and an optional 3D model file
+    with its color. The name is drawn in red while a project of that name already
+    exists, and the model path while it is not a file.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", name: str, table: "_project.ProjectsTable"):
-        """Initialise the :class:`AddProjectDialog` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param name: Name value.
-        :type name: UNKNOWN
-        :param table: Value for ``table``.
-        :type table: :class:`_project.ProjectsTable`
         """
+        Build the controls of the dialog.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param name: Name to fill the project name field with.
+        :type name: str
+
+        :param table: Projects table, used to see whether a name is taken.
+        :type table: :class:`~harness_designer.database.project_db.project.ProjectsTable`
+        """
+
         self.table = table
 
         _dialog_base.BaseDialog.__init__(self, parent, 'Add Project', size=(600, 475))
@@ -101,12 +110,12 @@ class AddProjectDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self) -> tuple[str, str, str, str, bytes]:
-        """Execute the get value operation.
+        """
+        Get the values that have been entered.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: A tuple of name, creator, description, model file path and the
+                  database id of the model color.
+        :rtype: tuple[str, str, str, str, bytes]
         """
 
         color = self.color_ctrl.GetColor()
@@ -120,20 +129,21 @@ class AddProjectDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_name_text(self, _text: str = '') -> None:
-        """Handle the name text event.
+        """
+        Schedule a check of whether the project name is taken.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The check runs on the next pass of the event loop.
 
-        :param _text: Text value.
+        :param _text: New text of the control, not used.
         :type _text: str
         """
 
         @_check_types.do
         def _do() -> None:
-            """Execute the do operation.
-
-            UNKNOWN details are inferred from the callable name and signature.
             """
+            Draw the name in red if a project has it, else in black.
+            """
+
             name = self.name_ctrl.GetValue()
             try:
                 _ = self.table[name]
@@ -149,20 +159,23 @@ class AddProjectDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_user_model_text(self, _text: str = '') -> None:
-        """Handle the user model text event.
+        """
+        Schedule a check of the model file path.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The check runs on the next pass of the event loop.
 
-        :param _text: Text value.
+        :param _text: New text of the control, not used.
         :type _text: str
         """
 
         @_check_types.do
         def _do() -> None:
-            """Execute the do operation.
-
-            UNKNOWN details are inferred from the callable name and signature.
             """
+            Enable the color control only when the path is a file.
+
+            A path that is not a file is drawn in red.
+            """
+
             path = self.user_model_ctrl.GetValue()
             if os.path.isfile(path):
                 color = QtGui.QColor(0, 0, 0)
@@ -179,10 +192,14 @@ class AddProjectDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_open_file(self) -> None:
-        """Handle the open file event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Let the user pick the 3D model file.
+
+        The file dialog starts in the folder of the current path, or else in the
+        remembered model folder. A chosen file fills the path field and its folder is
+        remembered.
+        """
+
         path = self.user_model_ctrl.GetValue()
         if path:
             default_dir = os.path.dirname(path)

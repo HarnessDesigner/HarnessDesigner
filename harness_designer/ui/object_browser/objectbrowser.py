@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The object browser dock: a searchable tree of the objects in the project.
+
+The tree has one top-level item per object category. Under each object are its
+properties' related objects (cross-references). Items hold only weak references,
+so they are pruned when an object dies. Selecting an item selects the object in
+every editor.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 from PySide6 import QtCore
@@ -54,16 +63,20 @@ _PATH_SEPARATOR_RE = re.compile(r'(?<=\S)[:.](?=\S)')
 
 class ObjectBrowser(_dock_base.DockBase):
     """
-    Represent an object browser in :mod:`harness_designer.ui.object_browser.objectbrowser`.
+    The object browser's dock, titled "Object Browser".
+
+    A :class:`~harness_designer.ui.dock_base.DockBase` holding an
+    :class:`ObjectBrowserPanel`, placed in the left dock area. Its methods forward
+    to the panel and run on the main thread whatever thread calls them.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`ObjectBrowser` instance.
+        Build the panel and the dock around it.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self._ui_obj = ObjectBrowserPanel(mainframe)
@@ -74,10 +87,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_boot(self, obj: _boot.Boot) -> None:
         """
-        Add a boot.
+        List a boot in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_boot.Boot`
+        :param obj: The boot.
+        :type obj: :class:`~harness_designer.objects.boot.Boot`
         """
 
         self._ui_obj.add_boot(obj)
@@ -86,10 +99,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_bundle(self, obj: _bundle.Bundle) -> None:
         """
-        Add a bundle.
+        List a bundle in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_bundle.Bundle`
+        :param obj: The bundle.
+        :type obj: :class:`~harness_designer.objects.bundle.Bundle`
         """
 
         self._ui_obj.add_bundle(obj)
@@ -98,10 +111,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_cavity(self, obj: _cavity.Cavity) -> None:
         """
-        Add a cavity.
+        List a cavity in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cavity.Cavity`
+        :param obj: The cavity.
+        :type obj: :class:`~harness_designer.objects.cavity.Cavity`
         """
 
         self._ui_obj.add_cavity(obj)
@@ -110,10 +123,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_circuit(self, obj: _circuit.Circuit) -> None:
         """
-        Add a circuit.
+        List a circuit in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_circuit.Circuit`
+        :param obj: The circuit.
+        :type obj: :class:`~harness_designer.objects.circuit.Circuit`
         """
 
         self._ui_obj.add_circuit(obj)
@@ -122,10 +135,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_cover(self, obj: _cover.Cover) -> None:
         """
-        Add a cover.
+        List a cover in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cover.Cover`
+        :param obj: The cover.
+        :type obj: :class:`~harness_designer.objects.cover.Cover`
         """
 
         self._ui_obj.add_cover(obj)
@@ -134,10 +147,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_cpa_lock(self, obj: _cpa_lock.CPALock) -> None:
         """
-        Add a CPA lock.
+        List a CPA lock in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cpa_lock.CPALock`
+        :param obj: The CPA lock.
+        :type obj: :class:`~harness_designer.objects.cpa_lock.CPALock`
         """
 
         self._ui_obj.add_cpa_lock(obj)
@@ -146,10 +159,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_housing(self, obj: _housing.Housing) -> None:
         """
-        Add a housing.
+        List a housing in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_housing.Housing`
+        :param obj: The housing.
+        :type obj: :class:`~harness_designer.objects.housing.Housing`
         """
 
         self._ui_obj.add_housing(obj)
@@ -158,10 +171,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_note(self, obj: _note.Note) -> None:
         """
-        Add a note.
+        List a note in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_note.Note`
+        :param obj: The note.
+        :type obj: :class:`~harness_designer.objects.note.Note`
         """
 
         self._ui_obj.add_note(obj)
@@ -170,10 +183,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_seal(self, obj: _seal.Seal) -> None:
         """
-        Add a seal.
+        List a seal in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_seal.Seal`
+        :param obj: The seal.
+        :type obj: :class:`~harness_designer.objects.seal.Seal`
         """
 
         self._ui_obj.add_seal(obj)
@@ -182,10 +195,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_splice(self, obj: _splice.Splice) -> None:
         """
-        Add a splice.
+        List a splice in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_splice.Splice`
+        :param obj: The splice.
+        :type obj: :class:`~harness_designer.objects.splice.Splice`
         """
 
         self._ui_obj.add_splice(obj)
@@ -194,10 +207,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_terminal(self, obj: _terminal.Terminal) -> None:
         """
-        Add a terminal.
+        List a terminal in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_terminal.Terminal`
+        :param obj: The terminal.
+        :type obj: :class:`~harness_designer.objects.terminal.Terminal`
         """
 
         self._ui_obj.add_terminal(obj)
@@ -206,10 +219,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_tpa_lock(self, obj: _tpa_lock.TPALock) -> None:
         """
-        Add a TPA lock.
+        List a TPA lock in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_tpa_lock.TPALock`
+        :param obj: The TPA lock.
+        :type obj: :class:`~harness_designer.objects.tpa_lock.TPALock`
         """
 
         self._ui_obj.add_tpa_lock(obj)
@@ -218,10 +231,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_transition(self, obj: _transition.Transition) -> None:
         """
-        Add a transition.
+        List a transition in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_transition.Transition`
+        :param obj: The transition.
+        :type obj: :class:`~harness_designer.objects.transition.Transition`
         """
 
         self._ui_obj.add_transition(obj)
@@ -230,10 +243,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_wire(self, obj: _wire.Wire) -> None:
         """
-        Add a wire.
+        List a wire in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire.Wire`
+        :param obj: The wire.
+        :type obj: :class:`~harness_designer.objects.wire.Wire`
         """
 
         self._ui_obj.add_wire(obj)
@@ -242,10 +255,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_wire_marker(self, obj: _wire_marker.WireMarker) -> None:
         """
-        Add a wire marker.
+        List a wire marker in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_marker.WireMarker`
+        :param obj: The wire marker.
+        :type obj: :class:`~harness_designer.objects.wire_marker.WireMarker`
         """
 
         self._ui_obj.add_wire_marker(obj)
@@ -254,10 +267,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_wire_service_loop(self, obj: _wire_service_loop.WireServiceLoop) -> None:
         """
-        Add a wire service loop.
+        List a wire service loop under its wire.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_service_loop.WireServiceLoop`
+        :param obj: The wire service loop.
+        :type obj: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
         """
 
         self._ui_obj.add_wire_service_loop(obj)
@@ -266,10 +279,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_cable(self, obj: _cable.Cable) -> None:
         """
-        Add a cable.
+        List a cable in the tree.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cable.Cable`
+        :param obj: The cable.
+        :type obj: :class:`~harness_designer.objects.cable.Cable`
         """
 
         self._ui_obj.add_cable(obj)
@@ -281,7 +294,7 @@ class ObjectBrowser(_dock_base.DockBase):
         List a cable's conductors and leads again.
 
         :param obj: The cable.
-        :type obj: :class:`_cable.Cable`
+        :type obj: :class:`~harness_designer.objects.cable.Cable`
         """
 
         self._ui_obj.refresh_cable(obj)
@@ -290,7 +303,7 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def reset(self) -> None:
         """
-        Execute the reset operation.
+        Empty the tree back to its category items.
         """
 
         self._ui_obj.reset()
@@ -299,10 +312,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def set_selected(self, obj: _Union["_object_base.ObjectBase", None]) -> None:
         """
-        Set the selected.
+        Highlight the tree item of an object selected elsewhere.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The selected object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         self._ui_obj.set_selected(obj)
@@ -311,10 +324,12 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def add_object(self, obj: "_object_base.ObjectBase") -> None:
         """
-        Add an object.
+        Remember an object in the panel's object list.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        The tree is not changed; the ``add_*`` methods of each type do that.
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._ui_obj.add_object(obj)
@@ -323,10 +338,10 @@ class ObjectBrowser(_dock_base.DockBase):
     @_check_types.do
     def remove_object(self, obj: "_object_base.ObjectBase") -> None:
         """
-        Remove the object.
+        Drop an object from the panel's object list.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._ui_obj.remove_object(obj)
@@ -334,31 +349,37 @@ class ObjectBrowser(_dock_base.DockBase):
     @property
     @_check_types.do
     def editor(self) -> "ObjectBrowserPanel":
+        """
+        The panel shown in the dock.
+
+        :returns: The browser panel.
+        :rtype: :class:`ObjectBrowserPanel`
+        """
+
         return self._ui_obj
 
 
 class _BrowserTree(QtWidgets.QTreeWidget):
     """
-    Tree widget backing :class:`ObjectBrowserPanel`.
+    The tree widget of :class:`ObjectBrowserPanel`.
 
-    Moving to a different item -- by clicking it *or* by arrow-key
-    navigation, Qt fires the same :attr:`currentItemChanged` signal either
-    way -- selects that item's object in every editor, but only after a
-    short delay. This does double duty:
+    Moving to a different item, by clicking it *or* by arrow-key navigation (Qt
+    fires the same ``currentItemChanged`` signal either way), selects that item's
+    object in every editor, but only after a short delay. This does double duty:
 
-    * A double click is delivered by Qt as a normal press first (see the
-      identical problem/solution in :class:`~..editor_db.base.EditorList`),
-      so without the delay a double click would select the object (swapping
-      whatever is shown in the object editor dock) an instant before opening
-      the properties dialog for it -- exactly the interaction Kevin wants
-      kept apart. The wait reuses :attr:`EditorDBConfig.double_click_average`,
-      the same learned double-click speed :class:`EditorList` maintains, so
-      the feel is consistent app-wide instead of a second hand-picked
-      constant.
-    * Holding an arrow key re-fires ``currentItemChanged`` for every row
-      passed over; restarting the same timer on each one means only the row
-      the user actually stops on ends up selected/re-centered, instead of
-      every transient row along the way.
+    * A double click is delivered by Qt as a normal press first (the same problem
+      and solution as in
+      :class:`~harness_designer.ui.editor_db.base.EditorList`), so without the delay
+      a double click would select the object (swapping whatever is shown in the
+      object editor dock) an instant before opening the properties dialog for it,
+      exactly the interaction the user wants kept apart. The wait reuses
+      ``EditorDBConfig.double_click_average``, the same learned double-click speed
+      ``EditorList`` maintains, so the feel is consistent app-wide instead of a
+      second hand-picked constant.
+    * Holding an arrow key re-fires ``currentItemChanged`` for every row passed
+      over; restarting the same timer on each one means only the row the user
+      actually stops on ends up selected and re-centred, instead of every transient
+      row along the way.
     """
 
     _SELECT_MARGIN = 1.5
@@ -367,7 +388,7 @@ class _BrowserTree(QtWidgets.QTreeWidget):
     @_check_types.do
     def __init__(self, panel: "ObjectBrowserPanel"):
         """
-        Initialise the :class:`_BrowserTree` instance.
+        Create the tree and its select timer.
 
         :param panel: Owning panel, used to resolve tree items to objects.
         :type panel: :class:`ObjectBrowserPanel`
@@ -387,24 +408,22 @@ class _BrowserTree(QtWidgets.QTreeWidget):
     @_check_types.do
     def set_current_item_silently(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Move the tree's current item without arming the deferred
-        cross-editor select. Qt's ``currentItemChanged`` fires for a
-        programmatic ``setCurrentItem`` exactly the same as for a real
-        click or arrow-key press -- there is no way to tell them apart
-        from inside the signal itself. Used by ``ObjectBrowserPanel.
-        _focus_item`` (driven by ``set_selected``, reflecting a selection
-        that already happened elsewhere, not a fresh click of the user's
-        own) so that focusing an item programmatically never re-triggers
-        :meth:`_on_current_item_changed`'s own timer -- without this, a
-        selection already in progress would re-arm itself and fire
-        :meth:`_fire_pending_select` again once the wait window passed,
-        re-running ``select_object`` for whatever item happened to end up
-        current and re-showing the object editor's wait cursor for no
-        reason -- confirmed 2026-09-07 (Kevin) as the cause of the busy
-        cursor flickering on repeat during a single selection.
+        Make an item current without arming the deferred cross-editor select.
+
+        Qt's ``currentItemChanged`` fires for a programmatic ``setCurrentItem`` exactly
+        as for a real click or arrow-key press, and the signal gives no way to tell
+        them apart. :meth:`ObjectBrowserPanel._focus_item` (driven by ``set_selected``,
+        reflecting a selection that already happened elsewhere, not a fresh click by
+        the user) uses this so that focusing an item never restarts the timer of
+        :meth:`_on_current_item_changed`. Without it, a selection in progress would
+        re-arm itself and fire :meth:`_fire_pending_select` again once the wait had
+        passed, re-running ``select_object`` for whatever item happened to be current
+        and showing the object editor's wait cursor again for no reason: confirmed
+        2026-09-07 as the cause of the busy cursor flickering on repeat during a single
+        selection.
 
         :param item: Item to make current.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         self._suspend_current_changed = True
@@ -416,13 +435,15 @@ class _BrowserTree(QtWidgets.QTreeWidget):
     @_check_types.do
     def _on_current_item_changed(self, current: QtWidgets.QTreeWidgetItem | None, _previous: QtWidgets.QTreeWidgetItem | None) -> None:
         """
-        Schedule (or cancel) the deferred cross-editor select whenever the
-        current item changes, from a click or from keyboard navigation.
+        Schedule, or cancel, the deferred select when the current item changes.
+
+        The change may come from a click or from keyboard navigation.
 
         :param current: Newly current item, or ``None``.
-        :type current: :class:`QtWidgets.QTreeWidgetItem` | None
+        :type current: QtWidgets.QTreeWidgetItem | None
+
         :param _previous: Previously current item (unused).
-        :type _previous: :class:`QtWidgets.QTreeWidgetItem` | None
+        :type _previous: QtWidgets.QTreeWidgetItem | None
         """
 
         if self._suspend_current_changed:
@@ -444,11 +465,10 @@ class _BrowserTree(QtWidgets.QTreeWidget):
     @_check_types.do
     def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
         """
-        Handle double clicks: cancel the pending select and open the
-        properties dialog for the double-clicked object instead.
+        Cancel the pending select and open the object's properties dialog.
 
         :param event: Mouse event.
-        :type event: :class:`QtGui.QMouseEvent`
+        :type event: QtGui.QMouseEvent
         """
 
         self._select_timer.stop()
@@ -471,10 +491,11 @@ class _BrowserTree(QtWidgets.QTreeWidget):
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
         """
         Offer the circuit menu when a circuit's own tree item is right-clicked.
-        Every other item has no menu here.
+
+        No other item has a menu here.
 
         :param event: Context menu event.
-        :type event: :class:`QtGui.QContextMenuEvent`
+        :type event: QtGui.QContextMenuEvent
         """
 
         item = self.itemAt(event.pos())
@@ -495,6 +516,8 @@ class _BrowserTree(QtWidgets.QTreeWidget):
     def _fire_pending_select(self) -> None:
         """
         Run the deferred select once the double-click window has passed.
+
+        The three editors are refreshed afterwards.
         """
 
         ref = self._pending_ref
@@ -512,9 +535,13 @@ class _BrowserTree(QtWidgets.QTreeWidget):
     @_check_types.do
     def _select_wait_ms(self) -> int:
         """
-        Return how long to wait for a possible second click before
-        propagating the selection to the other editors.
+        How long to wait for a second click before selecting.
 
+        The wait is the learned double-click average plus margin, clamped between
+        :attr:`_SELECT_MIN_MS` and the OS double-click interval; the OS interval until
+        an average has been learned.
+
+        :returns: Wait time in milliseconds.
         :rtype: int
         """
 
@@ -531,10 +558,27 @@ class _BrowserTree(QtWidgets.QTreeWidget):
 
 
 class TreeItem:
+    """
+    Everything the tree holds for one object: its own item and its mentions.
+
+    An object keeps this so that deleting it removes all of its items.
+    """
 
     @_check_types.do
     def __init__(self, browser: "ObjectBrowserPanel",
                  treeitem: QtWidgets.QTreeWidgetItem, obj: "_object_base.ObjectBase"):
+        """
+        Record an object's canonical tree item.
+
+        :param browser: The panel that owns the tree.
+        :type browser: :class:`ObjectBrowserPanel`
+
+        :param treeitem: The object's own item.
+        :type treeitem: QtWidgets.QTreeWidgetItem
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
 
         self._treeitem = treeitem
         self._obj = obj
@@ -544,16 +588,25 @@ class TreeItem:
 
     @_check_types.do
     def add_treeitem(self, treeitem: QtWidgets.QTreeWidgetItem) -> None:
+        """
+        Record a cross-reference item that mentions the object.
+
+        :param treeitem: The item.
+        :type treeitem: QtWidgets.QTreeWidgetItem
+        """
+
         self._treeitems.append(treeitem)
 
     @_check_types.do
     def discard_treeitem(self, treeitem: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Forget a cross-reference item that was taken out of the tree, so
-        :meth:`delete` does not go looking for it later.
+        Forget a cross-reference item that was taken out of the tree.
+
+        :meth:`delete` then does not go looking for it later. An item that was never
+        recorded is ignored.
 
         :param treeitem: Item previously given to :meth:`add_treeitem`.
-        :type treeitem: :class:`QtWidgets.QTreeWidgetItem`
+        :type treeitem: QtWidgets.QTreeWidgetItem
         """
 
         try:
@@ -564,11 +617,12 @@ class TreeItem:
     @_check_types.do
     def add_callback(self, callback: "_callback.Callback") -> None:
         """
-        Tie a database-row callback binding to this item's lifetime: it is
-        unbound when the item is deleted.
+        Tie a database row callback binding to this item's lifetime.
+
+        It is unbound when the item is deleted.
 
         :param callback: Binding returned by the row's ``bind``.
-        :type callback: :class:`_callback.Callback`
+        :type callback: :class:`~harness_designer.database.common_db.callback.Callback`
         """
 
         self._callbacks.append(callback)
@@ -576,19 +630,41 @@ class TreeItem:
     @property
     @_check_types.do
     def treeitem(self) -> QtWidgets.QTreeWidgetItem:
+        """
+        The object's own tree item.
+
+        :returns: The item.
+        :rtype: QtWidgets.QTreeWidgetItem
+        """
+
         return self._treeitem
 
     @property
     @_check_types.do
     def obj(self) -> "_object_base.ObjectBase":
+        """
+        The object the item stands for.
+
+        :returns: The object.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         return self._obj
 
     @_check_types.do
     def set_selected(self) -> None:
+        """
+        Highlight the object's item in the tree.
+        """
+
         self._browser.set_selected(self._obj)
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Unbind the callbacks and take all of the object's items out of the tree.
+        """
+
         for callback in self._callbacks:
             callback.unbind()
 
@@ -604,7 +680,10 @@ class TreeItem:
 
 class ObjectBrowserPanel(QtWidgets.QWidget):
     """
-    Represent an object browser panel in :mod:`harness_designer.ui.object_browser.objectbrowser`.
+    The tree of project objects with its search box.
+
+    Each placed object gets an ``add_<type>`` call that lists it under its category
+    with its related objects.
     """
 
     # Item data role marking an item as the canonical entry for the object
@@ -637,10 +716,12 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`ObjectBrowserPanel` instance.
+        Build the search row, the buttons and the empty tree.
 
-        :param parent: Parent object.
-        :type parent: :class:`_mainframe.MainFrame`
+        The category items are made by :meth:`reset`.
+
+        :param parent: Main application window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__(parent)
@@ -665,6 +746,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
         self._tree_destroyed = False
 
         def on_tree_destroyed(*_args: tuple[Any]) -> None:
+            """
+            Record that Qt has destroyed the tree widget.
+
+            :param _args: Signal arguments; ignored.
+            :type _args: tuple[typing.Any]
+            """
+
             self._tree_destroyed = True
 
         self._treectrl.destroyed.connect(on_tree_destroyed)  # NOQA
@@ -735,18 +823,20 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     def _append_item(self, parent: QtWidgets.QTreeWidgetItem, label: str,  # NOQA
                      has_children: bool = False) -> QtWidgets.QTreeWidgetItem:
         """
-        Execute the append item operation.
+        Append a new item under another item.
 
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QTreeWidgetItem`
+        :param parent: Item to append to.
+        :type parent: QtWidgets.QTreeWidgetItem
 
-        :param label: Value for ``label``.
+        :param label: Text of the new item.
         :type label: str
 
-        :param has_children: Boolean flag for whether children is available.
+        :param has_children: Whether to show the expand indicator even with no
+                             children.
         :type has_children: bool
 
-        :rtype: :class:`QtWidgets.QTreeWidgetItem`
+        :returns: The new item.
+        :rtype: QtWidgets.QTreeWidgetItem
         """
 
         item = QtWidgets.QTreeWidgetItem(parent, [label])
@@ -760,18 +850,21 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     def _append_top_level_item(self, label: str,  # NOQA
                                has_children: bool = False) -> QtWidgets.QTreeWidgetItem:
         """
-        Same as :meth:`_append_item`, but for a category root -- one of
-        the 15 items directly under the tree's own (invisible) root,
-        rather than nested under another :class:`QTreeWidgetItem`. Kept
-        separate instead of loosening ``_append_item``'s own ``parent``
-        annotation, since that method is called far more often with a
-        real item parent and this case is rare (only :meth:`reset`).
+        Append a category item directly under the tree's invisible root.
 
-        :param label: Value for ``label``.
+        Kept separate instead of loosening the ``parent`` annotation of
+        :meth:`_append_item`, which is called far more often with a real item; this
+        case is used only by :meth:`reset`.
+
+        :param label: Text of the category.
         :type label: str
-        :param has_children: Boolean flag for whether children is available.
+
+        :param has_children: Whether to show the expand indicator even with no
+                             children.
         :type has_children: bool
-        :rtype: :class:`QtWidgets.QTreeWidgetItem`
+
+        :returns: The new item.
+        :rtype: QtWidgets.QTreeWidgetItem
         """
 
         item = QtWidgets.QTreeWidgetItem(self._treectrl, [label])
@@ -785,14 +878,15 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _tree_root(self) -> QtWidgets.QTreeWidgetItem:
         """
-        The tree's own invisible root -- its children are exactly the 15
-        top-level category items (Boots, Bundles, ...) now that there is
-        no visible synthetic "root" item wrapping them. Used only by the
-        whole-tree walks (:meth:`remove_treeitem`, :meth:`__remove_refs`,
-        :meth:`_find_path_matches`, :meth:`_find_name_matches`) that used
-        to start from that synthetic item.
+        The tree's own invisible root item.
 
-        :rtype: :class:`QtWidgets.QTreeWidgetItem`
+        Its children are the category items (Boots, Bundles, ...); there is no visible
+        "root" item wrapping them. Used by the whole-tree walks
+        (:meth:`remove_treeitem`, ``__remove_refs``, :meth:`_find_path_matches`,
+        :meth:`_find_name_matches`).
+
+        :returns: The invisible root item.
+        :rtype: QtWidgets.QTreeWidgetItem
         """
 
         return self._treectrl.invisibleRootItem()
@@ -800,7 +894,7 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def reset(self) -> None:
         """
-        Execute the reset operation.
+        Empty the tree and make the category items again.
         """
 
         self._treectrl.clear()
@@ -827,16 +921,20 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def remove_treeitem(self, treeitem: QtWidgets.QTreeWidgetItem) -> None:
+        """
+        Take an item out of the tree, wherever it is.
+
+        :param treeitem: The item to remove.
+        :type treeitem: QtWidgets.QTreeWidgetItem
+        """
 
         @_check_types.do
         def iter_tree(parent: QtWidgets.QTreeWidgetItem) -> None:
             """
-            Iterate over the tree.
+            Remove the wanted item from below a parent item.
 
-            :param parent: Parent object.
-            :type parent: :class:`QtWidgets.QTreeWidgetItem`
-
-            :returns: Iterator or iterable result. UNKNOWN details.
+            :param parent: Item whose descendants are searched.
+            :type parent: QtWidgets.QTreeWidgetItem
             """
 
             for i in range(parent.childCount() - 1, -1, -1):
@@ -852,7 +950,12 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def __remove_refs(self, ref: weakref.ref) -> None:
         """
-        Remove a weakref.
+        Weakref callback: remove the items of objects that have died.
+
+        It runs on the main thread, and does nothing once the tree widget is destroyed.
+
+        :param ref: The dead weak reference.
+        :type ref: weakref.ref
         """
 
         # This runs whenever any tracked object dies, shutdown included,
@@ -866,12 +969,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
         @_check_types.do
         def iter_tree(parent: QtWidgets.QTreeWidgetItem) -> None:
             """
-            Iterate over the tree.
+            Remove items with a dead reference from below a parent item.
 
-            :param parent: Parent object.
-            :type parent: :class:`QtWidgets.QTreeWidgetItem`
-
-            :returns: Iterator or iterable result. UNKNOWN details.
+            :param parent: Item whose descendants are searched.
+            :type parent: QtWidgets.QTreeWidgetItem
             """
 
             for i in range(parent.childCount() - 1, -1, -1):
@@ -896,13 +997,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _set_data(self, item: QtWidgets.QTreeWidgetItem, ref: weakref.ref) -> None:  # NOQA
         """
-        Set the data.
+        Store the weak reference an item stands for.
 
-        :param item: Item identifier or value.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :param item: The tree item.
+        :type item: QtWidgets.QTreeWidgetItem
 
-        :param ref: Value for ``ref``.
-        :type ref: UNKNOWN
+        :param ref: Weak reference to an object or a database row.
+        :type ref: weakref.ref
         """
 
         item.setData(0, QtCore.Qt.ItemDataRole.UserRole, ref)
@@ -910,13 +1011,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _mark_canonical(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Flag ``item`` as an object's canonical entry (see
-        :attr:`_CANONICAL_ROLE`) so search can tell it apart from the
-        plain-text cross-reference mentions of the same object nested under
-        unrelated tree items.
+        Flag an item as an object's canonical entry.
+
+        See ``_CANONICAL_ROLE``: search can then tell it apart from the mentions of the
+        same object nested under unrelated items.
 
         :param item: Item to flag.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         item.setData(0, self._CANONICAL_ROLE, True)
@@ -924,11 +1025,31 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @staticmethod
     @_check_types.do
     def _set_treeitem(db_obj: "_pjt_bases.PJTEntryBase", treeitem: QtWidgets.QTreeWidgetItem) -> None:
+        """
+        Record a mention with the object of a database row.
+
+        If the object or its own tree item does not exist yet, the record is made when
+        it does.
+
+        :param db_obj: Database row the item mentions.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase`
+
+        :param treeitem: The mention item.
+        :type treeitem: QtWidgets.QTreeWidgetItem
+        """
+
         obj = db_obj.get_object()
 
         if obj is None:
             @_check_types.do
             def _set_treeitem(obj_: "_object_base.ObjectBase") -> None:
+                """
+                Record the mention once the row has its object.
+
+                :param obj_: The row's new object.
+                :type obj_: :class:`~harness_designer.objects.object_base.ObjectBase`
+                """
+
                 obj_.get_treeitem().add_treeitem(treeitem)
 
             db_obj.bind_object(_set_treeitem)
@@ -938,6 +1059,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
             if obj_treeitem is None:
                 @_check_types.do
                 def _set_treeitem(treeitem_: "TreeItem") -> None:
+                    """
+                    Record the mention once the object has its tree item.
+
+                    :param treeitem_: The object's new tree record.
+                    :type treeitem_: :class:`TreeItem`
+                    """
+
                     treeitem_.add_treeitem(treeitem)
 
                 obj.bind_for_treeitem(_set_treeitem)
@@ -955,8 +1083,16 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _bundles_containing_wire(self, wire_db_obj: "_pjt_wire.PJTWire") -> list["_pjt_bundle.PJTBundle"]:
-        """Every bundle (as its ``pjt_bundles`` row) this wire is a
-        member of."""
+        """
+        Every bundle this wire is a member of.
+
+        :param wire_db_obj: The wire's row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :returns: The ``pjt_bundles`` rows.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`]
+        """
+
         wire_id = wire_db_obj.db_id
         results = []
         for bundle in self.mainframe.project.bundles:
@@ -970,8 +1106,16 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _splices_containing_wire(self, wire_db_obj: "_pjt_wire.PJTWire") -> list["_pjt_splice.PJTSplice"]:
-        """Every splice (as its ``pjt_splices`` row) this wire is
-        attached to."""
+        """
+        Every splice this wire is attached to.
+
+        :param wire_db_obj: The wire's row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :returns: The ``pjt_splices`` rows.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_splice.PJTSplice`]
+        """
+
         wire_id = wire_db_obj.db_id
         results = []
         for splice in self.mainframe.project.splices:
@@ -984,8 +1128,16 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _wires_for_terminal(self, terminal_db_obj: "_pjt_terminal.PJTTerminal") -> list["_pjt_wire.PJTWire"]:
-        """Every wire (as its ``pjt_wires`` row) attached to this
-        terminal."""
+        """
+        Every wire attached to this terminal.
+
+        :param terminal_db_obj: The terminal's row.
+        :type terminal_db_obj: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
+
+        :returns: The ``pjt_wires`` rows.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_wire.PJTWire`]
+        """
+
         terminal_id = terminal_db_obj.db_id
         results = []
         for wire in self.mainframe.project.wires:
@@ -999,9 +1151,19 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _transitions_for_bundle(self, bundle_db_obj: "_pjt_bundle.PJTBundle") -> list[tuple["_pjt_transition.PJTTransition", int]]:
-        """Every ``(transition db row, branch number)`` this bundle
-        occupies -- a bundle can occupy more than one branch of the same
-        transition, so a transition may appear more than once here."""
+        """
+        Every transition branch this bundle occupies.
+
+        A bundle can occupy more than one branch of the same transition, so a
+        transition may appear more than once.
+
+        :param bundle_db_obj: The bundle's row.
+        :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+        :returns: ``(transition row, branch number)`` pairs.
+        :rtype: list[tuple[PJTTransition, int]]
+        """
+
         bundle_id = bundle_db_obj.db_id
         results = []
         for transition in self.mainframe.project.transitions:
@@ -1021,11 +1183,20 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _transitions_for_wire(self, wire_db_obj: "_pjt_wire.PJTWire") -> dict[bytes, list[Any]]:
-        """Map transition db-row-id -> ``[transition db row, [branch
-        numbers]]``, merged across every bundle this wire belongs to --
-        a wire whose bundle passes through the same transition on more
-        than one branch shows every branch nested under that one
-        transition entry (see :meth:`add_wire`)."""
+        """
+        The transitions a wire passes through, with their branch numbers.
+
+        They are merged across every bundle the wire belongs to: a wire whose bundle
+        passes through the same transition on more than one branch shows every branch
+        under that one transition entry (see :meth:`add_wire`).
+
+        :param wire_db_obj: The wire's row.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :returns: Transition row id to ``[transition row, [branch numbers]]``.
+        :rtype: dict[bytes, list[typing.Any]]
+        """
+
         grouped = {}
         for bundle_db in self._bundles_containing_wire(wire_db_obj):
             for t_db, branch_num in self._transitions_for_bundle(bundle_db):
@@ -1043,12 +1214,17 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _build_cavity_children(self, parent_item: QtWidgets.QTreeWidgetItem,
                                cavity_db_obj: "_pjt_cavity.PJTCavity") -> None:
-        """Append *cavity_db_obj*'s own seal, then its seated terminal
-        (itself expanded via :meth:`_build_terminal_children`), under
-        *parent_item*.
+        """
+        Add a cavity's seal and seated terminal under an item.
+
+        The terminal is expanded with :meth:`_build_terminal_children`. Used for both
+        the entry under Cavities and the one inside a housing, so both stay in step.
 
         :param parent_item: Item to append under.
-        :type parent_item: :class:`QtWidgets.QTreeWidgetItem`
+        :type parent_item: QtWidgets.QTreeWidgetItem
+
+        :param cavity_db_obj: The cavity's row.
+        :type cavity_db_obj: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
         """
 
         seal = cavity_db_obj.seal
@@ -1075,11 +1251,14 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _build_terminal_children(self, parent_item: QtWidgets.QTreeWidgetItem,
                                  terminal_db_obj: "_pjt_terminal.PJTTerminal") -> None:
-        """Append *terminal_db_obj*'s own seal, then every wire attached
-        to it, under *parent_item*.
+        """
+        Add a terminal's seal and attached wires under an item.
 
         :param parent_item: Item to append under.
-        :type parent_item: :class:`QtWidgets.QTreeWidgetItem`
+        :type parent_item: QtWidgets.QTreeWidgetItem
+
+        :param terminal_db_obj: The terminal's row.
+        :type terminal_db_obj: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
         """
 
         seal = terminal_db_obj.seal
@@ -1106,10 +1285,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_boot(self, obj: _boot.Boot) -> None:
         """
-        Add a boot.
+        List a boot under Boots, with its housing.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_boot.Boot`
+        :param obj: The boot.
+        :type obj: :class:`~harness_designer.objects.boot.Boot`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1136,10 +1315,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_bundle(self, obj: _bundle.Bundle) -> None:
         """
-        Add a bundle.
+        List a bundle under Bundles, with its transitions and wires.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_bundle.Bundle`
+        :param obj: The bundle.
+        :type obj: :class:`~harness_designer.objects.bundle.Bundle`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1177,10 +1356,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_cavity(self, obj: _cavity.Cavity) -> None:
         """
-        Add a cavity.
+        List a cavity under Cavities, with its seal, terminal and housing.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cavity.Cavity`
+        :param obj: The cavity.
+        :type obj: :class:`~harness_designer.objects.cavity.Cavity`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1216,13 +1395,16 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_cable(self, obj: _cable.Cable) -> None:
         """
-        Add a cable: its own item under Cables, with a Conductors group that has one item per conductor (and the shield),
-        each with its circuit and the lead wires attached to it. The conductors are selectable like any other object (the
-        object editor shows their own control). Listed again by :meth:`refresh_cable` when the conductors are made or an
-        end is split or joined.
+        List a cable under Cables.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cable.Cable`
+        It gets a Conductors group with one item per conductor (and the shield), each
+        with its circuit and the lead wires attached to it. The conductors are
+        selectable like any other object (the object editor shows their own control).
+        :meth:`refresh_cable` lists them again when the conductors are made or an end
+        is split or joined.
+
+        :param obj: The cable.
+        :type obj: :class:`~harness_designer.objects.cable.Cable`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1243,12 +1425,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _fill_cable_children(self, obj: _cable.Cable, treeitem: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Add the Conductors group, and an item per conductor under it, to a cable's tree item.
+        Add the Conductors group, with an item per conductor, to a cable's item.
 
         :param obj: The cable.
-        :type obj: :class:`_cable.Cable`
+        :type obj: :class:`~harness_designer.objects.cable.Cable`
+
         :param treeitem: The cable's tree item.
-        :type treeitem: :class:`QtWidgets.QTreeWidgetItem`
+        :type treeitem: QtWidgets.QTreeWidgetItem
         """
 
         group = self._append_item(treeitem, 'Conductors', True)
@@ -1294,11 +1477,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _forget_children(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Remove every descendant of *item* from the tree, undoing what filling them registered (the weakref of each, a
-        conductor's link to its own item, and a mentioned object's record of the mention).
+        Remove every descendant of an item from the tree.
+
+        What filling them registered is undone: the weakref of each, a conductor's link
+        to its own item, and a mentioned object's record of the mention.
 
         :param item: The item whose children go.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         for i in range(item.childCount() - 1, -1, -1):
@@ -1330,10 +1515,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def refresh_cable(self, obj: _cable.Cable) -> None:
         """
-        List a cable's conductors and leads again, keeping what the user had expanded.
+        List a cable's conductors and leads again.
+
+        What the user had expanded stays expanded. Nothing happens for a cable that is
+        not in the tree.
 
         :param obj: The cable.
-        :type obj: :class:`_cable.Cable`
+        :type obj: :class:`~harness_designer.objects.cable.Cable`
         """
 
         ti = obj.get_treeitem()
@@ -1371,12 +1559,14 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_circuit(self, obj: _circuit.Circuit) -> None:
         """
-        Add a circuit. Its member listing is rebuilt whenever the circuit's
-        membership changes (see :meth:`_on_circuit_members_changed`), so a
-        circuit shown while it is still empty fills in as wires join it.
+        List a circuit under Circuits, with its members.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_circuit.Circuit`
+        The member listing is rebuilt whenever the circuit's membership changes (see
+        :meth:`_on_circuit_members_changed`), so a circuit shown while it is still
+        empty fills in as wires join it.
+
+        :param obj: The circuit.
+        :type obj: :class:`~harness_designer.objects.circuit.Circuit`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1400,13 +1590,16 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _fill_circuit_children(self, obj: _circuit.Circuit, treeitem: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Add the Wires / Wire Service Loops / Terminals / Splices groups, and
-        an entry per member, under a circuit's tree item.
+        Add the member groups under a circuit's tree item.
+
+        The groups are Wires, Cable Conductors, Wire Service Loops, Terminals and
+        Splices, with an entry per member.
 
         :param obj: The circuit.
-        :type obj: :class:`_circuit.Circuit`
+        :type obj: :class:`~harness_designer.objects.circuit.Circuit`
+
         :param treeitem: The circuit's tree item.
-        :type treeitem: :class:`QtWidgets.QTreeWidgetItem`
+        :type treeitem: QtWidgets.QTreeWidgetItem
         """
 
         db_obj = obj.db_obj
@@ -1438,13 +1631,14 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _clear_circuit_children(self, treeitem: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Remove every group and member entry under a circuit's tree item,
-        undoing what :meth:`_fill_circuit_children` registered for each one
-        (the weakref, and the member's own record of the cross-reference
-        item), so rebuilding does not pile up stale entries.
+        Remove every group and member entry under a circuit's tree item.
+
+        What :meth:`_fill_circuit_children` registered for each one is undone (the
+        weakref, and the member's own record of the mention), so rebuilding does not
+        pile up stale entries.
 
         :param treeitem: The circuit's tree item.
-        :type treeitem: :class:`QtWidgets.QTreeWidgetItem`
+        :type treeitem: QtWidgets.QTreeWidgetItem
         """
 
         for i in range(treeitem.childCount() - 1, -1, -1):
@@ -1480,17 +1674,18 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _on_circuit_members_changed(self, entry: "_pjt_circuit.PJTCircuit") -> None:
         """
-        A circuit's membership changed (bound to its ``'members'`` tag).
+        Arrange a rebuild of a circuit whose members changed.
 
-        One wire joining a circuit changes membership several times in a row
-        (the wire, the terminals at its ends, the start flag), and a merge
-        changes it once per member moved. Rebuilding the listing each time
-        would redo the same work over and over, so this only records the
-        circuit and arranges a single rebuild for when control returns to
-        the event loop.
+        Bound to the circuit row's ``'members'`` tag.
+
+        One wire joining a circuit changes membership several times in a row (the wire,
+        the terminals at its ends, the start flag), and a merge changes it once per
+        member moved. Rebuilding the listing each time would redo the same work over
+        and over, so this only records the circuit and arranges a single rebuild for
+        when control returns to the event loop.
 
         :param entry: The circuit whose members changed.
-        :type entry: :class:`_pjt_circuit.PJTCircuit`
+        :type entry: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
         """
 
         if not self._dirty_circuits:
@@ -1501,9 +1696,9 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _flush_circuit_rebuilds(self) -> None:
         """
-        Rebuild the member listing of every circuit recorded by
-        :meth:`_on_circuit_members_changed`, keeping whichever of its groups
-        the user had expanded.
+        Rebuild the member listing of every circuit recorded as changed.
+
+        The groups the user had expanded stay expanded.
         """
 
         dirty = self._dirty_circuits
@@ -1548,9 +1743,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
         Show the right-click menu for a circuit's tree item.
 
         :param obj: The circuit that was right-clicked.
-        :type obj: :class:`_circuit.Circuit`
+        :type obj: :class:`~harness_designer.objects.circuit.Circuit`
+
         :param global_pos: Where to show the menu, in screen coordinates.
-        :type global_pos: :class:`QtCore.QPoint`
+        :type global_pos: QtCore.QPoint
         """
 
         menu = QtWidgets.QMenu(self)
@@ -1563,11 +1759,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _delete_circuit(self, obj: _circuit.Circuit) -> None:
         """
-        Ask, then delete a circuit. Deleting a circuit detaches its members
-        (``PJTCircuit.delete``); it never deletes them.
+        Ask, then delete a circuit.
+
+        Deleting a circuit detaches its members (``PJTCircuit.delete``); it never
+        deletes them.
 
         :param obj: The circuit to delete.
-        :type obj: :class:`_circuit.Circuit`
+        :type obj: :class:`~harness_designer.objects.circuit.Circuit`
         """
 
         button = QtWidgets.QMessageBox.question(
@@ -1591,10 +1789,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_cover(self, obj: _cover.Cover) -> None:
         """
-        Add a cover.
+        List a cover under Covers, with its housing.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cover.Cover`
+        :param obj: The cover.
+        :type obj: :class:`~harness_designer.objects.cover.Cover`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1624,10 +1822,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_cpa_lock(self, obj: _cpa_lock.CPALock) -> None:
         """
-        Add a CPA lock.
+        List a CPA lock under CPA Locks, with its housing.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cpa_lock.CPALock`
+        :param obj: The CPA lock.
+        :type obj: :class:`~harness_designer.objects.cpa_lock.CPALock`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1657,10 +1855,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_housing(self, obj: _housing.Housing) -> None:
         """
-        Add a housing.
+        List a housing under Housings, with its accessories and cavities.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_housing.Housing`
+        The boot, cover, CPA lock, TPA locks and seal it has are listed, then a
+        Cavities group.
+
+        :param obj: The housing.
+        :type obj: :class:`~harness_designer.objects.housing.Housing`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1756,10 +1957,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_note(self, obj: _note.Note) -> None:
         """
-        Add a note.
+        List a note under Notes, labelled with its text.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_note.Note`
+        :param obj: The note.
+        :type obj: :class:`~harness_designer.objects.note.Note`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1776,10 +1977,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_seal(self, obj: _seal.Seal) -> None:
         """
-        Add a seal.
+        List a seal under Seals, with what it sits on.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_seal.Seal`
+        Only one of its terminal, cavity or housing is shown, in that order of
+        preference.
+
+        :param obj: The seal.
+        :type obj: :class:`~harness_designer.objects.seal.Seal`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1830,10 +2034,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_splice(self, obj: _splice.Splice) -> None:
         """
-        Add a splice.
+        List a splice under Splices, with its wires.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_splice.Splice`
+        :param obj: The splice.
+        :type obj: :class:`~harness_designer.objects.splice.Splice`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1868,10 +2072,12 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_terminal(self, obj: _terminal.Terminal) -> None:
         """
-        Add a terminal.
+        List a terminal under Terminals.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_terminal.Terminal`
+        Its cavity, seal, wires and circuit are listed under it.
+
+        :param obj: The terminal.
+        :type obj: :class:`~harness_designer.objects.terminal.Terminal`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1911,10 +2117,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_tpa_lock(self, obj: _tpa_lock.TPALock) -> None:
         """
-        Add a TPA lock.
+        List a TPA lock under TPA Locks, with its housing.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_tpa_lock.TPALock`
+        :param obj: The TPA lock.
+        :type obj: :class:`~harness_designer.objects.tpa_lock.TPALock`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1941,10 +2147,12 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_transition(self, obj: _transition.Transition) -> None:
         """
-        Add a transition.
+        List a transition under Transitions, with each branch.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_transition.Transition`
+        Each branch shows its bundle and wires.
+
+        :param obj: The transition.
+        :type obj: :class:`~harness_designer.objects.transition.Transition`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -1997,10 +2205,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_wire(self, obj: _wire.Wire) -> None:
         """
-        Add a wire.
+        List a wire under Wires, with its related objects.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire.Wire`
+        The circuit, terminals, splices, bundles, transitions and wire markers are
+        listed under it.
+
+        :param obj: The wire.
+        :type obj: :class:`~harness_designer.objects.wire.Wire`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -2098,10 +2309,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_wire_marker(self, obj: _wire_marker.WireMarker) -> None:
         """
-        Add a wire marker.
+        List a wire marker under Wire Markers, with its wire.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_marker.WireMarker`
+        :param obj: The wire marker.
+        :type obj: :class:`~harness_designer.objects.wire_marker.WireMarker`
         """
 
         ref = weakref.ref(obj, self.__remove_refs)
@@ -2128,17 +2339,16 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_wire_service_loop(self, obj: _wire_service_loop.WireServiceLoop) -> None:
         """
-        Add a wire service loop as a child of the wire it's attached to.
+        List a wire service loop as a child of the wire it is attached to.
 
-        A wire has at most one service loop, so it isn't a browsable
-        category of its own the way boots/seals/etc. are -- it's shown
-        nested under its wire's existing tree item instead. Requires the
-        wire's own item to already exist (``add_wire`` runs first, both
-        during project load and for an interactive add onto an
-        already-placed wire); silently does nothing otherwise.
+        A wire has at most one service loop, so loops are not a category of their own
+        the way boots and seals are; each is shown under its wire's tree item. The
+        wire's own item must already exist (``add_wire`` runs first, both during
+        project load and for an interactive add onto an already placed wire);
+        otherwise nothing is done.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_service_loop.WireServiceLoop`
+        :param obj: The wire service loop.
+        :type obj: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
         """
 
         wire = obj.db_obj.wire
@@ -2191,24 +2401,22 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def set_selected(self, obj: _Union["_object_base.ObjectBase", None]) -> None:
         """
-        Reflect a selection made in one of the editors: expand the tree
-        down to the object's item, highlight it, and scroll it into view.
-        Called by ``mainframe._set_selected`` for every selection change,
-        including this panel's own (see :meth:`select_object`, which
-        calls this directly a second time after ``obj.set_selected(True)``
-        to guarantee the tree ends up reflecting the object actually
-        clicked, even if that object's own selection cascade redirects
-        the *real* selection elsewhere downstream, e.g. a seated
-        terminal's selection redirecting to its cavity/housing) -- being
-        called more than once per click is fine; :meth:`_focus_item`
-        moves the tree via ``_BrowserTree.set_current_item_silently``
-        instead of a plain ``setCurrentItem``, so none of these calls
-        re-arms the tree's own deferred cross-editor select timer (see
-        that method's docstring for why a plain ``setCurrentItem`` would
-        cause a reentrant, runaway busy-cursor flicker here).
+        Reflect a selection made in one of the editors.
+
+        The tree is expanded down to the object's item, which is highlighted and
+        scrolled into view. The main window calls this for every selection change,
+        including this panel's own: :meth:`select_object` calls it directly a second
+        time after ``obj.set_selected(True)`` to make sure the tree ends up showing the
+        object actually clicked, even if that object's selection cascade redirects the
+        real selection elsewhere (e.g. a seated terminal's selection redirecting to its
+        cavity or housing). Being called more than once per click is fine:
+        :meth:`_focus_item` moves the tree with
+        :meth:`_BrowserTree.set_current_item_silently`, so none of these calls re-arms
+        the tree's deferred select timer (see that method for why a plain
+        ``setCurrentItem`` would cause a reentrant, runaway busy-cursor flicker).
 
         :param obj: Newly selected object, or ``None`` on deselect.
-        :type obj: :class:`_object_base.ObjectBase` | None
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         if obj is None:
@@ -2228,10 +2436,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _expand_ancestors(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Expand every ancestor of ``item`` so it is actually visible.
+        Expand every ancestor of an item so that it is visible.
 
         :param item: Item to reveal.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         parent = item.parent()
@@ -2242,12 +2450,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _focus_item(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Expand down to ``item``, make it current, and scroll it into view.
+        Expand down to an item, make it current and scroll it into view.
+
         Shared by :meth:`set_selected` (a selection made in an editor) and
         :meth:`_goto_match` (a search hit).
 
         :param item: Item to focus.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         self._expand_ancestors(item)
@@ -2257,21 +2466,20 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _resolve_object(self, obj: _Union["_pjt_bases.PJTEntryBase", "_object_base.ObjectBase", None]) -> _Union["_object_base.ObjectBase", None]:
         """
-        Resolve a value pulled from a tree item's stored weakref to the
-        :class:`_object_base.ObjectBase` wrapper the rest of this method
-        operates on.
+        Turn what a tree item refers to into the object itself.
 
-        Canonical entries (see :meth:`_mark_canonical`) store the wrapper
-        directly, but cross-reference children -- e.g. the "Housing: X"
-        entry nested under a cavity's canonical entry, or "Cavity: X" under
-        a housing (see :meth:`add_housing`, :meth:`add_cavity`, etc.) --
-        store the referenced object's raw DB row instead, so search can
-        match it by name. DB rows expose ``get_object()`` to get back to
-        their wrapper; :class:`_object_base.ObjectBase` does not, so that
-        is what tells the two apart here.
+        Canonical entries (see :meth:`_mark_canonical`) refer to the object, but
+        cross-reference children (e.g. "Housing: X" under a cavity, or "Cavity: X"
+        under a housing) mostly refer to the database row. Rows have ``get_object()``
+        to get back to their object;
+        :class:`~harness_designer.objects.object_base.ObjectBase` does not, which is
+        what tells the two apart here.
 
-        :param obj: Value resolved from a tree item's stored weakref.
-        :rtype: _object_base.ObjectBase | None
+        :param obj: Value of a tree item's weak reference.
+        :type obj: :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase` | :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: The object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         if obj is None:
@@ -2285,12 +2493,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def select_object(self, obj: "_object_base.ObjectBase") -> None:
         """
-        Make ``obj`` the active selection in every editor. Called by
-        :class:`_BrowserTree` once a single click's double-click window has
-        passed with no second click.
+        Make an object the active selection in every editor.
 
-        :param obj: Object whose tree item was clicked.
-        :type obj: :class:`_object_base.ObjectBase`
+        Called once a single click's double-click window has passed with no second
+        click, and for a search hit.
+
+        :param obj: Object, or database row, whose tree item was clicked.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         obj = self._resolve_object(obj)
@@ -2325,13 +2534,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def open_properties(self, obj: "_object_base.ObjectBase") -> None:
         """
-        Open the modeless properties dialog for ``obj`` without touching
-        the current selection, so the object editor dock can keep showing
-        a different object. Called by :class:`_BrowserTree` on double
-        click.
+        Open the modeless properties dialog of an object.
 
-        :param obj: Object whose tree item was double-clicked.
-        :type obj: :class:`_object_base.ObjectBase`
+        The current selection is not touched, so the object editor dock can keep
+        showing a different object. Called on double click.
+
+        :param obj: Object, or database row, whose tree item was double-clicked.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         obj = self._resolve_object(obj)
@@ -2345,12 +2554,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _category_roots(self) -> dict[str, QtWidgets.QTreeWidgetItem]:
         """
-        Return the current category label -> live root item mapping.
+        Map each category label to its current root item.
 
-        Resolved fresh on every call (rather than cached) since
-        :meth:`reset` replaces every category item wholesale.
+        Resolved fresh on every call rather than cached, since :meth:`reset` replaces
+        every category item.
 
-        :rtype: dict[str, :class:`QtWidgets.QTreeWidgetItem`]
+        :returns: Category label to item.
+        :rtype: dict[str, QtWidgets.QTreeWidgetItem]
         """
 
         return {
@@ -2374,15 +2584,17 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _ancestor_category(self, item: QtWidgets.QTreeWidgetItem) -> QtWidgets.QTreeWidgetItem | None:
         """
-        Return the category root ``item`` lives under, or ``None``.
+        Return the category item an item lives under.
 
-        Walks up to the nearest ancestor that is one of the category roots
-        -- a wire service loop's canonical item, for example, is a child of
-        its wire's item, itself a child of the "Wires" root, two levels up.
+        It walks up to the nearest ancestor that is a category root: a wire service
+        loop's item, for example, is a child of its wire's item, itself a child of
+        "Wires", two levels up.
 
         :param item: Item to categorize.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
-        :rtype: :class:`QtWidgets.QTreeWidgetItem` | None
+        :type item: QtWidgets.QTreeWidgetItem
+
+        :returns: The category item, or ``None``.
+        :rtype: QtWidgets.QTreeWidgetItem | None
         """
 
         roots = self._category_roots().values()
@@ -2401,27 +2613,26 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     def _find_matches(self, keyword: str,
                       category_label: str) -> list[QtWidgets.QTreeWidgetItem]:
         """
-        Return the search hits for ``keyword``, trying path-style traversal
-        first and falling back to a plain name search.
+        Return the search hits, trying a path search before a plain name search.
 
-        ``keyword`` may use ``:`` or ``.`` as a level marker to walk down
-        the tree as displayed -- e.g. ``"Housing 1:Cavity 1"`` finds items
-        under "Housing 1" (any depth, including cross-reference mentions
-        like "Cavity: Cavity 1") that in turn contain "Cavity 1". A marker
-        only counts as such with no adjacent whitespace, so
-        ``"Housing 1 : Cavity 1"`` (spaces around it) is left as one plain
-        string. If no marker is present, or the path search finds nothing
-        (the marker character turns out to just be part of a real name,
-        e.g. "Housing 1.5"), falls back to a plain substring match of the
-        whole original ``keyword`` against every *canonical* item's own
-        label -- cross-reference mentions never match in that fallback.
+        The text may use ``:`` or ``.`` as a level marker to walk down the tree as
+        displayed: ``"Housing 1:Cavity 1"`` finds items under "Housing 1" (any depth,
+        including mentions such as "Cavity: Cavity 1") that contain "Cavity 1". A
+        marker only counts with no adjacent whitespace, so
+        ``"Housing 1 : Cavity 1"`` is one plain string. If there is no marker, or the
+        path search finds nothing (the character was part of a real name, e.g.
+        "Housing 1.5"), the whole text is matched against each *canonical* item's
+        label; mentions never match in that fallback.
 
         :param keyword: Lowercased search text.
         :type keyword: str
-        :param category_label: Combo box selection; ``'All Categories'``
-            (or anything not in :attr:`_CATEGORY_LABELS`) searches everything.
+
+        :param category_label: Combo box selection; ``'All Categories'`` (or anything
+                               without a category item) searches everything.
         :type category_label: str
-        :rtype: list[:class:`QtWidgets.QTreeWidgetItem`]
+
+        :returns: The matching items.
+        :rtype: list[QtWidgets.QTreeWidgetItem]
         """
 
         segments = self._split_path_query(keyword)
@@ -2436,16 +2647,16 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _split_path_query(self, keyword: str) -> list[str]:
         """
-        Split ``keyword`` on a ``:`` or ``.`` level marker.
+        Split search text on a ``:`` or ``.`` level marker.
 
-        Either character works and both can be mixed in one query; a
-        character only counts as a marker when it has no adjacent
-        whitespace, which is what tells a marker apart from a literal
-        character in a name. Returns ``[keyword]`` unchanged when no marker
-        is present, so callers can treat both cases the same way.
+        Either character works and both can be mixed; a character only counts as a
+        marker when it has no adjacent whitespace, which tells it apart from a literal
+        character in a name.
 
         :param keyword: Search text (already lowercased).
         :type keyword: str
+
+        :returns: The segments, or ``[keyword]`` when there is no marker.
         :rtype: list[str]
         """
 
@@ -2458,21 +2669,20 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
         """
         Resolve a marker-separated path, one segment per tree level.
 
-        Every item (canonical entries and cross-reference mentions alike)
-        is fair game here -- unlike the plain name fallback, the point is
-        to follow the tree exactly as displayed, and a housing's cavities,
-        for instance, only appear nested under it as cross-references (the
-        canonical cavity entries live entirely separately, under the
-        top-level "Cavities" category).
+        Every item, canonical or mention, is fair game: the point is to follow the tree
+        as displayed, and a housing's cavities, for instance, appear under it only as
+        mentions (their canonical entries are under "Cavities").
 
-        :param segments: Path segments in top-to-bottom order.
+        :param segments: Path segments from top to bottom.
         :type segments: list[str]
-        :param category_label: Restricts the first segment's search the
-            same way :meth:`_find_name_matches` does; later segments only
-            ever search inside items already found, so they need no
-            separate restriction.
+
+        :param category_label: Restricts the first segment's search as
+                               :meth:`_find_name_matches` does; later segments only
+                               search inside items already found.
         :type category_label: str
-        :rtype: list[:class:`QtWidgets.QTreeWidgetItem`]
+
+        :returns: The matching items.
+        :rtype: list[QtWidgets.QTreeWidgetItem]
         """
 
         category_root = self._category_roots().get(category_label)
@@ -2501,20 +2711,31 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     def _items_containing(self, root_item: QtWidgets.QTreeWidgetItem,
                           needle: str) -> list[QtWidgets.QTreeWidgetItem]:
         """
-        Return every descendant of ``root_item`` (any depth, not including
-        ``root_item`` itself) whose label contains ``needle``.
+        Every descendant of an item whose label contains some text.
+
+        The item itself is not included.
 
         :param root_item: Item to search under.
-        :type root_item: :class:`QtWidgets.QTreeWidgetItem`
-        :param needle: Lowercased substring to look for.
+        :type root_item: QtWidgets.QTreeWidgetItem
+
+        :param needle: Lowercased text to look for.
         :type needle: str
-        :rtype: list[:class:`QtWidgets.QTreeWidgetItem`]
+
+        :returns: The matching items.
+        :rtype: list[QtWidgets.QTreeWidgetItem]
         """
 
         found = []
 
         @_check_types.do
         def _walk(parent: QtWidgets.QTreeWidgetItem) -> None:
+            """
+            Collect the matches below a parent item.
+
+            :param parent: Item whose descendants are searched.
+            :type parent: QtWidgets.QTreeWidgetItem
+            """
+
             for i in range(parent.childCount()):
                 child = parent.child(i)
                 if needle in child.text(0).lower():
@@ -2530,18 +2751,20 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     def _find_name_matches(self, keyword: str,
                            category_label: str) -> list[QtWidgets.QTreeWidgetItem]:
         """
-        Return every canonical item whose own label contains ``keyword``
-        (case-insensitive), optionally restricted to one category's subtree.
+        Every canonical item whose label contains the search text.
 
-        Cross-reference mentions (e.g. "Housing: X" under a Boot) are never
-        matched -- only entries :meth:`_mark_canonical` flagged.
+        Mentions (e.g. "Housing: X" under a boot) are never matched, only entries that
+        :meth:`_mark_canonical` flagged.
 
         :param keyword: Lowercased search text.
         :type keyword: str
-        :param category_label: Combo box selection; ``'All Categories'``
-            (or anything not in :attr:`_CATEGORY_LABELS`) searches everything.
+
+        :param category_label: Combo box selection; ``'All Categories'`` (or anything
+                               without a category item) searches everything.
         :type category_label: str
-        :rtype: list[:class:`QtWidgets.QTreeWidgetItem`]
+
+        :returns: The matching items.
+        :rtype: list[QtWidgets.QTreeWidgetItem]
         """
 
         category_root = self._category_roots().get(category_label)
@@ -2549,6 +2772,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
 
         @_check_types.do
         def _walk(parent: QtWidgets.QTreeWidgetItem) -> None:
+            """
+            Collect the matches below a parent item.
+
+            :param parent: Item whose descendants are searched.
+            :type parent: QtWidgets.QTreeWidgetItem
+            """
+
             for i in range(parent.childCount()):
                 child = parent.child(i)
 
@@ -2568,8 +2798,11 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _reset_search(self, *_) -> None:
         """
-        Clear search-cycling state after the keyword or category
-        changes, so the next Search click starts from the first match.
+        Forget the search position when the text or category changes.
+
+        The next Search click then starts from the first match.
+
+        :param _: Signal arguments; ignored.
         """
 
         self._search_index = -1
@@ -2578,8 +2811,7 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _on_search_clicked(self) -> None:
         """
-        Run (or continue) a search: jump to the next match for the current
-        keyword/category, wrapping back to the first match after the last.
+        Jump to the next match, wrapping to the first after the last.
         """
 
         keyword = self._search_edit.text().strip().lower()
@@ -2601,13 +2833,13 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def _goto_match(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Focus a search hit in the tree and select its object in every
-        editor -- equivalent to clicking the row, but immediate since a
-        deliberate Search click carries no double-click ambiguity to guard
-        against.
+        Focus a search hit and select its object in every editor.
+
+        The same as clicking the row, but immediate, since a deliberate Search click
+        carries no double-click ambiguity to guard against.
 
         :param item: Matched item.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         self._focus_item(item)
@@ -2623,10 +2855,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def add_object(self, obj: "_object_base.ObjectBase") -> None:
         """
-        Add an object.
+        Remember an object in the panel's object list.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._objects.append(obj)
@@ -2634,10 +2866,10 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     @_check_types.do
     def remove_object(self, obj: "_object_base.ObjectBase") -> None:
         """
-        Remove the object.
+        Drop an object from the panel's object list, if it is there.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         try:

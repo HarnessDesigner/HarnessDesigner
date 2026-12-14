@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The main window's toolbars.
+
+It also defines the ``ID_*`` constants naming the editor's placement modes and
+``VIEW_MODE_IDS``, the modes each editor view supports. The toolbars are
+global: all of them are built by the main frame, whichever editor has focus.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -49,13 +57,13 @@ _id_counter = iter(range(1, 1000))
 
 @_check_types.do
 def _new_id() -> int:
-    """Execute the new ID operation.
+    """
+    Return the next unique toolbar ID.
 
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :returns: Return value. UNKNOWN details.
+    :returns: An ID, counting up from 1.
     :rtype: int
     """
+
     return next(_id_counter)
 
 
@@ -98,7 +106,19 @@ VIEW_MODE_IDS = {
 
 @_check_types.do
 def _make_icon(img_attr: "_image.Image", size: int = 32) -> QtGui.QIcon:
-    """Convert a harness_designer image object to a QIcon."""
+    """
+    Turn an application image into a square icon.
+
+    :param img_attr: Source image.
+    :type img_attr: :class:`~harness_designer.image.Image`
+
+    :param size: Width and height in pixels.
+    :type size: int
+
+    :returns: The icon.
+    :rtype: :class:`~PySide6.QtGui.QIcon`
+    """
+
     return QtGui.QIcon(img_attr.resize(size, size).pixmap)
 
 
@@ -108,25 +128,29 @@ def _make_icon(img_attr: "_image.Image", size: int = 32) -> QtGui.QIcon:
 
 class EditorToolbar(QtWidgets.QToolBar):
     """
-    Object-placement mode toolbar.
+    Toolbar of the mutually exclusive placement modes.
 
-    wx: subclassed aui.AuiPaneInfo AND held an aui.AuiToolBar internally.
-    Qt: is a thin wrapper around a QToolBar added to the QMainWindow.
-    The toolbar object itself is self.toolbar; callers that stored a reference
-    to the whole class continue to work because all public methods delegate.
+    One button selects objects and the others add an object of one kind. Which
+    buttons are enabled depends on the active editor view and, in the 3D view,
+    on the selected object.
+
+    Public attributes and signals:
+
+    * mainframe: The main application window.
+    * modeChanged: Signal carrying the ``ID_*`` of the mode the user picked.
     """
 
     modeChanged: QtCore.SignalInstance = QtCore.Signal(int)
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
-        """Initialise the :class:`EditorToolbar` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
         """
+        Build the mode buttons and follow the 3D editor's selection.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         self.mainframe = mainframe
         self._mode: int | None = None
 
@@ -142,19 +166,22 @@ class EditorToolbar(QtWidgets.QToolBar):
 
         @_check_types.do
         def _radio(id_: int, label: str, icon: QtGui.QIcon) -> QtGui.QAction:
-            """Execute the radio operation.
-
-            UNKNOWN details are inferred from the callable name and signature.
-
-            :param id_: Identifier for the ID.
-            :type id_: int
-            :param label: Value for ``label``.
-            :type label: str
-            :param icon: Value for ``icon``.
-            :type icon: :class:`QIcon`
-            :returns: Return value. UNKNOWN details.
-            :rtype: :class:`QAction`
             """
+            Create one button of the exclusive mode group.
+
+            :param id_: Mode ID the button selects.
+            :type id_: int
+
+            :param label: Text and tooltip.
+            :type label: str
+
+            :param icon: Button icon.
+            :type icon: :class:`~PySide6.QtGui.QIcon`
+
+            :returns: The added action.
+            :rtype: :class:`~PySide6.QtGui.QAction`
+            """
+
             act_ = QtGui.QAction(icon, label, self)
             act_.setCheckable(True)
             act_.setToolTip(label)
@@ -199,38 +226,42 @@ class EditorToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def get_mode(self) -> int | None:
-        """Return the mode.
+        """
+        Return the current placement mode.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The ``ID_*`` of the mode.
         :rtype: int | None
         """
+
         return self._mode
 
     @_check_types.do
     def _on_mode(self, id_: int) -> None:
-        """Handle the mode event.
+        """
+        Record the picked mode and emit ``modeChanged``.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param id_: Identifier for the ID.
+        :param id_: Mode ID of the clicked button.
         :type id_: int
         """
+
         self._mode = id_
 
         self.modeChanged.emit(id_)
 
     @_check_types.do
     def _apply_selection_filter(self, obj: _Union["_objects.ObjectBase", None]) -> None:
-        """Selection-driven fine-tuning of which "Add X" buttons make
-        sense given *obj* -- only ever meaningful in the 3D view (the
-        events driving this are only bound to editor3d; see __init__).
-        Layered on top of (after) the broader view-level gate in
-        :meth:`set_active_view`, never the other way round, so a
-        button never gets re-enabled here that the active view doesn't
-        support at all.
         """
+        Enable the "Add" buttons that suit the selected object.
+
+        This only applies to the 3D view, the only one whose selection drives it. It
+        is layered on top of (after) the view level gate of
+        :meth:`set_active_view`, never the other way round. An object of no listed
+        kind enables all of the filtered buttons.
+
+        :param obj: The selected object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
         # Reset everything to disabled first, then selectively enable.
         for act in (self._cpa_lock, self._tpa_lock, self._bundle, self._seal,
                     self._transition, self._splice, self._terminal, self._cover,
@@ -269,12 +300,14 @@ class EditorToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_selected(self, evt: _gl.GLObjectEvent) -> None:
-        """Handle the obj selected event.
+        """
+        Remember the 3D selection and filter the buttons for it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A selected project model is ignored and its event stopped. Only the object
+        kinds the filter knows are remembered.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :param evt: Selection event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         obj = evt.GetGLObject()
@@ -296,13 +329,13 @@ class EditorToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_unselected(self, _: _gl.GLObjectEvent) -> None:
-        """Handle the obj unselected event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: :class:`_gl.GLObjectEvent`
         """
+        Forget the selection and enable the filtered buttons.
+
+        :param _: Unselection event; not used.
+        :type _: :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
         self._selected = None
 
         if self._active_view == 'editor3d':
@@ -314,14 +347,17 @@ class EditorToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def set_active_view(self, view_key: str) -> None:
-        """Enable only the "Add X" buttons *view_key* actually supports
-        -- called by mainframe whenever the active editor pane changes
-        (see ui/mainframe.py's own dock-visibility wiring). Switching
-        back to the 3D editor re-applies the existing selection-driven
-        fine-tuning on top of the view-level gate; the other views have
-        no selection-driven refinement of their own, so their gate is
-        the final word.
         """
+        Enable only the "Add" buttons an editor view supports.
+
+        Called by the main frame whenever the active editor pane changes. Switching
+        back to the 3D editor re-applies the selection filter on top of the view
+        gate; the other views have no such refinement, so the gate is final.
+
+        :param view_key: Key of ``VIEW_MODE_IDS``, for example ``'editor3d'``.
+        :type view_key: str
+        """
+
         self._active_view = view_key
         allowed = VIEW_MODE_IDS.get(view_key, set())
 
@@ -334,29 +370,35 @@ class EditorToolbar(QtWidgets.QToolBar):
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether an object the filter knows is selected in the 3D view.
+
+        :returns: ``True`` if one is.
+        :rtype: bool
+        """
+
         return self._selected is not None
 
     # --- passthrough helpers used by mainframe ---
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
-        """Execute the refresh operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
-        :param __: Value for ``__``.
-        :type __: UNKNOWN
         """
+        Repaint the toolbar.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
+        """
+
         self.repaint()
 
     @_check_types.do
     def Destroy(self) -> None:
-        """Execute the destroy operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Schedule the toolbar for deletion.
+        """
+
         self.deleteLater()
 
 
@@ -366,7 +408,15 @@ class EditorToolbar(QtWidgets.QToolBar):
 
 class NoteToolbar(QtWidgets.QToolBar):
     """
-    Text-alignment toolbar, visible when a Note object is selected.
+    Text alignment toolbar for the selected note.
+
+    The buttons are enabled while a note is selected in one of the editors, and
+    the current alignment is marked with a checkbox.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    * align_left, align_center, align_right: The ``QAction`` buttons.
     """
 
     ID_ALIGN_HORIZ_CENTER = _new_id()
@@ -380,10 +430,10 @@ class NoteToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`NoteToolbar` instance.
+        Build the buttons and follow the selection of the editors.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self.mainframe = mainframe
@@ -433,6 +483,13 @@ class NoteToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def set_buttons(self, align: int) -> None:
+        """
+        Mark the active alignment and enable or disable the buttons.
+
+        :param align: A ``TextAlign`` value; any other number disables the buttons.
+        :type align: int
+        """
+
         icons = _image.icons
         left_icn = self._get_icon(False, icons.align_left_edge)
         center_icn = self._get_icon(False, icons.align_horizontal_center)
@@ -459,22 +516,47 @@ class NoteToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_align_left(self) -> None:
+        """
+        Align the selected note's text to the left.
+        """
+
         self._obj.set_alignment(_ocp_ops.TextAlign.LEFT.value)
         self.set_buttons(_ocp_ops.TextAlign.LEFT.value)
 
     @_check_types.do
     def on_align_center(self) -> None:
+        """
+        Align the selected note's text to the centre.
+        """
+
         self._obj.set_alignment(_ocp_ops.TextAlign.CENTER.value)
         self.set_buttons(_ocp_ops.TextAlign.CENTER.value)
 
     @_check_types.do
     def on_align_right(self) -> None:
+        """
+        Align the selected note's text to the right.
+        """
+
         self._obj.set_alignment(_ocp_ops.TextAlign.RIGHT.value)
         self.set_buttons(_ocp_ops.TextAlign.RIGHT.value)
 
     @staticmethod
     @_check_types.do
     def _get_icon(state: bool, icon: "_image.Image") -> QtGui.QIcon:
+        """
+        Build a button icon with a checked or unchecked box on it.
+
+        :param state: ``True`` for the checked box.
+        :type state: bool
+
+        :param icon: Base image.
+        :type icon: :class:`~harness_designer.image.Image`
+
+        :returns: The icon.
+        :rtype: :class:`~PySide6.QtGui.QIcon`
+        """
+
         if state:
             icon = icon + _image.icons.checkbox
         else:
@@ -485,10 +567,13 @@ class NoteToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_obj_selected(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj selected event.
+        Show the alignment of a newly selected note.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        Any other object disables the buttons. A selected project model is ignored
+        and its event stopped.
+
+        :param evt: Selection event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         obj = evt.GetGLObject()
@@ -506,9 +591,10 @@ class NoteToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_obj_unselected(self, _: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj unselected event.
+        Forget the note and disable the buttons.
 
-        :type _: :class:`_gl.GLObjectEvent`
+        :param _: Unselection event; not used.
+        :type _: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self._obj = None
@@ -517,7 +603,11 @@ class NoteToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
         """
-        Execute the refresh operation.
+        Repaint the toolbar.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
         """
 
         self.repaint()
@@ -525,7 +615,7 @@ class NoteToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def Destroy(self) -> None:
         """
-        Execute the destroy operation.
+        Schedule the toolbar for deletion.
         """
 
         self.deleteLater()
@@ -537,7 +627,20 @@ class NoteToolbar(QtWidgets.QToolBar):
 
 class EditorObjectToolbar(QtWidgets.QToolBar):
     """
-    Transform-mode toolbar (rotate / scale / move on each axis).
+    Numeric rotate, scale and move controls for the selected object.
+
+    It binds to the position, angle and scale of the object selected in the 3D,
+    schematic or peg board editor, keeping the buttons and the object in step.
+    It also holds the rotation snap button.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    * rotate_x, rotate_y, rotate_z: Angle buttons.
+    * scale_x, scale_y, scale_z: Scale buttons.
+    * move_x, move_y, move_z: Position buttons.
+    * snap_angle: The
+                  :class:`~harness_designer.ui.toolbar.snap_angle_button.SnapAngleButton`.
     """
 
     ID_ROTATE_X = _new_id()
@@ -555,10 +658,10 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`EditorObjectToolbar` instance.
+        Build the buttons and follow the selection of the editors.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self.mainframe = mainframe
@@ -679,6 +782,18 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_pegboard_selected(self, evt: _gl.GLObjectEvent) -> None:
+        """
+        Bind to the object selected on the peg board.
+
+        Only the position and the rotation about Y are offered. Wires, cables,
+        cavities, layout points, bundles, service loops, splices, peg board tables
+        and section widgets get no numeric entry: they lack a peg board position or
+        angle of their own.
+
+        :param evt: Selection event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
         obj = evt.GetGLObject()
 
         if isinstance(obj, _project_model.ProjectModel):
@@ -752,6 +867,13 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_pegboard_unselected(self, _: "_gl.GLObjectEvent") -> None:
+        """
+        Unbind and disable all the value buttons.
+
+        :param _: Unselection event; not used.
+        :type _: :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
         if self._position is not None:
             self._position.unbind(self.on_position)
             self._position = None
@@ -776,6 +898,17 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_schematic_selected(self, evt: _gl.GLObjectEvent) -> None:
+        """
+        Bind to the object selected in the schematic.
+
+        The position and, when the object has a 2D angle, the rotation about Y are
+        offered. Wires, cavities, terminals, wire layout points and objects without
+        a 2D position get no numeric entry.
+
+        :param evt: Selection event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
         obj = evt.GetGLObject()
 
         if isinstance(obj, _project_model.ProjectModel):
@@ -842,6 +975,13 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_schematic_unselected(self, _: "_gl.GLObjectEvent") -> None:
+        """
+        Unbind and disable all the value buttons.
+
+        :param _: Unselection event; not used.
+        :type _: :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
         if self._position is not None:
             self._position.unbind(self.on_position)
             self._position = None
@@ -866,6 +1006,17 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_3d_selected(self, evt: _gl.GLObjectEvent) -> None:
+        """
+        Bind to the object selected in the 3D editor.
+
+        Bundles, wires, cables, cavities, wire markers, layout points and splices
+        get no numeric entry. A wire service loop is moved (by its start point) and
+        rotated but not scaled. Anything else gets all nine buttons.
+
+        :param evt: Selection event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
         obj = evt.GetGLObject()
 
         if isinstance(obj, _project_model.ProjectModel):
@@ -961,6 +1112,13 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def _on_obj_3d_unselected(self, _: "_gl.GLObjectEvent") -> None:
+        """
+        Unbind and disable all the value buttons.
+
+        :param _: Unselection event; not used.
+        :type _: :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
         if self._position is not None:
             self._position.unbind(self.on_position)
             self._position = None
@@ -986,15 +1144,39 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
     @staticmethod
     @_check_types.do
     def _on_snap_enabled(enabled: bool) -> None:
+        """
+        Save the rotation snap on/off state to the configuration.
+
+        :param enabled: New state.
+        :type enabled: bool
+        """
+
         _config.Config.editor_3d.rotation_handler.snap_enable = bool(enabled)
 
     @staticmethod
     @_check_types.do
     def _on_snap_angle(value: float) -> None:
+        """
+        Save the rotation snap angle to the configuration.
+
+        :param value: Angle in degrees.
+        :type value: float
+        """
+
         _config.Config.editor_3d.rotation_handler.snap_angle = float(value)
 
     @_check_types.do
     def on_rotate_x(self, value: float) -> None:
+        """
+        Write a new X angle into the selected object.
+
+        The angle callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the X rotate button.
+        :type value: float
+        """
+
         if self._angle is not None:
             self._angle.unbind(self.on_angle)
             self._angle.x = value
@@ -1002,6 +1184,16 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_rotate_y(self, value: float) -> None:
+        """
+        Write a new Y angle into the selected object.
+
+        The angle callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the Y rotate button.
+        :type value: float
+        """
+
         if self._angle is not None:
             self._angle.unbind(self.on_angle)
             self._angle.y = value
@@ -1009,6 +1201,16 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_rotate_z(self, value: float) -> None:
+        """
+        Write a new Z angle into the selected object.
+
+        The angle callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the Z rotate button.
+        :type value: float
+        """
+
         if self._angle is not None:
             self._angle.unbind(self.on_angle)
             self._angle.z = value
@@ -1016,12 +1218,29 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_angle(self, angle: "_angle.Angle") -> None:
+        """
+        Refresh the rotate buttons after the bound angle changed.
+
+        :param angle: The bound angle.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         self.rotate_x.SetValue(angle.x)
         self.rotate_y.SetValue(angle.y)
         self.rotate_z.SetValue(angle.z)
 
     @_check_types.do
     def on_scale_x(self, value: float) -> None:
+        """
+        Write a new X scale into the selected object.
+
+        The scale callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the X scale button.
+        :type value: float
+        """
+
         if self._scale is not None:
             self._scale.unbind(self.on_scale)
             self._scale.x = value
@@ -1029,6 +1248,16 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_scale_y(self, value: float) -> None:
+        """
+        Write a new Y scale into the selected object.
+
+        The scale callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the Y scale button.
+        :type value: float
+        """
+
         if self._scale is not None:
             self._scale.unbind(self.on_scale)
             self._scale.y = value
@@ -1036,6 +1265,16 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_scale_z(self, value: float) -> None:
+        """
+        Write a new Z scale into the selected object.
+
+        The scale callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the Z scale button.
+        :type value: float
+        """
+
         if self._scale is not None:
             self._scale.unbind(self.on_scale)
             self._scale.z = value
@@ -1043,12 +1282,29 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_scale(self, scale: "_point.Point") -> None:
+        """
+        Refresh the scale buttons after the bound scale changed.
+
+        :param scale: The bound scale.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self.scale_x.SetValue(scale.x)
         self.scale_y.SetValue(scale.y)
         self.scale_z.SetValue(scale.z)
 
     @_check_types.do
     def on_move_x(self, value: float) -> None:
+        """
+        Write a new X position into the selected object.
+
+        The position callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the X move button.
+        :type value: float
+        """
+
         if self._position is not None:
             self._position.unbind(self.on_position)
             self._position.x = value
@@ -1056,6 +1312,16 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_move_y(self, value: float) -> None:
+        """
+        Write a new Y position into the selected object.
+
+        The position callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the Y move button.
+        :type value: float
+        """
+
         if self._position is not None:
             self._position.unbind(self.on_position)
             self._position.y = value
@@ -1063,6 +1329,16 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_move_z(self, value: float) -> None:
+        """
+        Write a new Z position into the selected object.
+
+        The position callback is unbound during the write so the change is not
+        echoed back.
+
+        :param value: Value of the Z move button.
+        :type value: float
+        """
+
         if self._position is not None:
             self._position.unbind(self.on_position)
             self._position.z = value
@@ -1070,6 +1346,13 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_position(self, position: "_point.Point") -> None:
+        """
+        Refresh the move buttons after the bound position changed.
+
+        :param position: The bound position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self.move_x.SetValue(position.x)
         self.move_y.SetValue(position.y)
         self.move_z.SetValue(position.z)
@@ -1077,9 +1360,9 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_tools(self, id_: int) -> None:
         """
-        Handle the tools event.
+        Placeholder for a transform mode change; does nothing.
 
-        :param id_: Identifier for the ID.
+        :param id_: Transform tool ID.
         :type id_: int
         """
 
@@ -1088,7 +1371,11 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
         """
-        Execute the refresh operation.
+        Repaint the toolbar.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
         """
 
         self.repaint()
@@ -1096,7 +1383,7 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def Destroy(self) -> None:
         """
-        Execute the destroy operation.
+        Schedule the toolbar for deletion.
         """
 
         self.deleteLater()
@@ -1107,7 +1394,18 @@ class EditorObjectToolbar(QtWidgets.QToolBar):
 # ---------------------------------------------------------------------------
 
 class Setting3DToolbar(QtWidgets.QToolBar):
-    """Toggle toolbar for 3D viewport display settings."""
+    """
+    Toggle buttons for the 3D viewport's display settings.
+
+    Each button flips one configuration flag, marks itself with a checkbox and
+    refreshes the 3D editor.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    * show_aabb, show_obb, show_wireframe, show_faces, show_normals,
+      show_vertices, show_reflections, show_spotlight: The ``QAction`` buttons.
+    """
 
     ID_SHOW_SPOTLIGHT = _new_id()
     ID_SHOW_NORMALS = _new_id()
@@ -1117,10 +1415,11 @@ class Setting3DToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
-        """Initialise the :class:`Setting3DToolbar` instance.
+        """
+        Build the buttons from the current configuration.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__('3D Settings', mainframe)
@@ -1215,6 +1514,19 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @staticmethod
     @_check_types.do
     def _get_icon(state: bool, icon: "_image.Image") -> QtGui.QIcon:
+        """
+        Build a button icon with a checked or unchecked box on it.
+
+        :param state: ``True`` for the checked box.
+        :type state: bool
+
+        :param icon: Base image.
+        :type icon: :class:`~harness_designer.image.Image`
+
+        :returns: The icon.
+        :rtype: :class:`~PySide6.QtGui.QIcon`
+        """
+
         if state:
             icon = icon + _image.icons.checkbox
         else:
@@ -1225,14 +1537,28 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @staticmethod
     @_check_types.do
     def _get_lock_icon(enable: bool) -> QtGui.QIcon:
+        """
+        Build the camera icon with a lock or unlock overlay.
+
+        :param enable: ``True`` for the locked icon.
+        :type enable: bool
+
+        :returns: The icon.
+        :rtype: :class:`~PySide6.QtGui.QIcon`
+        """
+
         icons = _image.icons
         return _make_icon(icons.camera + (icons.lock if enable else icons.unlock))
 
     @_check_types.do
     def on_wireframe(self, *_: bool) -> None:
         """
-        Handle the show wireframe toggle.
+        Toggle edge (wireframe) drawing in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
+
         self.mainframe.config.debug.rendering3d.draw_edges = (
             not self.mainframe.config.debug.rendering3d.draw_edges)
 
@@ -1246,8 +1572,12 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_reflections(self, *_: bool) -> None:
         """
-        Handle the show reflections toggle.
+        Toggle floor reflections in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
+
         self.mainframe.config.editor_3d.floor.reflections.enable = (
             not self.mainframe.config.editor_3d.floor.reflections.enable)
 
@@ -1261,8 +1591,12 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_spotlight(self, *_: bool) -> None:
         """
-        Handle the show spotlight toggle.
+        Toggle the headlight in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
+
         self.mainframe.config.editor_3d.headlight.enable = (
             not self.mainframe.config.editor_3d.headlight.enable)
 
@@ -1276,8 +1610,14 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_lock_top_view(self, *_: bool) -> None:
         """
-        Handle the locked top-down view toggle.
+        Refresh the 3D view for the locked top-down toggle.
+
+        The lock itself is commented out and no button calls this.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
+
         # enable = not self.mainframe.config.editor_3d.edit2d.enable
         #
         # self.mainframe.editor_3d.camera.SetTopDownLock(enable)
@@ -1289,7 +1629,10 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_normals(self, *_: bool) -> None:
         """
-        Handle the show normals toggle.
+        Toggle normal drawing in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
 
         self.mainframe.config.debug.rendering3d.draw_normals = (
@@ -1305,8 +1648,12 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_vertices(self, *_: bool) -> None:
         """
-        Handle the show vertices toggle.
+        Toggle vertex drawing in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
+
         self.mainframe.config.debug.rendering3d.draw_vertices = (
             not self.mainframe.config.debug.rendering3d.draw_vertices)
 
@@ -1320,7 +1667,10 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_aabb(self, *_: bool) -> None:
         """
-        Handle the show aabb toggle.
+        Toggle axis aligned bounding box drawing in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
 
         self.mainframe.config.debug.rendering3d.draw_aabb = (
@@ -1336,7 +1686,10 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_faces(self, *_: bool) -> None:
         """
-        Handle the show faces toggle.
+        Toggle face drawing in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
 
         self.mainframe.config.debug.rendering3d.draw_faces = (
@@ -1352,7 +1705,10 @@ class Setting3DToolbar(QtWidgets.QToolBar):
     @_check_types.do
     def on_obb(self, *_: bool) -> None:
         """
-        Handle the show obb toggle.
+        Toggle oriented bounding box drawing in the 3D view.
+
+        :param _: Signal arguments; not used.
+        :type _: bool
         """
 
         self.mainframe.config.debug.rendering3d.draw_obb = (
@@ -1367,12 +1723,22 @@ class Setting3DToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
-        """Repaint the toolbar."""
+        """
+        Repaint the toolbar.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
+        """
+
         self.repaint()
 
     @_check_types.do
     def Destroy(self) -> None:
-        """Schedule the toolbar for deletion."""
+        """
+        Schedule the toolbar for deletion.
+        """
+
         self.deleteLater()
 
 
@@ -1382,31 +1748,36 @@ class Setting3DToolbar(QtWidgets.QToolBar):
 
 class PegBoardToolbar(QtWidgets.QToolBar):
     """
-    Peg Board Editor interaction toolbar.
+    Interaction settings toolbar of the peg board editor.
 
-    Structural mirror of :class:`Setting3DToolbar` -- a small, focused,
-    always-visible toolbar dedicated to one editor's settings. Holds only
-    the grid-snap toggle for now (see
-    :class:`harness_designer.ui.toolbar.pegboard_snap_button.PegboardSnapButton`).
+    It holds the grid snap button
+    (:class:`~harness_designer.ui.toolbar.pegboard_snap_button.PegboardSnapButton`),
+    the drag mode button
+    (:class:`~harness_designer.ui.toolbar.pegboard_drag_mode_button.PegboardDragModeButton`)
+    and the "Rope Pull" check box.
 
-    A new toolbar (rather than folding this button into an existing one)
-    because none of the existing toolbars share this button's theme:
-    ``EditorObjectToolbar`` is specifically about 3D object transforms
-    (rotate/scale/move), ``Setting3DToolbar`` is specifically about the 3D
-    viewport's debug/display toggles, and ``GeneralToolbar`` is app-level
-    dialogs (settings/tools/BOM/etc.), not per-viewport interaction state.
-    Still follows this codebase's "toolbars are global, not per-editor-
-    focus" convention -- constructed unconditionally in ``mainframe.py``
-    alongside the others, regardless of which editor dock has focus.
+    It is a toolbar of its own because none of the others share this theme:
+    ``EditorObjectToolbar`` is about object transforms, ``Setting3DToolbar``
+    about the 3D viewport's display toggles and ``GeneralToolbar`` about
+    application level dialogs, not per-viewport interaction state. It follows
+    the "toolbars are global, not per-editor-focus" convention and is built by
+    the main frame alongside the others.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    * pegboard_snap, pegboard_drag_mode, rope_pull: The three controls.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
-        """Initialise the :class:`PegBoardToolbar` instance.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
         """
+        Build the controls from the saved peg board settings.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         self.mainframe = mainframe
 
         super().__init__('Peg Board', mainframe)
@@ -1458,32 +1829,73 @@ class PegBoardToolbar(QtWidgets.QToolBar):
     @staticmethod
     @_check_types.do
     def _on_snap_enabled(enabled: bool) -> None:
+        """
+        Save the grid snap on/off state to the configuration.
+
+        :param enabled: New state.
+        :type enabled: bool
+        """
+
         _config.Config.editor_pegboard.floor.snap = bool(enabled)
 
     @staticmethod
     @_check_types.do
     def _on_manual_spacing(value: float | None) -> None:
+        """
+        Save the manual grid spacing to the configuration.
+
+        :param value: Spacing in millimetres, or ``None`` for "Auto".
+        :type value: float | None
+        """
+
         _config.Config.editor_pegboard.floor.manual_snap_spacing = (
             None if value is None else float(value))
 
     @staticmethod
     @_check_types.do
     def _on_drag_mode(mode: str) -> None:
+        """
+        Save the drag mode to the configuration.
+
+        :param mode: ``'clamp'`` or ``'pull'``.
+        :type mode: str
+        """
+
         _config.Config.editor_pegboard.drag_handler.mode = mode
 
     @staticmethod
     @_check_types.do
     def _on_rope_pull(enabled: bool) -> None:
+        """
+        Save whether the rope pull solver runs during drags.
+
+        When off, drags are limited only by each chain's own 3D length. The drag
+        handlers read the setting on every drag, so no restart is needed.
+
+        :param enabled: New state.
+        :type enabled: bool
+        """
+
         _config.Config.editor_pegboard.rope_pull.enabled = bool(enabled)
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
-        """Repaint the toolbar."""
+        """
+        Repaint the toolbar.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
+        """
+
         self.repaint()
 
     @_check_types.do
     def Destroy(self) -> None:
-        """Schedule the toolbar for deletion."""
+        """
+        Schedule the toolbar for deletion.
+        """
+
         self.deleteLater()
 
 
@@ -1492,7 +1904,16 @@ class PegBoardToolbar(QtWidgets.QToolBar):
 # ---------------------------------------------------------------------------
 
 class GeneralToolbar(QtWidgets.QToolBar):
-    """Application-level toolbar (browser, script editor, settings, tools, connect, BOM)."""
+    """
+    Application level toolbar.
+
+    Buttons for the web browser, script editor, ray tracing, settings, tools,
+    database connection and bill of materials.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    """
 
     ID_BROWSER = _new_id()
     ID_SCRIPT_EDITOR = _new_id()
@@ -1504,13 +1925,13 @@ class GeneralToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
-        """Initialise the :class:`GeneralToolbar` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
         """
+        Build the toolbar buttons.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         self.mainframe = mainframe
 
         super().__init__('General', mainframe)
@@ -1521,21 +1942,25 @@ class GeneralToolbar(QtWidgets.QToolBar):
 
         @_check_types.do
         def _push(id_: int, label: str, icon: QtGui.QIcon, slot: Callable[[], None]) -> QtGui.QAction:
-            """Execute the push operation.
-
-            UNKNOWN details are inferred from the callable name and signature.
-
-            :param id_: Identifier for the ID.
-            :type id_: int
-            :param label: Value for ``label``.
-            :type label: str
-            :param icon: Value for ``icon``.
-            :type icon: :class:`QIcon`
-            :param slot: Value for ``slot``.
-            :type slot: UNKNOWN
-            :returns: Return value. UNKNOWN details.
-            :rtype: :class:`QAction`
             """
+            Add one button to the toolbar.
+
+            :param id_: ID stored as the action's data.
+            :type id_: int
+
+            :param label: Text and tooltip.
+            :type label: str
+
+            :param icon: Button icon.
+            :type icon: :class:`~PySide6.QtGui.QIcon`
+
+            :param slot: Called when the button is triggered.
+            :type slot: Callable[[], None]
+
+            :returns: The added action.
+            :rtype: :class:`~PySide6.QtGui.QAction`
+            """
+
             act = QtGui.QAction(icon, label, self)
             act.setToolTip(label)
             act.setData(id_)
@@ -1556,71 +1981,79 @@ class GeneralToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def on_browser(self, checked: bool = False) -> None:
-        """Open the scraper's Web Browser dock (it is created the first time).
+        """
+        Open the scraper's Web Browser dock (created the first time).
 
-        :param checked: Unused -- present to match the ``QAction.triggered`` signal.
+        :param checked: Unused; present to match the ``QAction.triggered`` signal.
         :type checked: bool
         """
+
         self.mainframe.show_scraper_browser()
 
     @_check_types.do
     def on_script_editor(self, checked: bool = False) -> None:
-        """Open the scraper's Script Editor dock (it is created the first time).
+        """
+        Open the scraper's Script Editor dock (created the first time).
 
-        :param checked: Unused -- present to match the ``QAction.triggered`` signal.
+        :param checked: Unused; present to match the ``QAction.triggered`` signal.
         :type checked: bool
         """
+
         self.mainframe.show_script_editor()
 
     @_check_types.do
     def on_ray_tracing(self, checked: bool = False) -> None:
-        """Open the ray tracing dialog (it is created the first time).
+        """
+        Open the ray tracing dialog (created the first time).
 
-        :param checked: Unused -- present to match the ``QAction.triggered`` signal.
+        :param checked: Unused; present to match the ``QAction.triggered`` signal.
         :type checked: bool
         """
+
         self.mainframe.show_ray_tracing()
 
     @_check_types.do
     def on_settings(self, checked: bool = False) -> None:
-        """Handle the settings event.
+        """
+        Placeholder for the "Settings" button; does nothing.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param checked: Value for ``checked``.
+        :param checked: Unused; present to match the ``QAction.triggered`` signal.
         :type checked: bool
         """
+
         pass
 
     @_check_types.do
     def on_tools(self, checked: bool = False) -> None:
-        """Handle the tools event.
+        """
+        Placeholder for the "Tools" button; does nothing.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param checked: Value for ``checked``.
+        :param checked: Unused; present to match the ``QAction.triggered`` signal.
         :type checked: bool
         """
+
         pass
 
     @_check_types.do
     def on_database(self, checked: bool = False) -> None:
-        """Handle the database event.
+        """
+        Placeholder for the "Connect Database" button; does nothing.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param checked: Value for ``checked``.
+        :param checked: Unused; present to match the ``QAction.triggered`` signal.
         :type checked: bool
         """
+
         pass
 
     @_check_types.do
     def on_bom(self, checked: bool = False) -> None:
-        """Open the BOM Builder dialog against the current project.
+        """
+        Open the BOM Builder dialog for the current project.
 
-        :param checked: Unused -- present to match the ``QAction.triggered`` signal.
+        :param checked: Unused; present to match the ``QAction.triggered`` signal.
         :type checked: bool
         """
+
         from ..dialogs.bom_dialog import BomDialog
 
         dlg = BomDialog(self.mainframe)
@@ -1631,21 +2064,20 @@ class GeneralToolbar(QtWidgets.QToolBar):
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
-        """Execute the refresh operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
-        :param __: Value for ``__``.
-        :type __: UNKNOWN
         """
+        Repaint the toolbar.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
+        """
+
         self.repaint()
 
     @_check_types.do
     def Destroy(self) -> None:
-        """Execute the destroy operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Schedule the toolbar for deletion.
+        """
+
         self.deleteLater()

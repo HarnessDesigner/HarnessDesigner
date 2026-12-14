@@ -1,6 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""OpenCL-backed rendering helpers for the ray-tracing pipeline."""
+"""
+OpenCL-backed rendering for the ray-tracing pipeline.
+"""
 
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Union as _Union
@@ -50,29 +52,52 @@ FLOOR_PARAMS = 24
 
 class Renderer:
 
-    """Compile the OpenCL kernel and execute chunked ray-tracing work for a prepared :class:`Scene`.
+    """
+    Compile the OpenCL kernel and ray trace a :class:`~.scene.Scene` in chunks.
 
     The render runs on a worker thread. The callbacks are called from that
     thread, so a GUI has to hand them over to its own thread (a Qt signal does).
+
+    Public attributes:
+
+    * scene: The scene being rendered.
+    * on_chunk: Callback for each finished or refreshed band of rows.
+    * on_finished: Callback for the end of a render without an error.
+    * on_error: Callback for a failed render.
+    * device: The OpenCL device in use.
+    * gpu: Driver information for the GPU, or ``None`` when not available.
+    * ctx: The OpenCL context.
+    * queue: The OpenCL command queue.
     """
+
     @_check_types.do
     def __init__(self, scene: "_scene.Scene", on_chunk: Callable[[int, np.ndarray, float], None],
                  on_finished: Callable[[bool], None], on_error: Callable[[Exception], None]):
-        """Pick the OpenCL device and size the render chunks.
-
-        :param scene: Scene to render; its :meth:`~.scene.Scene.build` is
-            called on the worker thread.
-        :type scene: Scene
-        :param on_chunk: ``on_chunk(start_y, rgb, progress)`` -- called with each
-            finished band of rows as a ``(rows, width, 3)`` uint8 array, and the
-            percent complete.
-        :type on_chunk: callable
-        :param on_finished: ``on_finished(cancelled)`` -- called once the render
-            ends without an error.
-        :type on_finished: callable
-        :param on_error: ``on_error(exception)`` -- called if the render fails.
-        :type on_error: callable
         """
+        Store the callbacks, pick the OpenCL device and create the queue.
+
+        Must be called on the GUI thread, because the GPU detection makes an OpenGL
+        context current.
+
+        :param scene: Scene to render; its :meth:`~.scene.Scene.build` is called on
+                      the worker thread.
+        :type scene: :class:`~harness_designer.ray_tracing.scene.Scene`
+
+        :param on_chunk: ``on_chunk(start_y, rgb, progress)``, called with a band of
+                         rows as a ``(rows, width, 3)`` uint8 array and the percent
+                         complete.
+        :type on_chunk: Callable[[int, numpy.ndarray, float], None]
+
+        :param on_finished: ``on_finished(cancelled)``, called once the render ends
+                            without an error.
+        :type on_finished: Callable[[bool], None]
+
+        :param on_error: ``on_error(exception)``, called if the render fails.
+        :type on_error: Callable[[Exception], None]
+
+        :raises RuntimeError: No OpenCL device is available.
+        """
+
         self.scene = scene
         self.on_chunk = on_chunk
         self.on_finished = on_finished
@@ -88,14 +113,19 @@ class Renderer:
 
     @_check_types.do
     def init_cl(self) -> tuple["cl.Context", "cl.CommandQueue"]:  # NOQA
-        """Initialize the OpenCL platform and command queue, and ask the driver about the device's memory.
-
-        Prefers a GPU device and falls back to a CPU device. Sets :attr:`device` and :attr:`gpu`.
-
-        :returns: A tuple containing the OpenCL context and command queue.
-        :rtype: tuple
-        :raises RuntimeError: When no OpenCL device is available.
         """
+        Create the OpenCL context and command queue.
+
+        A GPU device is preferred and a CPU device is the fallback. Sets
+        :attr:`device` and asks the display driver about its memory, setting
+        :attr:`gpu`.
+
+        :returns: The OpenCL context and command queue.
+        :rtype: tuple[pyopencl.Context, pyopencl.CommandQueue]
+
+        :raises RuntimeError: No OpenCL device is available.
+        """
+
         device = None
 
         for device_type in (cl.device_type.GPU, cl.device_type.CPU):
@@ -125,19 +155,24 @@ class Renderer:
 
     @_check_types.do
     def _detect_gpu(self, device: "cl.Device") -> _Union[_gpu.GPU, None]:
-        """Read the GPU's memory from the display driver.
+        """
+        Read the GPU's memory from the display driver.
 
-        :meth:`.gpu.GPU.detect` finds the vendor from ``glGetString``, which only
-        answers on a thread that has an OpenGL context current, and without a
-        vendor it falls back to a made-up 4 GiB / 2 GiB. So a throwaway context
-        is made current here (the same way ``gl.info`` does) for the call. Must
-        run on the GUI thread.
+        :meth:`~harness_designer.gpu.GPU.detect` finds the vendor from
+        ``glGetString``, which only answers on a thread that has an OpenGL context
+        current, and without a vendor it falls back to a made-up 4 GiB / 2 GiB. So a
+        throwaway context is made current here (the same way ``gl.info`` does) for
+        the call. Must run on the GUI thread.
 
         :param device: The OpenCL device the render will use.
         :type device: pyopencl.Device
-        :returns: The detected GPU, or ``None`` for a CPU device or when the driver could not be queried.
-        :rtype: GPU | None
+
+        :returns: The detected GPU, or ``None`` for a CPU device, when no context
+                  could be made, when the vendor is not recognised or when
+                  detection failed.
+        :rtype: :class:`~harness_designer.gpu.GPU` | None
         """
+
         if not device.type & cl.device_type.GPU:
             return None
 
@@ -176,14 +211,17 @@ class Renderer:
 
     @_check_types.do
     def _free_memory(self) -> int:
-        """Bytes of device memory a render can count on.
+        """
+        Work out how many bytes of device memory a render can count on.
 
-        Free memory is total minus used as the display driver reports them
-        (:meth:`_detect_gpu`). Without driver figures it is half of what OpenCL
-        says the device has.
+        Free memory is total minus used as the display driver reports them (see
+        :meth:`_detect_gpu`). Without usable driver figures it is half of what OpenCL
+        says the device has. It is never more than the OpenCL total.
 
+        :returns: Free bytes.
         :rtype: int
         """
+
         total = int(self.device.global_mem_size)
         free = None
 
@@ -203,21 +241,26 @@ class Renderer:
 
     @_check_types.do
     def _chunk_rows(self, width: int, height: int, scene_bytes: int) -> int:
-        """Choose how many rows to render per launch.
+        """
+        Choose how many rows to render per launch.
 
-        The smallest of: what fits in the free memory left after the scene's
-        buffers, what one OpenCL buffer may hold (``max_mem_alloc_size``, often
-        a quarter of the device), and :data:`MAX_PIXELS_PER_CHUNK`.
+        The smallest of: what fits in the free memory left after the scene's buffers,
+        what one OpenCL buffer may hold (``max_mem_alloc_size``, often a quarter of
+        the device), and :data:`MAX_PIXELS_PER_CHUNK`.
 
         :param width: Image width in pixels.
         :type width: int
+
         :param height: Image height in pixels.
         :type height: int
+
         :param scene_bytes: Device memory the scene's buffers already take.
         :type scene_bytes: int
+
         :returns: Rows per launch, at least 1 and at most ``height``.
         :rtype: int
         """
+
         free = self._free_memory()
         row_bytes = width * BYTES_PER_PIXEL
 
@@ -239,11 +282,13 @@ class Renderer:
 
     @_check_types.do
     def compile_kernel(self) -> "cl.Kernel":
-        """Load and compile the OpenCL kernel used for ray tracing.
+        """
+        Load and compile the OpenCL ray-tracing kernel from :data:`KERNEL_PATH`.
 
         :returns: The ``ray_trace_kernel`` kernel.
-        :rtype: cl.Kernel
+        :rtype: pyopencl.Kernel
         """
+
         with open(KERNEL_PATH, 'r', encoding='utf-8') as f:
             kernel_source = f.read()
 
@@ -252,18 +297,33 @@ class Renderer:
 
     @_check_types.do
     def start(self) -> None:
-        """Start rendering on a worker thread."""
+        """
+        Start rendering on a daemon worker thread.
+        """
+
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     @_check_types.do
     def cancel(self) -> None:
-        """Ask the render to stop; it stops after the chunk it is working on."""
+        """
+        Ask the render to stop.
+
+        It is checked before each chunk and before each sampling pass, so the launch
+        that is running finishes first.
+        """
+
         self._cancel.set()
 
     @_check_types.do
     def _run(self) -> None:
-        """Worker thread body: render, then report how it ended."""
+        """
+        Render on the worker thread, then report how it ended.
+
+        Calls :attr:`on_error` with the exception when rendering fails, otherwise
+        :attr:`on_finished` with whether the render was cancelled.
+        """
+
         try:
             self._render()
         except Exception as err:  # NOQA
@@ -273,7 +333,15 @@ class Renderer:
 
     @_check_types.do
     def _render(self) -> None:
-        """Build the scene, upload it, and render it one band of rows at a time."""
+        """
+        Build the scene, upload it and render it one band of rows at a time.
+
+        Each band is rendered in ``settings.samples`` passes, which the kernel folds
+        into a running average. :attr:`on_chunk` is called after the last pass of a
+        band, and at most every :data:`PREVIEW_INTERVAL` seconds in between. All
+        OpenCL buffers are released on the way out.
+        """
+
         scene = self.scene
         data = scene.build()
         settings = scene.settings
@@ -285,6 +353,19 @@ class Renderer:
         scene_bytes = 0
 
         def upload(array: np.ndarray) -> "cl.Buffer":
+            """
+            Copy an array into a new read-only device buffer.
+
+            The buffer is remembered for release and its size is added to the running
+            total of scene bytes.
+
+            :param array: Data to upload.
+            :type array: :class:`numpy.ndarray`
+
+            :returns: The new buffer.
+            :rtype: pyopencl.Buffer
+            """
+
             nonlocal scene_bytes
 
             array = np.ascontiguousarray(array)

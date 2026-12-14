@@ -1,11 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-2D Camera for Peg Board Editor
+2D camera for the Peg Board Editor.
 
-Manages camera position, zoom, and viewport transformations for 2D orthographic view.
-Uses distance-based zoom similar to 3D camera, where zoom changes the distance between
-the camera and the focal plane.
+Manages camera position, zoom and viewport transformations for the
+orthographic top-down view. Zoom works through distance, like the 3D camera:
+changing the distance between the camera and the focal plane.
 """
 
 from typing import TYPE_CHECKING
@@ -23,26 +23,34 @@ if TYPE_CHECKING:
 
 class Camera(_camera_base.CameraBase):
     """
-    2D Camera for orthographic schematic view
+    Locked top-down orthographic camera of the Peg Board Editor.
 
-    Similar to 3D camera but adapted for 2D orthographic projection:
-    - Focal position: center point in world coordinates (what we're looking at)
-    - Distance: camera distance from focal plane (controls zoom)
-    - Pan: moves focal position
-    - Zoom: changes distance (closer = more zoomed in, farther = more zoomed out)
+    Similar to the 3D camera but adapted to a 2D orthographic projection:
+
+    * Focal position: Center point in world coordinates (what is looked at).
+    * Distance: Height of the camera above the focal plane, which controls zoom.
+    * Pan: Moves the focal position.
+    * Zoom: Changes the distance (closer is more zoomed in, farther is more
+            zoomed out).
+
+    The view lies in the world X/Z plane.
+
+    Public attributes:
+
+    * is_top_down: Always ``True`` for this camera.
     """
 
     is_top_down: bool = True
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas"):
-        """Initialise the :class:`Camera2D` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: :class:`_canvas.Canvas2D`
         """
+        Create the camera with its zoom limits and default distance.
+
+        :param canvas: Canvas this camera views.
+        :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+        """
+
         super().__init__(canvas)
 
         # Distance limits (controls zoom range)
@@ -67,19 +75,24 @@ class Camera(_camera_base.CameraBase):
 
     @_check_types.do
     def CenterOn(self, world_position: _point.Point) -> None:
-        """Pan to bring *world_position* into view without changing zoom.
+        """
+        Pan to bring a world position into view without changing zoom.
 
         Overrides ``CameraBase.CenterOn``, which moves ``position`` and
-        ``focal_position`` by the same ``world_position - focal_position``
-        delta -- a no-op on the free 3D camera's own zoom (its "distance"
-        is ``norm(position - focal_position)``, invariant under an equal
-        shift of both), but wrong here: this camera's "distance"/zoom
-        *is* ``position.y`` directly (see :attr:`distance`), so shifting
-        both points by a delta that includes ``world_position``'s own Y
-        component would shift ``position.y`` by that same amount, quietly
-        changing the zoom every time an object gets centered. Pan X/Z
-        only, exactly like every other panning method on this class.
+        ``focal_position`` by the same ``world_position - focal_position`` delta.
+        That is a no-op on the free 3D camera's own zoom (its "distance" is
+        ``norm(position - focal_position)``, invariant under an equal shift of
+        both), but wrong here: this camera's distance/zoom *is* ``position.y``
+        directly (see :attr:`distance`), so shifting both points by a delta that
+        includes *world_position*'s own Y component would shift ``position.y`` by
+        that same amount, quietly changing the zoom every time an object gets
+        centered. Only X and Z are panned, exactly like every other panning method on
+        this class.
+
+        :param world_position: World position to center the view on.
+        :type world_position: :class:`~harness_designer.geometry.point.Point`
         """
+
         move_x = world_position.x - self._focal_position.x
         move_z = world_position.z - self._focal_position.z
 
@@ -93,84 +106,118 @@ class Camera(_camera_base.CameraBase):
     @property
     @_check_types.do
     def projection(self) -> np.ndarray | None:
+        """
+        The projection matrix last stored on the camera.
+
+        :returns: The projection matrix, ``None`` before the first one is set.
+        :rtype: numpy.ndarray | None
+        """
+
         return self._projection
 
     @property
     @_check_types.do
     def focal_position(self) -> _point.Point:
-        """Get the focal position (what the camera is looking at)"""
+        """
+        The focal position (what the camera is looking at).
+
+        :returns: The live focal position point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._focal_position
 
     @property
     @_check_types.do
     def distance(self) -> float:
-        """Get camera distance from focal plane -- identical to
-        position.y for this permanently top-down-locked camera."""
+        """
+        Camera distance from the focal plane.
+
+        Identical to ``position.y`` for this permanently top-down-locked camera.
+
+        :returns: The distance in world units.
+        :rtype: float
+        """
+
         return float(self._position.y)
 
     @distance.setter
     @_check_types.do
     def distance(self, value: float) -> None:
-        """Set camera distance (clamped to min/max).
-
-        Single-axis write, no batching needed -- fires immediately.
-        focal_position.y is never touched here (or anywhere in this
-        class); it always stays 0.0.
         """
+        Set the camera distance, clamped to the minimum and maximum.
+
+        This is a single-axis write, so no batching is needed and it fires
+        immediately. ``focal_position.y`` is not touched here.
+
+        :param value: New distance in world units.
+        :type value: float
+        """
+
         self._position.y = max(self._min_distance, min(self._max_distance, float(value)))
 
     @property
     @_check_types.do
     def world_per_pixel(self) -> float:
-        """How many world units (mm) one screen pixel covers at the
-        current zoom -- the same ``distance / 1000.0`` conversion
-        :meth:`screen_to_world`/:meth:`world_to_screen`/
-        :attr:`objects_in_view` already compute inline; exposed here so
-        callers outside this class (e.g. a fixed-screen-width selection
-        outline) don't have to duplicate the formula or reach into
-        ``_position`` directly.
         """
+        How many world units (mm) one screen pixel covers at the current zoom.
+
+        The same ``distance / 1000.0`` conversion that :meth:`screen_to_world` and
+        :meth:`world_to_screen` use; exposed so callers outside this class (such as a
+        fixed screen width selection outline) do not have to duplicate the formula or
+        reach into ``_position``.
+
+        :returns: World units per pixel.
+        :rtype: float
+        """
+
         return self.distance / 1000.0
 
     @_check_types.do
     def Zoom(self, delta: float, *_) -> None:
-        """Mouse-wheel zoom (see ``mouse_handler_base.py``'s wheel-tick
-        dispatch, which calls ``camera.Zoom()`` unconditionally for every
-        canvas type). Without this override, ``CameraBase.Zoom()`` runs
-        instead -- it moves ``focal_position`` along ``forward`` inside a
-        free 3D camera's own hardcoded ``[0.1, 500]`` real-3D-distance
-        clamp. That's meaningless here: this camera's focal position is
-        permanently fixed (no configured mouse interaction can ever move
-        it), and "zoom" is purely a matter of the camera-to-focal
-        *distance* (``position.y``, see :attr:`distance`) -- not
-        ``focal_distance``. Driving ``focal_distance`` down toward that
-        unrelated clamp's near-zero floor is what leaves
-        ``_calculate_camera``'s ``forward`` vector normalization
-        degenerate (NaN) after a few zoom-in ticks. Route straight
-        through :attr:`distance` instead, same as :meth:`zoom_at_point`.
         """
+        Zoom in or out for a mouse wheel tick.
+
+        The wheel dispatch in ``mouse_handler_base.py`` calls ``camera.Zoom()`` for
+        every canvas type. Without this override ``CameraBase.Zoom()`` would run: it
+        moves ``focal_position`` along ``forward`` inside the free 3D camera's own
+        hardcoded ``[0.1, 500]`` 3D distance clamp. That is meaningless here, because
+        this camera's focal position is never moved by zooming and zoom is purely the
+        camera-to-focal *distance* (``position.y``, see :attr:`distance`), not
+        ``focal_distance``. Driving ``focal_distance`` down toward that unrelated
+        clamp's near-zero floor is what leaves the ``forward`` vector normalization
+        in ``_calculate_camera`` degenerate (NaN) after a few zoom-in ticks. This
+        goes straight through :attr:`distance` instead, like :meth:`zoom_at_point`.
+
+        :param delta: Amount subtracted from the distance; positive zooms in.
+        :type delta: float
+
+        :param _: Extra positional arguments, ignored.
+        """
+
         self.distance = self.distance - delta
 
     @_check_types.do
     def zoom_at_point(self, screen_pos: _point.Point, delta: float) -> None:
         """
-        Zoom in/out centered on a specific screen point.
+        Zoom in or out while keeping the point under the cursor fixed.
 
-        Changes the distance while keeping the point under cursor fixed.
-        Similar to 3D camera but for 2D orthographic view.
+        *delta* is the already sensitivity-scaled step, the same convention every
+        other camera move method takes (``Dolly``, :meth:`Zoom`): the caller (the
+        wheel dispatch in ``gl/canvas_base/mouse_handler_base.py``) applies
+        ``config.input.zoom.sensitivity`` itself.
 
-        *delta* is the already-sensitivity-scaled step -- same convention
-        every other camera move method here takes (:meth:`Dolly`, :meth:`Zoom`)
-        -- the caller (``gl.canvas_base.mouse_handler_base.py``'s wheel
-        dispatch) applies ``config.input.zoom.sensitivity`` itself. This used
-        to read ``self.canvas.config.zoom.sensitivity`` directly, which both
-        double-applied sensitivity over :meth:`Zoom`'s own already-scaled
-        caller AND was the wrong path regardless -- ``canvas.config`` is the
-        whole editor config (``Config.editor_schematic``), which has no
-        ``zoom`` of its own (that lives under its own ``.input``, read via
-        ``canvas.config.input.zoom`` -- see mouse_handler_base.py's own
-        ``self.config = self.canvas.config.input``) -- so this raised
-        ``AttributeError: zoom`` the moment it was ever actually called.
+        This method used to read ``self.canvas.config.zoom.sensitivity`` itself,
+        which both applied the sensitivity twice and was the wrong path:
+        ``canvas.config`` is the whole editor config, which has no ``zoom`` of its
+        own (that lives under ``canvas.config.input.zoom``), so it raised
+        ``AttributeError: zoom`` the moment it was actually called.
+
+        :param screen_pos: Cursor position in canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param delta: Amount subtracted from the distance; positive zooms in.
+        :type delta: float
         """
 
         # Get world position before zoom
@@ -205,8 +252,18 @@ class Camera(_camera_base.CameraBase):
     @_check_types.do
     def screen_to_world(self, screen_pos: _point.Point) -> _point.Point:
         """
-        Convert screen coordinates to world coordinates
+        Convert screen coordinates to world coordinates.
+
+        World ``+Z`` is toward the bottom of the screen for this locked top-down
+        view. The world origin is returned while the canvas has no size.
+
+        :param screen_pos: Position in canvas pixels, origin in the upper left.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: World position with ``y`` set to 0.0.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         size = self.canvas.size
 
         if size is None:
@@ -239,8 +296,18 @@ class Camera(_camera_base.CameraBase):
     @_check_types.do
     def world_to_screen(self, world_pos: _point.Point) -> _point.Point:
         """
-        Convert world coordinates to screen coordinates
+        Convert world coordinates to screen coordinates.
+
+        The inverse of :meth:`screen_to_world`. ``(0, 0)`` is returned while the
+        canvas has no size.
+
+        :param world_pos: Position in world coordinates; X and Z are used.
+        :type world_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Position in canvas pixels, truncated to whole numbers.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         size = self.canvas.size
 
         if size is None:
@@ -264,11 +331,17 @@ class Camera(_camera_base.CameraBase):
     @_check_types.do
     def zoom_to_fit(self, objects: list["_objects.ObjectBase"]) -> None:
         """
-        Zoom camera to fit all objects in view
+        Pan and zoom so that all of the given objects are in view.
 
-        Args:
-            objects: List of objects with get_bounds() method
+        The combined bounds of the objects' peg board views are centered and 10%
+        padding is added around them. The camera is reset when no objects are given
+        or none of them has bounds. Nothing changes while the canvas has no size.
+
+        :param objects: Objects to fit; only those with an ``objpegboard`` view that
+                        reports bounds are counted.
+        :type objects: list[:class:`~harness_designer.objects.ObjectBase`]
         """
+
         if not objects:
             self.Reset()
             return

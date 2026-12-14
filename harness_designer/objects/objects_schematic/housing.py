@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a connector housing and its right click menu.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 from PySide6 import QtWidgets
@@ -42,62 +46,50 @@ HOUSING_DEPTH = 0.1
 
 @_check_types.do
 def _is_180(degrees: float) -> bool:
-    """Whether *degrees* (this housing's own live ``angle2d.y``) is the
-    180 special case -- rotating the corner label's own glyphs a full
-    half-turn along with the housing would render them upside-down, so
-    at that one angle the glyph itself renders upright instead (see
-    :meth:`Housing.render`) and the label's own internal line-
-    justification flips to the opposite side instead (see
-    :meth:`Housing._build_corner_label`) to keep reading in the same
-    direction relative to its own anchor.
     """
+    Whether an angle is the upside down case for the corner label.
+
+    At 180 degrees, turning the label's glyphs with the housing would render them
+    upside down, so there the glyphs are drawn upright (see :meth:`Housing.render`)
+    and the label's line justification flips to the other side (see
+    :meth:`Housing._build_corner_label`) so it keeps reading the same way relative
+    to its anchor.
+
+    :param degrees: The housing's live ``angle2d.y`` in degrees.
+    :type degrees: float
+
+    :returns: True when the rounded angle is 180.
+    :rtype: bool
+    """
+
     return round(abs(degrees)) % 360 == 180
 
 
 @capturable()
 class Housing(_base_schematic.BaseSchematic):
     """
-    2D representation of a housing for schematic view
+    Schematic view of a housing: its rectangle and corner label.
 
-    Renders ONLY the housing rectangle (unit primitive from
-    ``shapes.rectangle``, scaled) plus its own corner label (name/part
-    number/manufacturer), via the schematic2d shader/VBO pipeline (see
-    ``objects_schematic/base_schematic.py``'s ``BaseSchematic``) -- matches
-    how ``Base3D`` subclasses render, no immediate-mode fallback. Every
-    cavity's own name, and (for a cavity with a seated terminal) the "("
-    bracket and the terminal's own name, are rendered independently by
-    ``objects_schematic/cavity.py``'s ``Cavity``/``objects_schematic/terminal.py``'s
-    ``Terminal`` -- each a real, individually selectable ``BaseSchematic``
-    object with its own OBB/AABB, positioned from ``PJTHousing.
-    cavity_geometry`` (see ``geometry.cavity_layout.
-    compute_housing_cavity_geometry``) -- NOT computed by this class, and
-    not pushed to them by this class either: a cavity's own initial
-    ``position2d`` is written once, batched, by ``PJTHousingsTable.
-    insert`` at housing-insert time, and a seated terminal's own is
-    computed and persisted by ``objects_schematic/terminal.py``'s own
-    ``Terminal.__init__`` the first time it's actually seated. This
-    class plays no further part in either -- a housing move/rotate
-    afterward is handled directly by ``database/project_db/
-    pjt_housing.py``'s ``PJTHousing._update_position2d``/
-    ``_update_angle2d`` batch-cascading straight into each cavity's/
-    terminal's own bound ``position2d``, with no need to round-trip
-    through this class at all (see :meth:`_update_position`/
-    :meth:`_update_angle`'s own docstrings). A cavity's own NAME is
-    treated as fixed once its row exists -- this class doesn't react to
-    it changing (that would also reorder its own natural-sort stack
-    slot, real added complexity deliberately deferred to its own
-    session, 2026-09-10 Kevin).
+    It renders only the rectangle (the unit primitive of ``shapes.rectangle``,
+    scaled) and its corner label (name, part number and manufacturer). Every cavity
+    name, and the bracket and name of a seated terminal, are drawn by the schematic
+    ``Cavity`` and ``Terminal`` objects, each individually selectable with its own
+    boxes and positioned from ``PJTHousing.cavity_geometry`` (see
+    ``geometry.cavity_layout.compute_housing_cavity_geometry``). This class neither
+    computes nor pushes those positions: a cavity's ``position2d`` is written once
+    by ``PJTHousingsTable.insert``, a seated terminal's by ``Terminal.__init__``
+    the first time it is seated, and a later housing move or rotation is cascaded
+    by ``PJTHousing._update_position2d`` / ``_update_angle2d`` straight into their
+    bound points.
 
-    Sizing is font-size-driven rather than a fixed constant: this
-    housing's own per-cavity slot height (:attr:`cavity_height`) is
-    derived from ``shapes.text.CHARACTER_HEIGHT`` (the tallest glyph in
-    the font, at font_size=1.0 -- see :func:`shapes.text.build_chars`)
-    times ``Config.object_sizes.terminal.name_font_size`` (a terminal's
-    own MAXIMUM font size, not a constant -- an individual terminal may
-    render smaller to fit its own name inside this slot), plus 10%
-    padding on top and bottom -- cached on ``PJTHousing`` as its own
-    ``stack_geometry`` (see that property's own docstring), read once
-    here in :meth:`__init__`.
+    A cavity's name is treated as fixed once its row exists: this class does not
+    react to it changing (that would also reorder its natural sort stack slot, a
+    complexity deliberately deferred, 2026-09-10).
+
+    Sizing follows the font rather than a fixed constant: the per cavity slot
+    height comes from the tallest glyph in the font times the terminal's maximum
+    name font size plus padding, cached on ``PJTHousing.stack_geometry`` and read
+    in :meth:`__init__` (and again by :meth:`refresh_size`).
     """
 
     _parent: "_housing.Housing" = None
@@ -113,13 +105,16 @@ class Housing(_base_schematic.BaseSchematic):
     def __init__(self, parent: "_housing.Housing",
                  db_obj: "_pjt_housing.PJTHousing"):
         """
-        Initialise the :class:`Housing` instance.
+        Build the rectangle and corner label from the database row.
 
-        :param parent: Parent object.
-        :type parent: :class:`_housing.Housing`
+        The label is placed in the housing's corner, turned with the housing, and the
+        row's ``name`` is bound so the label follows a rename.
 
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_housing.PJTHousing`
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.housing.Housing`
+
+        :param db_obj: Project database row of the housing.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
         """
 
         self._part = db_obj.part
@@ -169,6 +164,12 @@ class Housing(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _update_name(self, *_: tuple[Any]) -> None:
+        """
+        Rebuild and re-place the corner label after the name changed.
+
+        :param _: Ignored callback arguments.
+        :type _: tuple
+        """
 
         with self.parent.mainframe.editor2d.editor.context:
             self._text_vbo = self._build_corner_label(self.db_obj, self.angle.y)
@@ -190,12 +191,15 @@ class Housing(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def refresh_size(self) -> None:
-        """Size the housing rectangle (and the corner label on it) again from the housing's CURRENT cavity stack.
-
-        The size is read once in :meth:`__init__`. A housing whose catalog part had no cavities yet when it was placed (a model that
-        is still being downloaded, the cavities are set up afterwards) is made with the stack of ZERO cavities, a very thin
-        rectangle; ``PJTHousing.update_cavities`` calls this once the cavities exist (2026-11-11).
         """
+        Size the rectangle and place the label again from the current cavity stack.
+
+        The size is read once in :meth:`__init__`. A housing placed while its part had
+        no cavities yet (a model still being downloaded, with the cavities set up
+        afterwards) is made with the stack of zero cavities, a very thin rectangle.
+        ``PJTHousing.update_cavities`` calls this once the cavities exist (2026-11-11).
+        """
+
         stack_geometry = self.db_obj.stack_geometry
 
         padding = stack_geometry.text_padding
@@ -224,15 +228,39 @@ class Housing(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        The housing is a flat quad and is never smooth shaded.
+
+        :returns: Always False.
+        :rtype: bool
+        """
+
         return False
 
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Ignore the value: a housing is always flat shaded.
+
+        :param value: Not used.
+        :type value: bool | None
+        """
+
         pass
 
     @_check_types.do
     def _compute_obb(self) -> None:
+        """
+        Compute the oriented box and give it some depth.
+
+        The mesh is a flat quad at y = 0, and the pool's OBB ray test never hits a box
+        with a zero length edge, so the low face is put ``HOUSING_DEPTH`` below the high
+        one. The surface stays at y = 0 and whatever sits on the housing stays on top.
+        It is set from the other face, not subtracted, so it is right however often it
+        runs.
+        """
+
         super()._compute_obb()
 
         if self._obb is not None:
@@ -244,6 +272,10 @@ class Housing(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
+        """
+        Compute the axis aligned box and give it ``HOUSING_DEPTH`` of thickness.
+        """
+
         super()._compute_aabb()
 
         self._aabb[0, 1] = self._aabb[1, 1] - HOUSING_DEPTH
@@ -251,22 +283,16 @@ class Housing(_base_schematic.BaseSchematic):
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
         """
-        Update this housing's own OBB/AABB only -- nothing else
-        needed here: ``PJTHousing._update_position2d`` is bound to this
-        same ``position2d`` ``Point`` (see ``database/project_db/
-        pjt_housing.py``, bound before this object's own inherited
-        ``BaseVar.__init__`` binds :meth:`_update_position` to it --
-        ``__init__`` above reads ``db_obj.position2d`` to get *position*
-        before calling ``super().__init__()``) and already batch-
-        translates every cavity's own ``position2d`` by the same delta,
-        one ``executemany`` for the whole housing rather than a per-
-        cavity write -- and each cavity's/seated terminal's own
-        schematic view object already has its own bound ``position2d``/
-        callback (inherited ``BaseVar._update_position``, a cheap
-        OBB/AABB delta translate), fired by that same DB-level cascade's
-        own ``pos._process_callbacks()``, so by the time this method
-        runs every child is already correctly repositioned -- this class
-        plays no part in propagating any of it.
+        Move the label and the housing's own boxes after a move.
+
+        Nothing else is needed. ``PJTHousing._update_position2d`` is bound to the same
+        ``position2d`` point, and bound first (:meth:`__init__` reads
+        ``db_obj.position2d`` before the base class binds this method). It has already
+        translated every cavity's ``position2d`` by the same delta in one batch write,
+        and fired their callbacks, so every child is in place by the time this runs.
+
+        :param position: The position that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
         """
 
         delta = position - self._o_position
@@ -277,13 +303,18 @@ class Housing(_base_schematic.BaseSchematic):
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
         """
-        See :meth:`_update_position` -- same reason, for rotation:
-        ``PJTHousing._update_angle2d`` already batch-rotates every
-        cavity's own ``position2d`` (and, for a cavity with a seated
-        terminal, that terminal's own ``position2d``/``wire_position2d``)
-        about this housing's own ``position2d`` pivot -- neither a
-        cavity nor a terminal has an ``angle2d`` of its own that follows
-        the housing's rotation, only its schematic position does.
+        Turn the label and rebuild the boxes after a rotation.
+
+        ``PJTHousing._update_angle2d`` already batch rotates every cavity's
+        ``position2d`` (and a seated terminal's ``position2d`` and ``wire_position2d``)
+        about this housing; neither has an angle of its own that follows it.
+
+        The label is only rebuilt when the angle crosses into or out of 180 degrees,
+        because its ``h_align`` is baked into the text's vertex layout and cannot be
+        swapped while rendering as the angle and position can.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
         """
 
         inverse = self._o_angle.inverse
@@ -306,6 +337,22 @@ class Housing(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _build_corner_label(self, db_obj: "_pjt_housing.PJTHousing", degrees: float) -> _text.Text:
+        """
+        Build the text mesh of the corner label.
+
+        It shows the name, part number and manufacturer. It is right justified, except
+        at 180 degrees where it is left justified (see :func:`_is_180`).
+
+        :param db_obj: Project database row of the housing.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :param degrees: The housing's angle about Y in degrees.
+        :type degrees: float
+
+        :returns: A new, center anchored text.
+        :rtype: :class:`~harness_designer.shapes.text.Text`
+        """
+
         text = f'{db_obj.name}\n{self._part.part_number}\n{self._part.manufacturer.name}'
 
         # RIGHT-justified normally (0/90/270, following the housing's
@@ -330,20 +377,16 @@ class Housing(_base_schematic.BaseSchematic):
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """
-        Render the housing rectangle body, then swap this object's
-        own ``_vbo``/``_material``/``_angle``/``_scale``/``_position``
-        for the corner label's (one line at a time) and render again
-        through the exact same inherited pipeline -- the same swap-
-        call-super()-restore idiom ``objects_3d/wire.py``'s ``Wire``
-        already uses for its own multi-segment render, rather than a
-        separate hand-rolled draw path. ``Text`` stands in directly as
-        a ``_vbo`` here (see its own "VBOHandlerBase-compatible
-        interface" docstring in ``shapes/text.py``).
+        Draw the rectangle, then the corner label.
 
-        This is the entire extent of what a ``Housing`` renders --
-        cavity names and terminal brackets/names are each drawn
-        independently by their own ``objects_schematic/cavity.py``'s
-        ``Cavity``/``objects_schematic/terminal.py``'s ``Terminal``.
+        For the label the object's vbo, materials, angle, scale and position are
+        swapped for the label's, the inherited render is called again and everything is
+        restored (the swap, call, restore idiom the 3D wire uses for its segments). The
+        label turns with the housing except at 180 degrees, where it is drawn upright.
+        Cavity and terminal names are drawn by their own objects.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
         """
 
         if not self.is_visible or self._position is None:
@@ -388,10 +431,17 @@ class Housing(_base_schematic.BaseSchematic):
     @_check_types.do
     def move_to(self, world_x: float, world_y: float) -> None:
         """
-        Move housing to new position. Cavity/terminal positions cascade
-        automatically via ``PJTHousing._update_position2d`` (see
-        :meth:`_update_position`'s own docstring) -- no separate push
-        needed here.
+        Move the housing to a new schematic position.
+
+        Cavity and terminal positions follow through
+        ``PJTHousing._update_position2d``.
+
+        :param world_x: New world X.
+        :type world_x: float
+
+        :param world_y: New position along the schematic's vertical axis, which is
+                        world Z.
+        :type world_y: float
         """
 
         if self._position is None:
@@ -407,13 +457,23 @@ class Housing(_base_schematic.BaseSchematic):
         cls, mainframe: "_ui.MainFrame", mouse_pos: _point.Point | None = None
     ) -> _Union["_housing.Housing", None]:
         """
-        Single-click free placement, schematic-native -- mirrors
-        objects_3d.housing.Housing.start_add. This housing's own
-        position3d is left unset here (None), same as position2d is
-        left unset there -- PJTHousingsTable.insert auto-fills whichever
-        one is left None with a fresh (0, 0, 0)/(0, 0) placeholder point,
-        so it still renders (just unpositioned) in the view that didn't
-        place it, rather than being truly inert.
+        Start placing a new housing from the schematic editor.
+
+        The part is the one selected in the database editor, or one picked in a search
+        dialog. A facade is created at once and an add handler armed on it, so it
+        follows the cursor until a click places it. Its ``position3d`` is left unset;
+        the insert fills in a placeholder point so it still renders, unpositioned, in
+        the other view.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param mouse_pos: Canvas position to place the housing at immediately (from the
+                          empty space context menu), or None to follow the cursor.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: The new housing facade, or None when no part was chosen.
+        :rtype: :class:`~harness_designer.objects.housing.Housing` | None
         """
 
         canvas = mainframe.editor2d.editor
@@ -471,8 +531,26 @@ class Housing(_base_schematic.BaseSchematic):
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
         """
-        Forwards to an active add-session (see start_add); falls back
-        to BaseSchematic's own generic drag handling otherwise.
+        Forward events to an active add session, else do the generic handling.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
         """
 
         # avoid a cycle at import time
@@ -499,9 +577,10 @@ class Housing(_base_schematic.BaseSchematic):
     @_check_types.do
     def get_context_menu(self) -> "HousingMenu":
         """
-        Return this housing's own right-click context menu (see
-        ``ui/mainframe.py``'s ``_on_obj_right_click_2d``, which calls
-        this on whatever ``objschematic`` was right-clicked).
+        Build the right click menu of this housing.
+
+        :returns: A new menu for this view.
+        :rtype: :class:`HousingMenu`
         """
 
         return HousingMenu(self.editor2d.editor, self)
@@ -509,19 +588,22 @@ class Housing(_base_schematic.BaseSchematic):
 
 class HousingMenu(QtWidgets.QMenu):
     """
-    Represent a housing menu in :mod:`harness_designer.objects.objects_schematic.housing`.
+    Right click menu of a housing in the schematic.
+
+    Adding a terminal and the rotate and mirror submenus work; the other entries
+    are present but their handlers do nothing yet.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", selected: "Housing"):
         """
-        Initialise the :class:`HousingMenu` instance.
+        Build the menu actions and submenus.
 
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
+        :param canvas: The schematic editor panel.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
 
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
+        :param selected: The housing's schematic view.
+        :type selected: :class:`Housing`
         """
 
         QtWidgets.QMenu.__init__(self)
@@ -572,7 +654,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_seal(self) -> None:
         """
-        Handle the add seal event.
+        The "Add Seal" entry. Not implemented; does nothing.
         """
 
         pass
@@ -580,9 +662,11 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_terminal(self) -> None:
         """
-        Add terminals to this housing's cavities -- pick an empty
-        cavity in the schematic view to seat one (see
-        add_handlers.editor_schematic.terminal).
+        Start adding terminals to this housing's cavities.
+
+        The user then picks an empty cavity in the schematic to seat one (see
+        ``add_handlers.editor_schematic.terminal``). The start is deferred to the event
+        loop.
         """
 
         from . import terminal as _terminal_2d
@@ -592,6 +676,10 @@ class HousingMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the terminal add session for this housing.
+            """
+
             _terminal_2d.Terminal.start_add(mainframe, housing=housing)
 
         QtCore.QTimer.singleShot(0, _do)
@@ -599,7 +687,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_cpa_lock(self) -> None:
         """
-        Handle the add CPA lock event.
+        The "Add CPA Lock" entry. Not implemented; does nothing.
         """
 
         pass
@@ -607,7 +695,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_tpa_lock(self) -> None:
         """
-        Handle the add TPA lock event.
+        The "Add TPA Lock" entry. Not implemented; does nothing.
         """
 
         pass
@@ -615,7 +703,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_cover(self) -> None:
         """
-        Handle the add cover event.
+        The "Add Cover" entry. Not implemented; does nothing.
         """
 
         pass
@@ -623,7 +711,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_boot(self) -> None:
         """
-        Handle the add boot event.
+        The "Add Boot" entry. Not implemented; does nothing.
         """
 
         pass
@@ -631,7 +719,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_select(self) -> None:
         """
-        Handle the select event.
+        The "Select" entry. Not implemented; does nothing.
         """
 
         pass
@@ -639,7 +727,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_clone(self) -> None:
         """
-        Handle the clone event.
+        The "Clone" entry. Not implemented; does nothing.
         """
 
         pass
@@ -647,7 +735,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_delete(self) -> None:
         """
-        Handle the delete event.
+        The "Delete" entry. Not implemented; does nothing.
         """
 
         pass
@@ -655,7 +743,7 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_properties(self) -> None:
         """
-        Handle the properties event.
+        The "Properties" entry. Not implemented; does nothing.
         """
 
         pass

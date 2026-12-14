@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "Print Peg Board" dialog and its preview of the sheets.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -33,17 +37,21 @@ CONFIRM_PAGE_COUNT = 30
 
 
 class _LayoutPreview(QtWidgets.QWidget):
-    """Draws the content and the sheets it will be printed on."""
+    """
+    A widget that draws the content and the sheets it will be printed on.
+    """
 
     _FILLS = (QtGui.QColor(90, 140, 210, 70), QtGui.QColor(230, 160, 70, 70))
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`_LayoutPreview` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Create the preview with nothing to show.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         super().__init__(parent)
         self.setMinimumSize(360, 300)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding,
@@ -54,13 +62,17 @@ class _LayoutPreview(QtWidgets.QWidget):
 
     @_check_types.do
     def set_layout(self, layout: _Union["_layout.PrintLayout", None], message: str = '') -> None:
-        """Show a different layout.
+        """
+        Show a different layout.
 
         :param layout: Layout to draw, or ``None`` to show *message* instead.
         :type layout: :class:`~harness_designer.pegboard_print.layout.PrintLayout` | None
-        :param message: Text to show when there is no layout.
+
+        :param message: Text to show when there is no layout. An empty string keeps the
+                        previous text.
         :type message: str
         """
+
         self._layout = layout
         if message:
             self._message = message
@@ -69,11 +81,16 @@ class _LayoutPreview(QtWidgets.QWidget):
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        """Paint the sheets over the content, scaled to fit.
-
-        :param event: Event object.
-        :type event: :class:`QtGui.QPaintEvent`
         """
+        Paint the sheets over the content, scaled to fit.
+
+        The sheets are filled in alternating colors and numbered, and the content
+        bounds are outlined with a dashed line. Without a layout the message is shown.
+
+        :param event: The paint event.
+        :type event: QtGui.QPaintEvent
+        """
+
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), QtGui.QColor(PREVIEW_BACKGROUND))
@@ -97,10 +114,42 @@ class _LayoutPreview(QtWidgets.QWidget):
         factor = min(area.width() / (right - left), area.height() / (bottom - top))
 
         def to_widget(x: float, z: float) -> QtCore.QPointF:
+            """
+            Convert a peg board point to a widget point.
+
+            :param x: Peg board x position, in mm.
+            :type x: float
+
+            :param z: Peg board z position, in mm.
+            :type z: float
+
+            :returns: The point in the widget.
+            :rtype: QtCore.QPointF
+            """
+
             return QtCore.QPointF(area.center().x() + (x - (left + right) / 2.0) * factor,
                                   area.center().y() + (z - (top + bottom) / 2.0) * factor)
 
         def rect_of(x0: float, z0: float, x1: float, z1: float) -> QtCore.QRectF:
+            """
+            Convert a peg board rectangle to a widget rectangle.
+
+            :param x0: First corner x, in mm.
+            :type x0: float
+
+            :param z0: First corner z, in mm.
+            :type z0: float
+
+            :param x1: Opposite corner x, in mm.
+            :type x1: float
+
+            :param z1: Opposite corner z, in mm.
+            :type z1: float
+
+            :returns: The rectangle in the widget.
+            :rtype: QtCore.QRectF
+            """
+
             return QtCore.QRectF(to_widget(x0, z0), to_widget(x1, z1))
 
         for tile in tiles:
@@ -123,26 +172,30 @@ class _LayoutPreview(QtWidgets.QWidget):
 
 
 class PegboardPrintDialog(_dialog_base.BaseDialog):
-    """Print the Peg Board Editor at a chosen scale, across as many sheets as it takes.
+    """
+    Print the Peg Board Editor at a chosen scale, across as many sheets as needed.
 
-    A scale of 100% prints one millimetre on the peg board as one millimetre
-    on the paper. The sheets overlap and carry alignment marks, so they can be
-    laid edge to edge and glued with the crosshairs on top of each other. The
-    floating wire tables and concentric sections print as they appear on
-    screen.
+    A scale of 100% prints one millimetre on the peg board as one millimetre on the
+    paper. The sheets overlap and carry alignment marks, so they can be laid edge
+    to edge and glued with the crosshairs on top of each other. The floating wire
+    tables and concentric sections print as they appear on screen.
 
-    The paper size and orientation come from the printer (or PDF writer), via
-    Page Setup. Settings are kept for as long as the dialog lives (the main
-    window keeps one instance, :meth:`MainFrame.show_pegboard_print`).
+    The paper size and orientation come from the printer (or PDF writer), via Page
+    Setup. Settings are kept for as long as the dialog lives (the main window keeps
+    one instance, :meth:`MainFrame.show_pegboard_print`).
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`PegboardPrintDialog` instance.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
         """
+        Build the settings controls and the preview.
+
+        :meth:`refresh` has to be called to read the peg board before showing.
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(
             mainframe, 'Print Peg Board', size=(980, 560),
             button_ids=QtWidgets.QDialogButtonBox.StandardButton.Close)
@@ -271,16 +324,22 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _mm_spin(self, value: float, low: float, high: float) -> QtWidgets.QDoubleSpinBox:
-        """A millimetre spin box.
+        """
+        Make a millimetre spin box.
 
         :param value: Starting value.
         :type value: float
+
         :param low: Smallest value.
         :type low: float
+
         :param high: Largest value.
         :type high: float
-        :rtype: :class:`QtWidgets.QDoubleSpinBox`
+
+        :returns: The spin box.
+        :rtype: QtWidgets.QDoubleSpinBox
         """
+
         spin = QtWidgets.QDoubleSpinBox(self.panel)
         spin.setRange(low, high)
         spin.setDecimals(1)
@@ -291,7 +350,12 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def refresh(self) -> None:
-        """Re-read the peg board and update the preview. Call before showing."""
+        """
+        Re-read the peg board and update the preview.
+
+        Call this before showing the dialog.
+        """
+
         from ...pegboard_print import renderer as _renderer
 
         self._bounds = _renderer.content_bounds(self._canvas())
@@ -299,12 +363,21 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _canvas(self):
-        """The Peg Board Editor's GL canvas."""
+        """
+        Get the Peg Board Editor's GL canvas.
+
+        :returns: The canvas of the main window's peg board editor.
+        :rtype: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+        """
+
         return self.mainframe.editor_pegboard.editor._canvas  # NOQA
 
     @_check_types.do
     def _sync_printer_limits(self) -> None:
-        """Keep the margin from going below what the printer cannot reach."""
+        """
+        Keep the margin from going below what the printer can reach.
+        """
+
         from ...pegboard_print import job as _job
 
         minimum = math.ceil(_job.minimum_margin(self._printer) * 10.0) / 10.0
@@ -319,7 +392,15 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_settings_changed(self, *_) -> None:
-        """Recompute the layout after any control changed."""
+        """
+        Recompute the layout after any control changed.
+
+        Changes the dialog makes to its own controls are ignored.
+
+        :param _: Value sent by the signal, not used.
+        :type _: float | int | bool
+        """
+
         if self._updating:
             return
 
@@ -332,7 +413,13 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _padded_bounds(self) -> tuple[float, float, float, float] | None:
-        """The content bounds with the chosen space added around them."""
+        """
+        Get the content bounds with the chosen space added around them.
+
+        :returns: ``(x0, z0, x1, z1)`` in mm, or ``None`` when there is no content.
+        :rtype: tuple[float, float, float, float] | None
+        """
+
         if self._bounds is None:
             return None
 
@@ -343,10 +430,16 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _build_layout(self) -> "_layout.PrintLayout":
-        """The layout for the current controls and printer.
-
-        :raises ValueError: When the controls cannot make a layout.
         """
+        Build the layout for the current controls and printer.
+
+        :returns: The sheet layout.
+        :rtype: :class:`~harness_designer.pegboard_print.layout.PrintLayout`
+
+        :raises ValueError: When there is nothing to print. The layout functions raise
+                            it too when the controls cannot make a layout.
+        """
+
         from ...pegboard_print import job as _job
         from ...pegboard_print import layout as _layout_mod
 
@@ -367,7 +460,13 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _recalculate(self) -> None:
-        """Rebuild the layout and everything that shows it."""
+        """
+        Rebuild the layout and everything that shows it.
+
+        The paper description, the preview, the summary and the Print and PDF buttons
+        are updated. In "Fit to" mode the scale box shows the chosen scale.
+        """
+
         page = self._printer.pageLayout()
         size = page.fullRect(QtGui.QPageLayout.Unit.Millimeter)
         orientation = ('Landscape' if page.orientation() == QtGui.QPageLayout.Orientation.Landscape
@@ -412,13 +511,19 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def on_actual_size(self) -> None:
-        """Set the scale to 1:1."""
+        """
+        Set the scale to 1:1.
+        """
+
         self.scale_radio.setChecked(True)
         self.scale_spin.setValue(100.0)
 
     @_check_types.do
     def on_page_setup(self) -> None:
-        """Choose paper size and orientation."""
+        """
+        Let the user choose the paper size and orientation.
+        """
+
         dlg = QtPrintSupport.QPageSetupDialog(self._printer, self)
         if dlg.exec():
             self._sync_printer_limits()
@@ -426,7 +531,13 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def on_print(self) -> None:
-        """Pick a printer and print."""
+        """
+        Let the user pick a printer, then print.
+
+        The layout is rebuilt after the print dialog closes, since it can change the
+        paper.
+        """
+
         dlg = QtPrintSupport.QPrintDialog(self._printer, self)
         dlg.setWindowTitle('Print Peg Board')
 
@@ -443,7 +554,12 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def on_save_pdf(self) -> None:
-        """Write the pages to a PDF file."""
+        """
+        Ask for a file name and write the pages to a PDF file.
+
+        The PDF uses the printer's page layout.
+        """
+
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self, 'Save as PDF', os.path.join(self._last_dir, 'pegboard.pdf'), 'PDF (*.pdf)')
 
@@ -461,11 +577,16 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _run(self, printer: QtPrintSupport.QPrinter) -> None:
-        """Print the current layout on *printer*, with a progress window.
+        """
+        Print the current layout on a printer, with a progress window.
+
+        The user is asked to confirm a job of many sheets. A failure is shown in an
+        error dialog.
 
         :param printer: Printer or PDF writer, set up for the layout's paper.
-        :type printer: :class:`QtPrintSupport.QPrinter`
+        :type printer: QtPrintSupport.QPrinter
         """
+
         from ...pegboard_print import job as _job
 
         layout = self._layout
@@ -486,6 +607,19 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
         progress.setAutoReset(False)
 
         def step(done: int, total: int) -> bool:
+            """
+            Update the progress window between pages.
+
+            :param done: Number of pages printed.
+            :type done: int
+
+            :param total: Number of pages in the job.
+            :type total: int
+
+            :returns: ``False`` when the user has cancelled.
+            :rtype: bool
+            """
+
             progress.setValue(done)
             if done < total:
                 progress.setLabelText(f'Printing page {done + 1} of {total}...')
@@ -510,13 +644,16 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _show_error(self, message: str, details: str = '') -> None:
-        """Tell the user something went wrong.
+        """
+        Tell the user something went wrong.
 
         :param message: What happened.
         :type message: str
+
         :param details: Traceback or other technical detail.
         :type details: str
         """
+
         widgets = []
 
         if details:

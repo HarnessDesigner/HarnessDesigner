@@ -1,6 +1,7 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Peg-board reconciliation for the ``rope_pull`` solver -- see
+"""
+Peg-board reconciliation for the ``rope_pull`` solver -- see
 ``BUNDLE_PLACEMENT.md`` sections 6/6b for the design, and
 ``rope_pull.rope_pull_py`` for the solver itself. Two entry points:
 
@@ -79,10 +80,10 @@ or deleting a ``pjt_points_pegboard``/``pjt_bundle_layouts``/
 ``pjt_wire_layouts`` row every such frame would be real, continuous DB
 churn for the whole length of a drag. :func:`_commit_points`'s own
 ``in_progress`` flag (default ``True`` for :func:`resolve_rigid_move`)
-holds every touched chain's own waypoint COUNT fixed through every
-ordinary frame -- :func:`_fixed_count_interior` repositions whatever
-already exists to the best shape that count can reach, exact length
-when it can, visibly taut/straight when it can't yet -- and the drag's
+keeps the database rows of every touched chain unchanged through every
+ordinary frame -- :func:`_apply_mid_drag` works on an in-memory overlay
+of the chain's route (:mod:`~harness_designer.rope_pull.offline_store`),
+repositioning, giving up and taking back points there -- and the drag's
 own very last call, the moment the mouse button is released
 (:func:`finalize_drag`, run by ``objects.project.Project.end_gesture`` on
 the outermost gesture close), runs the real, height-cap-derived
@@ -201,7 +202,18 @@ _MIN_FOLD_DIAMETER_MM = 1.0
 
 
 def _short(point_id: bytes | None) -> str:
-    """A point or row id as a few hex characters (the part of it that tells two ids apart), for the trace."""
+    """
+    Shorten a point or row id to a few hex characters for the trace.
+
+    Only the part of the id that tells two ids apart is kept.
+
+    :param point_id: Point or row id.
+    :type point_id: bytes | None
+
+    :returns: Eight hex characters of the id, or ``'None'``.
+    :rtype: str
+    """
+
     if point_id is None:
         return 'None'
 
@@ -209,15 +221,36 @@ def _short(point_id: bytes | None) -> str:
 
 
 def _xz(xz: tuple[float, float] | None) -> str:
-    """A board position as ``(x, z)`` to 0.01 mm, for the trace."""
+    """
+    Format a board position to 0.01 mm for the trace.
+
+    :param xz: Peg-board position ``(x, z)``.
+    :type xz: tuple[float, float] | None
+
+    :returns: ``'(x, z)'``, or ``'None'``.
+    :rtype: str
+    """
+
     if xz is None:
         return 'None'
 
     return f'({xz[0]:.2f}, {xz[1]:.2f})'
 
 
-def _label(chain_db_obj: object) -> str:
-    """What a chain is, for the trace: its kind and short id (a lead of a cable's conductor says so)."""
+def _label(chain_db_obj) -> str:
+    """
+    Describe what a chain is for the trace.
+
+    Gives the chain's kind and short id; a lead of a cable's conductor says so
+    and names the conductor.
+
+    :param chain_db_obj: A bundle, cable or wire database row.
+    :type chain_db_obj: 
+
+    :returns: The label.
+    :rtype: str
+    """
+
     if isinstance(chain_db_obj, _pjt_cable.PJTCable):
         return f'cable {_short(chain_db_obj.db_id)}'
 
@@ -231,26 +264,56 @@ def _label(chain_db_obj: object) -> str:
 
 
 def _trace(make_parts: Callable[[], tuple]) -> None:
-    """One line of the solver's trace in the log, when ``Config.trace`` is on (see config). *make_parts* builds the parts of the line:
-    it is called only then, so a solve that is not traced pays for none of the formatting."""
+    """
+    Write one line of the solver's trace to the log.
+
+    Nothing is written unless ``Config.trace`` is on. ``make_parts`` builds the
+    parts of the line and is called only then, so a solve that is not traced
+    pays for none of the formatting.
+
+    :param make_parts: Returns the parts of the line.
+    :type make_parts: Callable[[], tuple]
+    """
+
     if Config.trace:
         _logger.info('[rope]', *make_parts())
 
 
 @_check_types.do
-def _is_wire_chain(chain_db_obj: object) -> bool:
-    """Whether *chain_db_obj* is a wire: the one kind of chain that attaches to terminals (stubs), is routed through bundles and
-    transitions, and has a layout at each of its waypoints. A bundle has layouts but no stubs; a cable (a trunk whose ends are free)
-    has none of the three, and its waypoints are bare points of ``pjt_cable_paths``."""
+def _is_wire_chain(chain_db_obj) -> bool:
+    """
+    Check whether a chain is a wire.
+
+    A wire is the one kind of chain that attaches to terminals (stubs), is
+    routed through bundles and transitions, and has a layout at each of its
+    waypoints. A bundle has layouts but no stubs; a cable (a trunk whose ends
+    are free) has none of the three, and its waypoints are bare points of
+    ``pjt_cable_paths``.
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: 
+
+    :returns: ``True`` for anything that is neither a bundle nor a cable.
+    :rtype: bool
+    """
+
     return not isinstance(chain_db_obj, (_pjt_bundle.PJTBundle, _pjt_cable.PJTCable))
 
 
 @_debug.logfunc
 @_check_types.do
 def is_enabled() -> bool:
-    """Whether the rope-pull solver is on (``Config.editor_pegboard.rope_pull.enabled``,
-    toggled from the Peg Board toolbar). Off, drag handlers fall back to the
-    per-edge length clamp and the 3D side does not re-solve the peg-board."""
+    """
+    Check whether the rope-pull solver is on.
+
+    It is ``Config.editor_pegboard.rope_pull.enabled``, toggled from the Peg
+    Board toolbar. Off, drag handlers fall back to the per-edge length clamp and
+    the 3D side does not re-solve the peg board.
+
+    :returns: ``True`` when the solver is on.
+    :rtype: bool
+    """
+
     return bool(Config.enabled)
 
 
@@ -259,9 +322,21 @@ def is_enabled() -> bool:
 def _chain_diameter(
     chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
 ) -> float:
-    """The diameter the zig-zag rules scale by: a bundle's own effective
-    diameter (``PJTBundle.diameter``, see ``handlers.bundle_diameter``), or a
-    wire's own conductor OD (``part.od_mm``)."""
+    """
+    Get the diameter that the zig-zag rules scale by.
+
+    This is a bundle's own effective diameter (``PJTBundle.diameter``, see
+    :mod:`~harness_designer.handlers.bundle_diameter`), the thinner side of a
+    cable's trunk (a ribbon is wider than it is thick), or a wire's outside
+    diameter (``part.od_mm``).
+
+    :param chain_db_obj: The chain.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :returns: Diameter in millimetres.
+    :rtype: float
+    """
+
     from ..database.project_db import pjt_bundle as _pjt_bundle_runtime
 
     if isinstance(chain_db_obj, _pjt_bundle_runtime.PJTBundle):
@@ -277,7 +352,10 @@ def _chain_diameter(
 @_debug.logfunc
 @_check_types.do
 def _structural_stub_ids(ptables: "_PJTPegboardTable", attach_point_id: bytes | None) -> list[bytes]:
-    """The real (canonical, never a per-wire clone) terminal/cavity
+    """
+    Get the terminal and cavity wire-stub points at a wire's anchor.
+
+    The real (canonical, never a per-wire clone) terminal/cavity
     wire-stub point ids anchored at *attach_point_id* -- a wire's own
     real start/stop anchor (``PJTTerminal.attach_position_pegboard_id``,
     the ONLY thing ``Terminal.add_wire`` ever uses as a wire's own
@@ -305,7 +383,18 @@ def _structural_stub_ids(ptables: "_PJTPegboardTable", attach_point_id: bytes | 
     ordinary bend. Empty when *attach_point_id* isn't a terminal's
     attach point at all (a free/dangling end, a splice, a wire-service-
     loop, ...).
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param attach_point_id: Peg-board point id of a wire's start or stop.
+    :type attach_point_id: bytes | None
+
+    :returns: The stub point ids, the terminal's first; empty when the point is
+              not a terminal's attach point.
+    :rtype: list[bytes]
     """
+
     if attach_point_id is None:
         return []
 
@@ -332,12 +421,25 @@ def _structural_stub_ids(ptables: "_PJTPegboardTable", attach_point_id: bytes | 
 
 @_debug.logfunc
 @_check_types.do
-def _canonical_point_id(points_table: object, point_id: bytes) -> bytes:
-    """*point_id*'s own canonical identity -- itself, or whatever
-    ``parent_point_id`` it was cloned from (every terminal/cavity stub
-    past the first wire on that terminal is a clone at the same spot,
-    tagged this way so it still tracks the real point's own future
-    movement -- see ``Terminal._own_or_cloned_point_id``)."""
+def _canonical_point_id(points_table, point_id: bytes) -> bytes:
+    """
+    Get a point's canonical identity.
+
+    That is the point itself, or the ``parent_point_id`` it was cloned from.
+    Every terminal or cavity stub past the first wire on a terminal is a clone
+    at the same spot, tagged this way so it still tracks the real point's future
+    movement (see ``Terminal._own_or_cloned_point_id``).
+
+    :param points_table: The peg-board points table.
+    :type points_table: 
+
+    :param point_id: Point to resolve.
+    :type point_id: bytes
+
+    :returns: The parent point's id if there is one, else ``point_id``.
+    :rtype: bytes
+    """
+
     parent_id = points_table[point_id].parent_point_id
     return parent_id if parent_id is not None else point_id
 
@@ -349,7 +451,10 @@ _unmatched_stub_wires: set[bytes] = set()
 @_debug.logfunc
 @_check_types.do
 def _stub_boundary(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire") -> tuple[int, int]:
-    """How many of *wire_db_obj*'s own leading (start-side) and trailing
+    """
+    Count the stub points at both ends of a wire's board route.
+
+    How many of *wire_db_obj*'s own leading (start-side) and trailing
     (stop-side) peg-board interior waypoints are terminal/cavity
     structural stubs (see :func:`_structural_stub_ids`) -- ``(0, 0)``
     for either end that isn't attached to a terminal at all.
@@ -362,12 +467,39 @@ def _stub_boundary(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire
     ends' own counts can never overlap and claim the same point twice,
     for a wire short enough that its whole interior is just these
     stubs.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :returns: ``(leading, trailing)``: how many interior points at the start and
+              at the stop are stubs.
+    :rtype: tuple[int, int]
     """
+
     old_ids = list(ptables.pjt_wire_paths_table.point_ids(wire_db_obj.db_id, 'pegboard'))
     points_table = ptables.pjt_points_pegboard_table
 
     @_check_types.do
     def count(expected_ids: list[bytes], from_tail: bool) -> int:
+        """
+        Count how many of the expected stub points are on one end.
+
+        Counting stops at the first point whose canonical identity is not the
+        expected one.
+
+        :param expected_ids: Stub point ids, nearest the terminal first.
+        :type expected_ids: list[bytes]
+
+        :param from_tail: Walk the route backward from its stop end.
+        :type from_tail: bool
+
+        :returns: Number of leading matches.
+        :rtype: int
+        """
+
         found = 0
         for i, expected in enumerate(expected_ids):
             index = len(old_ids) - 1 - i if from_tail else i
@@ -409,15 +541,28 @@ def _stub_boundary(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire
 def stub_boundary_for_chain(
     ptables: "_PJTPegboardTable", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
 ) -> tuple[int, int]:
-    """``(0, 0)`` for a bundle -- a bundle never attaches through a
-    terminal the way a wire does, see :func:`_stub_boundary`.
+    """
+    Count the stub points at both ends of any chain.
+
+    A bundle or a cable never attaches through a terminal the way a wire does,
+    so both counts are zero for them (see :func:`_stub_boundary`).
 
     Public (no leading underscore): also used by
-    ``handlers.wire_slack_handler.WireSlackHandler.register_pegboard``
-    to decide which of a wire's own structural stub points are
-    rigidly-coupled duplicates of the SAME housing move, and so don't
-    each need their own binding -- see that method's own docstring.
+    :meth:`~harness_designer.handlers.wire_slack_handler.WireSlackHandler.register_pegboard`
+    to decide which of a wire's structural stub points are rigidly coupled
+    duplicates of the SAME housing move, and so do not each need their own
+    binding (see that method's docstring).
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :returns: ``(leading, trailing)`` stub counts.
+    :rtype: tuple[int, int]
     """
+
     if not _is_wire_chain(chain_db_obj):
         return 0, 0
 
@@ -427,6 +572,19 @@ def stub_boundary_for_chain(
 @_debug.logfunc
 @_check_types.do
 def _distance3d(a: "_point.Point", b: "_point.Point") -> float:
+    """
+    Get the straight-line distance between two 3D points.
+
+    :param a: First point.
+    :type a: :class:`~harness_designer.geometry.point.Point`
+
+    :param b: Second point.
+    :type b: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: The distance.
+    :rtype: float
+    """
+
     dx = float(b.x) - float(a.x)
     dy = float(b.y) - float(a.y)
     dz = float(b.z) - float(a.z)
@@ -436,11 +594,28 @@ def _distance3d(a: "_point.Point", b: "_point.Point") -> float:
 @_debug.logfunc
 @_check_types.do
 def _wire_stub_length3d(wire_db_obj: "_pjt_wire.PJTWire", leading: int, trailing: int) -> float:
-    """Real 3D length of *wire_db_obj*'s own leading/trailing structural
+    """
+    Get the 3D length of a wire's stub segments.
+
+    Real 3D length of *wire_db_obj*'s own leading/trailing structural
     stub segment(s) -- see :func:`_stub_boundary`. Walked over
     ``waypoints3d`` (not the peg-board list) since this is subtracted
     from ``length_mm``, itself a pure 3D measurement (see
-    ``PJTWire.length_mm``'s own docstring)."""
+    ``PJTWire.length_mm``'s own docstring).
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param leading: Stub points at the start end.
+    :type leading: int
+
+    :param trailing: Stub points at the stop end.
+    :type trailing: int
+
+    :returns: Length in millimetres, 0.0 when both counts are zero.
+    :rtype: float
+    """
+
     if not leading and not trailing:
         return 0.0
 
@@ -462,7 +637,10 @@ def _wire_stub_length3d(wire_db_obj: "_pjt_wire.PJTWire", leading: int, trailing
 def _wire_protected_runs(
     ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", view: str,
 ) -> list[tuple[int, int]]:
-    """Contiguous runs of *wire_db_obj*'s own interior *view* points that
+    """
+    Find the runs of a wire's route that its own solve may not touch.
+
+    Contiguous runs of *wire_db_obj*'s own interior *view* points that
     a wire-level solve may never add, remove or reposition (user,
     2026-10-28): every point tagged ``bundle_id``/``transition_id``/
     ``transition_branch_id`` (shared with a bundle's own span, or a
@@ -475,12 +653,25 @@ def _wire_protected_runs(
     through -- no bundle plugged into either branch -- tags its two
     branch points and centre point but has no ``bundle_id`` anywhere).
 
-    Returns a list of ``(first_index, last_index)`` inclusive, in order,
-    indexing *wire_db_obj*'s own full interior point list for *view*
-    (index 0 = its first interior waypoint) -- NOT adjusted for any
-    terminal/cavity stub exclusion (:func:`_stub_boundary`), which the
-    caller reconciles separately.
+    The runs are ``(first_index, last_index)`` pairs, inclusive, indexing
+    *wire_db_obj*'s own full interior point list for *view* (index 0 = its first
+    interior waypoint) -- NOT adjusted for any terminal/cavity stub exclusion
+    (:func:`_stub_boundary`), which the caller reconciles separately.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param view: ``'pegboard'`` or ``'3d'``.
+    :type view: str
+
+    :returns: The runs in order, merged where they touch; empty for a wire with
+              no tagged points.
+    :rtype: list[tuple[int, int]]
     """
+
     rows = ptables.pjt_wire_paths_table.for_wire(wire_db_obj.db_id, view)
     tagged = [
         row.bundle_id is not None or row.transition_id is not None
@@ -516,7 +707,16 @@ def _wire_protected_runs(
 @_debug.logfunc
 @_check_types.do
 def _distance_sum(points: list) -> float:
-    """Total 3D length walking through *points* in order."""
+    """
+    Get the total 3D length walking through points in order.
+
+    :param points: 3D points in order.
+    :type points: list
+
+    :returns: The summed length.
+    :rtype: float
+    """
+
     total = 0.0
     for a, b in zip(points, points[1:]):
         total += _distance3d(a, b)
@@ -526,13 +726,26 @@ def _distance_sum(points: list) -> float:
 @_debug.logfunc
 @_check_types.do
 def _wire_bundle_length3d(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire") -> float:
-    """Total 3D length consumed by every bundle/transition-routed
+    """
+    Get the 3D length of a wire's bundle and transition runs.
+
+    Total 3D length consumed by every bundle/transition-routed
     protected run along *wire_db_obj*'s own 3D route (see
     :func:`_wire_protected_runs`) -- fixed bundle/transition geometry,
     never available as peg-board slack, exactly like a terminal stub's
     own fixed length (:func:`_wire_stub_length3d`) but found anywhere in
     the interior, not just the two ends.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :returns: Length in millimetres, 0.0 when the wire has no protected run.
+    :rtype: float
     """
+
     runs = _wire_protected_runs(ptables, wire_db_obj, '3d')
     if not runs:
         return 0.0
@@ -555,11 +768,34 @@ def _wire_gap_lengths3d(
     ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire",
     protected_runs: list[tuple[int, int]], leading: int, trailing: int,
 ) -> list[float] | None:
-    """The real 3D length of each of *wire_db_obj*'s free stretches
-    (``len(protected_runs) + 1`` of them: start -> first run, between
-    runs, last run -> stop), terminal/cavity stubs excluded. ``None`` if
-    the 3D route doesn't have the same number of protected runs.
     """
+    Get the 3D length of each of a wire's free stretches.
+
+    There are ``len(protected_runs) + 1`` stretches: start to the first run,
+    between runs, and the last run to the stop, with terminal and cavity stubs
+    excluded.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param protected_runs: The peg-board protected runs; only their number is
+                           compared.
+    :type protected_runs: list[tuple[int, int]]
+
+    :param leading: Stub points at the start end.
+    :type leading: int
+
+    :param trailing: Stub points at the stop end.
+    :type trailing: int
+
+    :returns: The lengths in order, or ``None`` if the 3D route doesn't have the
+              same number of protected runs.
+    :rtype: list[float] | None
+    """
+
     runs3d_full = _wire_protected_runs(ptables, wire_db_obj, '3d')
     if len(runs3d_full) != len(protected_runs):
         return None
@@ -584,7 +820,10 @@ def _wire_gap_lengths3d(
 def _anchors_and_length(
     ptables: "_PJTPegboardTable", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
 ) -> tuple[tuple[float, float], tuple[float, float], float, int, int]:
-    """*chain_db_obj*'s two EFFECTIVE peg-board anchors as plain
+    """
+    Get a chain's effective anchors and the length between them.
+
+    *chain_db_obj*'s two EFFECTIVE peg-board anchors as plain
     ``(x, z)`` tuples, the EFFECTIVE length the rope-pull solver should
     treat as available slack between them, and the leading/trailing
     terminal-stub counts (see :func:`_stub_boundary`) every caller that
@@ -618,7 +857,19 @@ def _anchors_and_length(
     section 12's own eligibility rule forbids grabbing a section
     touching the wire's own start/stop), so the chain's own true
     anchors are unaffected; only the available slack length shrinks.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :returns: ``(start_xz, stop_xz, length, leading, trailing)``: the two
+              effective anchors, the length available between them in
+              millimetres and the stub counts.
+    :rtype: tuple[tuple[float, float], tuple[float, float], float, int, int]
     """
+
     start = chain_db_obj.start_position_pegboard
     stop = chain_db_obj.stop_position_pegboard
     length = chain_db_obj.length_mm
@@ -642,10 +893,13 @@ def _anchors_and_length(
 @_debug.logfunc
 @_check_types.do
 def _reconcile_segment(
-    points_table: object, old_ids: list[bytes], new_interior: list[tuple[float, float]],
+    points_table, old_ids: list[bytes], new_interior: list[tuple[float, float]],
     pin_point_id: bytes | None, pin_xz: tuple[float, float] | None,
 ) -> tuple[list[bytes], list[int], list[bytes]]:
-    """Resolve ONE free segment's own old point ids against its own new
+    """
+    Match one free segment's old points to its new positions.
+
+    Resolve ONE free segment's own old point ids against its own new
     target positions -- the core reuse-by-position/insert/delete dance
     :func:`_reconcile_interior` used to do inline for a chain's WHOLE
     (single-segment) interior; factored out so
@@ -657,12 +911,29 @@ def _reconcile_segment(
     back unmodified, so this is reliable; see the module docstring's
     own "Reconciling..." section.
 
-    :returns: ``(final_ids, new_indexes, removed_ids)`` -- *final_ids*
-        is parallel to *new_interior*; *new_indexes* are indexes into
-        it that got a freshly-inserted point (needing a new layout);
-        *removed_ids* are old ids no longer used (needing their layout
-        deleted).
+    :param points_table: The peg-board points table.
+    :type points_table: 
+
+    :param old_ids: The segment's current point ids in order.
+    :type old_ids: list[bytes]
+
+    :param new_interior: Target positions of the segment, in order.
+    :type new_interior: list[tuple[float, float]]
+
+    :param pin_point_id: Point being dragged, which is kept, or ``None``.
+    :type pin_point_id: bytes | None
+
+    :param pin_xz: The dragged point's target.
+    :type pin_xz: tuple[float, float] | None
+
+    :returns: ``(final_ids, new_indexes, removed_ids)``: ``final_ids`` is
+              parallel to ``new_interior``; ``new_indexes`` are the indexes into
+              it that got a freshly inserted point (needing a new layout);
+              ``removed_ids`` are old ids no longer used (needing their layout
+              deleted).
+    :rtype: tuple[list[bytes], list[int], list[bytes]]
     """
+
     old_ids = list(old_ids)
 
     pin_new_index = None
@@ -725,7 +996,10 @@ def _reconcile_wire_through_bundle(
     pin_point_id: bytes | None, pin_xz: tuple[float, float] | None,
     leading: int = 0, trailing: int = 0, gap_lengths: list[float] | None = None,
 ) -> None:
-    """:func:`_reconcile_interior`'s own counterpart for a wire whose
+    """
+    Rewrite the board route of a wire that runs through a bundle.
+
+    :func:`_reconcile_interior`'s own counterpart for a wire whose
     peg-board interior has one or more bundle/transition-routed
     protected runs (:func:`_wire_protected_runs`) -- splits the
     interior into ``len(protected_runs) + 1`` independent free segments
@@ -750,7 +1024,43 @@ def _reconcile_wire_through_bundle(
     :func:`_wire_protected_runs`'s own docstring) and is shifted here
     to be relative to the stub-excluded slice, same as the plain
     reuse/insert/delete path already does for its own *new_interior*.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param path_table: The wires' route table.
+    :type path_table: :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+
+    :param layouts_table: The wires' layout table.
+    :type layouts_table: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+    :param layout_facade_cls: Object class made for a new layout row.
+    :type layout_facade_cls: type[:class:`~harness_designer.objects.wire_layout.WireLayout`]
+
+    :param protected_runs: Peg-board protected runs as
+                           :func:`_wire_protected_runs` gives them.
+    :type protected_runs: list[tuple[int, int]]
+
+    :param pin_point_id: Point being dragged, or ``None``.
+    :type pin_point_id: bytes | None
+
+    :param pin_xz: The dragged point's target.
+    :type pin_xz: tuple[float, float] | None
+
+    :param leading: Stub points at the start end.
+    :type leading: int
+
+    :param trailing: Stub points at the stop end.
+    :type trailing: int
+
+    :param gap_lengths: Length of each free segment, which is then remembered as
+                        the wire's split; ``None`` takes the 3D lengths.
+    :type gap_lengths: list[float] | None
     """
+
     ptables = mainframe.project.ptables
     points_table = ptables.pjt_points_pegboard_table
 
@@ -886,9 +1196,24 @@ def _reconcile_wire_through_bundle(
 
 @_debug.logfunc
 @_check_types.do
-def _drop_waypoint(points_table: object, layouts_table: object | None, point_id: bytes) -> None:
-    """Remove one waypoint that has left its chain's route: the layout on it (whose delete takes the point with it) for a wire or a
-    bundle, the bare point itself for a cable (it has no layouts). The point must already be out of the route (``set_route``)."""
+def _drop_waypoint(points_table, layouts_table | None, point_id: bytes) -> None:
+    """
+    Remove a waypoint that has left its chain's route.
+
+    For a wire or a bundle the layout on the point is deleted, which takes the
+    point with it; for a cable, which has no layouts, the bare point is deleted.
+    The point must already be out of the route (``set_route``).
+
+    :param points_table: The peg-board points table.
+    :type points_table: 
+
+    :param layouts_table: The chain's layout table, ``None`` for a cable.
+    :type layouts_table:  | None
+
+    :param point_id: The waypoint to remove.
+    :type point_id: bytes
+    """
+
     if layouts_table is None:
         points_table[point_id].delete()
         return
@@ -915,10 +1240,12 @@ def _reconcile_interior(
     trailing: int = 0,
     gap_lengths: list[float] | None = None
 ) -> None:
-    """Rewrite *chain_db_obj*'s peg-board interior waypoints to
-    *new_interior*, preserving *pin_point_id* (the point actively being
-    dragged, in the WAYPOINT case -- ``None``/``None`` for an anchor
-    drag, which has no pin) -- see the module docstring's own
+    """
+    Rewrite a chain's peg-board interior waypoints to a new shape.
+
+    The interior waypoints become *new_interior*, preserving *pin_point_id* (the
+    point actively being dragged, in the WAYPOINT case -- ``None``/``None`` for
+    an anchor drag, which has no pin) -- see the module docstring's own
     "Reconciling..." section for why and how.
 
     A wire with one or more bundle/transition-routed protected runs
@@ -959,7 +1286,43 @@ def _reconcile_interior(
     ``_conductor_segment_ends``), losing its insulation color AND its
     stripe, confirmed live, 2026-10-13, alongside the position
     corruption this same gap caused.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param path_table: The chain's route table.
+    :type path_table: :class:`~harness_designer.database.project_db.pjt_bundle_path.PJTBundlePathsTable` | :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+
+    :param layouts_table: The chain's layout table; ``None`` is passed for a
+                          cable.
+    :type layouts_table: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayoutsTable` | :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+    :param layout_facade_cls: Object class made for a new layout row.
+    :type layout_facade_cls: type[:class:`~harness_designer.objects.bundle_layout.BundleLayout`] | type[:class:`~harness_designer.objects.wire_layout.WireLayout`]
+
+    :param new_interior: The new interior positions, stubs not included.
+    :type new_interior: list[tuple[float, float]]
+
+    :param pin_point_id: Point being dragged, or ``None``.
+    :type pin_point_id: bytes | None
+
+    :param pin_xz: The dragged point's target.
+    :type pin_xz: tuple[float, float] | None
+
+    :param leading: Stub points at the start end.
+    :type leading: int
+
+    :param trailing: Stub points at the stop end.
+    :type trailing: int
+
+    :param gap_lengths: Passed to :func:`_reconcile_wire_through_bundle` for a
+                        wire with protected runs.
+    :type gap_lengths: list[float] | None
     """
+
     ptables = mainframe.project.ptables
 
     if _is_wire_chain(chain_db_obj):
@@ -1021,7 +1384,10 @@ def _reconcile_interior(
 @_debug.logfunc
 @_check_types.do
 def _anchor_index(ptables: "_PJTPegboardTable") -> dict[bytes, list[tuple]]:
-    """Every bundle/wire in *ptables*, indexed by the point id(s) it
+    """
+    Index every chain by the point ids it is anchored on.
+
+    Every bundle, wire and cable in *ptables*, indexed by the point id(s) it
     anchors (its start and/or stop) -- the reverse of the one-chain-at-
     a-time scan :func:`_chains_for_point` used to do per call. Built
     once and reused across every :func:`_chains_for_point` lookup that
@@ -1038,11 +1404,38 @@ def _anchor_index(ptables: "_PJTPegboardTable") -> dict[bytes, list[tuple]]:
     entry there, tagged START, not two -- matching what the old
     per-chain scan (START checked, then STOP only if different) would
     have produced for that one chain.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :returns: For each anchor point id, a list of ``(chain_db_obj, path_table,
+              layouts_table, layout_facade_cls, drag_end)``.
+    :rtype: dict[bytes, list[tuple]]
     """
+
     index: dict[bytes, list[tuple]] = {}
 
     @_check_types.do
     def add(chain_db_obj, path_table, layouts_table, layout_facade_cls) -> None:
+        """
+        Put one chain into the index under its start and stop points.
+
+        A chain whose start and stop are the same point is entered once, as the
+        start.
+
+        :param chain_db_obj: The chain's database row.
+        :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+        :param path_table: The chain's route table.
+        :type path_table: :class:`~harness_designer.database.project_db.pjt_bundle_path.PJTBundlePathsTable` | :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+
+        :param layouts_table: The chain's layout table, ``None`` for a cable.
+        :type layouts_table: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayoutsTable` | :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+        :param layout_facade_cls: Object class of its layouts, ``None`` for a cable.
+        :type layout_facade_cls: type[:class:`~harness_designer.objects.bundle_layout.BundleLayout`] | type[:class:`~harness_designer.objects.wire_layout.WireLayout`]
+        """
+
         start_id = chain_db_obj.start_position_pegboard_id
         stop_id = chain_db_obj.stop_position_pegboard_id
         index.setdefault(start_id, []).append((
@@ -1069,7 +1462,10 @@ def _anchor_index(ptables: "_PJTPegboardTable") -> dict[bytes, list[tuple]]:
 def _chains_for_point(
     ptables: "_PJTPegboardTable", point_id: bytes, cache: dict | None = None
 ) -> list[tuple]:
-    """Every chain (bundle or wire) that *point_id* is part of, each as
+    """
+    Find every chain that a peg-board point is part of.
+
+    Every chain (bundle or wire) that *point_id* is part of, each as
     ``(chain_db_obj, path_table, layouts_table, layout_facade_cls,
     drag_end)`` -- ``drag_end`` is :attr:`rope_pull.DragEnd.WAYPOINT` if
     *point_id* is an interior waypoint (at most one chain, by
@@ -1085,7 +1481,21 @@ def _chains_for_point(
     across all of them instead of rebuilding it per call -- see that
     function's own docstring. ``None`` (the default) rebuilds it fresh
     every call, exactly like the old unconditional per-call scan.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_id: Peg-board point id.
+    :type point_id: bytes
+
+    :param cache: Holds the anchor index between calls; ``None`` rebuilds it.
+    :type cache: dict | None
+
+    :returns: The ``(chain_db_obj, path_table, layouts_table, layout_facade_cls,
+              drag_end)`` tuples, empty when the point is on no chain.
+    :rtype: list[tuple]
     """
+
     bundle_ids = ptables.pjt_bundle_paths_table.bundle_ids_for_point('pegboard', point_id)
     if bundle_ids:
         bundle_db_obj = ptables.pjt_bundles_table[bundle_ids[0]]
@@ -1134,7 +1544,10 @@ def _chains_for_point(
 @_debug.logfunc
 @_check_types.do
 def chains_bound_to_point(point: "_point.Point") -> list:
-    """Every chain's own peg-board facade (``Wire.objpegboard``/
+    """
+    Find the peg-board view objects that are bound to a point.
+
+    Every chain's own peg-board facade (``Wire.objpegboard``/
     ``Bundle.objpegboard``) with ``suspend_updates()``/
     ``resume_updates()`` bound to *point* right now (see
     ``objects_pegboard.wire.Wire.suspend_updates``'s own docstring) --
@@ -1162,7 +1575,14 @@ def chains_bound_to_point(point: "_point.Point") -> list:
     callback whose owner isn't chain-like (``WireSlackHandler``'s own
     ``_on_pegboard_changed``, bound to some of the same points, has no
     ``suspend_updates`` of its own and is correctly skipped here).
+
+    :param point: The point whose callbacks are inspected.
+    :type point: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: The owners of the bound callbacks that have ``suspend_updates()``.
+    :rtype: list
     """
+
     result = []
     for ref in list(point.__callbacks__):
         cb = ref()
@@ -1181,7 +1601,10 @@ def chains_bound_to_point(point: "_point.Point") -> list:
 def _pulled_far_position(
     far_xz: tuple[float, float], near_target_xz: tuple[float, float], required_length: float
 ) -> tuple[float, float]:
-    """*far_xz* unmoved, unless the straight-line distance to
+    """
+    Pull a far end toward the near end if the chain cannot reach.
+
+    *far_xz* unmoved, unless the straight-line distance to
     *near_target_xz* already exceeds *required_length* -- in which case
     *far_xz* is pulled straight toward *near_target_xz* until the
     distance exactly equals *required_length* (every bit of the
@@ -1194,7 +1617,20 @@ def _pulled_far_position(
     WireServiceLoop takes its whole owning object -- see
     :func:`_node_for_point` -- along with it, and cascades on into that
     object's other chains from there).
+
+    :param far_xz: Current position of the far end.
+    :type far_xz: tuple[float, float]
+
+    :param near_target_xz: Where the near end is going.
+    :type near_target_xz: tuple[float, float]
+
+    :param required_length: Length of the chain.
+    :type required_length: float
+
+    :returns: The new far end position.
+    :rtype: tuple[float, float]
     """
+
     dx = far_xz[0] - near_target_xz[0]
     dz = far_xz[1] - near_target_xz[1]
     straight = math.hypot(dx, dz)
@@ -1209,10 +1645,25 @@ def _pulled_far_position(
 @_debug.logfunc
 @_check_types.do
 def _fold_limit(chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"], required_length: float) -> float:
-    """The closest the two ends of a chain can come before it folds over on itself: one zig-zag's worth of spacing
-    (``zigzag_length_factor`` diameters, the same spacing the solver gives a zig-zag its room with), never more than the chain's own
-    length. Slack is taken up as bends until the ends are this close; closer than that the chain would fold, so the far end is
-    pushed (:func:`_pushed_far_position`)."""
+    """
+    Get the closest a chain's two ends can come without folding.
+
+    The limit is one zig-zag's worth of spacing (``zigzag_length_factor``
+    diameters, the same spacing the solver gives a zig-zag its room with), never
+    more than the chain's own length. Slack is taken up as bends until the ends
+    are this close; closer than that the chain would fold, so the far end is
+    pushed (:func:`_pushed_far_position`).
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param required_length: Length of the chain.
+    :type required_length: float
+
+    :returns: The minimum span in millimetres.
+    :rtype: float
+    """
+
     return min(Config.zigzag_length_factor * max(_chain_diameter(chain_db_obj), _MIN_FOLD_DIAMETER_MM), max(required_length, 0.0))
 
 
@@ -1222,14 +1673,37 @@ def _pushed_far_position(
     far_xz: tuple[float, float], near_target_xz: tuple[float, float], min_span: float, old_span: float,
     hint_xz: tuple[float, float]
 ) -> tuple[float, float]:
-    """*far_xz* unmoved, unless the near end was moved CLOSER to it and the straight distance between them is now less than
-    *min_span* (the chain would fold over on itself): then *far_xz* is pushed straight away from *near_target_xz* until the distance
-    is exactly *min_span*.
-
-    :param old_span: The distance before the near end moved: a chain that is already closer than *min_span* is left alone unless it
-        is being compressed further (a reconcile that moves nothing never pushes anything).
-    :param hint_xz: The far end minus the near end as it was, for the direction when the two now coincide.
     """
+    Push a far end away if moving the near end would fold the chain.
+
+    The far end stays put unless the near end was moved CLOSER to it and the
+    straight distance between them is now less than ``min_span``; then it is
+    pushed straight away from the near end until the distance is exactly
+    ``min_span``.
+
+    :param far_xz: Current position of the far end.
+    :type far_xz: tuple[float, float]
+
+    :param near_target_xz: Where the near end is going.
+    :type near_target_xz: tuple[float, float]
+
+    :param min_span: Closest the ends may come.
+    :type min_span: float
+
+    :param old_span: The distance before the near end moved: a chain that is
+                     already closer than ``min_span`` is left alone unless it is
+                     being compressed further (a reconcile that moves nothing
+                     never pushes anything).
+    :type old_span: float
+
+    :param hint_xz: The far end minus the near end as it was, for the direction
+                    when the two now coincide.
+    :type hint_xz: tuple[float, float]
+
+    :returns: The new far end position.
+    :rtype: tuple[float, float]
+    """
+
     dx = far_xz[0] - near_target_xz[0]
     dz = far_xz[1] - near_target_xz[1]
     straight = math.hypot(dx, dz)
@@ -1251,8 +1725,20 @@ def _pushed_far_position(
 @_debug.logfunc
 @_check_types.do
 def _housing_id_of(ptables: "_PJTPegboardTable", attach_point_id: bytes) -> bytes | None:
-    """The housing a terminal whose attach point is *attach_point_id* is seated in, or ``None`` (not a terminal's attach point, or a
-    terminal that is not in a cavity)."""
+    """
+    Get the housing of the terminal at a wire's anchor.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param attach_point_id: A terminal's peg-board attach point id.
+    :type attach_point_id: bytes
+
+    :returns: The housing's id, or ``None`` when the point is not a terminal's
+              attach point or the terminal is not in a cavity.
+    :rtype: bytes | None
+    """
+
     rows = ptables.pjt_terminals_table.select('id', attach_point_pegboard_id=attach_point_id)
     if not rows:
         return None
@@ -1271,15 +1757,33 @@ def _housing_id_of(ptables: "_PJTPegboardTable", attach_point_id: bytes) -> byte
 @_debug.logfunc
 @_check_types.do
 def _lead_pieces(ptables: "_PJTPegboardTable", conductor_id: bytes | None, split_id: bytes) -> tuple[list, list, bytes]:
-    """Follow a conductor's lead outward from the cable's split point at *split_id*, over the wire service loops in it.
-
-    The pigtail of a solder sleeve is a lead of the cable's end too (*conductor_id* ``None``): it is a plain wire with no conductor
-    of its own, so *split_id* is the sleeve's branch point, and the pieces are found by the point each one starts from, not by the
-    conductor.
-
-    :returns: ``(pieces, loops, end_id)``: the wires of the lead in order from the split point, the loops between them, and the board
-        point the lead ends on (a terminal's attach point, or a free end).
     """
+    Follow a cable lead outward from the cable's split point.
+
+    A conductor's lead is followed from the cable's split point at
+    ``split_id``, over the wire service loops in it.
+
+    The pigtail of a solder sleeve is a lead of the cable's end too
+    (*conductor_id* ``None``): it is a plain wire with no conductor of its own,
+    so *split_id* is the sleeve's branch point, and the pieces are found by the
+    point each one starts from, not by the conductor.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param conductor_id: Conductor of the lead, ``None`` for a solder sleeve's
+                         pigtail.
+    :type conductor_id: bytes | None
+
+    :param split_id: Board point the lead starts from.
+    :type split_id: bytes
+
+    :returns: ``(pieces, loops, end_id)``: the wires of the lead in order from
+              the split point, the loops between them, and the board point the
+              lead ends on (a terminal's attach point, or a free end).
+    :rtype: tuple[list, list, bytes]
+    """
+
     wires_table = ptables.pjt_wires_table
     loops_table = ptables.pjt_wire_service_loops_table
     rows = []
@@ -1335,19 +1839,43 @@ def _lead_pieces(ptables: "_PJTPegboardTable", conductor_id: bytes | None, split
 @_debug.logfunc
 @_check_types.do
 def _pinned_info(ptables: "_PJTPegboardTable", cable_db_obj: "_pjt_cable.PJTCable", cache: dict) -> dict:
-    """What the leads of a cable that are PINNED (their free end is in a terminal seated in a housing) may be on the board.
-
-    The board does not share the 3D view's positions: where the conductors of a cable come together (the split point) can be anywhere
-    relative to the housing they plug into, so a lead's length there cannot be its length in 3D. Instead, for each end of the cable and
-    each housing its leads plug into, the LONGEST of those leads (its wires plus the coil of every wire service loop in it, which is
-    not drawn on the board) is the most any of them may be: a shorter lead has no slack, it is straight; none may be longer. The
-    wires of one lead share that length in proportion to their own.
-
-    :returns: ``{'caps': {wire id: most that wire may be (mm)}, 'rigid': {ids of the wires of a cable end and housing that two or more
-        leads join}, 'loop_points': {board point ids of the loops in pinned leads},
-        'leads': [the pinned leads that have loops: {'pieces', 'caps' (of each piece), 'loops', 'split_id', 'end_id'}]}``, built once per
-        solve (kept in *cache*).
     """
+    Work out the board length limits of a cable's pinned leads.
+
+    A lead is PINNED when its free end is in a terminal seated in a housing.
+
+    The board does not share the 3D view's positions: where the conductors of a
+    cable come together (the split point) can be anywhere relative to the
+    housing they plug into, so a lead's length there cannot be its length in 3D.
+    Instead, for each end of the cable and each housing its leads plug into, the
+    LONGEST of those leads (its wires plus the coil of every wire service loop
+    in it, which is not drawn on the board) is the most any of them may be: a
+    shorter lead has no slack, it is straight; none may be longer. The wires of
+    one lead share that length in proportion to their own.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param cable_db_obj: The cable's database row.
+    :type cable_db_obj: :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param cache: Per-solve cache; the result is stored in it and returned from
+                  it next time.
+    :type cache: dict
+
+    :returns: A dictionary with these keys:
+
+              * ``'caps'``: most each pinned wire may be in mm, by wire id.
+              * ``'rigid'``: ids of the wires of a cable end and housing
+                             that two or more leads join.
+              * ``'loop_points'``: board point ids of the loops in pinned
+                                   leads.
+              * ``'leads'``: the pinned leads that have loops, each with
+                             ``'pieces'``, ``'caps'`` (of each piece),
+                             ``'loops'``, ``'split_id'`` and ``'end_id'``.
+    :rtype: dict
+    """
+
     key = ('pinned', cable_db_obj.db_id)
     info = cache.get(key)
     if info is not None:
@@ -1421,9 +1949,29 @@ def _pinned_info(ptables: "_PJTPegboardTable", cable_db_obj: "_pjt_cable.PJTCabl
 @_debug.logfunc
 @_check_types.do
 def _pinned_cap(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", cache: dict) -> float | None:
-    """The most *wire_db_obj* may be on the board when it is a wire of a PINNED lead (see :func:`_pinned_info`), else ``None``. A
-    conductor's lead and the pigtail of a solder sleeve are both leads; the pigtail has no conductor of its own, so the caps of every
-    cable are looked through (built once per *cache*, which :func:`_evaluate_points` already fills with each cable's info)."""
+    """
+    Get the most a wire of a pinned lead may be on the board.
+
+    A wire has such a cap when it is a wire of a PINNED lead (see
+    :func:`_pinned_info`). A conductor's lead and the pigtail of a solder sleeve
+    are both leads; the pigtail has no conductor of its own, so the caps of
+    every cable are looked through (built once per *cache*, which
+    :func:`_evaluate_points` already fills with each cable's info).
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param cache: Per-solve cache.
+    :type cache: dict
+
+    :returns: The cap in millimetres, or ``None`` when the wire is not in a
+              pinned lead.
+    :rtype: float | None
+    """
+
     caps = cache.get('pinned_caps')
 
     if caps is None:
@@ -1440,7 +1988,25 @@ def _pinned_cap(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", 
 @_debug.logfunc
 @_check_types.do
 def _pinned_rigid(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", cache: dict) -> bool:
-    """Whether *wire_db_obj* is one of two or more pinned leads that join the same cable end and housing (see :func:`_pinned_info`)."""
+    """
+    Check whether a wire is one of several pinned leads held together.
+
+    That is two or more pinned leads that join the same cable end and housing
+    (see :func:`_pinned_info`).
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire_db_obj: The wire's database row.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param cache: Per-solve cache.
+    :type cache: dict
+
+    :returns: ``True`` when the wire is in such a group.
+    :rtype: bool
+    """
+
     wires = cache.get('pinned_rigid')
 
     if wires is None:
@@ -1457,13 +2023,23 @@ def _pinned_rigid(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire"
 @_debug.logfunc
 @_check_types.do
 def straighten_pinned_leads(mainframe: "_ui.MainFrame") -> int:
-    """Take the bends out of every wire of a PINNED lead (see :func:`_pinned_info`) that has any: a pinned wire has no slack, and a
-    project saved before that rule (or after a drag that went wrong) has bends in them that nothing would re-solve until the housing
-    or the cable is next dragged. Each such wire is re-solved as a drag of nothing: it is straight afterwards, and a wire that is
-    already over its cap is left as long as it is (``tolerate_stretch``), never pulled in here.
+    """
+    Take the bends out of every wire of a pinned lead.
+
+    See :func:`_pinned_info` for what makes a lead PINNED. A pinned wire has no
+    slack, and a project saved before that rule (or after a drag that went
+    wrong) has bends in them that nothing would re-solve until the housing or
+    the cable is next dragged. Each such wire is re-solved as a drag of nothing:
+    it is straight afterwards, and a wire that is already over its cap is left
+    as long as it is (``tolerate_stretch``), never pulled in here.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
 
     :returns: How many wires were straightened.
+    :rtype: int
     """
+
     ptables = mainframe.project.ptables
     cache: dict = {}
     count = 0
@@ -1487,7 +2063,21 @@ def straighten_pinned_leads(mainframe: "_ui.MainFrame") -> int:
 @_debug.logfunc
 @_check_types.do
 def _pinned_loop_points(ptables: "_PJTPegboardTable", cache: dict) -> set:
-    """The board points of every wire service loop that is in a pinned lead: those loops are a single point on the board."""
+    """
+    Get the board points of the loops that are in pinned leads.
+
+    Those wire service loops are a single point on the board.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param cache: Per-solve cache.
+    :type cache: dict
+
+    :returns: The point ids.
+    :rtype: set
+    """
+
     points: set = set()
 
     for cable_db_obj in ptables.pjt_cables_table:
@@ -1499,7 +2089,22 @@ def _pinned_loop_points(ptables: "_PJTPegboardTable", cache: dict) -> set:
 @_debug.logfunc
 @_check_types.do
 def _is_owned_end(ptables: "_PJTPegboardTable", point_id: bytes) -> bool:
-    """Whether *point_id* is a point of a terminal (its attach point), a splice or a wire service loop, rather than a bare wire end."""
+    """
+    Check whether a wire end belongs to another object.
+
+    Such a point is a terminal's attach point or a point of a splice or wire
+    service loop, rather than a bare wire end.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_id: Peg-board point id.
+    :type point_id: bytes
+
+    :returns: ``True`` when the point is owned.
+    :rtype: bool
+    """
+
     if ptables.pjt_terminals_table.select('id', attach_point_pegboard_id=point_id):
         return True
 
@@ -1513,18 +2118,36 @@ def _is_owned_end(ptables: "_PJTPegboardTable", point_id: bytes) -> bool:
 @_debug.logfunc
 @_check_types.do
 def _cable_node(ptables: "_PJTPegboardTable", point_id: bytes) -> tuple[str, list[bytes]] | None:
-    """The part of a placed cable that moves as one piece with *point_id*, as :func:`_node_for_point` answers it, or ``None`` when no
-    cable owns the point, or the point is one of the cable's two ends.
-
-    A conductor's split point or free end (where a lead comes out of the trunk, or the lead's end when nothing is attached to it) is
-    the END of the cable it comes out of, translated together with the cable's own end point and the other conductors' split points
-    and free ends: something pulling on a lead drags that end of the cable. The rest of the cable is not part of it: the cable is a
-    rope between its two ends (a chain, solved like a wire), so its own slack is used up before its far end is pulled, and
-    the far end's conductors only move when the cable is taut (and, in the other direction, are pushed when it has folded).
-
-    The cable's own end point answers the same group when the end is split. An end that is not split is a lone point (``None``): its
-    conductors' points are children of the end's and follow by themselves.
     """
+    Get the part of a cable that moves as one piece with a point.
+
+    The answer has the form :func:`_node_for_point` gives.
+
+    A conductor's split point or free end (where a lead comes out of the trunk,
+    or the lead's end when nothing is attached to it) is the END of the cable it
+    comes out of, translated together with the cable's own end point and the
+    other conductors' split points and free ends: something pulling on a lead
+    drags that end of the cable. The rest of the cable is not part of it: the
+    cable is a rope between its two ends (a chain, solved like a wire), so its
+    own slack is used up before its far end is pulled, and the far end's
+    conductors only move when the cable is taut (and, in the other direction,
+    are pushed when it has folded).
+
+    The cable's own end point answers the same group when the end is split. An
+    end that is not split is a lone point (``None``): its conductors' points are
+    children of the end's and follow by themselves.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_id: Peg-board point id.
+    :type point_id: bytes
+
+    :returns: ``('rigid', point ids)`` with the cable's end point first, or
+              ``None`` when no cable end group holds the point.
+    :rtype: tuple[str, list[bytes]] | None
+    """
+
     for cable in ptables.pjt_cables_table:
         owned: dict[bool, list[bytes]] = {True: [], False: []}
 
@@ -1577,7 +2200,10 @@ def _cable_node(ptables: "_PJTPegboardTable", point_id: bytes) -> tuple[str, lis
 @_debug.logfunc
 @_check_types.do
 def _node_for_point(ptables: "_PJTPegboardTable", point_id: bytes) -> tuple[str, list[bytes]] | None:
-    """The rigid structural object that owns *point_id*, as
+    """
+    Find the rigid structural object that owns a point.
+
+    The rigid structural object that owns *point_id*, as
     ``(kind, points)`` -- *points* is every peg-board point that moves
     together with it as one object (a Transition's own centre PLUS
     every one of its branches -- centre always ``points[0]`` -- a
@@ -1615,7 +2241,17 @@ def _node_for_point(ptables: "_PJTPegboardTable", point_id: bytes) -> tuple[str,
     second real anchor, and feeding one into this cascade as if it were
     a draggable point would wrongly treat it as a WAYPOINT drag target
     (see :func:`_chains_for_point`'s own ``DragEnd.WAYPOINT`` case).
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_id: Peg-board point id.
+    :type point_id: bytes
+
+    :returns: ``(kind, points)``, or ``None`` for a free point.
+    :rtype: tuple[str, list[bytes]] | None
     """
+
     if ptables.pjt_housings_table.select('id', point_pegboard_id=point_id):
         return 'rigid', [point_id]
 
@@ -1683,7 +2319,10 @@ def _rotated_and_translated(
     old_xz: tuple[float, float], pivot_old_xz: tuple[float, float],
     pivot_new_xz: tuple[float, float], phi: float
 ) -> tuple[float, float]:
-    """*old_xz*, translated so *pivot_old_xz* would sit exactly on
+    """
+    Move a position with its pivot and rotate it about the pivot.
+
+    *old_xz*, translated so *pivot_old_xz* would sit exactly on
     *pivot_new_xz*, then rotated by *phi* radians about *pivot_new_xz*
     -- ``pivot_new_xz + R(phi) @ (old_xz - pivot_old_xz)``, matching
     ``BUNDLE_PLACEMENT.md`` section 6's own pivot/trailing rule exactly
@@ -1702,7 +2341,23 @@ def _rotated_and_translated(
     ``(x, z)`` floats throughout the whole cascade and must stay usable
     during the PURE evaluate pass -- no live object, no DB, no GL
     context required either way.
+
+    :param old_xz: Position before the move.
+    :type old_xz: tuple[float, float]
+
+    :param pivot_old_xz: Pivot before the move.
+    :type pivot_old_xz: tuple[float, float]
+
+    :param pivot_new_xz: Pivot after the move.
+    :type pivot_new_xz: tuple[float, float]
+
+    :param phi: Rotation in radians.
+    :type phi: float
+
+    :returns: The new position.
+    :rtype: tuple[float, float]
     """
+
     x = old_xz[0] - pivot_old_xz[0]
     z = old_xz[1] - pivot_old_xz[1]
     cos_phi = math.cos(phi)
@@ -1718,14 +2373,34 @@ def _rotated_and_translated(
 def _fixed_count_span(
     a: tuple[float, float], b: tuple[float, float], target_length: float, count: int
 ) -> list[tuple[float, float]]:
-    """Same build as ``rope_pull_py._solve_span``, but with the bump
-    COUNT held fixed at *count* instead of derived from the height cap
-    -- see :func:`_fixed_count_interior`'s own docstring for why this
-    exists. Deliberately duplicated here in pure Python rather than
-    extending the compiled ``rope_pull`` solver itself: this is a
-    handler-level DB-churn concern, not a core geometry one, and has no
-    need to be Cython-fast (a handful of points, not a hot inner loop).
     """
+    Build a zig-zag span with a fixed number of bumps.
+
+    The same build as ``rope_pull_py._solve_span``, but with the bump COUNT held
+    at ``count`` instead of derived from the height cap. It is plain Python
+    rather than part of the compiled ``rope_pull`` solver because holding the
+    count is a handler-level concern about database churn, not core geometry,
+    and a handful of points is not a hot loop.
+
+    Nothing in the application calls it: a drag now keeps the database unchanged
+    with an in-memory overlay (see :func:`_apply_mid_drag`).
+
+    :param a: Start of the span.
+    :type a: tuple[float, float]
+
+    :param b: End of the span.
+    :type b: tuple[float, float]
+
+    :param target_length: Length the path is to have.
+    :type target_length: float
+
+    :param count: Number of bumps.
+    :type count: int
+
+    :returns: The interior waypoints, empty when ``count`` is 0 or less.
+    :rtype: list[tuple[float, float]]
+    """
+
     if count <= 0:
         return []
 
@@ -1768,22 +2443,27 @@ def _evaluate_points(
     cascade: bool = True, chain_cache: dict | None = None, seed_chains: list[tuple] | None = None,
     held_ids: set[bytes] | None = None, tolerate_stretch: bool = False,
 ) -> tuple[list[tuple], dict[bytes, tuple[float, float]], dict[bytes, float]] | None:
-    """Pure solve, no DB writes -- every ``(point_id, target_xz)`` pair
-    in *point_targets* moving AT ONCE, cascading through whatever else
+    """
+    Solve a set of point moves and everything they pull, writing nothing.
+
+    A pure solve with no database writes: every ``(point_id, target_xz)``
+    pair in *point_targets* moving AT ONCE, cascading through whatever else
     needs to move as a result (see the module docstring's own "The
     cascade" section for the rule in plain words).
 
     *seed_chains*: ``(chain_db_obj, path_table, layouts_table,
-    layout_facade_cls, drag_end)`` tuples (as :func:`_chains_for_point`
-    returns) evaluated with NO point held fixed -- used for a wire just
-    routed through a bundle, where either of the wire's own ends may
-    have to be pulled (see the bundle-wire branch in the loop below).
-    *held_ids*: point ids that must not be pulled back by that branch (the
-    wire end the user is dragging) -- the bundle is pulled instead.
-    *tolerate_stretch*: a chain whose ends are ALREADY further apart than its length (saved that way, or left so by an earlier edit) is
-    taken as taut at the span it has: only stretching it further pulls, and the move is not refused because of what was wrong before it.
-    For a drag (``resolve_rigid_move``) and the safety net of a point's move; not for a change of the chain's own length, which is
-    exactly the stretch that has to be pulled out (``realize_length_change`` from a 3D length edit).
+    layout_facade_cls, drag_end)`` tuples (as :func:`_chains_for_point` returns)
+    evaluated with NO point held fixed -- used for a wire just routed through a
+    bundle, where either of the wire's own ends may have to be pulled (see the
+    bundle-wire branch in the loop below). *held_ids*: point ids that must not
+    be pulled back by that branch (the wire end the user is dragging) -- the
+    bundle is pulled instead. *tolerate_stretch*: a chain whose ends are ALREADY
+    further apart than its length (saved that way, or left so by an earlier
+    edit) is taken as taut at the span it has: only stretching it further pulls,
+    and the move is not refused because of what was wrong before it. For a drag
+    (``resolve_rigid_move``) and the safety net of a point's move; not for a
+    change of the chain's own length, which is exactly the stretch that has to
+    be pulled out (``realize_length_change`` from a 3D length edit).
 
     *chain_cache*: forwarded to every :func:`_chains_for_point` call
     this makes (see that function's own *cache* parameter). ``None``
@@ -1838,20 +2518,51 @@ def _evaluate_points(
     outcomes satisfy the chosen policy without a solver for the loop's
     simultaneous constraints ever being written.
 
-    :returns: ``(entries, write_points, write_yaws)`` -- *entries* is
-        every ``(chain_db_obj, path_table, layouts_table,
-        layout_facade_cls, drag_end, point_id, target_xz, result,
-        start_xz, stop_xz, required_length, leading, trailing)``
-        :func:`_commit_points` needs to reconcile each chain's own
-        interior -- *leading*/*trailing* are :func:`_anchors_and_length`'s
-        own terminal-stub exclusion counts, carried through so
-        :func:`_reconcile_interior`/:func:`_apply_mid_drag` never touch
-        those points either -- and *write_points*/*write_yaws* are every
-        ``point_id -> (x, z)``/``center_id -> phi`` a pull decided that
-        isn't one of *point_targets* itself (the caller already owns
-        moving those). ``None`` if anything, anywhere in the whole
-        cascade, is infeasible even after every pull it allows.
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_targets: Point ids with the position each is moving to.
+    :type point_targets: list[tuple[bytes, tuple[float, float]]]
+
+    :param cascade: Whether far ends may be pulled or pushed; ``False`` leaves
+                    them where they are.
+    :type cascade: bool
+
+    :param chain_cache: Shared anchor-index cache, described above.
+    :type chain_cache: dict | None
+
+    :param seed_chains: Chains evaluated with no point held fixed.
+    :type seed_chains: list[tuple] | None
+
+    :param held_ids: Points a bundle-routed wire must not pull back.
+    :type held_ids: set[bytes] | None
+
+    :param tolerate_stretch: Take an already over-stretched chain as taut at its
+                             span.
+    :type tolerate_stretch: bool
+
+    :returns: ``(entries, write_points, write_yaws)``, or ``None`` if
+              anything, anywhere in the whole cascade, is infeasible even
+              after every pull it allows.
+
+              * ``entries``: per chain, ``(chain_db_obj, path_table,
+                             layouts_table, layout_facade_cls, drag_end,
+                             point_id, target_xz, result, start_xz, stop_xz,
+                             required_length, leading, trailing)``, which
+                             :func:`_commit_points` needs to reconcile the
+                             chain's interior. ``leading`` / ``trailing``
+                             are the stub counts of
+                             :func:`_anchors_and_length`, carried so those
+                             points are never touched.
+              * ``write_points``: ``point_id -> (x, z)`` for every point a
+                                  pull decided that is not one of
+                                  ``point_targets`` (the caller owns moving
+                                  those).
+              * ``write_yaws``: ``center_id -> phi`` for every transition a
+                                pull rotated.
+    :rtype: tuple[list[tuple], dict[bytes, tuple[float, float]], dict[bytes, float]] | None
     """
+
     points_table = ptables.pjt_points_pegboard_table
     if chain_cache is None:
         chain_cache = {}
@@ -1878,20 +2589,51 @@ def _evaluate_points(
         point_id: bytes, from_xz: tuple[float, float], to_xz: tuple[float, float],
         chain_id: bytes, is_repull: bool, inline_from: tuple[float, float] | None = None
     ) -> bool:
-        """Move the rigid node that owns *point_id* so that point's
-        EFFECTIVE position goes from *from_xz* to *to_xz*, deciding every
-        one of the node's points in fixed/write_points and queuing them.
+        """
+        Move the rigid node that owns a point, and queue its points.
+
+        The point's EFFECTIVE position goes from *from_xz* to *to_xz*, and
+        every one of the node's points is decided in ``fixed`` /
+        ``write_points`` and queued.
 
         *is_repull*: the node was already pulled earlier in this solve, so
         its points move on from where this solve put them (fixed[]) instead
         of from where the DB has them.
 
-        *inline_from*: where the chain that pulls (or pushes) the node has its near end. A wire service loop uses it to stay in line
-        with that wire: its other point is laid at the loop's own span straight on from the near end through *to_xz*.
+        *inline_from*: where the chain that pulls (or pushes) the node has its
+        near end. A wire service loop uses it to stay in line with that wire:
+        its other point is laid at the loop's own span straight on from the near
+        end through *to_xz*.
 
-        :returns: ``False`` when a re-pull would exceed _MAX_REPULLS -- the
-            node is left untouched.
+        :param point_id: Point the pull arrives through.
+        :type point_id: bytes
+
+        :param from_xz: Effective position before the pull.
+        :type from_xz: tuple[float, float]
+
+        :param to_xz: Effective position after the pull.
+        :type to_xz: tuple[float, float]
+
+        :param chain_id: Chain doing the pulling; its own evaluation is not
+                         discarded.
+        :type chain_id: bytes
+
+        :param is_repull: The node was already pulled earlier in this solve, so its
+                          points move on from where this solve put them (``fixed``)
+                          instead of from where the database has them.
+        :type is_repull: bool
+
+        :param inline_from: Where the near end of the pulling (or pushing) chain is.
+                            A wire service loop uses it to stay in line with that
+                            wire: its other point is laid at the loop's own span
+                            straight on from the near end through ``to_xz``.
+        :type inline_from: tuple[float, float] | None
+
+        :returns: ``False`` when the pull budget or the re-pull limit would be
+                  exceeded; the node is then left untouched.
+        :rtype: bool
         """
+
         pull_count[0] += 1
         if pull_count[0] > _MAX_PULLS_PER_SOLVE:
             _trace(lambda: ('  pull budget used up: the move is refused',))
@@ -1911,6 +2653,19 @@ def _evaluate_points(
 
         @_check_types.do
         def moved_from(p: bytes) -> tuple[float, float]:
+            """
+            Get where a point of the node is moving from.
+
+            A first pull moves a point from where the database has it; a re-pull
+            moves it from where this solve already put it.
+
+            :param p: Peg-board point id.
+            :type p: bytes
+
+            :returns: Position ``(x, z)``.
+            :rtype: tuple[float, float]
+            """
+
             # A first pull moves a point from where the DB has it; a
             # re-pull from where this solve already put it.
             if is_repull:
@@ -2016,9 +2771,46 @@ def _evaluate_points(
         near_target_xz: tuple[float, float], required_length: float,
         min_span: float = 0.0, near_old_xz: tuple[float, float] | None = None, carry: bool = False,
     ) -> tuple[float, float]:
-        """The far end of a chain whose near end is going to *near_target_xz*: pulled straight toward it when the chain is too short
-        to reach, pushed straight away from it when the near end was moved so close that the chain would fold over on itself
-        (*min_span*), left alone otherwise (the chain's own bends take the slack up, or give it back)."""
+        """
+        Move a chain's far end if its near end's move requires it.
+
+        The far end is pulled straight toward the near end when the chain is too
+        short to reach, pushed straight away from it when the near end was moved
+        so close that the chain would fold over on itself (``min_span``), and
+        left alone otherwise (the chain's bends take the slack up or give it
+        back). Moving it moves the whole node that owns it (``pull_node``).
+
+        :param chain_id: The chain being solved.
+        :type chain_id: bytes
+
+        :param far_point_id: Point id of the far end.
+        :type far_point_id: bytes
+
+        :param far_xz: Effective position of the far end as stored.
+        :type far_xz: tuple[float, float]
+
+        :param near_target_xz: Where the near end is going.
+        :type near_target_xz: tuple[float, float]
+
+        :param required_length: Length of the chain.
+        :type required_length: float
+
+        :param min_span: Closest the ends may come before a push.
+        :type min_span: float
+
+        :param near_old_xz: Near end before the move; ``None`` rules out a push and
+                            a carry.
+        :type near_old_xz: tuple[float, float] | None
+
+        :param carry: On a first pull, move the far end by exactly what the near end
+                      moved (leads that hold a housing and a cable end as one rigid
+                      body).
+        :type carry: bool
+
+        :returns: The position the far end has now.
+        :rtype: tuple[float, float]
+        """
+
         is_repull = False
         entry_far_xz = far_xz
 
@@ -2105,12 +2897,40 @@ def _evaluate_points(
     def eval_bundle_wire(
         chain_db_obj, path_table, layouts_table, layout_facade_cls, drag_end, point_id, target_xz,
     ) -> str:
-        """Solve one wire through ONE bundle with :mod:`bundle_wire_model`
-        and turn its :class:`MovePlan` into pulls on the real points.
-
-        :returns: ``'skip'`` (not a single-bundle wire -- caller falls back to
-            the plain chain solve), ``'infeasible'`` or ``'done'``.
         """
+        Solve one wire through one bundle and pull the real points.
+
+        The wire is solved with
+        :mod:`~harness_designer.handlers.bundle_wire_model` and the resulting
+        :class:`~harness_designer.handlers.bundle_wire_model.MovePlan` is turned
+        into pulls on the real points. The results are added to ``entries``.
+
+        :param chain_db_obj: The wire's database row.
+        :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :param path_table: The wires' route table.
+        :type path_table: :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+
+        :param layouts_table: The wires' layout table.
+        :type layouts_table: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+        :param layout_facade_cls: Object class of the wire's layouts.
+        :type layout_facade_cls: type[:class:`~harness_designer.objects.wire_layout.WireLayout`]
+
+        :param drag_end: Which end of the wire is the anchor being moved.
+        :type drag_end: :class:`~harness_designer.rope_pull.rope_pull_py.DragEnd`
+
+        :param point_id: Point that led to the wire, or ``None``.
+        :type point_id: bytes | None
+
+        :param target_xz: Where that point is going, or ``None``.
+        :type target_xz: tuple[float, float] | None
+
+        :returns: ``'skip'`` (not a single-bundle wire, so the caller falls back to
+                  the plain chain solve), ``'infeasible'`` or ``'done'``.
+        :rtype: str
+        """
+
         protected_runs = _wire_protected_runs(ptables, chain_db_obj, 'pegboard')
         if len(protected_runs) != 1:
             return 'skip'
@@ -2125,6 +2945,17 @@ def _evaluate_points(
         run_start, run_end = protected_runs[0]
 
         def tagged(i: int) -> bool:
+            """
+            Check whether a route row is tagged as bundle or transition.
+
+            :param i: Index into the wire's route rows.
+            :type i: int
+
+            :returns: ``True`` when the row has a bundle, transition or transition
+                      branch id.
+            :rtype: bool
+            """
+
             row = route_rows[i]
             return (row.bundle_id is not None or row.transition_id is not None
                     or row.transition_branch_id is not None)
@@ -2149,16 +2980,61 @@ def _evaluate_points(
             1: old_ids_full[run_end] if run_end > last_tagged else None}
 
         def db_xz(pid: bytes) -> tuple[float, float]:
+            """
+            Get a point's stored board position.
+
+            :param pid: Peg-board point id.
+            :type pid: bytes
+
+            :returns: Position ``(x, z)``.
+            :rtype: tuple[float, float]
+            """
+
             p_ = points_table[pid].point
             return float(p_.x), float(p_.z)
 
         def point_xz(pid: bytes) -> tuple[float, float]:
+            """
+            Get a point's position as this solve has it.
+
+            :param pid: Peg-board point id.
+            :type pid: bytes
+
+            :returns: The decided position if there is one, else the stored one.
+            :rtype: tuple[float, float]
+            """
+
             return fixed[pid] if pid in fixed else db_xz(pid)
 
         def authoritative(pid: bytes) -> bool:
+            """
+            Check whether a point is one the user is placing.
+
+            Such a point is decided already and was not put there by a pull.
+
+            :param pid: Peg-board point id.
+            :type pid: bytes
+
+            :returns: ``True`` when the point must not be moved.
+            :rtype: bool
+            """
+
             return pid in fixed and pid not in write_points
 
         def moved_xz(pid: bytes, base_xz: tuple[float, float]) -> tuple[float, float]:
+            """
+            Get a wire end's effective anchor after its raw point moved.
+
+            :param pid: The wire end's raw point id.
+            :type pid: bytes
+
+            :param base_xz: Effective anchor before the move.
+            :type base_xz: tuple[float, float]
+
+            :returns: The anchor shifted by the raw point's decided move, if any.
+            :rtype: tuple[float, float]
+            """
+
             # A wire end's effective anchor after its raw point moved.
             if pid not in fixed:
                 return base_xz
@@ -2222,6 +3098,24 @@ def _evaluate_points(
             return 'infeasible'
 
         def move(pid: bytes, frm: tuple[float, float], to: tuple[float, float]) -> bool:
+            """
+            Pull the node at a point to where the plan puts it.
+
+            Moves of ``1e-6`` mm or less are ignored.
+
+            :param pid: Peg-board point id.
+            :type pid: bytes
+
+            :param frm: Position before the plan.
+            :type frm: tuple[float, float]
+
+            :param to: Position the plan wants.
+            :type to: tuple[float, float]
+
+            :returns: ``False`` when the pull was refused.
+            :rtype: bool
+            """
+
             if math.hypot(to[0] - frm[0], to[1] - frm[1]) <= 1e-6:
                 return True
             return pull_node(pid, frm, to, chain_db_obj.db_id, pid in write_points)
@@ -2279,14 +3173,20 @@ def _evaluate_points(
     held_ids = held_ids or set()
 
     def place_pinned_loops() -> bool:
-        """Lay the wire service loops of every pinned lead this solve touched on the straight line from the housing to the split point.
-
-        A pinned lead has no slack: it is one straight line, a loop in it at its share of that line (the pieces' caps, counted from the
-        split point). A loop only moves when a piece beside it has to pull it, so a housing or a cable moved sideways left the loop
-        where it was and the lead bent there. Each loop's two points go to their place; the pieces beside them are solved again.
-
-        :returns: whether any loop point was moved.
         """
+        Put the loops of the touched pinned leads on their straight lines.
+
+        A pinned lead has no slack: it is one straight line, a loop in it at its
+        share of that line (the pieces' caps, counted from the split point). A
+        loop only moves when a piece beside it has to pull it, so a housing or a
+        cable moved sideways left the loop where it was and the lead bent there.
+        Each loop's two points go to their place; the pieces beside them are
+        solved again.
+
+        :returns: Whether any loop point was moved.
+        :rtype: bool
+        """
+
         moved = False
 
         for cable_db_obj in ptables.pjt_cables_table:
@@ -2533,7 +3433,8 @@ _commit_depth: int = 0
 @_debug.logfunc
 @_check_types.do
 def is_committing() -> bool:
-    """Whether :func:`_commit_points` is running right now.
+    """
+    Check whether a commit of this module is running right now.
 
     Every peg-board write this module makes goes through
     :func:`_commit_points`, and it already reconciles every chain its
@@ -2545,7 +3446,11 @@ def is_committing() -> bool:
     stale -- which drops or reorders a both-ends-terminal-attached wire's
     far-end stub entries (a free end has no trailing stubs, so it
     survived). The slack handler checks this and stays out of a commit.
+
+    :returns: ``True`` while :func:`_commit_points` is on the stack.
+    :rtype: bool
     """
+
     return _commit_depth > 0
 
 
@@ -2555,10 +3460,29 @@ def _commit_points(
     mainframe: "_ui.MainFrame", entries: list[tuple], write_points: dict[bytes, tuple[float, float]],
     write_yaws: dict[bytes, float], in_progress: bool = False
 ) -> None:
-    """Run :func:`_commit_points_body` with :func:`is_committing` true, so
-    nothing it moves can re-enter a wire's own slack handler -- see
-    :func:`is_committing`. Exception-safe: the depth is always restored.
     """
+    Write the result of a solve, marking that a commit is running.
+
+    Runs :func:`_commit_points_body` with :func:`is_committing` true, so nothing
+    it moves can re-enter a wire's own slack handler (see
+    :func:`is_committing`). Exception-safe: the depth is always restored.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param entries: Chain entries from :func:`_evaluate_points`.
+    :type entries: list[tuple]
+
+    :param write_points: Points a pull moved, with their positions.
+    :type write_points: dict[bytes, tuple[float, float]]
+
+    :param write_yaws: Rotation in radians by transition centre id.
+    :type write_yaws: dict[bytes, float]
+
+    :param in_progress: Whether this is a mid-drag frame.
+    :type in_progress: bool
+    """
+
     global _commit_depth
 
     _trace(lambda: ('commit', len(entries), 'chains', f'in_progress={in_progress}', [(_label(entry[0]), len(entry[7].points) - 2) for entry in entries],))
@@ -2576,28 +3500,45 @@ def _commit_points_body(
     mainframe: "_ui.MainFrame", entries: list[tuple], write_points: dict[bytes, tuple[float, float]],
     write_yaws: dict[bytes, float], in_progress: bool = False
 ) -> None:
-    """Reconcile every entry :func:`_evaluate_points` already found
-    acceptable, and write every point its cascade decided to pull --
-    see that function's own docstring for both. Writes *write_points*
+    """
+    Reconcile every solved chain and write every pulled point.
+
+    The entries are those :func:`_evaluate_points` already found
+    acceptable and the points are those its cascade decided to pull (see
+    that function's docstring for both). Writes *write_points*
     first: every chain's own interior reconcile below reads anchor
     positions fresh from the DB again (``_reconcile_interior`` ->
     ``get_object()``'s live render, and any OTHER chain touching one of
     these same pulled points that a later call resolves), so the pulled
     positions must already be real by the time any of that runs.
 
-    **in_progress (user's own spec, 2026-10-02).** When ``True``, every
-    chain's own interior is rebuilt via :func:`_fixed_count_interior`
-    (same total waypoint count it already has -- repositioned only) in
-    place of the solver's own ``result.points`` (whose count can and
-    does change frame to frame) -- so a mid-drag frame never inserts or
-    deletes a single ``pjt_points_pegboard``/``pjt_bundle_layouts``/
-    ``pjt_wire_layouts`` row. Still exact-length when the existing
-    count can support the needed slack; only an approximation when it
-    can't (see that function's own docstring). ``False`` (every caller
-    OTHER than a per-frame peg-board drag, plus that drag's own very
-    last frame) uses the solver's real, height-cap-derived shape as
-    before, letting the count catch up to whatever it actually needs.
+    **in_progress (user's own spec, 2026-10-02).** When ``True``, a chain
+    goes through :func:`_apply_mid_drag`, which shapes an in-memory overlay
+    of its route (the solver's point count can and does change frame to
+    frame), so a mid-drag frame does not insert or delete layout rows.
+    ``False`` (every caller OTHER than a per-frame peg-board drag, plus that
+    drag's own very last frame) writes the solver's real, height-cap-derived
+    shape, letting the count catch up to whatever it actually needs. A wire
+    routed through a bundle or transition is the exception: it is rewritten
+    with :func:`_reconcile_interior` on every frame (unless the drag is of
+    one of its waypoints).
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param entries: Chain entries from :func:`_evaluate_points`.
+    :type entries: list[tuple]
+
+    :param write_points: Points a pull moved, with their positions.
+    :type write_points: dict[bytes, tuple[float, float]]
+
+    :param write_yaws: Rotation in radians by transition centre id.
+    :type write_yaws: dict[bytes, float]
+
+    :param in_progress: Whether this is a mid-drag frame.
+    :type in_progress: bool
     """
+
     ptables = mainframe.project.ptables
     points_table = ptables.pjt_points_pegboard_table
 
@@ -2751,17 +3692,38 @@ def _commit_points_body(
 
 
 class _Waypoint:
-    """One entry in a drag's working waypoint list: a database-backed point
-    (``point_id`` set), or an in-memory point created mid-drag with a pseudo
-    layout (``point_id`` None until the drag releases and the row is written).
+    """
+    One entry in a drag's working waypoint list.
+
+    It is either a database-backed point (``point_id`` set) or an in-memory
+    point created mid-drag with a pseudo layout (``point_id`` is ``None`` until
+    the drag releases and the row is written). Attributes:
+
+    * ``point_id``: Database id of the point, or ``None``.
+    * ``point``: The live point.
+    * ``pseudo_layout``: Stand-in layout of an in-memory point, else
+                         ``None``.
     """
 
     __slots__ = ('point_id', 'point', 'pseudo_layout')
 
     @_check_types.do
     def __init__(
-        self, point_id: bytes | None, point: "_point.Point", pseudo_layout: object | None
+        self, point_id: bytes | None, point: "_point.Point", pseudo_layout | None
     ):
+        """
+        Store one waypoint of the working list.
+
+        :param point_id: Database id, or ``None`` for an in-memory point.
+        :type point_id: bytes | None
+
+        :param point: The live point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :param pseudo_layout: Stand-in layout, or ``None``.
+        :type pseudo_layout:  | None
+        """
+
         self.point_id = point_id
         self.point = point
         self.pseudo_layout = pseudo_layout
@@ -2769,9 +3731,24 @@ class _Waypoint:
 
 @_debug.logfunc
 @_check_types.do
-def _make_pseudo_layout(chain_db_obj: object, position: "_point.Point") -> object:
-    """A pseudo layout (never a database row) carrying *position* for a new
-    in-memory waypoint, built on the same template as the wire probe layout."""
+def _make_pseudo_layout(chain_db_obj, position: "_point.Point") -> object:
+    """
+    Make a pseudo layout for a new in-memory waypoint.
+
+    A pseudo layout is never a database row. It carries the position and is
+    built on the same template as the wire probe layout.
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: 
+
+    :param position: The new waypoint's point.
+    :type position: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: A pseudo bundle or wire layout, or ``None`` for a cable, whose
+              waypoint is a bare point.
+    :rtype: 
+    """
+
     from ..database.project_db import pjt_bundle as _pjt_bundle_runtime
     from ..database.project_db import pseudo_bundle_layout as _pseudo_bundle_layout
     from ..database.project_db import pseudo_wire_layout as _pseudo_wire_layout
@@ -2798,8 +3775,11 @@ def _make_pseudo_layout(chain_db_obj: object, position: "_point.Point") -> objec
 @_debug.logfunc
 @_check_types.do
 def _move_point(point: "_point.Point", x: float, z: float) -> bool:
-    """Move a cached peg-board ``Point`` to (x, z) by a delta (``+=``), so its
-    bound callbacks fire -- plain assignment would not.
+    """
+    Move a cached peg-board point by a delta so callbacks fire.
+
+    The point is moved to ``(x, z)`` with ``+=``, so its bound callbacks
+    fire; plain assignment would not fire them.
 
     No-ops (skips the ``+=`` entirely) when *point* is already exactly at
     (x, z) -- a real case, not a hypothetical one: a drag's own cascade
@@ -2816,8 +3796,19 @@ def _move_point(point: "_point.Point", x: float, z: float) -> bool:
     inputs are bit-identical to the point's current value, never one that
     merely rounds close.
 
+    :param point: The point to move.
+    :type point: :class:`~harness_designer.geometry.point.Point`
+
+    :param x: New x position.
+    :type x: float
+
+    :param z: New z position.
+    :type z: float
+
     :returns: Whether the point's position actually changed.
+    :rtype: bool
     """
+
     dx = x - float(point.x)
     dz = z - float(point.z)
     if dx == 0.0 and dz == 0.0:
@@ -2830,12 +3821,29 @@ def _move_point(point: "_point.Point", x: float, z: float) -> bool:
 @_debug.logfunc
 @_check_types.do
 def _overlay_for(
-    points_table: object,
+    points_table,
     chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"],
     path_table: _Union["_pjt_bundle_path.PJTBundlePathsTable", "_pjt_wire_path.PJTWirePathsTable"],
 ) -> list[_Waypoint]:
-    """The chain's drag overlay, created from its database waypoints the first
-    time a drag touches it."""
+    """
+    Get a chain's drag overlay, creating it on first use.
+
+    A new overlay is built from the database waypoints and kept in
+    :mod:`~harness_designer.rope_pull.offline_store`.
+
+    :param points_table: The peg-board points table.
+    :type points_table: 
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param path_table: The chain's route table.
+    :type path_table: :class:`~harness_designer.database.project_db.pjt_bundle_path.PJTBundlePathsTable` | :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+
+    :returns: The overlay list itself.
+    :rtype: list[_Waypoint]
+    """
+
     chain_id = chain_db_obj.db_id
     existing = _offline_store.overlay(chain_id)
     if existing is not None:
@@ -2850,20 +3858,39 @@ def _overlay_for(
 
 @_debug.logfunc
 @_check_types.do
-def _on_stored_route_changed(table: object, chain_id: bytes, view: str | None) -> None:
-    """Drop *chain_id*'s drag state because its STORED board route was changed by something other than this module's own commit.
-
-    A drag keeps the chain's board route in memory (the overlay: the points in service, in order, plus the store of points given up)
-    and writes it back over the stored route when the drag releases (:func:`_commit_overlay`). Anything that edits the stored route
-    in between -- a terminal attached to the wire (``Terminal.add_wire`` puts the terminal's and the cavity's wire-side points in
-    front of the route), a waypoint added, the route re-laid -- leaves that copy stale, and writing it back erases the edit: the
-    terminal's stub points left the route and the slack was bowed in from the terminal's crimp point instead of from the cavity's
-    wire-side point. The route in the database is the truth, so the copy is dropped and the next drag frame builds a new one from
-    it. Points the drag had given up are still in the stored route (only hidden), so their markers are shown again.
-
-    This module's own commits release the overlay and the store before they write (:func:`_commit_overlay`), so they find nothing
-    to drop here.
+def _on_stored_route_changed(table, chain_id: bytes, view: str | None) -> None:
     """
+    Drop a chain's drag state when its stored route is changed.
+
+    The stored board route was changed by something other than this module's
+    own commit.
+
+    A drag keeps the chain's board route in memory (the overlay: the points in
+    service, in order, plus the store of points given up) and writes it back
+    over the stored route when the drag releases (:func:`_commit_overlay`).
+    Anything that edits the stored route in between -- a terminal attached to
+    the wire (``Terminal.add_wire`` puts the terminal's and the cavity's
+    wire-side points in front of the route), a waypoint added, the route re-laid
+    -- leaves that copy stale, and writing it back erases the edit: the
+    terminal's stub points left the route and the slack was bowed in from the
+    terminal's crimp point instead of from the cavity's wire-side point. The
+    route in the database is the truth, so the copy is dropped and the next drag
+    frame builds a new one from it. Points the drag had given up are still in
+    the stored route (only hidden), so their markers are shown again.
+
+    This module's own commits release the overlay and the store before they
+    write (:func:`_commit_overlay`), so they find nothing to drop here.
+
+    :param table: The route table that changed.
+    :type table: 
+
+    :param chain_id: Id of the chain whose route changed.
+    :type chain_id: bytes
+
+    :param view: The view that changed; ``None`` means every view.
+    :type view: str | None
+    """
+
     if view is not None and view != 'pegboard':
         return
 
@@ -2892,8 +3919,23 @@ def _set_layout_visible(
     layouts_table: _Union["_pjt_bundle_layout.PJTBundleLayoutsTable", "_pjt_wire_layout.PJTWireLayoutsTable"],
     point_id: bytes, visible: bool
 ) -> None:
-    """Show or hide the layout marker sitting on *point_id* on the peg-board
-    object itself (no database write -- see ``BasePegboard.set_visible_cache``)."""
+    """
+    Show or hide the layout marker on a board point.
+
+    Only the peg-board object is changed, with no database write (see
+    ``BasePegboard.set_visible_cache``). Nothing happens when there is no layout
+    table or no layout on the point.
+
+    :param layouts_table: The chain's layout table, ``None`` for a cable.
+    :type layouts_table: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayoutsTable` | :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+    :param point_id: Point the marker sits on.
+    :type point_id: bytes
+
+    :param visible: Whether to show it.
+    :type visible: bool
+    """
+
     if layouts_table is None:
         return
 
@@ -2922,8 +3964,10 @@ def _apply_mid_drag(
     leading: int = 0,
     trailing: int = 0
 ) -> None:
-    """One mid-drag frame for one chain. No database row is inserted or
-    deleted here.
+    """
+    Apply one mid-drag frame to a chain through its overlay.
+
+    No database row is inserted or deleted here.
 
     The solver's waypoint count decides the overlay's size. A surplus is given
     up from the anchor end (the end not being moved) into the store. A shortfall
@@ -2937,7 +3981,45 @@ def _apply_mid_drag(
     repositioned by :func:`_place_active`, only carved out of the
     overlay before this runs and spliced back verbatim after, same
     reasoning as :func:`_reconcile_interior`'s own identical guard.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param path_table: The chain's route table.
+    :type path_table: :class:`~harness_designer.database.project_db.pjt_bundle_path.PJTBundlePathsTable` | :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+
+    :param layouts_table: The chain's layout table; ``None`` is passed for a
+                          cable.
+    :type layouts_table: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayoutsTable` | :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+    :param drag_end: Which part of the chain is being moved.
+    :type drag_end: :class:`~harness_designer.rope_pull.rope_pull_py.DragEnd`
+
+    :param interior: The solver's interior positions.
+    :type interior: list[tuple[float, float]]
+
+    :param start_xz: Effective start anchor.
+    :type start_xz: tuple[float, float]
+
+    :param stop_xz: Effective stop anchor.
+    :type stop_xz: tuple[float, float]
+
+    :param pin_point_id: Point being dragged, or ``None``.
+    :type pin_point_id: bytes | None
+
+    :param pin_xz: The dragged point's target.
+    :type pin_xz: tuple[float, float] | None
+
+    :param leading: Stub points at the start end.
+    :type leading: int
+
+    :param trailing: Stub points at the stop end.
+    :type trailing: int
     """
+
     chain_id = chain_db_obj.db_id
     points_table = mainframe.project.ptables.pjt_points_pegboard_table
     overlay = _overlay_for(points_table, chain_db_obj, path_table)
@@ -3047,10 +4129,12 @@ def _place_active(
     pin_point_id: bytes | None,
     pin_xz: tuple[float, float] | None
 ) -> None:
-    """Move the overlay's points onto the solver's shape, keeping the pinned
-    (dragged) point on its own target. When the counts disagree, the others are
-    spread evenly on the straight line between the anchors (a transient state
-    that only lasts until the drag releases).
+    """
+    Move the overlay's points onto the solver's shape.
+
+    The pinned (dragged) point is kept on its own target. When the counts
+    disagree, the others are spread evenly on the straight line between the
+    anchors (a transient state that only lasts until the drag releases).
 
     Whether any point actually moved doesn't need tracking here --
     :func:`_move_point`'s own no-op short-circuit means a point that
@@ -3059,7 +4143,26 @@ def _place_active(
     this call (see :func:`_apply_mid_drag`) already turns "did anything
     in this whole batch actually move" into "was anything left
     pending," with no help needed from this function.
+
+    :param overlay: The waypoints in service, in order.
+    :type overlay: list[_Waypoint]
+
+    :param interior: The solver's interior positions.
+    :type interior: list[tuple[float, float]]
+
+    :param start_xz: Effective start anchor.
+    :type start_xz: tuple[float, float]
+
+    :param stop_xz: Effective stop anchor.
+    :type stop_xz: tuple[float, float]
+
+    :param pin_point_id: Point being dragged, or ``None``.
+    :type pin_point_id: bytes | None
+
+    :param pin_xz: The dragged point's target.
+    :type pin_xz: tuple[float, float] | None
     """
+
     pinned = [entry for entry in overlay if pin_point_id is not None and entry.point_id == pin_point_id]
     others = [entry for entry in overlay if not (pin_point_id is not None and entry.point_id == pin_point_id)]
 
@@ -3094,7 +4197,10 @@ def _commit_overlay(
     layouts_table: _Union["_pjt_bundle_layout.PJTBundleLayoutsTable", "_pjt_wire_layout.PJTWireLayoutsTable"],
     layout_facade_cls: _Union[type["_bundle_layout.BundleLayout"], type["_wire_layout.WireLayout"]],
 ) -> None:
-    """Drag released: write the overlay to the database in one pass.
+    """
+    Write a chain's drag overlay to the database in one pass.
+
+    Used when the drag is released.
 
     New in-memory points get real rows, the route is set in the overlay's
     order (database-backed points keep their rows), new layouts are created
@@ -3108,7 +4214,24 @@ def _commit_overlay(
     ``delete``'s own comments: both defer into the project's row cache
     rather than touching the database per row, and the gesture's own
     outermost close flushes everything accumulated in one transaction.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param path_table: The chain's route table.
+    :type path_table: :class:`~harness_designer.database.project_db.pjt_bundle_path.PJTBundlePathsTable` | :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+
+    :param layouts_table: The chain's layout table; ``None`` is passed for a
+                          cable.
+    :type layouts_table: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayoutsTable` | :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable`
+
+    :param layout_facade_cls: Object class made for a new layout row.
+    :type layout_facade_cls: type[:class:`~harness_designer.objects.bundle_layout.BundleLayout`] | type[:class:`~harness_designer.objects.wire_layout.WireLayout`]
     """
+
     project = mainframe.project
     points_table = project.ptables.pjt_points_pegboard_table
     chain_id = chain_db_obj.db_id
@@ -3154,10 +4277,25 @@ def _commit_overlay(
 def clamp_to_length_from_anchor(
     anchor_xz: tuple[float, float], target_xz: tuple[float, float], length: float
 ) -> tuple[float, float]:
-    """*target_xz*, pulled back onto the circle of radius *length* around
-    *anchor_xz* when it is farther away than that. The clamped point is the
-    one on the line from the anchor through the target. Unchanged when the
-    target is already within reach."""
+    """
+    Limit a target position to a distance from an anchor.
+
+    A target farther than ``length`` from the anchor is pulled back onto the
+    circle of that radius, along the line from the anchor through the target.
+
+    :param anchor_xz: Centre of the circle.
+    :type anchor_xz: tuple[float, float]
+
+    :param target_xz: Wanted position.
+    :type target_xz: tuple[float, float]
+
+    :param length: Largest allowed distance.
+    :type length: float
+
+    :returns: The target, unchanged when it is within reach.
+    :rtype: tuple[float, float]
+    """
+
     dx = target_xz[0] - anchor_xz[0]
     dz = target_xz[1] - anchor_xz[1]
     dist = math.hypot(dx, dz)
@@ -3175,12 +4313,26 @@ def _pinned_chain(
     ptables: "_PJTPegboardTable", point_starts: list[tuple[bytes, _point.Point]]
 ) -> _Union[tuple[_Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"], _point.Point,
                   tuple[float, float], float], None]:
-    """The one chain a drag group is pinned to, as
-    ``(chain_db_obj, anchor_start, far_xz, length)``: a start/stop anchor
-    belonging to exactly one chain, whose other end is not part of this
-    drag. ``None`` when no point is pinned or several are (a transition
-    with two bundles, say) -- the general solve handles those.
     """
+    Find the one chain that a drag group is pinned to.
+
+    A drag group is pinned by a start/stop anchor
+    belonging to exactly one chain, whose other end is not part of this
+    drag. A group with no pinned point or several (a transition with two
+    bundles, say) is left to the general solve.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_starts: Dragged point ids with their positions when the drag
+                         began.
+    :type point_starts: list[tuple[bytes, :class:`~harness_designer.geometry.point.Point`]]
+
+    :returns: ``(chain_db_obj, anchor_start, far_xz, length)``, or ``None`` when
+              no point is pinned or several are.
+    :rtype: tuple | None
+    """
+
     pinned = []
 
     for point_id, start in point_starts:
@@ -3205,10 +4357,20 @@ def _pinned_chain(
 @_debug.logfunc
 @_check_types.do
 def _chain_is_tight(chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]) -> bool:
-    """The chain's own live ``is_tight`` (see objects_pegboard.bundle/wire).
-    A chain with no loaded view object counts as tight, so the move takes
-    the cast path, which always respects the chain's length.
     """
+    Check whether a chain's view object reports it is tight.
+
+    This is the live ``is_tight`` of the peg-board bundle or wire. A chain with
+    no loaded view object counts as tight, so the move takes the cast path,
+    which always respects the chain's length.
+
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :returns: ``True`` when the chain is tight.
+    :rtype: bool
+    """
+
     chain_obj = chain_db_obj.get_object()
     if chain_obj is None:
         return True
@@ -3229,7 +4391,10 @@ def _resolve_pinned_move(
     iterations: int,
     in_progress: bool,
 ) -> tuple[float, float]:
-    """Rope pull OFF, one chain pinned: the dragged group's own center
+    """
+    Move a drag group that is pinned to one chain, rope pull off.
+
+    The dragged group's own center
     (``point_starts[0]``) is placed by the cursor while the chain is slack,
     and by a cast once it is tight.
 
@@ -3242,7 +4407,39 @@ def _resolve_pinned_move(
     The anchor therefore always lands exactly ``length`` from the far
     anchor, so the bundle is limited at its own length. The slack check is
     attempted first with the cursor's own position.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param point_starts: Dragged point ids with their positions when the drag
+                         began; the first is the center.
+    :type point_starts: list[tuple[bytes, :class:`~harness_designer.geometry.point.Point`]]
+
+    :param chain_db_obj: The chain the group is pinned to.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param anchor_start: The chain's anchor in the group, where the drag began.
+    :type anchor_start: :class:`~harness_designer.geometry.point.Point`
+
+    :param far_xz: The chain's other anchor.
+    :type far_xz: tuple[float, float]
+
+    :param length: Length available between the anchors.
+    :type length: float
+
+    :param full_delta: Whole ``(dx, dz)`` the mouse position implies.
+    :type full_delta: tuple[float, float]
+
+    :param iterations: Binary search steps.
+    :type iterations: int
+
+    :param in_progress: Whether this is a mid-drag frame.
+    :type in_progress: bool
+
+    :returns: The ``(dx, dz)`` applied to the group.
+    :rtype: tuple[float, float]
     """
+
     ptables = mainframe.project.ptables
     _center_id, center_start = point_starts[0]
     center_x = float(center_start.x)
@@ -3253,6 +4450,19 @@ def _resolve_pinned_move(
 
     @_check_types.do
     def center_at(s: float, cast: bool) -> tuple[float, float]:
+        """
+        Get the center position for a fraction of the drag.
+
+        :param s: Fraction of the full delta.
+        :type s: float
+
+        :param cast: Whether to keep the anchor within the chain length.
+        :type cast: bool
+
+        :returns: Center position ``(x, z)``.
+        :rtype: tuple[float, float]
+        """
+
         cursor_x = center_x + dx * s
         cursor_z = center_z + dz * s
         if not cast:
@@ -3264,6 +4474,21 @@ def _resolve_pinned_move(
 
     @_check_types.do
     def candidate(s: float, cast: bool) -> list[tuple[bytes, tuple[float, float]]]:
+        """
+        Get every point's target for a fraction of the drag.
+
+        The points of the group move rigidly with the center.
+
+        :param s: Fraction of the full delta.
+        :type s: float
+
+        :param cast: Whether to keep the anchor within the chain length.
+        :type cast: bool
+
+        :returns: ``(point id, target)`` pairs.
+        :rtype: list[tuple[bytes, tuple[float, float]]]
+        """
+
         # Every point of the group moves rigidly with the center.
         center_placed_x, center_placed_z = center_at(s, cast)
         ddx = center_placed_x - center_x
@@ -3274,6 +4499,19 @@ def _resolve_pinned_move(
 
     @_check_types.do
     def displacement_at(s: float, cast: bool) -> tuple[float, float]:
+        """
+        Get the center's displacement for a fraction of the drag.
+
+        :param s: Fraction of the full delta.
+        :type s: float
+
+        :param cast: Whether to keep the anchor within the chain length.
+        :type cast: bool
+
+        :returns: ``(dx, dz)`` from where the drag began.
+        :rtype: tuple[float, float]
+        """
+
         center_placed_x, center_placed_z = center_at(s, cast)
         return center_placed_x - center_x, center_placed_z - center_z
 
@@ -3326,17 +4564,37 @@ def resolve_local_move(
     iterations: int = 32,
     in_progress: bool = True
 ) -> tuple[float, float]:
-    """Rope pull OFF: move the dragged point(s) without pulling anything else.
-
-    When the drag is pinned to one chain (see :func:`_pinned_chain`), the
-    center is placed by :func:`_resolve_pinned_move` so the chain's own
-    length is respected. Otherwise the largest fraction of the drag line
-    every touching chain accepts is taken. Either way the touching chains'
-    own slack is re-solved locally (no far end is pulled).
-
-    :returns: The ``(dx, dz)`` actually applied to the point(s), measured
-        from each point's own position when the drag began.
     """
+    Move the dragged points without pulling anything else.
+
+    This is the drag with the rope pull OFF. When the drag is pinned to one
+    chain (see :func:`_pinned_chain`), the center is placed by
+    :func:`_resolve_pinned_move` so the chain's own length is respected.
+    Otherwise the largest fraction of the drag line every touching chain accepts
+    is taken. Either way the touching chains' own slack is re-solved locally (no
+    far end is pulled), and the result is committed.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param point_starts: Every point the drag moves, with its position when the
+                         drag began.
+    :type point_starts: list[tuple[bytes, :class:`~harness_designer.geometry.point.Point`]]
+
+    :param full_delta: Whole ``(dx, dz)`` the mouse position implies.
+    :type full_delta: tuple[float, float]
+
+    :param iterations: Binary search steps.
+    :type iterations: int
+
+    :param in_progress: Whether this is a mid-drag frame.
+    :type in_progress: bool
+
+    :returns: The ``(dx, dz)`` actually applied to the points, measured from
+              their positions when the drag began.
+    :rtype: tuple[float, float]
+    """
+
     ptables = mainframe.project.ptables
 
     pinned = _pinned_chain(ptables, point_starts)
@@ -3350,6 +4608,16 @@ def resolve_local_move(
 
     @_check_types.do
     def candidate(t: float) -> list[tuple[bytes, tuple[float, float]]]:
+        """
+        Get every point's target for a fraction of the drag.
+
+        :param t: Fraction of the full delta.
+        :type t: float
+
+        :returns: ``(point id, target)`` pairs.
+        :rtype: list[tuple[bytes, tuple[float, float]]]
+        """
+
         return [
             (point_id, (float(start.x) + dx * t, float(start.z) + dz * t))
             for point_id, start in point_starts]
@@ -3394,7 +4662,10 @@ def resolve_rigid_move(
     iterations: int = 16,
     in_progress: bool = True
 ) -> float:
-    """Binary-search the largest fraction ``t`` in ``[0, 1]`` such that
+    """
+    Move dragged points as far along the drag as every chain allows.
+
+    A binary search finds the largest fraction ``t`` in ``[0, 1]`` such that
     moving every point in *point_starts* by ``t * full_delta`` --
     each measured from ITS OWN position when the WHOLE drag began, in
     :attr:`point_starts`, never accumulated frame to frame -- is
@@ -3420,38 +4691,56 @@ def resolve_rigid_move(
     removes the stuck state entirely: every frame's target is
     independent of whatever happened on the last one.
 
-    :param point_starts: Every point this drag moves, each at its own
-        position when the drag began (not the last frame) -- almost
-        always one entry, except a Transition, whose branches all move
-        by the same rigid delta its own center does.
-    :param full_delta: The complete, unclamped ``(dx, dz)`` the current
-        mouse position implies, applied identically to every point in
-        *point_starts*.
-    :param in_progress: Passed straight through to :func:`_commit_points`
-        -- ``True`` (the default -- an ordinary mid-drag frame) holds
-        every touched chain's own waypoint COUNT fixed, repositioning
-        only, so dragging never inserts/deletes a DB row on every single
-        frame (user's own spec, 2026-10-02). The drag's own very last
-        call -- ``drag_handlers.editor_pegboard.generic.Generic.delete``,
-        the moment the mouse button is released -- passes ``False`` to
-        run the real, height-cap-derived reconcile exactly once, letting
-        the count finally catch up to whatever it actually needs.
-    :returns: The fraction of *full_delta* actually reachable, in
-        ``[0, 1]`` -- ``0.0`` only when even the starting positions'
-        own chains are somehow already infeasible (should not happen in
-        practice; the pre-drag state already satisfies every chain's
-        required length by construction). The caller is responsible
-        for moving each point's own live position to
-        ``start + t * full_delta`` -- this function only resolves/commits
-        each affected chain's INTERIOR waypoints, exactly like the
-        older single-shot check it replaces, never the anchor points
-        themselves.
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param point_starts: Every point this drag moves, each at its own position
+                         when the drag began (not the last frame): almost always
+                         one entry, except a Transition, whose branches all move
+                         by the same rigid delta its own center does.
+    :type point_starts: list[tuple[bytes, :class:`~harness_designer.geometry.point.Point`]]
+
+    :param full_delta: The complete, unclamped ``(dx, dz)`` the current mouse
+                       position implies, applied identically to every point in
+                       ``point_starts``.
+    :type full_delta: tuple[float, float]
+
+    :param iterations: Binary search steps.
+    :type iterations: int
+
+    :param in_progress: Passed straight through to :func:`_commit_points`.
+                        ``True`` (an ordinary mid-drag frame) keeps layout rows
+                        from being inserted or deleted on every frame (user's
+                        own spec, 2026-10-02); the drag's release call passes
+                        ``False`` to run the real reconcile once.
+    :type in_progress: bool
+
+    :returns: The fraction of ``full_delta`` actually reachable, in ``[0, 1]``;
+              ``0.0`` only when even the starting positions are infeasible,
+              which should not happen. The caller moves each point's live
+              position to ``start + t * full_delta``: this function only
+              resolves and commits the affected chains' interior waypoints and
+              whatever the cascade pulls, never the dragged points themselves.
+              The pre-drag state satisfies every chain's required length by
+              construction.
+    :rtype: float
     """
+
     ptables = mainframe.project.ptables
     dx, dz = full_delta
 
     @_check_types.do
     def candidate(t: float) -> list[tuple[bytes, tuple[float, float]]]:
+        """
+        Get every point's target for a fraction of the drag.
+
+        :param t: Fraction of the full delta.
+        :type t: float
+
+        :returns: ``(point id, target)`` pairs.
+        :rtype: list[tuple[bytes, tuple[float, float]]]
+        """
+
         return [
             (point_id, (float(start.x) + dx * t, float(start.z) + dz * t))
             for point_id, start in point_starts]
@@ -3498,8 +4787,11 @@ def realize_length_change(
     held_point_id: bytes | None = None,
     tolerate_stretch: bool = False
 ) -> bool:
-    """Re-solve *chain_db_obj*'s peg-board chain after its real 3D
-    length changed (a ``BundleLayout``/``WireLayout`` marker was dragged
+    """
+    Re-solve a chain's peg-board route after its 3D length changed.
+
+    Used when the chain's real 3D length
+    changed (a ``BundleLayout``/``WireLayout`` marker was dragged
     in the 3D view) -- see the module docstring.
 
     Routed through the exact same :func:`_evaluate_points`/
@@ -3522,28 +4814,40 @@ def realize_length_change(
     fresh for every chain the cascade touches, this one included, so
     there is nothing left for a caller to hand in.
 
-    :param in_progress: Passed straight through to :func:`_commit_points`
-        -- ``True`` while a gesture/drag is still open holds every
-        touched chain's own waypoint COUNT fixed (repositioning only,
-        via the in-memory overlay), so a caller that re-runs this every
-        frame (e.g. a point-bound callback firing on every move) never
-        creates/destroys a real ``WireLayout``/``BundleLayout`` object
-        on every single frame. ``False`` (the default -- every call
-        site that only ever runs once per real change, plus whatever
-        runs the drag's own very last frame) lets the waypoint count
-        finally catch up to whatever it actually needs.
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
 
-    :param tolerate_stretch: See :func:`_evaluate_points`. The slack handler's safety net after a point moved passes ``True``; a
-        change of a wire's own 3D length (the reason this function exists) does not.
+    :param chain_db_obj: The chain's database row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
 
-    :returns: Whether the whole cascade this change triggers (if any)
-        was feasible. ``False`` means something in it is infeasible
-        even after every pull it allows -- a closed loop that doesn't
-        fit (see :func:`_evaluate_points`'s own "why no explicit cycle
-        detection" note) or genuinely nowhere left to pull -- and the
-        peg-board side is deliberately left untouched rather than
-        guessed at.
+    :param in_progress: Passed straight through to :func:`_commit_points`.
+                        ``True`` while a gesture or drag is still open works on
+                        the in-memory overlay, so a caller that re-runs this
+                        every frame (e.g. a point-bound callback) never creates
+                        or destroys a layout on every frame. ``False`` (every
+                        call site that runs once per real change, plus the
+                        drag's last frame) lets the waypoint count catch up.
+    :type in_progress: bool
+
+    :param held_point_id: The point the user moved. It stays where it is and the
+                          other end gives; ``None`` holds the start.
+    :type held_point_id: bytes | None
+
+    :param tolerate_stretch: See :func:`_evaluate_points`. The slack handler's
+                             safety net after a point moved passes ``True``; a
+                             change of a wire's own 3D length (the reason this
+                             function exists) does not.
+    :type tolerate_stretch: bool
+
+    :returns: Whether the whole cascade this change triggers (if any) was
+              feasible. ``False`` means something in it is infeasible even after
+              every pull it allows (a closed loop that does not fit, see
+              :func:`_evaluate_points`, or nowhere left to pull), and the
+              peg-board side is deliberately left untouched rather than guessed
+              at.
+    :rtype: bool
     """
+
     ptables = mainframe.project.ptables
     if _is_wire_chain(chain_db_obj) and _wire_protected_runs(
             ptables, chain_db_obj, 'pegboard'):
@@ -3594,8 +4898,11 @@ def realize_length_change(
 def _resync_wire_bundle_span(
     mainframe: "_ui.MainFrame", wire_db_obj: "_pjt_wire.PJTWire", bundle_db_obj: "_pjt_bundle.PJTBundle",
 ) -> None:
-    """After *bundle_db_obj*'s own solve may have changed its interior
-    peg-board waypoint COUNT, re-sync *wire_db_obj*'s own protected run
+    """
+    Make a wire's run through a bundle match the bundle's waypoints.
+
+    Called after *bundle_db_obj*'s own solve may have changed its interior
+    peg-board waypoint COUNT, to re-sync *wire_db_obj*'s own protected run
     for this SPECIFIC bundle (BUNDLE_DESIGN.md 2.7 point-sharing) to
     match it -- MANDATORY, per the user's own rule, 2026-10-28: "if the
     waypoint count changes in the bundle those changes need to be
@@ -3616,7 +4923,17 @@ def _resync_wire_bundle_span(
     ``PJTWirePathsTable.add``'s own docstring is explicit that ``idx``
     should never be written by hand anywhere else, and deleting from
     the middle of a route has the same problem in reverse.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param wire_db_obj: A wire routed through the bundle.
+    :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param bundle_db_obj: The bundle's database row.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
     """
+
     ptables = mainframe.project.ptables
     path_table = ptables.pjt_wire_paths_table
 
@@ -3689,8 +5006,10 @@ def _resync_wire_bundle_span(
 def realize_bundle_and_wires(
     mainframe: "_ui.MainFrame", bundle_db_obj: "_pjt_bundle.PJTBundle", in_progress: bool = False
 ) -> None:
-    """Reconcile *bundle_db_obj*'s own peg-board shape first, then every
-    wire routed through it (user's own rule, 2026-10-28): a bundle's
+    """
+    Reconcile a bundle's board shape, then every wire through it.
+
+    The bundle goes first (user's own rule, 2026-10-28): a bundle's
     own waypoints can only ever be added/removed by the BUNDLE's own
     solve, never a wire's (:func:`_reconcile_wire_through_bundle` never
     touches them) -- a bundle obeys the exact same "peg-board length
@@ -3709,7 +5028,17 @@ def realize_bundle_and_wires(
     so there is no equivalent ordering concern between several wires
     sharing one bundle (dropped per user instruction, 2026-10-28) --
     each wire's own call is independent once the bundle itself is done.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param bundle_db_obj: The bundle's database row.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :param in_progress: Passed to :func:`realize_length_change`.
+    :type in_progress: bool
     """
+
     realize_length_change(mainframe, bundle_db_obj, in_progress=in_progress)
 
     for wire_db_obj in bundle_db_obj.wires:
@@ -3721,9 +5050,12 @@ def realize_bundle_and_wires(
 @_check_types.do
 def realize_3d_move(
         mainframe: "_ui.MainFrame", point3d_ids: list[bytes], in_progress: bool = False) -> None:
-    """Call :func:`realize_length_change` for every bundle/wire whose
-    own start or stop 3D point is one of *point3d_ids* -- the 3D-side
-    counterpart of :func:`resolve_rigid_move` for every anchor
+    """
+    Re-solve every chain anchored on any of some 3D points.
+
+    :func:`realize_length_change` is called for every bundle, wire and cable
+    whose own start or stop 3D point is one of *point3d_ids*. This is the
+    3D-side counterpart of :func:`resolve_rigid_move` for every anchor
     type OTHER than a ``BundleLayout``/``WireLayout`` marker (those are
     interior waypoints, found via :func:`_chains_for_point`'s
     path-table lookup instead, not a start/stop scan -- see
@@ -3748,10 +5080,16 @@ def realize_3d_move(
     even starts. A chain (or its cascade) that's infeasible is simply
     left alone while every other matched chain still updates.
 
-    :param in_progress: Passed straight through to every
-        :func:`realize_length_change` call -- see that function's own
-        comment.
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param point3d_ids: Ids of the 3D points that moved.
+    :type point3d_ids: list[bytes]
+
+    :param in_progress: Passed to every :func:`realize_length_change` call.
+    :type in_progress: bool
     """
+
     ptables = mainframe.project.ptables
     ids = set(point3d_ids)
 
@@ -3771,12 +5109,15 @@ def realize_3d_move(
 @_debug.logfunc
 @_check_types.do
 def finalize_drag(mainframe: "_ui.MainFrame") -> bool:
-    """The release-time commit of a drag: reconcile every chain still
-    holding an overlay one final time with ``in_progress=False`` -- see the
-    module docstring's "Waypoint add/remove deferred to mouse-up" section.
-    Called by ``objects.project.Project.end_gesture`` on the outermost
-    gesture close, so it covers every drag/rotate handler (peg-board, 3D
-    through the slack handler's own in-gesture reconciles, schematic).
+    """
+    Commit every chain still holding a drag overlay.
+
+    This is the release-time commit of a drag: each chain is reconciled one
+    final time with ``in_progress=False`` (see the module docstring's "Waypoint
+    add/remove deferred to mouse-up" section). Called by
+    ``objects.project.Project.end_gesture`` on the outermost gesture close, so
+    it covers every drag/rotate handler (peg-board, 3D through the slack
+    handler's own in-gesture reconciles, schematic).
 
     Every frame before this one ran with ``in_progress=True``, which only
     repositions each chain's in-memory overlay (:mod:`rope_pull.
@@ -3798,9 +5139,14 @@ def finalize_drag(mainframe: "_ui.MainFrame") -> bool:
     chains no dragged point touches. One chain that cannot be solved never
     blocks the others.
 
-    :returns: Whether every overlay chain could be committed. A chain that
-        could not is left exactly as the last drag frame left it.
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :returns: Whether every overlay chain could be committed. A chain that could
+              not is left exactly as the last drag frame left it.
+    :rtype: bool
     """
+
     ptables = mainframe.project.ptables
     points_table = ptables.pjt_points_pegboard_table
 

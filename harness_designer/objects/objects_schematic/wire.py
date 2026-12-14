@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a wire: a chain of cylinders between its ends.
+
+The path runs from the start point through the 2D waypoints to the stop point.
+This module also draws the shield wire of a solder sleeve and placing and
+dragging of schematic wires.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from collections.abc import Iterator
@@ -58,9 +66,22 @@ _CHORD_YAW_TOLERANCE = 0.05
 
 @_check_types.do
 def _yaw_angle(degrees: float) -> _angle.Angle:
-    """A shared :class:`~harness_designer.geometry.angle.Angle` of *degrees*
-    about Y. Keyed to 0.001 degree -- on a 1 m wire that is under 0.02 mm,
-    and the corners it rotates are float32 anyway."""
+    """
+    Get the shared angle that rotates by the given degrees about Y.
+
+    Building an angle runs quaternion math in ``Decimal``, too slow to do per
+    segment during a drag, so the angles are cached and shared. They are only ever
+    read. The key is rounded to 0.001 degree; on a 1 m wire that is under 0.02 mm.
+    The cache is cleared when it grows past ``_MAX_YAW_ANGLES``, which only
+    arbitrary (hand dragged, non orthogonal) wires cause.
+
+    :param degrees: Rotation about Y in degrees.
+    :type degrees: float
+
+    :returns: The cached angle. Do not modify it.
+    :rtype: :class:`~harness_designer.geometry.angle.angle.Angle`
+    """
+
     key = round(degrees, 3)
     angle = _YAW_ANGLES.get(key)
 
@@ -82,12 +103,21 @@ _IDENTITY = np.identity(3, dtype=np.float32)
 
 @_check_types.do
 def _yaw_matrix(degrees: float) -> np.ndarray:
-    """The 3x3 float32 matrix ``corners @ matrix`` rotates row-vector corners
-    by, for the shared angle :func:`_yaw_angle` returns for *degrees*.
+    """
+    Get the matrix that rotates row vector corners about Y.
 
-    ``points @ angle`` goes through the Angle's Decimal quaternion (about
-    0.1 ms a call, several times per wire per frame); a matrix product is a
-    microsecond. Rotating the identity gives the matrix itself."""
+    ``points @ angle`` goes through the angle's ``Decimal`` quaternion (about 0.1
+    ms a call, several times per wire per frame); a matrix product takes a
+    microsecond. The matrix is made by rotating the identity with the angle of
+    :func:`_yaw_angle` and is cached the same way.
+
+    :param degrees: Rotation about Y in degrees.
+    :type degrees: float
+
+    :returns: 3x3 ``float32`` matrix for ``corners @ matrix``.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     key = round(degrees, 3)
     matrix = _YAW_MATRICES.get(key)
 
@@ -110,41 +140,22 @@ THIN_POINTS: set[int] = set()
 @capturable()
 class Wire(_base_schematic.BaseSchematic):
     """
-    2D representation of a wire for schematic view
+    Schematic view of a wire.
 
-    Renders as a cylinder between its two endpoints -- the *same* shared
-    ``shapes/cylinder.py`` mesh ``objects_3d/wire.py``'s ``Wire`` uses,
-    positioned at the start point and scaled/rotated to reach the stop
-    point, plus (if the part has a stripe color) the *same* shared
-    growable helix stripe mesh (``shapes/helix.py``) that wire uses too
-    -- rendered as part of the same pass (see :meth:`render`), clipped to this
-    segment via the ``stripeClipStart``/``stripeClipStop`` uniforms
-    ported into ``gl/shaders/schematic2d.py`` for this purpose (mirrors
-    ``gl/shaders/faces.py``'s mechanism exactly, minus the geometry-
-    shader floor-reflection step that shader has and this one doesn't
-    need). The ``schematic2d`` vertex shader already does the full
-    3D transform (quaternion rotation, scale, translation) before
-    projecting down to 2D -- there's no need for a flat-only mesh here
-    the way ``objects_schematic/housing.py``'s rectangle/``objects_schematic/cavity.py``'s
-    text are, since a cylinder viewed edge-on from directly above already
-    reads as a plain rectangle.
+    It is drawn as cylinders (the shared ``shapes/cylinder.py`` mesh the 3D wire
+    uses), one per segment of the path, plus the shared helix stripe mesh
+    (``shapes/helix.py``) clipped to each segment when the part has a stripe color.
+    The wire of a solder sleeve's shield is drawn tapered and thin instead.
 
-    Renders at a fixed ``Config.editor_schematic.wire.diameter`` -- NOT
-    the part's real ``od_mm`` the way ``objects_3d/wire.py``'s ``Wire``
-    does -- so gauge is not visually distinguishable in the schematic
-    (every 2D wire reads the same thickness regardless of part); unlike
-    3D's ``stripe_clip_start``/``stripe_clip_stop`` (calibrated
-    to real 3D
-    routing length and chained across split segments so the phase never
-    jumps at a splice), each 2D segment's stripe starts fresh at its own
-    beginning -- the 2D schematic's endpoint distances are laid out
-    positions, not physical lengths, so there's no meaningful shared
-    phase to preserve across a chain here.
+    Every wire is drawn at ``Config.editor_schematic.object_sizes.wire.diameter``,
+    not the part's ``od_mm``, so gauge is not visible in the schematic. The stripe
+    starts fresh at each wire's own start: schematic distances are layout
+    positions, not physical lengths, so there is no phase to carry across a chain.
 
-    Wire Connection Rules:
-    - Wire endpoints can ONLY attach to: Terminals, Splices, or WireLayouts (handles)
-    - WireLayouts (handles) can be added along the wire for positioning
+    Wire ends attach only to terminals, splices or wire layouts (handles), and
+    handles can be added along the wire.
     """
+
     _parent: "_wire.Wire" = None
     db_obj: "_pjt_wire.PJTWire"
 
@@ -162,13 +173,19 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def __init__(self, parent: "_wire.Wire", db_obj: "_pjt_wire.PJTWire"):
-        """Initialise the :class:`Wire` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_wire.Wire`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire.PJTWire`
         """
+        Build the view and bind its ends and waypoints.
+
+        A wire has no angle column, so an unbound identity angle is used; each
+        segment's direction comes from its two points.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire.Wire`
+
+        :param db_obj: Project database row of the wire.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
         self._part = db_obj.part
         self._waypoint_points = []
         self._segment_pool = parent.mainframe.bounds_manager.editor_schematic.segments
@@ -221,6 +238,14 @@ class Wire(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the wire is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for wires when it has
+                  none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -230,6 +255,13 @@ class Wire(_base_schematic.BaseSchematic):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -239,21 +271,19 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _segments(self) -> list[tuple]:
-        """Every (p1, p2) sub-segment from start, through each interior
-        2D waypoint in idx order, to stop -- as numpy arrays. A wire with
-        no interior 2D waypoints (still the common case -- the schematic
-        editor's own wire-drawing tool doesn't exist yet) is just the one
-        (start, stop) pair, same as before this wire could have any bends
-        of its own in this view.
-
-        Read from ``_waypoint_points`` -- the live waypoint ``Point``
-        objects, kept in step with the database by :meth:`_bind_waypoints`
-        (every add / remove / reorder goes through :meth:`refresh_waypoints`)
-        -- NOT from ``db_obj.waypoints2d``, which is a real SQL query. This
-        runs several times per frame per wire (every render, and every
-        recompute of the geometry, which fires for every waypoint or
-        endpoint that moves), so a query here made a drag stutter.
         """
+        Get every segment of the wire's path.
+
+        The path is the start, each interior waypoint in order, any preview bends and
+        the stop. It is read from ``_waypoint_points``, the live point objects kept in
+        step by :meth:`_bind_waypoints`, not from ``db_obj.waypoints2d``: that is a SQL
+        query, and this runs several times per frame per wire, so querying here made a
+        drag stutter.
+
+        :returns: ``(p1, p2)`` pairs of ``(x, y, z)`` arrays.
+        :rtype: list[tuple]
+        """
+
         points = [self._p1.as_numpy]
         points.extend(point.as_numpy for point in self._waypoint_points)
         points.extend(
@@ -265,11 +295,17 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _calc_length(self) -> float:
-        """Straight-line seed length used only to size this wire's
-        initial scale before BaseSchematic.__init__ runs (self.db_obj isn't set
-        yet) -- see objects_3d/wire.py's Wire._calc_length for the same
-        reasoning. _recalculate_geometry replaces this with the true,
-        possibly multi-segment length once db_obj is valid."""
+        """
+        Get the straight distance from start to stop on the X/Z plane.
+
+        It only seeds the initial scale, before the base class has set the database
+        row. :meth:`_recalculate_geometry` replaces it with the length of the whole
+        path.
+
+        :returns: Length in mm.
+        :rtype: float
+        """
+
         a = self._p1.as_numpy
         b = self._p2.as_numpy
         dx = b[0] - a[0]
@@ -278,8 +314,13 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
-        """Yield (position, angle, scale, length) for every sub-segment
-        of this wire's current 2D path."""
+        """
+        Get the draw transform of every segment of non zero length.
+
+        :returns: An iterator over ``(position, angle, scale, length)``.
+        :rtype: collections.abc.Iterator
+        """
+
         diameter = self._scale.x
 
         for seg_p1, seg_p2 in self._segments():
@@ -297,8 +338,17 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _shield_terminal_at_start(self) -> bool | None:
-        """For a shield wire (the pigtail of a solder sleeve that finishes a cable's shield): whether its terminal end is the START of its path
-        (``True``) or its stop (``False``); ``None`` for every other wire."""
+        """
+        Tell whether this is a shield wire, and which end its terminal is at.
+
+        A shield wire is the pigtail of a solder sleeve that finishes a cable's shield:
+        one of its ends is a splice view with ``is_shield``.
+
+        :returns: True when the terminal end is the start of the path, False when it is
+                  the stop, None for every other wire.
+        :rtype: bool | None
+        """
+
         for sibling, terminal_at_start in ((self.parent.stop_sibling, True), (self.parent.start_sibling, False)):
             view = getattr(sibling, 'objschematic', None) if sibling is not None else None
 
@@ -309,9 +359,21 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _shield_draws(self, terminal_at_start: bool) -> list[tuple[bool, _point.Point, _angle.Angle, _point.Point]]:
-        """The pieces a shield wire is drawn as (user, 2026-11-12): from its terminal a 45 degree TAPER (a short frustum) from the full wire
-        size down to the thickness of the dashes of the shield ring, then the rest of the wire at that thickness all the way to the ring.
-        ``(is_taper, position, angle, scale)`` for each."""
+        """
+        Get the pieces a shield wire is drawn as.
+
+        From its terminal there is a 45 degree taper (a short frustum) from the full
+        wire size down to the thickness of the shield ring's dashes, then the rest of
+        the wire at that thickness all the way to the ring. The taper is on the first
+        segment only (the terminal's exit stub is longer than it).
+
+        :param terminal_at_start: True when the terminal is at the start of the path.
+        :type terminal_at_start: bool
+
+        :returns: ``(is_taper, position, angle, scale)`` for each piece.
+        :rtype: list[tuple[bool, ~harness_designer.geometry.point.Point, ~harness_designer.geometry.angle.angle.Angle, ~harness_designer.geometry.point.Point]]
+        """
+
         diameter = self._scale.x
         thin = diameter * _taper.END_RATIO
         points = [self._p1.as_numpy]
@@ -351,15 +413,19 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _recalculate_geometry(self) -> None:
-        """Recompute this wire's total length and OBB/AABB from its
-        current path -- called (via :meth:`_update_position`) whenever
-        any endpoint or interior waypoint moves.
-
-        Per-segment position/angle/scale for actual drawing are computed
-        fresh in render() from _segment_transforms(); this only
-        maintains the aggregate values anything outside this class
-        still reads (.scale, .angle, .obb, .aabb).
         """
+        Recompute the length, aggregate angle and bounding boxes from the path.
+
+        It runs whenever an end or a waypoint moves. Drawing works out each segment's
+        transform itself; this only keeps the aggregate values other code reads
+        (``scale``, ``angle``, ``obb``, ``aabb``). A path of almost no length is left
+        as it was.
+
+        The angle is the direction from start to stop and is only set when it has
+        turned by more than ``_CHORD_YAW_TOLERANCE`` degrees, because setting it is
+        costly, this runs several times per mouse move and nothing draws with it.
+        """
+
         total_length = 0.0
         for seg_p1, seg_p2 in self._segments():
             dx = seg_p2[0] - seg_p1[0]
@@ -401,21 +467,35 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Nothing to do: the wire's own angle isn't drawn with or hit-tested
-        with (each segment has its own, and picking uses the pooled bounds),
-        and :meth:`_recalculate_geometry` -- the only thing that sets it --
-        recomputes the bounds itself. The inherited version recomputed them
-        AGAIN, and copied and negated the angle in Decimal."""
+        """
+        Do nothing when the wire's own angle changes.
+
+        It is not drawn or hit tested with (each segment has its own angle and picking
+        uses the pooled bounds), and :meth:`_recalculate_geometry`, the only thing that
+        sets it, recomputes the bounds itself. The inherited version recomputed them
+        again and copied and negated the angle in ``Decimal``.
+
+        :param angle: The angle that changed. Not used.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """See :meth:`_update_angle` -- same for the scale
-        :meth:`_recalculate_geometry` sets."""
+        """
+        Do nothing when the scale changes, for the same reason as the angle.
+
+        :param scale: The scale that changed. Not used.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
 
     @_check_types.do
     def _compute_bounds(self) -> None:
-        """OBB and AABB from ONE set of world corners (they are the same
-        union-of-segments envelope -- see :meth:`_compute_obb`)."""
+        """
+        Set the OBB and AABB from one set of world corners.
+
+        Both are the same envelope around all segments.
+        """
+
         if self._vbo is None:
             return
 
@@ -425,10 +505,17 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _segment_world_corners(self) -> np.ndarray:
-        """World-space AABB corners (8 per segment) for every sub-segment,
-        stacked into one array -- mirrors objects_3d/wire.py's Wire of
-        the same name, the shared building block for _compute_obb/
-        _compute_aabb's union-of-segments envelope."""
+        """
+        Get the world space box corners of every segment.
+
+        This is what the union envelope of the bounding boxes is built from, as in the
+        3D wire. When every segment has no length the start point is returned eight
+        times.
+
+        :returns: ``(8 * segments, 3)`` array of corners.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         local_min = self._vbo.local_aabb[0]
         local_max = self._vbo.local_aabb[1]
         x1, y1, z1 = local_min
@@ -466,9 +553,13 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """Union AABB across every sub-segment -- see objects_3d/wire.py's
-        Wire._compute_obb for why this degenerates to the same envelope
-        as _compute_aabb rather than a single tight rotated box."""
+        """
+        Set the oriented box to the axis aligned envelope of all segments.
+
+        A single tight rotated box does not fit a bent path, so the OBB degenerates to
+        the same envelope as the AABB.
+        """
+
         if self._vbo is None:
             return
 
@@ -480,6 +571,18 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _store_obb(self, corners: np.ndarray) -> None:
+        """
+        Write the envelope of the corners into the OBB pool slot.
+
+        The corners are written in the pool's own order (1 toggles x, 3 toggles y, 4
+        toggles z), not the order AABB corners are built in: the pool derives the box's
+        edge axes from corners 1, 3 and 4, and the other order made a skewed box that a
+        click on the low z half of a wire missed.
+
+        :param corners: ``(N, 3)`` world space points to enclose.
+        :type corners: :class:`numpy.ndarray`
+        """
+
         mins = corners.min(axis=0)
         maxs = corners.max(axis=0)
 
@@ -505,7 +608,10 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """See _compute_obb -- same union-of-segments envelope."""
+        """
+        Set the axis aligned box to the envelope of all segments.
+        """
+
         if self._vbo is None:
             return
 
@@ -519,27 +625,24 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """Precise per-segment mesh hit test (see ``BaseVar.hit_test_step3``):
-        tests every sub-segment's own transformed triangles individually,
-        instead of the inherited single-transform version -- which tests
-        against this wire's own mesh placed at its AGGREGATE chord
-        position/angle/scale (the straight line from true start to true
-        stop, ignoring every bend between them). For anything but a
-        single unbent segment that chord doesn't correspond to any
-        actually-rendered geometry at all, so a click anywhere on a bent
-        wire's real, visible path missed every triangle and this object
-        was never actually pickable (confirmed 2026-09-22, Kevin: wire
-        selection in the schematic editor doesn't work at all).
-
-        ``objects_3d.wire.Wire`` already overrides this the same way, for
-        the exact same reason -- this mirrors it here, using
-        ``_yaw_matrix`` (a real rotation matrix, ready for a bare
-        ``@`` multiply) rather than ``_segment_transforms``'s own
-        ``_yaw_angle`` (built for the renderer's position/angle/scale
-        call convention, not a bare matrix multiply) -- same distinction
-        :meth:`_segment_world_corners` already draws for the identical
-        reason.
         """
+        Test a ray against the mesh of every segment.
+
+        The inherited test places the mesh once, along the straight line from start to
+        stop, which matches nothing drawn once the wire bends, so a bent wire could not
+        be picked at all (confirmed 2026-09-22). The 3D wire overrides it the same way.
+        The rotation uses :func:`_yaw_matrix`, a plain matrix multiply.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: ``(3,)`` world space direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True when any segment is hit.
+        :rtype: bool
+        """
+
         if self._vbo is None:
             return False
 
@@ -571,27 +674,31 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _update_position(self, _position: _point.Point) -> None:
-        """Recompute geometry immediately whenever any endpoint or
-        interior waypoint moves -- mirrors
-        ``objects_3d/wire.py``'s ``Wire._update_position`` exactly (this
-        wire's own ``numpy_position`` cache is never read; every point is
-        read fresh from its live Point object every time, so there's
-        nothing for the inherited ``BaseVar`` implementation to usefully
-        update here).
         """
+        Recompute the geometry after an end or waypoint moved.
+
+        Every point is read from its live object each time, so the inherited position
+        cache is not updated.
+
+        :param _position: The point that changed. Not used.
+        :type _position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._recalculate_geometry()
 
     @_check_types.do
     def set_start_position(self, point: _point.Point) -> None:
-        """Repoint this wire's own 2D start end to *point* entirely --
-        mirrors ``objects_3d/wire.py``'s ``Wire.set_start_position`` (same
-        "caller already computed where this should be, nothing here
-        moves it" contract; the old start point is left alone as an
-        independent point). Also updates ``self._position`` --
-        ``BaseVar``'s own position, an alias for ``self._p1`` set at
-        construction -- since OBB/AABB, generic drag, etc. all read that,
-        not ``self._p1`` directly.
         """
+        Repoint the wire's start to a different point object.
+
+        The caller has already computed where it should be; nothing is moved here and
+        the old point is left as an independent point. ``_position``, the base class's
+        alias of the start point used by the boxes and generic drag, is updated too.
+
+        :param point: New start point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p1.unbind(self._update_position)
         self._p1 = point
         self._position = point
@@ -601,7 +708,13 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def set_stop_position(self, point: _point.Point) -> None:
-        """See :meth:`set_start_position`."""
+        """
+        Repoint the wire's stop, see :meth:`set_start_position`.
+
+        :param point: New stop point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p2.unbind(self._update_position)
         self._p2 = point
         self._p2.bind(self._update_position)
@@ -610,11 +723,13 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _bind_waypoints(self) -> None:
-        """(Re)bind every current interior 2D waypoint's own Point to
-        :meth:`_update_position`, so dragging one recomputes this wire's
-        geometry live -- mirrors ``objects_3d/wire.py``'s
-        ``Wire._bind_waypoints``.
         """
+        Read the 2D waypoints again and bind their points.
+
+        Old bindings are removed first. Moving any waypoint then recomputes the
+        geometry, and the path is registered with the segment pool again.
+        """
+
         for point in self._waypoint_points:
             point.unbind(self._update_position)
             THIN_POINTS.discard(id(point))
@@ -628,14 +743,15 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _register_segments(self) -> None:
-        """(Re)register this wire's current path -- start, every interior
-        waypoint, stop -- with the schematic view's segment pool
-        (``bounds_manager.editor_schematic.segments``), which the router
-        reads its wire-to-wire lane obstacles from. The pool references
-        each Point's live ``as_numpy`` buffer, so a plain move needs
-        nothing; only a change in the SHAPE of the path (waypoints
-        added/removed, an endpoint repointed) needs this again.
         """
+        Register the path with the schematic view's segment pool.
+
+        The router reads its wire to wire lane obstacles from that pool
+        (``bounds_manager.editor_schematic.segments``). It references each point's live
+        ``as_numpy`` buffer, so this is only needed when the shape of the path changes
+        (waypoints added or removed, an end repointed). Preview bends are left out.
+        """
+
         buffers = [self._p1.as_numpy]
         buffers.extend(point.as_numpy for point in self._waypoint_points)
         buffers.append(self._p2.as_numpy)
@@ -644,14 +760,19 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def set_preview(self, points: list[tuple[float, float]] | None) -> None:
-        """Show *points* (interior ``(x, z)`` bends, in order) as extra
-        segments between the last real waypoint and this wire's live stop
-        point -- see :attr:`_preview_points`. ``None``/empty clears it back
-        to the plain single dangling segment. Only this wire's own render
-        geometry/bounds are touched; the segment pool other wires' own
-        routing reads obstacles from is untouched (see :attr:`_preview_points`'s
-        own docstring), so a preview is never itself an obstacle.
         """
+        Show temporary bends between the last waypoint and the stop point.
+
+        This is the preview of what the auto router would lay out if the wire were
+        ended where it is (see ``add_handlers.editor_schematic.wire``). It is display
+        only: never saved, and never registered with the segment pool, so it is not an
+        obstacle for other wires.
+
+        :param points: Interior ``(x, z)`` bends in order. None or empty clears the
+                       preview.
+        :type points: list[tuple[float, float]] | None
+        """
+
         self._preview_points = list(points) if points else []
 
         self._recalculate_geometry()
@@ -659,6 +780,10 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _delete(self) -> None:
+        """
+        Release the thin handle marks and segment registration, then tear down.
+        """
+
         for point in self._waypoint_points:
             THIN_POINTS.discard(id(point))
 
@@ -670,23 +795,28 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def refresh_waypoints(self) -> None:
-        """Public entry point for handlers: call after this wire's own
-        2D waypoint rows change (added, removed, or reordered) so live
-        callbacks and geometry all catch up -- mirrors
-        ``objects_3d/wire.py``'s ``Wire.refresh_waypoints``.
         """
+        Catch up after this wire's 2D waypoint rows changed.
+
+        Handlers call this after adding, removing or reordering waypoints. It rebinds
+        the points, recomputes the geometry and redraws.
+        """
+
         self._bind_waypoints()
         self._recalculate_geometry()
         self.editor2d.Refresh()
 
     @_check_types.do
     def _segment_chain(self) -> tuple[list, list[bool]]:
-        """This wire's current path as ``(points, is_fixed)`` -- live
-        Point objects ``[start, wp0, wp1, ..., stop]`` and, for each,
-        whether it's a fixed endpoint (index 0/-1, this wire's own true
-        start/stop -- attached to a Terminal/Splice, must never be moved
-        directly) or a draggable interior waypoint.
         """
+        Get the path's point objects and which of them must not move.
+
+        :returns: ``(points, is_fixed)``: the live points
+                  ``[start, waypoints..., stop]`` and, for each, True for the wire's
+                  own start and stop (attached to a terminal or splice).
+        :rtype: tuple[list, list[bool]]
+        """
+
         waypoints = self.db_obj.waypoints2d
         points = [self._p1] + [wp.point for wp in waypoints] + [self._p2]
         is_fixed = [True] + [False] * len(waypoints) + [True]
@@ -696,6 +826,31 @@ class Wire(_base_schematic.BaseSchematic):
     @_check_types.do
     def _dist_to_segment(px: float, pz: float, ax: float, az: float,
                          bx: float, bz: float) -> float:
+        """
+        Get the distance from a point to a line segment on the X/Z plane.
+
+        :param px: Point X.
+        :type px: float
+
+        :param pz: Point Z.
+        :type pz: float
+
+        :param ax: Segment start X.
+        :type ax: float
+
+        :param az: Segment start Z.
+        :type az: float
+
+        :param bx: Segment end X.
+        :type bx: float
+
+        :param bz: Segment end Z.
+        :type bz: float
+
+        :returns: Shortest distance to the segment.
+        :rtype: float
+        """
+
         dx, dz = bx - ax, bz - az
         length_sq = dx * dx + dz * dz
 
@@ -710,13 +865,23 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _insert_waypoint(self, x: float, z: float, at_start: bool) -> _point.Point:
-        """Insert a real, persisted interior waypoint at *(x, z)* --
-        at the very start of the chain (``at_start=True``, renumbering
-        every existing waypoint's ``idx`` up by one) or the very end
-        (``at_start=False``, appended after every existing one).
-        Rebinds/recomputes via :meth:`refresh_waypoints` before
-        returning the new waypoint's own live Point.
         """
+        Insert and save an interior waypoint at one end of the chain.
+
+        :param x: World X of the waypoint.
+        :type x: float
+
+        :param z: World Z of the waypoint.
+        :type z: float
+
+        :param at_start: True to insert before every existing waypoint (renumbering
+                         them), False to append after them.
+        :type at_start: bool
+
+        :returns: The new waypoint's live point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         ptables = self.mainframe.project.ptables
         new_wp = ptables.pjt_points2d_table.insert(x, 0.0, z)
 
@@ -731,14 +896,20 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def begin_segment_drag(self, world_pos: _point.Point) -> tuple[_point.Point, _point.Point, bool] | None:
-        """Start dragging whichever of this wire's current segments is
-        nearest *world_pos* -- promoting either bounding end to a real,
-        independent waypoint first if it's currently this wire's own
-        fixed start/stop (so the Terminal/Splice it's attached to is
-        never moved by the drag) -- and return the ``(point_a, point_b,
-        horizontal)`` session :meth:`update_segment_drag` needs for the
-        rest of the drag. ``None`` if this wire has no path at all yet.
         """
+        Start dragging the segment nearest a world position.
+
+        A bounding end that is the wire's own fixed start or stop is first turned into
+        a real waypoint, so the terminal or splice it is on is never moved.
+
+        :param world_pos: Where the drag started, in world coordinates.
+        :type world_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The ``(point_a, point_b, horizontal)`` session that
+                  :meth:`update_segment_drag` takes, or None when the wire has no path.
+        :rtype: tuple[~harness_designer.geometry.point.Point, ~harness_designer.geometry.point.Point, bool] | None
+        """
+
         points, is_fixed = self._segment_chain()
         if len(points) < 2:
             return None
@@ -775,14 +946,19 @@ class Wire(_base_schematic.BaseSchematic):
     @staticmethod
     @_check_types.do
     def update_segment_drag(session: tuple[_point.Point, _point.Point, bool], world_pos: _point.Point) -> None:
-        """Move the dragged segment's shared perpendicular coordinate
-        (both of *session*'s points, together) to *world_pos* -- motion
-        parallel to the segment is ignored, since a jog has exactly one
-        degree of freedom. Everything on either side of these two points
-        -- another waypoint, or this wire's own untouched fixed start/
-        stop -- simply changes length on the next render; nothing else
-        needs updating here.
         """
+        Move a dragged segment across to the mouse position.
+
+        Both points move together on the one axis perpendicular to the segment; motion
+        along it is ignored. The neighbouring segments just change length.
+
+        :param session: Value returned by :meth:`begin_segment_drag`.
+        :type session: tuple[~harness_designer.geometry.point.Point, ~harness_designer.geometry.point.Point, bool]
+
+        :param world_pos: Mouse position in world coordinates.
+        :type world_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         a_point, b_point, horizontal = session
 
         if horizontal:
@@ -798,20 +974,22 @@ class Wire(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render every sub-segment of the wire's current 2D path,
-        mirroring ``objects_3d/wire.py``'s ``Wire.render`` -- temporarily
-        points this object at each segment's own position/angle/scale
-        before delegating to the base class's single-transform draw call,
-        once per segment -- then this wire's own color stripe (if its
-        part has one) as a clipped window into the shared helix mesh,
-        once per segment too. The stripe pass is merged in here rather
-        than kept as a separate ``render_extras()`` (which nothing ever
-        called) since it only ever piggybacks on this same render pass,
-        same as ``objects_3d/wire.py``'s ``WireStripe``, and needs its
-        own uniform locations resolved directly (the ``stripeClipStart``/
-        ``stripeClipStop`` uniforms the standard ``_render_geometry``
-        pipeline doesn't know about).
         """
+        Draw every segment of the wire and its stripe.
+
+        The object's position, angle and scale are pointed at each segment in turn
+        around the inherited single transform draw, then restored. The stripe is drawn
+        in the same pass with the faces program, clipped to a window of the shared
+        helix mesh for each segment.
+
+        A visible shield wire is drawn instead as a taper and a thin run without a
+        stripe, and its points are recorded in ``THIN_POINTS`` so their handles are
+        drawn as thin.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         # DEBUG (temporary): dump every segment's (x, z) start/stop.
         # print(f'wire {self.db_obj.db_id!r}')
         # for seg_p1, seg_p2 in self._segments():
@@ -886,13 +1064,28 @@ class Wire(_base_schematic.BaseSchematic):
         cls, mainframe: "_ui.MainFrame", terminal: _Union["_terminal_facade.Terminal", None] = None,
         splice: _Union["_splice_facade.Splice", None] = None
     ) -> _Union["_wire.Wire", None]:
-        """Terminal/splice-pinned wire placement, ported from
-        handlers.wire_handler_2d.AddWireHandler2D. Always pinned to a start
-        terminal/splice (no free-space start, unlike the 3D editor's
-        Wire.start_add); from there the user draws the wire by clicking
-        waypoints, and ends it on a terminal/splice -- see
-        add_handlers.editor_schematic.wire's own module docstring.
         """
+        Start drawing a new wire from a terminal or splice.
+
+        A schematic wire always starts on a terminal or splice; the user then clicks
+        waypoints and ends it on another (see ``add_handlers.editor_schematic.wire``).
+        The part is picked in a search dialog, filtered for the terminal when there is
+        one, and the user is asked to confirm an incompatible wire. The wire rows are
+        inserted, the start is attached and the add handler armed.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param terminal: Terminal to start on. It takes precedence over *splice*.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal` | None
+
+        :param splice: Splice to start on.
+        :type splice: :class:`~harness_designer.objects.splice.Splice` | None
+
+        :returns: The new wire facade, or None without a start or when cancelled.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         from ...handlers.wire_handler import terminal_wire_search_params
         from ...handlers import wire_snap as _wire_snap
         from ...ui.dialogs import part_search as _part_search
@@ -995,11 +1188,33 @@ class Wire(_base_schematic.BaseSchematic):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Add-session check first (see start_add), then falls through
-        to this class's own existing interior-segment drag handling
-        below -- not BaseSchematic's generic single-position drag, so
-        this stays a full override rather than a super() call.
         """
+        Feed an add session or segment drag, or start a segment drag.
+
+        A left press on the already selected wire plans a segment drag (see
+        ``drag_handlers.editor_schematic.wire``). It replaces the generic single
+        position drag entirely.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_schematic import wire as _add_wire  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_wire.Wire):
@@ -1056,22 +1271,25 @@ class Wire(_base_schematic.BaseSchematic):
 
 
 class WireMenu(QtWidgets.QMenu):
-    """Represent a wire menu in :mod:`harness_designer.objects.objects_schematic.wire`.
+    """
+    Right click menu of a wire in the schematic.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Its entries do nothing yet, and nothing creates it at present: the schematic
+    ``Wire`` does not override ``get_context_menu``.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", selected: "Wire"):
-        """Initialise the :class:`WireMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions.
+
+        :param canvas: The schematic editor panel.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+        :param selected: The wire's schematic view.
+        :type selected: :class:`Wire`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -1112,80 +1330,80 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_handle(self) -> None:
-        """Handle the add handle event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add Handle" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_add_marker(self) -> None:
-        """Handle the add marker event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add Marker" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_add_splice(self) -> None:
-        """Handle the add splice event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add Splice" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Handle the add wire event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add Wire" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_add_wire_service_loop(self) -> None:
-        """Handle the add wire service loop event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add Wire Service Loop" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_add_to_bundle(self) -> None:
-        """Handle the add to bundle event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add to Bundle" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Handle the trace circuit event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Trace Circuit" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_select(self) -> None:
-        """Handle the select event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Select" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Handle the delete event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Delete" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Handle the properties event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Properties" entry. Not implemented; does nothing.
+        """
+
         pass

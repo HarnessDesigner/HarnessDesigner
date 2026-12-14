@@ -159,42 +159,36 @@ _RESIZE_CURSOR_FOR_ZONE = {
 
 
 class _TableInteractionHandler:
-    """Real (if inert) handler object for :attr:`Table._active_handler`
-    while a mouse interaction is being forwarded into the hidden widget.
+    """
+    Inert handler stored in ``Table._active_handler`` while the table has input.
 
-    Every other handler in this codebase (``drag_handlers.editor_pegboard.
-    generic.Generic``, ``add_handlers.editor_pegboard.wire.Wire``,
-    ``rotation_handlers.rotation_rings.RotationRings``, ...) is a real
-    object stored on ``_active_handler`` -- ``BaseVar._delete()``
-    unconditionally calls ``self._active_handler.delete()`` during
-    teardown if it's not ``None``. ``Table`` does all of its own
-    dispatch/rendering directly in :meth:`Table.handle_interaction`/
-    :meth:`Table.handle_wheel` rather than delegating to a
-    separate handler class, so this exists only to satisfy that
-    interface -- a bare ``True`` sentinel (what this replaced) has no
-    ``delete()`` and would raise ``AttributeError`` the moment the table
-    is ever deleted while a drag/press is still armed.
-
-    ``render()`` is the same story, just for a different call site:
-    ``BasePegboard.render_handler`` (called once per frame by the
-    shared render loop's own deferred pass for whichever object is
-    currently selected) unconditionally calls
-    ``self._active_handler.render(shaders)`` whenever ``_active_handler``
-    is armed -- since :meth:`Table.set_selected` arms this
-    handler for the WHOLE selected duration (not just a drag), that
-    fires on every single frame the table is selected, not just while a
-    press/drag is in progress. A no-op here (this handler has nothing
-    of its own to draw -- the table's own ``render()`` already handles
-    everything) is what that call site needs; confirmed 2026-09-16 as
-    an ``AttributeError`` crash otherwise.
+    Every other handler in this codebase is a real object stored on
+    ``_active_handler``, and two places call methods on it: ``BaseVar._delete``
+    calls ``delete()``, and ``BasePegboard.render_handler`` calls ``render()``
+    every frame for the selected object. :class:`Table` does its own dispatch and
+    drawing, so this class exists only to satisfy that interface. A bare ``True``
+    in its place would raise ``AttributeError`` at either call, and since the
+    handler is armed for the whole time the table is selected, ``render`` is
+    reached on every frame (that crash was confirmed 2026-09-16).
     """
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing; there is nothing to release.
+        """
+
         pass
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Do nothing; the table's own ``render`` draws everything.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass
 
 
@@ -206,11 +200,21 @@ _TABLE_HANDLER = _TableInteractionHandler()
 
 @capturable()
 class Table(_base_pegboard.BasePegboard):
-    """Peg Board Editor representation of a floating wire table -- not
-    view-specific (the same table also exists in the 3D view, and
-    eventually gets a real billboard presence there too, see
-    BUNDLE_DESIGN.md section 2.7); this module holds the peg-board
-    view's own implementation.
+    """
+    Peg board view of a floating wire table.
+
+    The same table also exists in the 3D view (which is to get a real billboard
+    presence, BUNDLE_DESIGN.md section 2.7); this class is the peg board view's
+    implementation. A hidden
+    :class:`~harness_designer.ui.pegboard_table.mdi_host.PegboardTableHost` is
+    captured into a texture and drawn on a world space quad, with a line to the
+    anchor the table belongs to. It can be resized through its selection ring, and
+    a wire row can be dragged out of it onto a concentric section.
+
+    Public attributes:
+
+    * render_id: Draw order stamp shared by all floating panels, used to settle
+                 picking between stacked ones; 0 until first drawn.
     """
 
     __dump_schema__ = (
@@ -281,13 +285,21 @@ class Table(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_pegboard_table.PegboardTable",
                  db_obj: "_pjt_pegboard_table.PJTPegboardTable"):
-        """Initialise the :class:`Table` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_pegboard_table.PegboardTable`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_pegboard_table.PJTPegboardTable`
         """
+        Build the quad, the hidden host and textures, and bind to the anchor.
+
+        The anchor's visibility and waypoints are followed. Its waypoints matter
+        because a bundle's ``position_pegboard`` is its first interior waypoint if it
+        has one, else its stop end, so adding or removing one can change which point
+        row the connecting line must be bound to.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.pegboard_table.PegboardTable`
+
+        :param db_obj: Project database row of the table.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTable`
+        """
+
         width, height = db_obj.size
         anchor = db_obj.anchor
 
@@ -413,13 +425,13 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _table_title(self) -> str:
-        """Title bar text for the hosted sub-window -- the owning
-        anchor's own :attr:`name` (the same common API point every
-        anchor type that can own a table exposes, see
-        ``pjt_pegboard_table.PJTPegboardTable.anchor``), or a generic
-        fallback if no anchor could be found (should not normally
-        happen for a live table row).
         """
+        Build the title bar text of the hosted sub window.
+
+        :returns: The anchor's name, or ``'Wire Table'`` when there is no anchor.
+        :rtype: str
+        """
+
         if self._anchor is not None:
             return self._anchor.name
 
@@ -427,18 +439,36 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_wire_selected(self, wire_id: bytes) -> None:
-        """A wire row was picked in this table -- light up everything
-        that wire touches (see ``wire_highlight``)."""
+        """
+        Highlight everything the picked wire row touches (see ``wire_highlight``).
+
+        A row can stand for several wires, such as all the wire pieces of a
+        conductor's leads or the wires of a cable's conductors.
+
+        :param wire_id: Key of the selected row.
+        :type wire_id: bytes
+        """
+
         # a row can stand for several wires (every piece of wire of a conductor's leads, those of a cable's conductors)
         self.pegboard.wire_highlight.show(self, self.db_obj.table.db, self._host.table.wire_ids_for_key(wire_id))
 
     @_check_types.do
     def _on_wire_deselected(self) -> None:
-        """This table's selection was cleared -- turn the highlight off."""
+        """
+        Turn the highlight off when the table's selection is cleared.
+        """
+
         self.pegboard.wire_highlight.clear(self)
 
     @_check_types.do
     def _delete(self) -> None:
+        """
+        Clear the highlight and any wire drag, then delete as the base class does.
+
+        A table deleted with its anchor while a wire is selected must not leave the
+        highlight behind.
+        """
+
         # A table deleted (closed with its anchor) while its wire is
         # still selected must not leave the highlight behind.
         self.pegboard.wire_highlight.clear(self)
@@ -447,18 +477,17 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def refresh_wires(self) -> None:
-        """Requery the hosted ``WireTable``'s row set -- called by
-        ``base_pegboard.notify_table_wires_changed`` after a wire's
-        connection to this table's own anchor changes.
-
-        ``WireTable.refresh_wire_scope()`` (not the plain ``Refresh()``)
-        does the actual requery -- it rebuilds ``_effective_query`` from
-        the anchor's CURRENT wire ids, since those are baked into the
-        query text itself (see its own docstring); a plain ``Refresh()``
-        would just re-render the same, now-stale id list. Also re-grabs
-        the GL texture right away, since nothing else would until the
-        next mouse interaction with this table.
         """
+        Query the hosted wire table's rows again and capture the texture.
+
+        Called by ``base_pegboard.notify_table_wires_changed`` after a wire's
+        connection to the anchor changes. It uses
+        ``WireTable.refresh_wire_scope``, not ``Refresh``: the anchor's wire ids are
+        part of the query text, so a plain refresh would show the old list. The
+        texture is captured here because nothing else would until the next mouse
+        input.
+        """
+
         self._host.table.refresh_wire_scope()
         self._regrab_texture()
 
@@ -468,15 +497,15 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _recompute_connector(self) -> None:
-        """(Re)compute the cached position/angle/scale for the
-        connecting-line cylinder from the anchor's and this table's own
-        current X/Z -- called once at construction, and again any time
-        either endpoint moves (see :meth:`_update_position`/
-        :meth:`_update_connector`). Both endpoints are pinned to
-        :data:`_LINE_DEPTH_Y` for this computation only -- the real
-        ``Point`` instances backing the anchor's and this table's own
-        position are never touched.
         """
+        Recompute the connecting line's cylinder from the anchor and the table.
+
+        Only the X and Z of the two ends are used, both placed at ``_LINE_DEPTH_Y``;
+        the real points are not touched. The table end is its center, since
+        ``position.x`` is the quad's left edge while ``position.z`` is already its
+        middle. Needed when either end moves.
+        """
+
         if self._anchor_position is None:
             return
 
@@ -499,28 +528,32 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _update_connector(self, _position: _point.Point) -> None:
-        """Bound to the owning anchor's own live ``position_pegboard`` --
-        recompute the connecting line whenever the anchor itself moves.
-        See :meth:`_update_position` for the table-side half of the same
-        recompute.
         """
+        Recompute the connecting line and redraw after the anchor moved.
+
+        :param _position: The anchor point that moved, not used.
+        :type _position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._recompute_connector()
         self.pegboard.Refresh()
 
     @_check_types.do
     def _on_anchor_waypoints_changed(self, *_args: tuple[Any], **_kwargs: dict[str, Any]) -> None:
-        """Bound to the anchor's own ``waypoints_pegboard`` tag (see the
-        constructor's own comment, and ``PJTBundlePathsTable.
-        _notify_waypoints_changed``) -- re-reads ``position_pegboard``
-        fresh, since adding/removing a waypoint can change WHICH point
-        row it resolves to entirely (the first interior waypoint if one
-        exists, else the stop end), not just move the one already bound.
-        Rebinds :meth:`_update_connector` from the old point to the new
-        one (a no-op re-bind when the resolved point didn't actually
-        change, e.g. a second waypoint added after an already-existing
-        first one) and recomputes immediately, since the position has
-        likely already changed by the time this fires.
         """
+        Rebind the connecting line when the anchor's waypoint list changes.
+
+        ``PJTBundlePathsTable`` fires the ``waypoints_pegboard`` tag. That can change
+        which point row ``position_pegboard`` resolves to, not only move the one
+        already bound, so it is read again; nothing happens when it is the same Point.
+
+        :param _args: Positional callback arguments, not used.
+        :type _args: tuple
+
+        :param _kwargs: Keyword callback arguments, not used.
+        :type _kwargs: dict
+        """
+
         if self._anchor is None:
             return
 
@@ -542,26 +575,35 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Extends the inherited position-change handling (OBB/AABB
-        translation, repaint -- see ``BaseVar._update_position``) to also
-        keep the connecting line current whenever this table itself
-        moves (dragged by the user, or nudged by :meth:`_regrab_texture`
-        after an in-place MDI sub-window drag).
         """
+        Keep the connecting line current whenever the table moves.
+
+        The table moves when the user drags it, or when :meth:`_regrab_texture` folds
+        in a title bar drag of the sub window.
+
+        :param position: The table's position Point.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
         self._recompute_connector()
 
     @_check_types.do
     def _on_anchor_visibility_changed(self, *_args: tuple[Any], **_kwargs: dict[str, Any]) -> None:
-        """Bound to the owning anchor's own ``is_visible_pegboard``
-        column -- mirrors it into :attr:`_anchor_is_visible` (re-read
-        fresh from the anchor rather than trusting whatever *_args*
-        carries, same defensive style as ``BasePegboard.
-        __is_visible_callback``) so :meth:`render` can skip drawing
-        while the anchor itself is hidden. Never writes back onto this
-        table's own ``is_visible_pegboard``/``is_visible`` -- see
-        the constructor's own comment on why those stay independent.
         """
+        Copy the anchor's peg board visibility and redraw.
+
+        The value is read from the anchor again and kept apart from the table's own
+        visibility, which the user controls: :meth:`render` skips the table while the
+        anchor is hidden.
+
+        :param _args: Positional callback arguments, not used.
+        :type _args: tuple
+
+        :param _kwargs: Keyword callback arguments, not used.
+        :type _kwargs: dict
+        """
+
         self._anchor_is_visible = self._anchor.is_visible_pegboard
         self.pegboard.Refresh()
 
@@ -571,26 +613,22 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _regrab_texture(self) -> None:
-        """Capture the hidden widget's current appearance and upload it
-        as this object's live GL texture -- same technique as the
-        scratch prototype's own ``_regrab_texture``, just writing world-
-        space position deltas straight to the real, bindable
-        ``self._position`` (a live ``Point`` shared with the DB layer)
-        instead of a canvas-local ``anchor_x``/``anchor_z`` pair.
-
-        The actual texture upload is wrapped in ``self.pegboard.context``
-        (``gl.context.GLContext`` -- re-entrant, and re-verifies/re-
-        establishes current-ness on every acquire even if some OTHER
-        widget's own repaint stole it since) rather than assuming the
-        peg-board canvas's own GL context is already current. It isn't,
-        always: this method is also called from
-        ``base_pegboard.notify_table_wires_changed`` -> ``refresh_wires``,
-        reachable from wherever a wire's connection to an anchor changes
-        -- e.g. from the 3D editor's own interaction dispatch, which
-        leaves the 3D canvas's context current, not this one's. Confirmed
-        2026-09-16: an unguarded ``glBindTexture`` there raised
-        GL_INVALID_OPERATION.
         """
+        Capture the hidden widget and upload it as this object's texture.
+
+        A title bar drag of the sub window is first folded into the world position.
+        The delta is in the host's logical pixels and has to be divided by its device
+        pixel ratio and ``PIXELS_PER_MM``; applied as millimetres it made the table
+        jump about (2026-09-16). ``with point:`` fires no callbacks on exit, so they
+        are fired explicitly: that is what saves the position to the database.
+
+        The upload runs inside ``pegboard.context`` because another canvas's context
+        may be current, for instance when this is reached from the 3D editor through
+        :meth:`refresh_wires` (an unguarded bind raised GL_INVALID_OPERATION). The
+        widget's own pixel size is then copied into the scale and saved, since a
+        native resize changes the widget and not the scale.
+        """
+
         delta = self._host.sub_window_moved()
         if delta.x() or delta.y():
             # delta is in the HOST's own logical pixels (see
@@ -666,15 +704,18 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def set_print_quality(self, factor: int) -> None:
-        """Capture this table at *factor* times the pixels, for printing.
-
-        The finer capture replaces the texture until this is called again with
-        ``1``; every later re-capture (a hover, a refresh) keeps the factor, so
-        the quad and its texture never disagree. The footprint is unchanged.
-
-        :param factor: Pixel multiple wanted; lowered to what fits in a texture
-            and in memory (see ``mdi_host.print_factor``).
         """
+        Capture the table at a multiple of its pixels, for printing.
+
+        The finer capture stays until this is called again with 1, and every later
+        capture keeps the factor, so the quad and its texture never disagree. The
+        footprint does not change.
+
+        :param factor: Pixel multiple wanted; lowered to what fits in a texture and in
+                       memory (see ``mdi_host.print_factor``).
+        :type factor: int
+        """
+
         self._print_factor = _mdi_host.print_factor(self._host.sub_window.size(), factor)
         self._regrab_texture()
 
@@ -684,22 +725,19 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the captured widget texture on this object's own quad,
-        then the anchor-to-table connecting line.
-
-        Reuses :meth:`_render_geometry` exactly as the generic
-        ``BaseVar.render`` does for ``shaders.faces`` -- it already
-        reads ``self._vbo``/``self._position``/``self._angle``/
-        ``self._scale`` and sets the program's position/rotation/scale
-        uniforms accordingly, so the only thing specific to a textured
-        quad is binding the actual GL texture around that same call.
-
-        Also skips drawing while the owning anchor itself is hidden
-        (:attr:`_anchor_is_visible`, kept current by
-        :meth:`_on_anchor_visibility_changed`) -- this table's own
-        ``is_visible``/``is_visible_pegboard`` is never touched by that,
-        so it comes right back once the anchor is shown again.
         """
+        Draw the captured widget on the table's quad, then the connecting line.
+
+        Nothing is drawn while the table or its anchor is hidden. The selection ring
+        is drawn first. The quad goes through :meth:`_render_geometry` with
+        ``shaders.texture`` and the depth test set to always pass: the draw order is
+        not sorted by depth, so ``GL_LESS`` alone left the table under objects drawn
+        before it.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not self.is_visible:
             return
 
@@ -770,16 +808,20 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _render_connector(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the connecting line -- same "temporarily point this
-        object's own position/angle/scale/material/vbo at the thing
-        actually being drawn, delegate to the inherited faces render,
-        then restore" technique ``objects_pegboard.wire.Wire.render``
-        already uses per-segment.
-
-        No-op when there's no anchor to connect to (e.g. ``anchor``
-        couldn't be resolved -- see ``pjt_pegboard_table.
-        PJTPegboardTable.anchor``).
         """
+        Draw the line from the anchor to the table.
+
+        This object's VBO, position, angle, scale and material are pointed at the line,
+        the inherited render is called, and they are put back. ``is_selected`` is
+        cleared for that call because the ``material`` property otherwise returns the
+        translucent selected material, which drew the line on top of the table; the
+        line's black or glowing green material is picked from the saved flag instead.
+        Nothing is drawn without an anchor.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if self._anchor_position is None or self._connector_scale is None:
             return
 
@@ -820,38 +862,19 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _render_selection_border(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw a fully opaque green rounded-rect RING selection
-        indicator immediately outside this table's own quad, through
-        ``shaders.texture`` against a solid-green 1x1 GL texture
-        (:attr:`_border_texture_id`) instead of ``shaders.faces``,
-        reusing that shader's existing rounded-rect clip
-        (``fragment.frag``'s own ``roundedRectDist``/``ringThicknessPx``)
-        to round this quad's corners the exact same way the table's own
-        quad is rounded.
-
-        A genuine ring (``ringThicknessPx``), NOT a filled quad relying
-        on the table's own opaque draw right after this one to "punch a
-        hole" through its center -- that was the first version of this,
-        and it broke as soon as the table's own quad had ANY gap in its
-        own coverage (a since-reverted top/left margin crop, back when
-        the table's own quad was still being cropped/rounded to work
-        around what turned out to be a mispositioned capture rect, not
-        real native chrome -- see the module-level comment above
-        _BORDER_THICKNESS_MM). A self-contained ring has no such
-        dependency on what the table's own quad does or doesn't cover.
-
-        Explicit rather than relying on ``BaseVar``'s generic "selected
-        material" tint, which only ever affected the connecting line by
-        accident (see :meth:`_render_connector`'s own comment) -- the
-        table's own quad is drawn with ``shaders.texture`` and never
-        consults ``self.material`` at all.
-
-        World-space thickness (``_BORDER_THICKNESS_MM``), not a fixed
-        screen-pixel width -- so it scales with the table itself as the
-        user zooms, same as everything else drawn in world space,
-        rather than staying a constant on-screen width (Kevin,
-        2026-09-16).
         """
+        Draw an opaque green rounded ring just outside the table's quad.
+
+        It is drawn through ``shaders.texture`` with a 1x1 green texture, to reuse
+        that shader's rounded rectangle clip. It is a real ring rather than a filled
+        quad left showing round the table, so it does not depend on what the table's
+        quad covers. Its thickness is in world millimetres, so it scales with the
+        zoom.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         thickness = _BORDER_THICKNESS_MM
 
         # Outer boundary sits exactly `thickness` beyond the table's
@@ -895,43 +918,20 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _table_screen_rect(self) -> tuple[float, float, float, float]:
-        """This table's own on-screen pixel rect, from its live
-        world-space position/scale.
+        """
+        Get the table's rectangle on screen from its live position and scale.
 
-        The rendered quad (``shapes.rectangle.create_vbo_based``, see
-        ``__init__``) is base-anchored on local X (``[0, 1]``) and only
-        centered on local Z (``[-0.5, 0.5]``) -- ``vertex.vert`` computes
-        ``worldPosition = (in_vertexLocal * objectScale) + objectPosition``,
-        so the table's actual world-space X range is ``[self._position.x,
-        self._position.x + self._scale.x]``, NOT centered on
-        ``self._position.x`` the way Z is on ``self._position.z``. Using a
-        symmetric ``position.x +/- half_w`` range here (matching Z) landed
-        this rect consistently offset from the real rendered/hit-tested
-        quad -- confirmed 2026-09-16 as "hover highlight is columns over,
-        same row" (Z, actually centered, tracked correctly; X did not).
+        The quad is anchored on its left edge in X but centred in Z, so X runs from
+        ``position.x`` to ``position.x + scale.x`` (treating X as centred put hover
+        highlights columns away). ``camera.world_to_screen`` works in device pixels,
+        while mouse positions are logical pixels, so the result is divided by the
+        device pixel ratio. A screen Point uses ``x`` and ``y``; a world Point uses
+        ``x`` and ``z``.
 
-        In LOGICAL canvas pixels, matching what ``mouse_handler_base.
-        _qt_pos`` hands ``handle_interaction`` as ``current_pos``/
-        ``last_pos`` (``QMouseEvent.position()``, never DPR-converted) --
-        ``camera.world_to_screen`` itself works in DEVICE pixels
-        (``canvas.size`` is set from ``resizeGL``'s own width/height,
-        which Qt already reports in device pixels -- confirmed via the
-        ``GL.glViewport(0, 0, width, height)`` call right next to it in
-        ``canvas_pegboard/canvas.py``), so its result is divided back
-        down to logical pixels here for a fair comparison against
-        ``current_pos``.
-
-        Also: ``Point``'s 2-argument screen-space convention is ``(x,
-        y)`` -- ``camera.world_to_screen`` returns ``Point(screen_x,
-        screen_y)``, i.e. ``.y``, NOT ``.z`` (``.z`` is what a WORLD-
-        space ``Point(x, y=0.0, z)`` uses for its second axis -- easy to
-        mix up since both conventions appear side by side in this same
-        method).
-
-        :returns: ``(left, top, right, bottom)`` in canvas-local,
-            logical pixels.
+        :returns: ``(left, top, right, bottom)`` in logical canvas pixels.
         :rtype: tuple[float, float, float, float]
         """
+
         half_h = self._scale.z / 2.0
 
         camera = self.pegboard.camera
@@ -949,14 +949,31 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _point_in_table_rect(self, screen_pos: _point.Point) -> bool:
+        """
+        Test whether a screen position is inside the table's rectangle.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: True if inside, edges included.
+        :rtype: bool
+        """
+
         left, top, right, bottom = self._table_screen_rect()
         return left <= screen_pos.x <= right and top <= screen_pos.y <= bottom
 
     @_check_types.do
     def _point_in_header(self, screen_pos: _point.Point) -> bool:
-        """Whether *screen_pos* (canvas screen pixels) lies over the
-        hosted table's column-header strip.
         """
+        Test whether a screen position is over the table's column header.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: True if over the header.
+        :rtype: bool
+        """
+
         if not self._point_in_table_rect(screen_pos):
             return False
 
@@ -968,11 +985,16 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _show_column_picker(self, screen_pos: _point.Point) -> None:
-        """Open the column checklist inside the hosted table, at
-        *screen_pos* (canvas screen pixels), clamped to the table's own
-        bounds. It's a plain child of the table so it's captured into the
-        same texture -- nothing to show on a real screen.
         """
+        Open the column checklist inside the hosted table.
+
+        It is a plain child of the table, so it is captured into the same texture, and
+        is kept within the table's bounds.
+
+        :param screen_pos: Where to open it, in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         panel_local = self._screen_to_panel_local(screen_pos)
         table = self._host.table
         table_pos = table.mapFrom(self._host, panel_local.toPoint())
@@ -981,11 +1003,16 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _screen_to_world(self, screen_pos: _point.Point) -> _point.Point:
-        """Canvas screen pixels (logical) -> world -- the device-pixel
-        conversion :meth:`_screen_to_panel_local` also does, factored
-        out since :meth:`_resize_zone_at`/:meth:`_apply_resize` need
-        the plain world position, not a panel-local one.
         """
+        Convert logical canvas pixels to a world position.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: World position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         camera = self.pegboard.camera
         dpr = camera.canvas.devicePixelRatio()
         device_screen_pos = _point.Point(screen_pos.x * dpr, screen_pos.y * dpr)
@@ -993,32 +1020,22 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _resize_zone_at(self, screen_pos: _point.Point) -> tuple[str | None, str | None] | None:
-        """Classify *screen_pos* against a resize-grab zone around the
-        table -- its footprint expanded by ``_RESIZE_HIT_MARGIN_MM`` on
-        every side, deliberately wider than the green border's own,
-        thinner, purely cosmetic ``_BORDER_THICKNESS_MM`` (see that
-        constant's own comment, and :meth:`_render_selection_border`
-        for the visual ring itself). Done entirely in WORLD space
-        rather than screen space: the
-        top-down camera's own screen-Y-vs-world-Z relationship is a
-        documented but easy-to-get-backwards sign flip (see
-        ``canvas_pegboard.canvas.Canvas._set_view``'s own comment), and
-        comparing world coordinates directly against the table's own
-        world-space footprint sidesteps needing to resolve it at all
-        for the hit-test/resize math (only the cursor SHAPE choice, in
-        :data:`_RESIZE_CURSOR_FOR_ZONE`, still needs it, and that's
-        looked up from the result this returns, not recomputed here).
-
-        :returns: ``None`` if *screen_pos* is inside the table's own
-            interior or entirely outside the border ring; otherwise an
-            ``(x_edge, z_edge)`` pair, each ``'min'``/``'max'``/``None``,
-            naming which world-space edge(s) of the table's footprint
-            the point is beyond -- ``x_edge`` is ``'min'`` beyond
-            ``self._position.x`` (the left edge) and ``'max'`` beyond
-            ``self._position.x + self._scale.x`` (the right edge);
-            ``z_edge`` likewise for the table's centered Z extent. Both
-            non-``None`` means a corner zone.
         """
+        Find which part of the resize grab margin a position is in.
+
+        The margin of ``_RESIZE_HIT_MARGIN_MM`` surrounds the footprint and is wider
+        than the visible ring on purpose, so corners can be hit. The test is done in
+        world space, which avoids the camera's flip between screen Y and world Z.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``(x_edge, z_edge)``, each ``'min'``, ``'max'`` or None, naming the
+                  edges the position is beyond; both set at a corner. None inside the
+                  footprint or beyond the margin.
+        :rtype: tuple[str | None, str | None] | None
+        """
+
         world_pos = self._screen_to_world(screen_pos)
 
         thickness = _RESIZE_HIT_MARGIN_MM
@@ -1053,15 +1070,16 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _set_resize_cursor(self, zone: tuple[str | None, str | None] | None) -> None:
-        """Show the resize cursor for *zone* (see
-        :data:`_RESIZE_CURSOR_FOR_ZONE`), or release this table's own
-        cursor override if *zone* is ``None`` -- tracked via
-        :attr:`_resize_cursor_active` so a plain ``unsetCursor()`` isn't
-        called on every hover move regardless of whether this table
-        actually set one (which would fight with the hidden widget's
-        own ``cursor_changed``-driven overrides, see
-        :meth:`_on_cursor_changed`).
         """
+        Show the resize cursor of a zone, or release it.
+
+        The override is only released if this object set it, so it does not fight the
+        cursors announced by the hosted widgets (:meth:`_on_cursor_changed`).
+
+        :param zone: Zone from :meth:`_resize_zone_at`, or None to release the cursor.
+        :type zone: tuple[str | None, str | None] | None
+        """
+
         canvas = self.pegboard.camera.canvas
 
         if zone is None:
@@ -1079,13 +1097,16 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _start_resize(self, zone: tuple[str | None, str | None]) -> None:
-        """Begin a resize drag in *zone* -- freezes the OPPOSITE
-        (unmoving) world-space edge(s) into :attr:`_resize_fixed_x`/
-        :attr:`_resize_fixed_z` so every subsequent :meth:`_apply_resize`
-        call measures from the same anchor for the whole drag, rather
-        than compounding off whatever the table's footprint happened to
-        be one frame ago.
         """
+        Begin a resize drag, freezing the edges opposite the grabbed ones.
+
+        Every later :meth:`_apply_resize` measures from the frozen edges, so changes
+        do not compound from frame to frame.
+
+        :param zone: Zone from :meth:`_resize_zone_at`.
+        :type zone: tuple[str | None, str | None]
+        """
+
         x_edge, z_edge = zone
         self._resize_zone = zone
 
@@ -1105,19 +1126,18 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _apply_resize(self, screen_pos: _point.Point) -> None:
-        """Resize the table to track *screen_pos*, given an in-progress
-        drag started by :meth:`_start_resize` -- computes the new
-        world-space footprint (clamped to :data:`_MIN_TABLE_SIZE_MM` on
-        each axis actually being resized), applies it to this object's
-        own ``self._position``/``self._scale`` directly (mirroring the
-        anchor-edge math, not delta-accumulation, so it can't drift),
-        resizes the REAL hidden ``QMdiSubWindow`` to match, and re-grabs
-        -- which, via its own existing width/height sync (see
-        :meth:`_regrab_texture`), reconciles ``self._scale`` against
-        whatever the captured widget's own pixel size actually came out
-        to (minor int-truncation aside), the same source-of-truth
-        pattern every other size change here already follows.
         """
+        Resize to follow the pointer during a resize drag.
+
+        The new footprint is measured from the frozen edges and kept at least
+        ``_MIN_TABLE_SIZE_MM``. The position is updated, the real sub window is
+        resized to match and the texture is captured again, which also settles the
+        scale on the size the widget actually took.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         world_pos = self._screen_to_world(screen_pos)
         x_edge, z_edge = self._resize_zone
 
@@ -1154,43 +1174,23 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _screen_to_panel_local(self, screen_pos: _point.Point) -> QtCore.QPointF:
-        """Inverse of the quad placement in :meth:`render` -- canvas
-        screen pixels -> world -> the hidden panel's own local pixel
-        space (top-left-origin, matching a real Qt widget), same
-        derivation as the scratch prototype's own
-        ``_screen_to_panel_local``, adjusted for this table's actual
-        world placement: base-anchored on X at ``self._position.x``
-        (world X range ``[self._position.x, self._position.x +
-        self._scale.x]``), centered on Z (see :meth:`_table_screen_rect`'s
-        own docstring on why X and Z are NOT symmetric here).
-
-        *screen_pos* is LOGICAL pixels (``.x``/``.y`` -- see
-        :meth:`_table_screen_rect`'s own docstring on both the screen-
-        vs-world ``Point`` axis convention and the logical-vs-device
-        pixel distinction); converted to DEVICE pixels before reaching
-        ``camera.screen_to_world``, which expects that. World units here
-        are millimeters, not logical pixels -- the hidden widget is
-        built at ``mdi_host.PIXELS_PER_MM`` logical pixels per world-unit
-        (see that constant's own comment, and ``PegboardTableHost.
-        __init__``'s own ``sub_window.resize()``), so a world-space
-        offset is scaled up by that same factor to land on the widget's
-        own local pixel offset.
-
-        The result is in :attr:`self._host` 's OWN coordinate space, not
-        the sub-window's content-local space (0, 0 at the table's own
-        top-left corner) -- every caller feeds this straight into
-        ``self._host.childAt()``/``target.mapFrom(self._host, ...)``,
-        both of which need a point in ``self._host``'s frame. The hosted
-        sub-window itself no longer sits at local ``(0, 0)`` (see
-        ``mdi_host.SUB_WINDOW_ANCHOR``'s own comment -- it rests at the
-        middle of the oversized hidden area between interactions, not
-        the origin), so the content-local offset computed below has to
-        be shifted by that same anchor to land in the right place.
-        Confirmed 2026-09-16: without this, every synthesized event's
-        target point was off by the anchor's ~(1000, 700) px, so
-        ``childAt``/``mapFrom`` never found the real widgets at all and
-        no interaction reached the table.
         """
+        Convert logical canvas pixels to a point in the host's own frame.
+
+        The pixels are turned into a world position (in device pixels for
+        ``camera.screen_to_world``), the offset from the quad's top left corner is
+        scaled by ``PIXELS_PER_MM``, and the result is shifted by
+        ``SUB_WINDOW_ANCHOR``, since the sub window rests part way into the oversized
+        hidden area. Without that shift ``childAt`` found no widgets at all. Every
+        caller passes the result to ``childAt`` or ``mapFrom`` on the host.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Position in the host's frame.
+        :rtype: :class:`~PySide6.QtCore.QPointF`
+        """
+
         camera = self.pegboard.camera
         dpr = camera.canvas.devicePixelRatio()
 
@@ -1208,23 +1208,30 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_cursor_changed(self, cursor: QtGui.QCursor) -> None:
+        """
+        Put a cursor announced by the hosted widget on the canvas.
+
+        :param cursor: Cursor of the widget.
+        :type cursor: :class:`~PySide6.QtGui.QCursor`
+        """
+
         self.pegboard.camera.canvas.setCursor(cursor)
         self._hover_cursor_active = True
 
     @_check_types.do
     def _mirror_cursor(self, target: QtWidgets.QWidget) -> None:
-        """Make the canvas's cursor match the widget currently under the
-        pointer.
-
-        The hosted widgets only tell us about a cursor change via
-        ``CursorChange`` (see :meth:`_on_cursor_changed`), and that never
-        fires for a widget that merely LOSES the pointer without changing
-        its own cursor -- e.g. the header keeps its column-resize cursor
-        when the pointer moves down onto the table body, so the canvas
-        kept showing it. ``QWidget.cursor()`` falls back to the parent's
-        when none is set, so reading it from the hover target after every
-        forwarded move always gives the effective cursor.
         """
+        Make the canvas cursor match the widget under the pointer.
+
+        The hosted widgets only announce a change of their own cursor, never that the
+        pointer left them, so the header's resize cursor stayed over the table body.
+        ``QWidget.cursor`` falls back to the parent's, so reading the hover target
+        after each move gives the effective cursor.
+
+        :param target: Widget under the pointer.
+        :type target: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         canvas = self.pegboard.camera.canvas
         cursor = target.cursor()
 
@@ -1237,11 +1244,12 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _reset_hover_cursor(self) -> None:
-        """Release whatever cursor a hosted widget put on the canvas --
-        only if this table actually set one, so it never fights the
-        canvas's own cursor handling (or the resize-zone cursor, see
-        :meth:`_set_resize_cursor`).
         """
+        Release a cursor that a hosted widget put on the canvas.
+
+        Does nothing unless this object set it, and leaves a resize cursor in place.
+        """
+
         if not self._hover_cursor_active:
             return
 
@@ -1251,39 +1259,30 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_close_requested(self) -> None:
+        """
+        Hide the table when its close button is pressed.
+        """
+
         self.is_visible = False
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Arm/disarm this table as the canvas's own active handler for
-        the WHOLE selected duration, not just while a press/drag
-        happens to be in progress.
-
-        ``mouse_handler_base.MouseHandlerBase._dispatch_to_active_
-        handler`` only re-picks a fresh target for a real click-type
-        event (by design -- not for MOVE, which fires on every pixel of
-        movement). A plain hover-only MOVE with no button held is
-        therefore routed ONLY via ``canvas.active_handler_obj``, never
-        a fresh pick. Arming ``_active_handler`` on LEFT_DOWN only (the
-        previous design here) meant hover forwarding, and wheel-scroll
-        (whose own dispatch DOES re-pick, but only lands back on this
-        table when the cursor happens to sit exactly over its AABB/OBB
-        at that instant), both only actually worked in the narrow
-        window between a press and its matching release -- confirmed
-        2026-09-16 as "hovering is wrong" and "the wheel only sometimes
-        scrolls the table, other times it zooms." Arming for the whole
-        selected duration instead matches ``rotation_handlers.
-        rotation_rings.RotationRings``'s own pattern (armed for as long
-        as the gizmo is up, not per-drag), and the original design
-        intent: "left click to select the table and that will create
-        the handler."
-
-        :meth:`handle_interaction` now uses :attr:`_press_target`
-        (already maintained by :meth:`_dispatch_press`/
-        :meth:`_dispatch_release`) instead of :attr:`_active_handler` to
-        tell an in-progress drag apart from a plain hover, since
-        :attr:`_active_handler` no longer means "currently pressed."
         """
+        Select or deselect the table and take or give up mouse input.
+
+        While selected it is the editor's active handler for the whole time, not only
+        during a press: a move without a button is sent only to the active handler, so
+        arming on press alone broke hovering and made the wheel zoom the camera. Use
+        :attr:`_press_target`, not the handler, to tell a drag from a hover.
+
+        ``_is_opaque`` is forced back to 1. The translucent selection color would
+        otherwise send the table through the deferred pass with depth writes off,
+        where other objects and the connecting line drew over it.
+
+        :param flag: True to select.
+        :type flag: bool
+        """
+
         super().set_selected(flag)
         self._swallow_release = False
 
@@ -1329,11 +1328,33 @@ class Table(_base_pegboard.BasePegboard):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None],
     ) -> bool:
-        """Forward mouse interaction into the hidden widget, only while
-        this table is selected -- see module docstring and
-        :meth:`set_selected` (armed for the whole selected duration,
-        not per-press).
         """
+        Forward mouse input to the hidden widget while the table is selected.
+
+        A press or move in the grab margin resizes the table, a right click on the
+        header opens the column checklist, and a press on a wire row that moves far
+        enough drags the wire out. Events outside the table that belong to no drag are
+        not consumed.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         if not self.is_selected:
             return False
 
@@ -1484,9 +1505,24 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: "_event_records.WheelEvent", clicked_object: _Union["_ObjectBase", None]) -> bool:
-        """Forward a wheel event into the hidden table's own viewport,
-        only while this table is selected -- see module docstring.
         """
+        Scroll the hidden table with the wheel while it is selected.
+
+        Over the open column checklist, the checklist is scrolled instead.
+
+        :param mouse_pos: Mouse position in logical canvas pixels.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param qt_wheel_event: Record of the wheel event.
+        :type qt_wheel_event: :class:`~harness_designer.event_records.WheelEvent`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the table took the wheel.
+        :rtype: bool
+        """
+
         if not self.is_selected:
             return False
 
@@ -1527,11 +1563,19 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _wire_at(self, screen_pos: _point.Point) -> bytes | None:
-        """The wire whose row is under *screen_pos* and is the table's
-        selected row. Called right after a press has been forwarded into the
-        hidden table, which selects the row it lands on. ``None`` over the
-        header, a scroll bar, empty space, or the frame.
         """
+        Get the wire whose selected row is under the pointer.
+
+        Called just after a press was forwarded, which selects the row it lands on.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The wire id, or None over the header, a scroll bar, empty space, the
+                  frame or a row that is not selected.
+        :rtype: bytes | None
+        """
+
         table = self._host.table
         viewport = table.viewport()
         local = viewport.mapFrom(self._host, self._screen_to_panel_local(screen_pos).toPoint())
@@ -1550,26 +1594,47 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _wire_drag_started(self, screen_pos: _point.Point) -> bool:
-        """Whether the pointer has moved far enough from where a wire row was
-        pressed for that to be a drag of the wire rather than a click."""
+        """
+        Test whether a press on a wire row has moved far enough to be a drag.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: True once the distance reaches ``_WIRE_DRAG_THRESHOLD_PX``.
+        :rtype: bool
+        """
+
         origin = self._wire_press_pos
         return float(np.hypot(screen_pos.x - origin.x, screen_pos.y - origin.y)) >= _WIRE_DRAG_THRESHOLD_PX
 
     @_check_types.do
     def _begin_wire_drag(self, screen_pos: _point.Point) -> None:
-        """The press on a wire row has moved far enough to be a drag. End the
-        table's own press first -- at the spot it began, as the click on that
-        row it would otherwise have been, so the table is left in a clean
-        state -- then carry the wire from here."""
+        """
+        Turn a press on a wire row into a drag of that wire.
+
+        The table's own press is released first, where it began, as the click it would
+        otherwise have been, so the table is left in a clean state.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._dispatch_release(self._wire_press_pos)
         self._wire_drag_active = True
         self._update_wire_drag(screen_pos)
 
     @_check_types.do
     def _update_wire_drag(self, screen_pos: _point.Point) -> None:
-        """Follow the drag: highlight the drop target under the pointer (and
-        un-highlight the one it left) and show a cursor that says whether the
-        wire can be dropped there."""
+        """
+        Follow a wire drag.
+
+        The drop target under the pointer is highlighted, the one left is cleared, and
+        the cursor shows whether the wire can be dropped there.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         target = _wire_drop.target_at(screen_pos)
 
         if target is not self._wire_drop_target:
@@ -1589,8 +1654,13 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _finish_wire_drag(self, screen_pos: _point.Point) -> None:
-        """The button was released: hand the wire to whatever drop target is
-        under the pointer (if any)."""
+        """
+        Give the wire to the drop target under the pointer, if any, and end the drag.
+
+        :param screen_pos: Release position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         wire_id = self._wire_press_wire_id
         target = _wire_drop.target_at(screen_pos)
 
@@ -1601,8 +1671,12 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _end_wire_drag(self) -> None:
-        """Drop all of the drag's state, its target highlight and its cursor.
-        Safe to call when no wire is being dragged."""
+        """
+        Drop the drag's state, target highlight and cursor.
+
+        Safe to call when no wire is being dragged.
+        """
+
         if self._wire_drop_target is not None:
             self._wire_drop_target.set_wire_drop_hover(False)
             self._wire_drop_target = None
@@ -1623,6 +1697,21 @@ class Table(_base_pegboard.BasePegboard):
     @_check_types.do
     def _dispatch_hover(self, panel_local: QtCore.QPointF,
                         modifiers: QtCore.Qt.KeyboardModifier = QtCore.Qt.KeyboardModifier.NoModifier) -> None:
+        """
+        Send a mouse move without a button to the widget under a point.
+
+        A leave and an enter event are sent when the widget under the pointer changes.
+        A point over no child is over the sub window's title bar or border, so the sub
+        window gets the event; sending it to the host instead made edge handling
+        unreachable.
+
+        :param panel_local: Position in the host's frame.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+
+        :param modifiers: Keyboard modifiers of the event.
+        :type modifiers: :class:`~PySide6.QtCore.Qt.KeyboardModifier`
+        """
+
         point = panel_local.toPoint()
         target = self._host.childAt(point)
         if target is None:
@@ -1668,6 +1757,10 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _clear_hover(self) -> None:
+        """
+        Send a leave event to the hovered widget, if any, and capture the texture.
+        """
+
         if self._hover_target is None:
             return
 
@@ -1678,24 +1771,22 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _close_picker_on_outside_click(self, target: QtWidgets.QWidget) -> bool:
-        """If the column checklist is open and a left press landed on
-        *target*, outside it, close it and consume the click.
+        """
+        Close the column checklist when a press lands outside it.
 
-        The checklist is a plain child widget (not a real popup window),
-        so Qt won't dismiss it on an outside click -- this does. Only the
-        checklist closes: the table stays selected, and the matching
-        release is swallowed too (:attr:`_swallow_release`) -- left to
-        reach the canvas as an unclaimed click it would deselect the
-        table. A click off the table onto the canvas never gets here (it
-        isn't inside the table rect); it deselects the table, which
-        closes the checklist in :meth:`set_selected`.
+        The checklist is a plain child widget, not a popup, so Qt will not dismiss it.
+        Only the checklist closes and the table stays selected; the matching release
+        is swallowed too (:attr:`_swallow_release`), or the canvas would take it as an
+        unclaimed click and deselect the table. A click off the table never gets here:
+        it deselects the table, which closes the checklist in :meth:`set_selected`.
 
         :param target: The widget the press landed on.
-        :type target: QtWidgets.QWidget
-        :returns: ``True`` if the click was consumed to close the
-            checklist.
+        :type target: :class:`~PySide6.QtWidgets.QWidget`
+
+        :returns: True if the click was used to close the checklist.
         :rtype: bool
         """
+
         table = self._host.table
         if not table.has_column_picker or table.picker_contains(target):
             return False
@@ -1706,6 +1797,16 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _dispatch_press(self, screen_pos: _point.Point) -> None:
+        """
+        Send a left button press to the widget under the pointer.
+
+        A move is sent to the widget first: ``QMdiSubWindow`` decides what a press
+        does from the control last hovered, not from the press itself.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         panel_local = self._screen_to_panel_local(screen_pos)
         point = panel_local.toPoint()
         target = self._host.childAt(point)
@@ -1746,6 +1847,13 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _dispatch_double_click(self, screen_pos: _point.Point) -> None:
+        """
+        Send a left button double click to the widget under the pointer.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         panel_local = self._screen_to_panel_local(screen_pos)
         point = panel_local.toPoint()
         target = self._host.childAt(point)
@@ -1779,6 +1887,15 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _dispatch_release(self, screen_pos: _point.Point) -> None:
+        """
+        Send the release to the widget that took the press.
+
+        Does nothing when no press is active.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         target = self._press_target
         if target is None:
             return
@@ -1800,17 +1917,16 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _abort_press(self) -> None:
-        """End a press the canvas will never release (the mouse grab was
-        broken mid-press, or the table was deselected while the button was
-        down) by sending the pressed widget the release it is waiting for,
-        at the last place it was told the pointer was.
-
-        Just forgetting the press leaves the widget thinking the button is
-        still held: a scroll bar keeps its arrow / trough auto-repeat timer
-        running (the table scrolls by itself), a slider keeps following the
-        pointer, a header keeps its section drag. Safe to call when nothing
-        is pressed.
         """
+        End a press that the canvas will never release.
+
+        That happens when the mouse grab is broken or the table is deselected with the
+        button down. The pressed widget is sent its release at the last position it
+        was given: otherwise a scroll bar keeps auto repeating, a slider keeps
+        following the pointer and a header keeps its section drag. Safe to call when
+        nothing is pressed.
+        """
+
         target = self._press_target
         if target is None:
             return
@@ -1834,6 +1950,16 @@ class Table(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _dispatch_drag_move(self, screen_pos: _point.Point) -> None:
+        """
+        Send a move with the left button held to the widget that took the press.
+
+        The position is not clamped to that widget, as a real mouse grab keeps
+        reporting positions outside it.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         target = self._press_target
         if target is None:
             return

@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of the ``cavities`` and ``pjt_cavities`` tables.
+
+``cavities`` holds the cavities of a catalog housing; ``pjt_cavities`` holds
+those of a housing placed in a project.
+"""
+
 from . import housings as _housings
 from . import projects as _projects
 from . import points3d as _points3d

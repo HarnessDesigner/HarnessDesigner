@@ -32,12 +32,21 @@ _LEXERS = {'html': HtmlLexer, 'xml': XmlLexer, 'json': JsonLexer}
 
 @_check_types.do
 def highlight_spans(text: str, kind: str) -> list[list[Span]]:
-    """Styled column ranges for every line of *text*.
+    r"""
+    Work out the styled column ranges for every line of a text.
 
-    :param kind: ``'html'``, ``'xml'`` or ``'json'``; anything else (or a
-        text past :data:`MAX_HIGHLIGHT_CHARS`) gives no spans at all.
-    :return: One list of spans per line (``text.split('\\n')``).
+    :param text: The text to highlight.
+    :type text: str
+
+    :param kind: ``'html'``, ``'xml'`` or ``'json'``; anything else (or a text
+                 past :data:`MAX_HIGHLIGHT_CHARS`) gives no spans at all.
+    :type kind: str
+
+    :returns: One list of ``(column, length, style)`` spans per line of
+              ``text.split('\n')``.
+    :rtype: list[list[tuple[int, int, tuple[str | None, bool, bool, bool]]]]
     """
+
     line_count = text.count('\n') + 1
     lines: list[list[Span]] = [[] for _ in range(line_count)]
 
@@ -72,7 +81,21 @@ def highlight_spans(text: str, kind: str) -> list[list[Span]]:
 
 
 @_check_types.do
-def _style_for(style: object, token_type: object) -> Style | None:
+def _style_for(style, token_type) -> Style | None:
+    """
+    Return the drawing style of a token type.
+
+    :param style: The Pygments style class.
+    :type style: 
+
+    :param token_type: The Pygments token type.
+    :type token_type: 
+
+    :returns: ``(color, bold, italic, underline)``, colour as ``'rrggbb'`` or
+              ``None``; ``None`` when the token needs no styling.
+    :rtype: tuple[str | None, bool, bool, bool] | None
+    """
+
     entry = style.style_for_token(token_type)
     color = entry['color'] or None
     bold = bool(entry['bold'])

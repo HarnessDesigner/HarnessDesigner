@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The dialog that edits one row of the parts database.
+"""
+
 from typing import TYPE_CHECKING
 
 
@@ -14,24 +18,29 @@ if TYPE_CHECKING:
 
 
 class EditDialog(_dialog_base.BaseDialog):
-    """Represent an edit dialog in :mod:`harness_designer.ui.editor_db.edit_dialog`.
+    """
+    Edit one catalog record with its table's editing control.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The control belongs to the record's table and is reused: the dialog borrows it,
+    points it at the record, and :meth:`Destroy` gives it back to the main window.
+    It has only an OK button.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", title: str, db_obj):
-        """Initialise the :class:`EditDialog` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_ui.MainFrame`
-        :param title: Value for ``title``.
-        :type title: UNKNOWN
-        :param db_obj: Database-backed object.
-        :type db_obj: UNKNOWN
         """
+        Put the table's control in the dialog and point it at the record.
+
+        :param parent: Main application window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param title: Dialog title.
+        :type title: str
+
+        :param db_obj: The catalog record to edit.
+        :type db_obj: :class:`~harness_designer.database.global_db.bases.EntryBase`
+        """
+
         super().__init__(parent, title=title, button_ids=QtWidgets.QDialogButtonBox.Ok)
 
         control = db_obj.table.control
@@ -51,10 +60,10 @@ class EditDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def Destroy(self) -> None:
-        """Execute the destroy operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Give the control back to the main window and delete the dialog.
+        """
+
         self.control.set_obj(None)
         self.control.setParent(self.mainframe)
         self.control.hide()

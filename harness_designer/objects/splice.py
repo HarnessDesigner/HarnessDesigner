@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed splice.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import weakref
@@ -20,10 +24,20 @@ if TYPE_CHECKING:
 
 @capturable()
 class Splice(_ObjectBase):
-    """Represent a splice in :mod:`harness_designer.objects.splice`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed splice, its editor views and the wires joined at it.
+
+    A splice has a fixed through pair (one wire on its start side and one on its
+    stop side) and an open list of branch wires on its branch point.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The splice's project database row.
+    """
+
     objschematic: _splice_schematic.Splice = None
     obj3d: _splice_3d.Splice = None
     objpegboard: _splice_pegboard.Splice = None
@@ -32,14 +46,20 @@ class Splice(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_splice.PJTSplice", project_load: bool = False):
-        """Initialise the :class:`Splice` instance.
+        """
+        Build the views of a splice and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The splice starts with no wires linked to it.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_splice.PJTSplice`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The splice's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_splice.PJTSplice`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
         """
 
         db_obj.set_object(self)
@@ -67,19 +87,41 @@ class Splice(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def start_sibling(self) -> _Union["_wire_obj.Wire", None]:
+        """
+        The through pair wire on the splice's start side.
+
+        :returns: The wire, or ``None`` when there is none.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         return None if self._start_sibling_ref is None else self._start_sibling_ref()
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def stop_sibling(self) -> _Union["_wire_obj.Wire", None]:
+        """
+        The through pair wire on the splice's stop side.
+
+        :returns: The wire, or ``None`` when there is none.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         return None if self._stop_sibling_ref is None else self._stop_sibling_ref()
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def branch_wires(self) -> list["_wire_obj.Wire"]:
-        """Every wire attached to this splice's branch point."""
+        """
+        Every wire attached to the splice's branch point.
+
+        References to wires that no longer exist are dropped on the way.
+
+        :returns: A new list of the branch wires.
+        :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         alive = []
         result = []
 
@@ -95,7 +137,14 @@ class Splice(_ObjectBase):
     @property
     @_check_types.do
     def wires(self) -> list["_wire_obj.Wire"]:
-        """Every wire attached to this splice -- through-pair plus branch."""
+        """
+        Every wire attached to the splice: the through pair and the branches.
+
+        :returns: The start wire, the stop wire and then the branch wires, leaving
+                  out the sides that have no wire.
+        :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         result = []
         if self.start_sibling is not None:
             result.append(self.start_sibling)
@@ -106,18 +155,25 @@ class Splice(_ObjectBase):
 
     @_check_types.do
     def set_siblings(self, wire_a: "_wire_obj.Wire", wire_b: "_wire_obj.Wire") -> None:
-        """Record *wire_a*/*wire_b* as this splice's through-pair.
-
-        Which of the two goes on the start side vs. the stop side is
-        determined by matching each wire's own start/stop point id against
-        this splice's ``start_position3d_id``/``stop_position3d_id`` --
-        reliable here because the fork that creates *wire_a*/*wire_b*
-        (handlers.splice_handler) always builds them with endpoints
-        already set to those exact shared point ids.
-
-        One-sided, same as Wire.set_sibling: callers are also responsible
-        for calling ``wire.set_sibling(self, end)`` on each wire.
         """
+        Record two wires as the splice's through pair.
+
+        Which wire goes on the start side and which on the stop side is found by
+        matching each wire's start and stop point ids against this splice's
+        ``start_position3d_id`` / ``stop_position3d_id``. That is reliable because
+        the fork that creates the two wires (``handlers.splice_handler``) always
+        builds them with ends set to those exact shared point ids.
+
+        The link is one sided, as in ``Wire.set_sibling``: the caller also calls
+        ``wire.set_sibling(splice, end)`` on each wire.
+
+        :param wire_a: One of the two wires.
+        :type wire_a: :class:`~harness_designer.objects.wire.Wire`
+
+        :param wire_b: The other wire.
+        :type wire_b: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         start_id = self.db_obj.start_position3d_id
         stop_id = self.db_obj.stop_position3d_id
 
@@ -132,24 +188,34 @@ class Splice(_ObjectBase):
 
     @_check_types.do
     def add_wire(self, wire: "_wire_obj.Wire") -> None:
-        """Attach *wire* to this splice's branch point.
-
-        No stub geometry or WireLayout is created -- the wire's endpoint
-        lands exactly on the splice's own branch point, the splice's own
-        mesh already marks the junction.
         """
+        Attach a wire to the splice's branch point.
+
+        No stub geometry or wire layout is made: the wire's end lands exactly on the
+        branch point, and the splice's own mesh already marks the junction.
+
+        :param wire: The branch wire.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         self._branch_wire_refs.append(weakref.ref(wire))
 
     @_check_types.do
     def replace_wire(self, old_wire: "_wire_obj.Wire", new_wire: "_wire_obj.Wire") -> None:
-        """Swap *old_wire* for *new_wire* wherever it currently sits
-        (start, stop, or branch), preserving position/role.
-
-        Used when a wire attached to this splice gets forked or merged
-        elsewhere along its length (handlers.wire_topology) -- this
-        splice's own end of the relationship doesn't change, only which
-        Wire object represents that end now.
         """
+        Swap one wire for another wherever it sits (start, stop or branch).
+
+        Used when a wire attached to the splice is forked or merged elsewhere along
+        its length (``handlers.wire_topology``): the splice's end of the
+        relationship does not change, only which object represents that end.
+
+        :param old_wire: The wire being replaced.
+        :type old_wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param new_wire: Its replacement.
+        :type new_wire: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         if self._start_sibling_ref is not None and self._start_sibling_ref() is old_wire:
             self._start_sibling_ref = weakref.ref(new_wire)
             return
@@ -165,11 +231,17 @@ class Splice(_ObjectBase):
 
     @_check_types.do
     def remove_wire(self, wire: "_wire_obj.Wire") -> None:
-        """Forget *wire* wherever it sits (start, stop or branch) --
-        called when the wire is deleted, so start_sibling, stop_sibling,
-        branch_wires and wires never return a deleted wire (the references
-        are weak, and only die once the wire is garbage collected).
         """
+        Forget a wire wherever it sits (start, stop or branch).
+
+        Called when the wire is deleted, so that the wire properties never return a
+        deleted wire (the references are weak and only die once the wire is garbage
+        collected).
+
+        :param wire: The deleted wire.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         if self._start_sibling_ref is not None and self._start_sibling_ref() is wire:
             self._start_sibling_ref = None
 
@@ -180,16 +252,22 @@ class Splice(_ObjectBase):
 
     @_check_types.do
     def delete(self, keep_branch: bool = False) -> None:
-        """Reconnect the through-pair back into a single wire (undoing
-        the fork handlers.splice_handler made when this splice was
-        placed), and give each branch wire its own fresh point at the
-        same location before actually deleting this splice -- a branch
-        is a dead end, not a through-path, so those wires are simply left
-        dangling rather than reconnected to anything.
-
-        :param keep_branch: Leave the branch wires on the branch point (the caller makes a splice on that same point right away: a
-            solder sleeve put in its new place, ``Cable._sync_shield_sleeve``).
         """
+        Delete the splice, rejoining the wire it was placed in.
+
+        The through pair is merged back into a single wire (undoing the fork made
+        when the splice was placed). Each branch wire is given its own new point at
+        the branch location: a branch is a dead end, not a through path, so those
+        wires are left dangling. The views, the registry entry and the row are then
+        deleted.
+
+        :param keep_branch: Leave the branch wires on the branch point, because the
+                            caller makes a splice on that same point right away (a
+                            solder sleeve put in its new place,
+                            ``Cable._sync_shield_sleeve``).
+        :type keep_branch: bool
+        """
+
         from ..handlers import wire_topology as _wire_topology
 
         project = self.mainframe.project

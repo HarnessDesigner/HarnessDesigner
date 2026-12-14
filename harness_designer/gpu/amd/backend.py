@@ -19,17 +19,22 @@ from ... import check_types as _check_types
 
 
 class AMDBackend(GPUBackend):
-    """Collects metrics from the first AMD GPU via :mod:`pyamd_adl`.
+    """
+    Collects metrics from the first AMD GPU via :mod:`pyamd_adl`.
 
-    Every metric is queried once at construction time. ADL initialization
-    itself raises outright with no AMD adapter/driver present -- that,
-    like every individual metric below, leaves this backend at
-    :class:`.backend_base.GPUBackend`'s all-``None`` default rather than
-    propagating.
+    Every metric is queried once at construction time. ADL initialization itself
+    raises outright with no AMD adapter or driver present -- that, like each
+    individual metric, leaves this backend at the
+    :class:`~harness_designer.gpu.backend_base.GPUBackend` all-``None`` default
+    rather than propagating.
     """
 
     @_check_types.do
     def __init__(self):
+        """
+        Query the first AMD adapter.
+        """
+
         import pyamd_adl
 
         adapter = None

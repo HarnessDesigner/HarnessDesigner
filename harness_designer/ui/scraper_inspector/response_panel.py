@@ -22,12 +22,27 @@ from ... import check_types as _check_types
 
 @_check_types.do
 def _no_names() -> set[str]:
+    """
+    Default names provider: no names are taken.
+
+    :returns: An empty set.
+    :rtype: set[str]
+    """
+
     return set()
 
 
 class ResponsePanel(QtWidgets.QWidget):
-    """:ivar snippetReady: Code was produced (``Snippet``).
-    :ivar messageRaised: Something the user should be told (``str``).
+    """
+    The Response tab: one captured request and its response.
+
+    A JSON response is shown as a tree (or raw text), anything else as source.
+    A second sub tab lists the request details.
+
+    Public signals:
+
+    * snippetReady: Code was produced (``Snippet``).
+    * messageRaised: Something the user should be told (``str``).
     """
 
     snippetReady = QtCore.Signal(object)
@@ -35,6 +50,13 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the header, the viewers and the buttons.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self._request: _capture_model.CapturedRequest | None = None
         self._taken_provider: Callable[[], set[str]] = _no_names
@@ -97,16 +119,39 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def set_taken_provider(self, provider: Callable[[], set[str]]) -> None:
+        """
+        Set where to get the names the script already uses.
+
+        It is passed on to the tree and the source viewer.
+
+        :param provider: Function returning the taken names.
+        :type provider: Callable[[], set[str]]
+        """
+
         self._taken_provider = provider
         self._tree.set_taken_provider(provider)
         self._source.set_taken_provider(provider)
 
     @_check_types.do
     def current_request(self) -> _capture_model.CapturedRequest | None:
+        """
+        Return the request being shown.
+
+        :returns: The request, or ``None``.
+        :rtype: :class:`~harness_designer.scraping.capture_model.CapturedRequest` | None
+        """
+
         return self._request
 
     @_check_types.do
     def show_request(self, request: _capture_model.CapturedRequest) -> None:
+        """
+        Show a captured request and its response.
+
+        :param request: The request to show.
+        :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+        """
+
         self._request = request
         self._header.setText(f'{request.method} {request.url}   ->   {self._status_text(request)}')
         self._request_text.setPlainText(self._request_details(request))
@@ -155,11 +200,19 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def clear(self) -> None:
+        """
+        Forget the shown request and reset the panel.
+        """
+
         self._request = None
         self._set_empty()
 
     @_check_types.do
     def _set_empty(self) -> None:
+        """
+        Put the widgets in their "nothing selected" state.
+        """
+
         self._header.setText('Select a request in the Network tab')
         self._request_text.clear()
         self._json_bar.hide()
@@ -169,6 +222,13 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _show_raw(self, raw: bool) -> None:
+        """
+        Switch a JSON response between raw text and tree.
+
+        :param raw: ``True`` for the raw text.
+        :type raw: bool
+        """
+
         if self._request is None or not self._request.is_json:
             return
 
@@ -179,6 +239,10 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _selection_changed(self) -> None:
+        """
+        Enable the extract controls to match the tree selection.
+        """
+
         self._extract.setEnabled(bool(self._tree.selected_paths()))
         self._every_item.setEnabled(self._tree.can_extract_every_item())
         if not self._every_item.isEnabled():
@@ -186,6 +250,10 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _repeat_request(self) -> None:
+        """
+        Emit code that sends the shown request again.
+        """
+
         if self._request is None:
             return
 
@@ -201,10 +269,30 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _pretty_json(self, request: _capture_model.CapturedRequest) -> str:
+        """
+        Format a JSON response body with indentation.
+
+        :param request: Request with a JSON response.
+        :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+
+        :returns: The formatted text.
+        :rtype: str
+        """
+
         return json.dumps(request.parsed_json(), indent=2, ensure_ascii=False)
 
     @_check_types.do
     def _status_text(self, request: _capture_model.CapturedRequest) -> str:
+        """
+        Describe the outcome of a request for the header line.
+
+        :param request: The request.
+        :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+
+        :returns: The error, or the status, content type and size.
+        :rtype: str
+        """
+
         if request.error:
             return f'failed ({request.error})'
 
@@ -216,6 +304,16 @@ class ResponsePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _request_details(self, request: _capture_model.CapturedRequest) -> str:
+        """
+        List what the page sent and the headers it got back.
+
+        :param request: The request.
+        :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+
+        :returns: Multi-line text for the Request tab.
+        :rtype: str
+        """
+
         lines = [f'{request.method} {request.url}', f'(sent by {request.kind}() on {request.page_url})', '']
 
         lines.append('Request headers set by the page:')

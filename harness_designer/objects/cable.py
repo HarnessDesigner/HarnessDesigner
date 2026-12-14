@@ -1,13 +1,18 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""A placed cable: a shielded wire or one with more than one conductor.
+"""
+A placed cable: a shielded wire or one with more than one conductor.
 
-The cable is what is placed, routed, selected and listed once in the bill of materials; its conductors
-(:mod:`~harness_designer.database.project_db.pjt_cable_conductor`) are what a circuit contains. It has a 3D view and a
-peg-board view (placed in 3D and seeded onto the board, :meth:`~harness_designer.objects.objects_pegboard.cable.Cable.
-seed_from_3d`) and is never drawn in the schematic (each conductor is, as its own wire). A cable's two ends are always free: a
-terminal or splice is attached to a conductor, after the cable is split. See ``TWISTED_WIRE_DESIGN.md`` section 8a in the repo
-root.
+The cable is what is placed, routed, selected and listed once in the bill
+of materials; its conductors
+(:mod:`~harness_designer.database.project_db.pjt_cable_conductor`) are
+what a circuit contains. It has a 3D view and a peg board view (placed in
+3D and seeded onto the board,
+:meth:`~harness_designer.objects.objects_pegboard.cable.Cable.seed_from_3d`)
+and is never drawn in the schematic (each conductor is, as its own wire). A
+cable's two ends are always free: a terminal or splice is attached to a
+conductor, after the cable is split. See ``TWISTED_WIRE_DESIGN.md`` section
+8a in the repo root.
 """
 
 from typing import TYPE_CHECKING
@@ -37,7 +42,18 @@ if TYPE_CHECKING:
 
 @capturable()
 class Cable(_ObjectBase):
-    """A placed cable."""
+    """
+    A placed cable, its views and the leads of its split conductors.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: An inert placeholder, so the cable can be the selected
+                    object in the schematic.
+    * db_obj: The cable's project database row.
+    """
+
     obj3d: _cable_3d.Cable = None
     objpegboard: _cable_pegboard.Cable = None
     objschematic: _cable_schematic.Cable = None
@@ -45,15 +61,26 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", db_obj: "_pjt_cable.PJTCable", project_load: bool = False):
-        """Initialise the :class:`Cable` instance.
+        """
+        Build the views of a cable and put it on the canvases.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: The cable's row.
-        :type db_obj: :class:`_pjt_cable.PJTCable`
-        :param project_load: Whether the cable is being built as its project loads.
+        The wire slack handler is made before the views seed or lay out anything,
+        so that it is there to be asked. The conductors' live end points are then
+        created, which binds the callbacks that make them follow the cable's ends.
+        A cable that was saved split gets its split ends laid out and marked again.
+        A loaded cable that has no board presence yet is seeded onto the board.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The cable's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+        :param project_load: Whether the cable is being built while its project
+                             loads.
         :type project_load: bool
         """
+
         db_obj.set_object(self)
         db_obj.add_object(self)
 
@@ -99,12 +126,19 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def conductor_object(self, conductor: "_pjt_cable_conductor.PJTCableConductor") -> "_cable_conductor.CableConductor":
-        """The junction object of one conductor, made the first time it is asked for.
+        """
+        The junction object of one conductor, made the first time it is asked for.
+
+        The new object is bound to the conductor's row, so that code that starts
+        from the row finds it.
 
         :param conductor: The conductor's row.
-        :type conductor: :class:`_pjt_cable_conductor.PJTCableConductor`
-        :rtype: :class:`_cable_conductor.CableConductor`
+        :type conductor: :class:`~harness_designer.database.project_db.pjt_cable_conductor.PJTCableConductor`
+
+        :returns: The junction object.
+        :rtype: :class:`~harness_designer.objects.cable_conductor.CableConductor`
         """
+
         node = self._conductor_objects.get(conductor.db_id)
 
         if node is None:
@@ -116,7 +150,12 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def reload_looks(self) -> None:
-        """Draw the trunk and every lead again, after a conductor's colour was edited or the conductors were made."""
+        """
+        Draw the trunk and every lead again from the conductor rows.
+
+        Used after a conductor's colour was edited or the conductors were made.
+        """
+
         self.obj3d.reload_look()
         self.objpegboard.reload_look()
 
@@ -127,41 +166,63 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def refresh_browser(self) -> None:
-        """Make the object browser list the cable's conductors and leads as they are now (after the conductors were made, or
-        an end was split or joined)."""
+        """
+        Make the object browser list the cable's conductors and leads as they are.
+
+        Needed after the conductors were made, or an end was split or joined. The
+        call is run on the main thread, because cables are built on loader threads.
+        """
+
         _task_threads.run_on_main(self.mainframe.object_browser.refresh_cable, self)
 
     @_check_types.do
     def conductors_made(self) -> None:
-        """The placement session has made the cable's conductor rows: draw their colours and list them in the browser."""
+        """
+        Draw and list the conductors the placement session has just made.
+        """
+
         self.reload_looks()
         self.refresh_browser()
 
     @_check_types.do
     def drawn_conductor_objects(self) -> list["_cable_conductor.CableConductor"]:
-        """The junction objects made so far (a conductor drawn in the schematic has one), without making the rest.
-
-        :rtype: list[:class:`_cable_conductor.CableConductor`]
         """
+        The junction objects made so far, without making the rest.
+
+        A conductor that is drawn in the schematic always has one.
+
+        :returns: The existing junction objects.
+        :rtype: list[:class:`~harness_designer.objects.cable_conductor.CableConductor`]
+        """
+
         return list(self._conductor_objects.values())
 
     @property
     @_check_types.do
     def conductor_objects(self) -> list["_cable_conductor.CableConductor"]:
-        """The junction objects of the cable's conductors, in conductor order.
-
-        :rtype: list[:class:`_cable_conductor.CableConductor`]
         """
+        The junction objects of all the cable's conductors, in conductor order.
+
+        Missing ones are made on the way.
+
+        :returns: One junction object per conductor row.
+        :rtype: list[:class:`~harness_designer.objects.cable_conductor.CableConductor`]
+        """
+
         return [self.conductor_object(conductor) for conductor in self.db_obj.conductors]
 
     @_check_types.do
     def is_split(self, start: bool) -> bool:
-        """Whether the conductors have been split out of the cable at its start (True) or stop (False) end.
+        """
+        Whether the conductors have been split out of one end of the cable.
 
-        :param start: Which end.
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
+        :returns: ``True`` when that end's split distance is above zero.
         :rtype: bool
         """
+
         if start:
             return self.db_obj.start_split_mm > 0.0
 
@@ -169,15 +230,22 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def max_split_mm(self, start: bool) -> float:
-        """The furthest from the end that the conductors can leave the cable: the length of the end segment of the trunk (counting
-        what was split off it already: the end of a split cable lies at the split plane), less what must stay of it. The split stays
-        inside the end segment so that no waypoint of the trunk is cut off.
+        """
+        The furthest from the end that the conductors can leave the cable.
 
-        :param start: Which end.
+        That is the length of the end segment of the 3D trunk, counting what was
+        split off it already (the end of a split cable lies at the split plane),
+        less what must stay of it. The split stays inside the end segment so that
+        no waypoint of the trunk is cut off.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
-        :returns: Distance in mm; 0.0 when the end segment is too short to split in.
+
+        :returns: Distance in millimetres; 0.0 when the end segment is too short
+                  to split in.
         :rtype: float
         """
+
         db_obj = self.db_obj
         points = [db_obj.start_position3d.as_numpy, *(p.point.as_numpy for p in db_obj.waypoints3d),
                   db_obj.stop_position3d.as_numpy]
@@ -191,13 +259,19 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def lead_wires(self, start: bool) -> list["_wire.Wire"]:
-        """The wire objects that are the leads of this cable's conductors at one end, in conductor order. A conductor whose
-        lead is not built (an end that is not split) is left out.
-
-        :param start: Which end.
-        :type start: bool
-        :rtype: list[:class:`_wire.Wire`]
         """
+        The leads of this cable's conductors at one end, in conductor order.
+
+        Only the lead proper is returned, the piece that ends on the split point.
+        A conductor with no lead there (an end that is not split) is left out.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: The lead wire objects.
+        :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         wires_table = self.mainframe.project.ptables.pjt_wires_table
         result = []
 
@@ -218,11 +292,17 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def conductor_wires(self) -> list["_wire.Wire"]:
-        """Every wire object that belongs to one of this cable's conductors, at both ends: the leads and, when a splice or a wire
-        service loop was put in a lead, the pieces beyond it (they all carry the conductor's id).
-
-        :rtype: list[:class:`_wire.Wire`]
         """
+        Every wire object belonging to one of this cable's conductors.
+
+        Both ends are covered: the leads and, when a splice or a wire service loop
+        was put in a lead, the pieces beyond it (they all carry the conductor's
+        id).
+
+        :returns: The wire objects, each listed once.
+        :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         wires_table = self.mainframe.project.ptables.pjt_wires_table
         result = []
 
@@ -237,26 +317,42 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def can_join(self, start: bool) -> bool:
-        """Whether the conductors of one end can be brought back into the cable: no terminal is attached to any of their leads. A
-        splice or a wire service loop in a lead does not stop it: they are taken out with the lead (see :meth:`join_end`).
+        """
+        Whether the conductors of one end can be brought back into the cable.
 
-        :param start: Which end.
+        They can while no terminal (or other object that is not a splice or a wire
+        service loop) ends any of their lead chains. A splice or loop in a lead does
+        not stop it: they are taken out with the lead (see :meth:`join_end`).
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
+        :returns: ``True`` when the end can be joined.
         :rtype: bool
         """
+
         return not any(self.lead_chain(lead)[2] for lead in self.lead_wires(start))
 
     @_check_types.do
     def lead_chain(self, lead: "_wire.Wire") -> tuple[list["_wire.Wire"], list, bool]:
-        """Follow a lead outward from the split plane through the splices and wire service loops put in it.
+        """
+        Follow a lead outward from the split plane through what was put in it.
+
+        The walk goes through splices and wire service loops, picking up the piece
+        of the same conductor on their far side. Where a splice has other wires on
+        it, those are not part of the chain.
 
         :param lead: The lead proper (the piece that ends on the split point).
-        :type lead: :class:`_wire.Wire`
-        :returns: ``(pieces, junctions, blocked)``: the wires of the conductor from the lead outward (the lead first), the splices and
-            loops between them, and whether the chain ends on something that is not the conductor's to take away (a terminal, or an
-            object that is not a splice or a loop). Where a splice has other wires on it, those are not part of the chain.
-        :rtype: tuple[list[:class:`_wire.Wire`], list, bool]
+        :type lead: :class:`~harness_designer.objects.wire.Wire`
+
+        :returns: ``(pieces, junctions, blocked)``: the wires of the conductor from
+                  the lead outward (the lead first), the splices and loops between
+                  them, and whether the chain ends on something that is not the
+                  conductor's to take away (a terminal, or an object that is not a
+                  splice or a loop).
+        :rtype: tuple[list[:class:`~harness_designer.objects.wire.Wire`], list, bool]
         """
+
         conductor_id = lead.db_obj.cable_conductor_id
         pieces = [lead]
         junctions = []
@@ -286,12 +382,18 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _remove_junctions(self, junctions: list) -> None:
-        """Delete the splices and loops that were in a conductor's lead, once the wires of the conductor are gone: a wire service
-        loop always goes; a splice goes only when no other wire is left on it.
+        """
+        Delete the splices and loops that were in a conductor's lead.
 
-        :param junctions: What :meth:`lead_chain` found.
+        Called once the wires of the conductor are gone. A wire service loop always
+        goes; a splice goes only when no other wire is left on it. A junction listed
+        more than once is handled once.
+
+        :param junctions: The splice and wire service loop objects that
+                          :meth:`lead_chain` found.
         :type junctions: list
         """
+
         done = []
 
         for junction in junctions:
@@ -307,14 +409,21 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def can_reorder(self, start: bool) -> bool:
-        """Whether the fan-out order of one end can be changed: always before the end is split (it is used when it is), and
-        after, while nothing is attached to the free end of any lead (a terminal or splice there would be left behind when the
-        end points move). Never for a ribbon, whose conductors tear off the web in pin order.
+        """
+        Whether the fan-out order of one end can be changed.
 
-        :param start: Which end.
+        It always can before the end is split (the order is used when it is), and
+        after, while nothing is attached to the free end of any lead (a terminal or
+        splice there would be left behind when the end points move). It never can
+        for a ribbon, whose conductors tear off the web in pin order.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
+        :returns: ``True`` when the order can be changed.
         :rtype: bool
         """
+
         if any(lead.start_sibling is not None for lead in self.lead_wires(start)):
             return False
 
@@ -322,21 +431,30 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def can_roll(self) -> bool:
-        """Whether the ribbon can be turned about its length: it is a ribbon and neither end is split (the conductors' split
-        points sit on the ribbon's flat side, which the roll moves).
+        """
+        Whether the ribbon can be turned about its length.
 
+        It must be a ribbon with neither end split: the conductors' split points
+        sit on the ribbon's flat side, which the roll moves.
+
+        :returns: ``True`` when :meth:`set_roll` may be used.
         :rtype: bool
         """
+
         return self.db_obj.part.is_ribbon and not self.is_split(True) and not self.is_split(False)
 
     @_check_types.do
     def set_roll(self, degrees: float) -> None:
-        """Turn the ribbon about its length, so that its flat side starts at *degrees* from the 3D view's default.
-
-        :param degrees: The roll, degrees.
-        :type degrees: float
-        :raises ValueError: Raised when :meth:`can_roll` is false.
         """
+        Turn the ribbon about its length and redraw it.
+
+        :param degrees: Angle of the ribbon's flat side from the 3D view's default,
+                        in degrees.
+        :type degrees: float
+
+        :raises ValueError: :meth:`can_roll` is false.
+        """
+
         if not self.can_roll():
             raise ValueError('only a ribbon whose conductors are joined at both ends can be rolled')
 
@@ -345,23 +463,34 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def fan_order(self, start: bool) -> list["_pjt_cable_conductor.PJTCableConductor"]:
-        """The conductors of one end in the order they fan out in (their ``start_order`` / ``stop_order``, ties by ``idx``).
-
-        :param start: Which end.
-        :type start: bool
-        :rtype: list[:class:`_pjt_cable_conductor.PJTCableConductor`]
         """
+        The conductors of one end in the order they fan out in.
+
+        They are sorted by ``start_order`` or ``stop_order``, ties by ``idx``.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: The conductor rows, first place first.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_cable_conductor.PJTCableConductor`]
+        """
+
         return sorted(self.db_obj.conductors, key=lambda conductor: (conductor.start_order if start else conductor.stop_order,
                                                                       conductor.idx))
 
     @_check_types.do
     def conductor_label(self, conductor: "_pjt_cable_conductor.PJTCableConductor") -> str:
-        """A line that says which conductor this is: its name and, when it has one, its colour.
+        """
+        A line of text that says which conductor this is.
 
         :param conductor: One of the cable's conductors.
-        :type conductor: :class:`_pjt_cable_conductor.PJTCableConductor`
+        :type conductor: :class:`~harness_designer.database.project_db.pjt_cable_conductor.PJTCableConductor`
+
+        :returns: The conductor's name followed by its colour name when it has one,
+                  or by ``(shield)`` for the shield.
         :rtype: str
         """
+
         if conductor.is_shield:
             return f'{conductor.name} (shield)'
 
@@ -375,15 +504,23 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def set_fan_order(self, start: bool, ordered: list["_pjt_cable_conductor.PJTCableConductor"]) -> None:
-        """Set the order the conductors of one end fan out in: *ordered* is every conductor of the cable once, first place first.
-        On an end that is already split, each conductor's end point moves to its new place.
-
-        :param start: Which end.
-        :type start: bool
-        :param ordered: The conductors in their new order.
-        :type ordered: list[:class:`_pjt_cable_conductor.PJTCableConductor`]
-        :raises ValueError: Raised when *ordered* is not the cable's conductors, or something is attached to a lead's free end.
         """
+        Set the order the conductors of one end fan out in.
+
+        On an end that is already split each conductor's 3D and board end points
+        move to their new places; on an end that is not split the order is only
+        stored, and used by the first split.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param ordered: Every conductor of the cable once, first place first.
+        :type ordered: list[:class:`~harness_designer.database.project_db.pjt_cable_conductor.PJTCableConductor`]
+
+        :raises ValueError: *ordered* is not the cable's conductors, or
+                            :meth:`can_reorder` is false for that end.
+        """
+
         conductors = self.db_obj.conductors
 
         if sorted(c.db_id for c in ordered) != sorted(c.db_id for c in conductors):
@@ -413,23 +550,34 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _board_ready(self, start: bool) -> bool:
-        """Whether the cable's end segment has a length on the board for a split at one end to be laid out on (a cable placed
-        before the board knew cables has none until it is seeded).
+        """
+        Whether one end can be laid out on the peg board.
 
-        :param start: Which end.
+        The cable's end segment needs a length on the board for a split to be laid
+        out on. A cable placed before the board knew cables has none until it is
+        seeded.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
+        :returns: ``True`` when the board view gives a split position for every
+                  conductor.
         :rtype: bool
         """
+
         return len(self.objpegboard.split_positions(start)) == len(self.db_obj.conductors) > 0
 
     @_check_types.do
     def _move_board_ends(self, start: bool) -> None:
-        """Put each conductor's end point of one end on the board where it lands now (its place in the fan-out); nothing
-        happens while the end is not laid out on the board.
+        """
+        Put each conductor's board end point of one end at its fan-out place.
 
-        :param start: Which end.
+        Does nothing while the end is not laid out on the board.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
         """
+
         if not self._board_ready(start):
             return
 
@@ -443,12 +591,16 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _move_board_split_points(self, start: bool) -> None:
-        """Put each conductor's split point of one end on the board's split plane, where the conductor leaves the trunk now;
-        nothing happens while the end is not split or not laid out on the board.
+        """
+        Put each conductor's board split point of one end on the split plane.
 
-        :param start: Which end.
+        The solder sleeve of that end, and its pigtail, are brought along
+        afterwards. Does nothing while the end is not laid out on the board.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
         """
+
         if not self._board_ready(start):
             return
 
@@ -472,20 +624,28 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def follow_drag(self, view: str, before_start: np.ndarray, before_stop: np.ndarray) -> None:
-        """Let the conductors follow after a drag step moved the cable's points in one view.
-
-        An end that is not split needs nothing: a conductor's end point is a child of the cable's. For a split end the split
-        points are laid on the split plane again (the trunk's end segment may have moved or turned) and the free ends of the
-        leads are carried along with the cable's end by the distance it moved; a lead that has a terminal or splice on its
-        free end stays where it is, as an attached wire end does, and its lead stretches.
-
-        :param view: ``'3d'`` or ``'pegboard'``: the view the drag was in (the other view is not touched).
-        :type view: str
-        :param before_start: Where the cable's start was in that view before this step.
-        :type before_start: :class:`np.ndarray`
-        :param before_stop: Where its stop was.
-        :type before_stop: :class:`np.ndarray`
         """
+        Let the conductors follow after a drag step moved the cable in one view.
+
+        An end that is not split needs nothing: a conductor's end point is a child
+        of the cable's. For a split end the split points are laid on the split
+        plane again (the trunk's end segment may have moved or turned) and the free
+        ends of the leads are carried along by the distance the cable's end moved.
+        A lead with a terminal or splice on its free end stays where it is, as an
+        attached wire end does, and the lead stretches.
+
+        :param view: ``'3d'`` or ``'pegboard'``: the view the drag was in. The other
+                     view is not dragged.
+        :type view: str
+
+        :param before_start: Where the cable's start was in that view before this
+                             step.
+        :type before_start: :class:`numpy.ndarray`
+
+        :param before_stop: Where its stop was.
+        :type before_stop: :class:`numpy.ndarray`
+        """
+
         board = view == 'pegboard'
         shown = self.objpegboard if board else self.obj3d
 
@@ -505,10 +665,15 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def sync_split_ends(self) -> None:
-        """Keep the split points of every split end on the trunk's split plane after the trunk's 3D route changed (a waypoint or an
-        end moved, by whatever dragged it): the leads end at the split points, so a split point left behind would leave the lead's end
-        apart from the cable. Called by the 3D view whenever one of its points moves; nothing while the cable has no split end (or is
-        still being built)."""
+        """
+        Keep the 3D split points on the trunk's split plane after the route moved.
+
+        The leads end at the split points, so a split point left behind when a
+        waypoint or an end moves would leave the lead's end apart from the cable.
+        Called by the 3D view whenever one of its points moves. Does nothing while
+        the cable has no split end or is still being built.
+        """
+
         if self.obj3d is None or self.objpegboard is None:
             return
 
@@ -518,7 +683,12 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def sync_board_split_ends(self) -> None:
-        """The same for the board's split points after the board's route changed."""
+        """
+        Keep the board split points on the split plane after the board route moved.
+
+        The peg board counterpart of :meth:`sync_split_ends`.
+        """
+
         if self.obj3d is None or self.objpegboard is None:
             return
 
@@ -528,15 +698,21 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _carry_free_leads(self, start: bool, moved: np.ndarray, board: bool) -> None:
-        """Move the free end of each lead of one end by *moved*, except where something is attached to it.
+        """
+        Move the free end of each lead of one end along with the cable's end.
 
-        :param start: Which end.
+        A lead with something attached to its free end is left where it is.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
+
         :param moved: How far the cable's end moved, in the view's space.
-        :type moved: :class:`np.ndarray`
-        :param board: Whether it is the board's points that move (else the 3D ones).
+        :type moved: :class:`numpy.ndarray`
+
+        :param board: ``True`` to move the board points, ``False`` the 3D ones.
         :type board: bool
         """
+
         ptables = self.mainframe.project.ptables
         points = ptables.pjt_points_pegboard_table if board else ptables.pjt_points3d_table
         shift = _point.Point(float(moved[0]), float(moved[1]), float(moved[2]))
@@ -558,16 +734,21 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _make_split_markers(self, start: bool) -> None:
-        """Draw a marker at the end of each lead of a split end, where it joins the trunk: the conductor's split point.
+        """
+        Draw a marker where each lead of a split end joins the trunk.
 
-        They are pseudo layouts (:class:`~harness_designer.database.project_db.pseudo_wire_layout.PseudoCableSplitLayout`), not
-        rows: the split point is already stored, the markers are only for the eye (sized and coloured as the conductor, not
-        picked) and are made again whenever the cable is built or its end split, and dropped when the end is joined.
-        One marker per conductor in 3D and one on the board where the split is laid out there.
+        The markers sit on the conductors' split points. They are pseudo layouts
+        (:class:`~harness_designer.database.project_db.pseudo_wire_layout.PseudoCableSplitLayout`),
+        not rows: the split point is already stored and the markers are only for
+        the eye (sized and coloured as the conductor, not picked). They are made
+        again whenever the cable is built or its end split, and dropped when the end
+        is joined. There is one marker per conductor in 3D and one on the board
+        where the split is laid out there.
 
-        :param start: Which end.
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
         """
+
         import uuid  # NOQA
 
         from . import wire_layout as _wire_layout_facade  # NOQA -- avoid a cycle at import time
@@ -602,11 +783,15 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _drop_split_markers(self, start: bool) -> None:
-        """Take the drawn markers of one end out of the views (they have no row to delete).
+        """
+        Take the split markers of one end out of the views.
 
-        :param start: Which end.
+        They have no database row to delete.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
         """
+
         for marker in self._split_markers[start]:
             self.mainframe.remove_object(marker)
 
@@ -614,11 +799,16 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _sync_split_points(self, start: bool) -> None:
-        """Put each conductor's split point of one end on the trunk's split plane, where the conductor leaves it now.
+        """
+        Put each conductor's split point of one end on the trunk's split plane.
 
-        :param start: Which end.
+        The 3D points are moved first, then the board split points and the solder
+        sleeve of that end.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
         """
+
         points = self.mainframe.project.ptables.pjt_points3d_table
 
         for conductor, plane in zip(self.db_obj.conductors, self.obj3d.split_positions(start)):
@@ -640,14 +830,25 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _move_end(self, start: bool, distance: float, inward: bool) -> None:
-        """Move one end of the cable along its end segment, in 3D and on the board: *distance* mm toward the next point of the route
-        (inward) or away from it. A split moves the end to the split plane, so that the stretch the leads cover is not counted in
-        the cable's length as well; a join moves it back.
-
-        :param start: Which end.
-        :param distance: How far, mm.
-        :param inward: Toward the next point (True) or away from it (False).
         """
+        Move one end of the cable along its end segment, in 3D and on the board.
+
+        A split moves the end to the split plane, so that the stretch the leads
+        cover is not counted in the cable's length as well; a join moves it back.
+        The slack handler is held off while both views move, and fits the route
+        once afterwards.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param distance: How far to move, in millimetres.
+        :type distance: float
+
+        :param inward: ``True`` toward the next point of the route, ``False`` away
+                       from it.
+        :type inward: bool
+        """
+
         # the end moves in 3D, then on the board: the length the board must be follows the first, so the route is fitted once both are done
         with self._slack_handler.suspended():
             for view in (self.obj3d, self.objpegboard):
@@ -681,21 +882,33 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def split_end(self, start: bool, distance: float) -> None:
-        """Split the conductors out of the cable at one end, *distance* mm from the end.
-
-        The cable's end moves to that plane (the stretch beyond it is the leads' now: counted in their lengths, not the cable's) and
-        the split distance records how far beyond it the end was, where the conductors' ends fan out. Each conductor gets a split point on the plane (where
-        the conductor is at that plane) and a LEAD: an ordinary wire (``pjt_wires``, ``cable_conductor_id`` set) from the conductor's
-        end point to the split point. The end point stops following the cable's end and goes to its own place, spread out across the
-        cable's true end. On an end that is already split only the distance changes (the end moves along its segment, the leads
-        follow).
-
-        :param start: Which end.
-        :type start: bool
-        :param distance: Mm from the end to the plane; between 1 and :meth:`max_split_mm`.
-        :type distance: float
-        :raises ValueError: Raised when the distance is out of range or the cable has no conductors.
         """
+        Split the conductors out of the cable at one end.
+
+        The cable's end moves to the split plane (the stretch beyond it is the
+        leads' now: counted in their lengths, not the cable's) and the split
+        distance records how far beyond it the end was, where the conductors' ends
+        fan out. Each conductor gets a split point on the plane and a lead: an
+        ordinary wire (``pjt_wires``, ``cable_conductor_id`` set) from the
+        conductor's end point to the split point. The end point stops following the
+        cable's end and goes to its own place, spread out across the cable's true
+        end. A clipped shield gets its points but no lead. When the end has a length
+        on the board the split is laid out there too.
+
+        On an end that is already split only the distance changes: the end moves
+        along its segment and the split points follow.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param distance: Millimetres from the end to the split plane; from
+                         ``MIN_SPLIT_MM`` to :meth:`max_split_mm`.
+        :type distance: float
+
+        :raises ValueError: The distance is out of range or the cable has no
+                            conductors.
+        """
+
         from . import wire as _wire_facade  # NOQA -- avoid a cycle at import time
 
         db_obj = self.db_obj
@@ -823,16 +1036,23 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def join_end(self, start: bool) -> None:
-        """Bring the conductors of one end back into the cable: the leads and the split points are deleted and each end
-        point goes back onto the cable's end and follows it.
-
-        :param start: Which end.
-        :type start: bool
-        :raises ValueError: Raised when a terminal is attached to a lead (see :meth:`can_join`).
-
-        Every piece of each conductor's lead goes, with the wire service loops in them; a splice goes too unless other wires are still
-        on it.
         """
+        Bring the conductors of one end back into the cable.
+
+        Every piece of each conductor's lead is deleted, with the wire service loops
+        in them; a splice goes too unless other wires are still on it. The solder
+        sleeve of the end is removed and its shield clip reset. The cable's end
+        moves back out to where it was before the split, the split points are
+        deleted and each conductor's end point follows the cable's end again. Does
+        nothing for an end that is not split.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :raises ValueError: Something is attached to a conductor of that end (see
+                            :meth:`can_join`).
+        """
+
         db_obj = self.db_obj
 
         if not self.is_split(start):
@@ -906,11 +1126,16 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def shield_sleeve(self, start: bool):
-        """The solder sleeve (the splice's facade) on one end of the cable; ``None`` when that end has none.
-
-        :param start: Which end.
-        :type start: bool
         """
+        The solder sleeve on one end of the cable.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: The sleeve's splice object, or ``None`` when the end has none.
+        :rtype: :class:`~harness_designer.objects.splice.Splice` | None
+        """
+
         sleeve_id = self.db_obj.shield_splice_id(start)
 
         if sleeve_id is None:
@@ -920,7 +1145,17 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _shield_lead(self, start: bool):
-        """The lead (the wire) of the shield conductor at one end; ``None`` when the end is not split or the shield has none."""
+        """
+        The lead of the shield conductor at one end.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: The lead, or ``None`` when the cable has no shield conductor or it
+                  has no lead at that end.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         shield = next((conductor for conductor in self.db_obj.conductors if conductor.is_shield), None)
 
         if shield is None:
@@ -930,13 +1165,22 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def can_add_shield_sleeve(self, start: bool) -> bool:
-        """Whether a solder sleeve can be put on one end: the cable's part is shielded, the end is split (the sleeve sits at the split
-        plane, where the conductors leave), has no sleeve yet, and nothing is connected to the shield's own lead (the sleeve takes its
-        place: the shield is finished by the sleeve and the pigtail, not by a lead).
-
-        :param start: Which end.
-        :type start: bool
         """
+        Whether a solder sleeve can be put on one end.
+
+        The cable's part is shielded and has a shield conductor, the end is split
+        (the sleeve sits at the split plane, where the conductors leave), is not
+        clipped and has no sleeve yet, and nothing is connected to the shield's own
+        lead (the sleeve takes its place: the shield is finished by the sleeve and
+        the pigtail, not by a lead).
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: ``True`` when a sleeve can be added.
+        :rtype: bool
+        """
+
         db_obj = self.db_obj
 
         if not (bool(db_obj.part.shielded) and self.is_split(start) and db_obj.shield_splice_id(start) is None and
@@ -953,26 +1197,42 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def shield_clipped(self, start: bool) -> bool:
-        """Whether the shield is clipped off at one end (the cable's ``shield_clipped`` column, bit 1 for the start, bit 2 for the
-        stop): a clipped end has no sleeve and, once split, no lead for the shield. Both ends can be clipped (user, 2026-11-11: a
-        shield used only as a protective jacket is not connected anywhere).
-
-        :param start: Which end.
-        :type start: bool
         """
+        Whether the shield is clipped off at one end.
+
+        Read from the cable's ``shield_clipped`` column (bit 1 for the start, bit 2
+        for the stop). A clipped end has no sleeve and, once split, no lead for the
+        shield. Both ends can be clipped: a shield used only as a protective jacket
+        is not connected anywhere.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: ``True`` when the part is shielded and that end is clipped.
+        :rtype: bool
+        """
+
         db_obj = self.db_obj
 
         return bool(db_obj.part.shielded) and db_obj.shield_end_clipped(start)
 
     @_check_types.do
     def can_clip_shield(self, start: bool) -> bool:
-        """Whether the shield can be clipped off at one end (the way a split is the end's own state, nothing here works unless the end
-        is split): the cable is shielded and has a shield, the end is split, not clipped yet and has no sleeve (user, 2026-11-11: with a
-        sleeve on it the clip is greyed out), and nothing is connected to the shield's lead (it is deleted by the clip).
-
-        :param start: Which end.
-        :type start: bool
         """
+        Whether the shield can be clipped off at one end.
+
+        Clipping is an end's own state and only works on a split end. The cable is
+        shielded and has a shield conductor, the end is split, not clipped yet and
+        has no sleeve (with a sleeve on it the clip is greyed out), and nothing is
+        connected to the shield's lead (the clip deletes it).
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: ``True`` when the end can be clipped.
+        :rtype: bool
+        """
+
         db_obj = self.db_obj
 
         if not (bool(db_obj.part.shielded) and any(conductor.is_shield for conductor in db_obj.conductors) and self.is_split(start) and
@@ -989,13 +1249,20 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def clip_shield(self, start: bool) -> None:
-        """Cut the shield off at one end: the end's bit of ``shield_clipped`` is set and the shield's own lead is deleted. The end gets
-        no sleeve. Either end, or both, can be clipped; :meth:`unclip_shield` makes the lead again.
-
-        :param start: Which end.
-        :type start: bool
-        :raises ValueError: Raised when the end cannot be clipped (see :meth:`can_clip_shield`).
         """
+        Cut the shield off at one end.
+
+        The end's bit of ``shield_clipped`` is set and the shield's own lead is
+        deleted. The end gets no sleeve. Either end, or both, can be clipped;
+        :meth:`unclip_shield` makes the lead again.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :raises ValueError: The end cannot be clipped (see
+                            :meth:`can_clip_shield`).
+        """
+
         if not self.can_clip_shield(start):
             raise ValueError("the shield can be clipped on a split end of a shielded cable that has no sleeve and nothing connected "
                              "to the shield's lead")
@@ -1011,22 +1278,33 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def can_unclip_shield(self, start: bool) -> bool:
-        """Whether the clip of one end can be taken back: the end is split and clipped.
-
-        :param start: Which end.
-        :type start: bool
         """
+        Whether the clip of one end can be taken back.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :returns: ``True`` when the end is split and clipped.
+        :rtype: bool
+        """
+
         return self.shield_clipped(start) and self.is_split(start)
 
     @_check_types.do
     def unclip_shield(self, start: bool) -> None:
-        """Take the clip off one end: the shield is whole there again, so its lead is made again, from the conductor's end point to
-        its split point (as :meth:`split_end` makes it), ready to be connected.
-
-        :param start: Which end.
-        :type start: bool
-        :raises ValueError: Raised when the end is not split or not clipped (see :meth:`can_unclip_shield`).
         """
+        Take the shield clip off one end.
+
+        The shield is whole there again, so its lead is made again, ready to be
+        connected.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :raises ValueError: The end is not split or not clipped (see
+                            :meth:`can_unclip_shield`).
+        """
+
         if not self.can_unclip_shield(start):
             raise ValueError('the clip can be taken off a split end whose shield is clipped')
 
@@ -1039,8 +1317,18 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _make_shield_lead(self, start: bool) -> None:
-        """Make the lead of the shield conductor of a split end that has none (a clip taken off): an ordinary wire from the conductor's
-        end point to its split point on the plane, attached to the conductor's junction, as :meth:`split_end` makes each lead."""
+        """
+        Make the shield's lead on a split end that has none.
+
+        It is an ordinary wire from the shield conductor's end point to its split
+        point on the plane, attached to the conductor's junction, as
+        :meth:`split_end` makes each lead. Does nothing when there is no shield
+        conductor, the lead already exists or the end has no split point.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+        """
+
         from . import wire as _wire_facade  # NOQA -- avoid a cycle at import time
 
         db_obj = self.db_obj
@@ -1084,8 +1372,21 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _sleeve_pose(self, start: bool, length: float) -> tuple[np.ndarray, np.ndarray] | None:
-        """Where the sleeve of one end lies: from the split plane (its start, where the conductors leave) a *length* into the trunk
-        (its stop); ``None`` while the end's frame is not known."""
+        """
+        Where the solder sleeve of one end lies in 3D.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param length: The sleeve's length, in millimetres.
+        :type length: float
+
+        :returns: The sleeve's start (the split plane, where the conductors leave)
+                  and its stop (*length* into the trunk), or ``None`` while the
+                  end's frame is not known.
+        :rtype: tuple[numpy.ndarray, numpy.ndarray] | None
+        """
+
         frame = self.obj3d._end_frame(start)  # NOQA
 
         if frame is None:
@@ -1098,8 +1399,20 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _pigtail_part_id(self, sleeve_part) -> bytes | None:
-        """The catalog wire for the pigtail of a sleeve that comes with one: a plain wire (one conductor, no shield) of the gauge the
-        sleeve's lead takes (the middle of its AWG range; 20 AWG when the part gives none). ``None`` when the catalog has no such wire."""
+        """
+        Choose the catalog wire for the pigtail of a sleeve that comes with one.
+
+        It is a plain wire (one conductor, no shield) of the gauge the sleeve's lead
+        takes: the nearest to the middle of the sleeve's AWG range, or to 20 AWG
+        when the part gives none.
+
+        :param sleeve_part: The catalog splice of the sleeve.
+        :type sleeve_part: :class:`~harness_designer.database.global_db.splice.Splice`
+
+        :returns: The wire part's id, or ``None`` when the catalog has no such wire.
+        :rtype: bytes | None
+        """
+
         known = [value for value in (sleeve_part.wire_size_awg_min, sleeve_part.wire_size_awg_max) if value is not None]
         target = sum(known) / len(known) if known else 20.0
 
@@ -1114,9 +1427,35 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _build_sleeve(self, start: bool, part_id: bytes, part, pose: tuple[np.ndarray, np.ndarray], branch_id: bytes | None):
-        """Make the splice of a sleeve (its rows, the cable's column, the object) between the two points of *pose*; its branch point
-        is the row *branch_id* when given (a sleeve put in its new place keeps it, with the pigtail on it), else a new one at the
-        start of the pose."""
+        """
+        Make the splice that is the solder sleeve of one end.
+
+        Its point and splice rows are inserted, the sleeve is placed on the board,
+        hidden in the schematic, recorded in the cable's column and then built and
+        added to the project.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param part_id: The catalog splice's id.
+        :type part_id: bytes
+
+        :param part: The catalog splice.
+        :type part: :class:`~harness_designer.database.global_db.splice.Splice`
+
+        :param pose: The 3D start and stop of the sleeve, from
+                     :meth:`_sleeve_pose`.
+        :type pose: tuple[numpy.ndarray, numpy.ndarray]
+
+        :param branch_id: Point row to use as the branch point (a sleeve put in its
+                          new place keeps it, with the pigtail on it), or ``None``
+                          to make a new one at the start of the pose.
+        :type branch_id: bytes | None
+
+        :returns: The sleeve.
+        :rtype: :class:`~harness_designer.objects.splice.Splice`
+        """
+
         from . import splice as _splice_facade  # NOQA -- avoid a cycle at import time
 
         ptables = self.mainframe.project.ptables
@@ -1150,9 +1489,21 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _board_sleeve_pose(self, start: bool, length: float) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
-        """Where the sleeve of one end lies on the board: from the split plane (its start, where the conductors leave) a *length* into
-        the trunk (its stop), and the direction out of the trunk (the way a pigtail leaves it). ``None`` while the end has no length on
-        the board."""
+        """
+        Where the solder sleeve of one end lies on the peg board.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param length: The sleeve's length, in millimetres.
+        :type length: float
+
+        :returns: The sleeve's start (the split plane), its stop (*length* into the
+                  trunk) and the direction out of the trunk (the way a pigtail
+                  leaves it), or ``None`` while the end has no length on the board.
+        :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray] | None
+        """
+
         frame = self.objpegboard._end_frame(start)  # NOQA
 
         if frame is None:
@@ -1165,14 +1516,25 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _place_sleeve_on_board(self, start: bool, splice_db, part) -> bool:
-        """Put the three board points of a sleeve's row (start, stop, branch) where the sleeve lies on the board (user, 2026-11-12: they
-        were left at the origin, so the sleeve was not on the board). ``False`` while the end has no place on the board.
-
-        :param start: Which end of the cable.
-        :type start: bool
-        :param splice_db: The sleeve's row.
-        :param part: The catalog sleeve.
         """
+        Put a sleeve's three board points where the sleeve lies on the board.
+
+        The start and branch points go to the split plane and the stop point into
+        the trunk.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param splice_db: The sleeve's row.
+        :type splice_db: :class:`~harness_designer.database.project_db.pjt_splice.PJTSplice`
+
+        :param part: The catalog splice.
+        :type part: :class:`~harness_designer.database.global_db.splice.Splice`
+
+        :returns: ``False`` while the end has no place on the board, else ``True``.
+        :rtype: bool
+        """
+
         shape = _sleeve_shape.sizes(float(self.db_obj.part.trunk_size[0]), part.min_dia, part.max_dia, part.length)
         pose = self._board_sleeve_pose(start, shape['length'])
 
@@ -1196,12 +1558,21 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _sync_board_sleeve(self, start: bool) -> None:
-        """Keep the sleeve of one end, and its pigtail, on the board's split plane after the cable moved on the board.
+        """
+        Keep a sleeve and its pigtail on the split plane after a board move.
 
-        The sleeve's three board points go to their place and its view turns to the new direction. The end of a pigtail that is on the
-        sleeve goes to the plane; the other end goes along by the distance the plane moved, unless something is attached to it (it stays,
-        and the pigtail stretches), as the free ends of the leads do (:meth:`_carry_free_leads`). A pigtail with no place on the board yet
-        (made before the board knew sleeves: its ends are at the origin) is laid out straight from the sleeve."""
+        The sleeve's board points go to their places and its view turns to the new
+        direction. The end of a pigtail that is on the sleeve goes to the plane; the
+        other end goes along by the distance the plane moved, unless something is
+        attached to it (it stays, and the pigtail stretches), as the free ends of
+        the leads do (:meth:`_carry_free_leads`). A pigtail with no place on the
+        board yet (its free end is at the origin) is laid out straight from the
+        sleeve.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+        """
+
         sleeve = self.shield_sleeve(start)
 
         if sleeve is None:
@@ -1253,17 +1624,26 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _pigtail_start_length(self, start: bool, sleeve_length: float) -> float:
-        """How long a catalog pigtail is when it is made (user, 2026-11-12): the same as the other conductors' leads of that end, but never
-        past the cap: 150 mm measured from the MIDDLE of the sleeve (``sleeve.PIGTAIL_LENGTH_MM``), so at most 150 - length / 2 from the
-        sleeve's end where the pigtail leaves it. It can be made shorter (and a drag can only shorten it past the cap).
+        """
+        How long a catalog pigtail is when it is made.
 
-        :param start: Which end.
+        It is as long as the longest of the other conductors' leads of that end (the
+        split distance when there is none), but never past the cap: 150 mm measured
+        from the middle of the sleeve (``sleeve.PIGTAIL_LENGTH_MM``), so at most
+        150 - length / 2 from the sleeve's end where the pigtail leaves it. It can
+        be made shorter, and a drag can only shorten it past the cap.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
-        :param sleeve_length: The sleeve's length on the cable, mm.
+
+        :param sleeve_length: The sleeve's length on the cable, in millimetres.
         :type sleeve_length: float
-        :returns: Mm from the sleeve's end at the split plane to the free end; at least 1.
+
+        :returns: Millimetres from the sleeve's end at the split plane to the free
+                  end; at least 1.
         :rtype: float
         """
+
         cap = _sleeve_shape.PIGTAIL_LENGTH_MM - sleeve_length / 2.0
 
         # the other leads of the end (the shield's own is deleted by now)
@@ -1282,9 +1662,32 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _make_pigtail(self, sleeve, pose: tuple[np.ndarray, np.ndarray], length: float, part_id: bytes, start: bool | None = None) -> None:
-        """Make the pigtail of a sleeve that comes with one: a plain wire of the catalog part *part_id*, *length* mm long, leaving the
-        sleeve's branch point (the sleeve's end at the split plane) straight out along the cable's axis. Its end on the sleeve is
-        pinned (``WireDragMixin.is_anchor_point``); its free end is the user's to move, as any wire's."""
+        """
+        Make the pigtail wire of a sleeve that comes with one.
+
+        The wire leaves the sleeve's branch point (the sleeve's end at the split
+        plane) straight out along the cable's axis. Its end on the sleeve is pinned
+        (``WireDragMixin.is_anchor_point``) and shares the sleeve's branch point in
+        3D and on the board and the sleeve's own point in the schematic; its free
+        end is the user's to move, as any wire's.
+
+        :param sleeve: The sleeve the pigtail belongs to.
+        :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+        :param pose: The 3D start and stop of the sleeve.
+        :type pose: tuple[numpy.ndarray, numpy.ndarray]
+
+        :param length: Length of the pigtail, in millimetres.
+        :type length: float
+
+        :param part_id: The catalog wire's id.
+        :type part_id: bytes
+
+        :param start: The cable end the sleeve is on, used to lay the pigtail out on
+                      the board; ``None`` skips the board.
+        :type start: bool | None
+        """
+
         from . import wire as _wire_facade  # NOQA -- avoid a cycle at import time
 
         ptables = self.mainframe.project.ptables
@@ -1321,23 +1724,36 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def add_shield_sleeve(self, start: bool, part_id: bytes):
-        """Put a solder sleeve on a split end of the shielded cable: a splice (``part_id`` is a ``splices`` row whose type is a shielding
-        solder sleeve) lying along the trunk from the split plane, sized by the cable's diameter. The sleeve finishes the shield, so the
-        shield's own lead is deleted. A sleeve that comes with a pigtail gets it: a plain wire as long as the other conductors' leads of
-        that end (:meth:`_pigtail_start_length`), at most 150 mm from the middle of the sleeve
-        (``sleeve.PIGTAIL_LENGTH_MM``, which is also the longest a drag can make it), set onto the sleeve's branch point at the split
-        plane (that end is pinned). One without is
-        a snap point: the user adds whatever wire they want to it (the snap rule is ``wire_snap.check_splice_compat``, one wire).
-
-        :param start: Which end.
-        :type start: bool
-        :param part_id: The catalog splice.
-        :type part_id: bytes
-        :returns: The sleeve (the splice's facade).
-        :raises ValueError: Raised when the cable cannot take one there (see :meth:`can_add_shield_sleeve`), when the part is not a
-            solder sleeve, when the cable is not within the part's range of diameters or when the sleeve has a pigtail and the catalog
-            has no wire for it.
         """
+        Put a solder sleeve on a split end of the shielded cable.
+
+        The sleeve is a splice lying along the trunk from the split plane, sized by
+        the cable's diameter. It finishes the shield, so the shield's own lead is
+        deleted. A sleeve that comes with a pigtail gets it: a plain wire as long as
+        the other conductors' leads of that end (:meth:`_pigtail_start_length`), at
+        most 150 mm from the middle of the sleeve, set onto the sleeve's branch
+        point at the split plane (that end is pinned). A sleeve without one is a
+        snap point: the user adds whatever wire they want to it (the snap rule is
+        ``wire_snap.check_splice_compat``, one wire). The cable's wires are then
+        routed together in the schematic.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+
+        :param part_id: A ``splices`` row whose type is a shielding solder sleeve.
+        :type part_id: bytes
+
+        :returns: The sleeve.
+        :rtype: :class:`~harness_designer.objects.splice.Splice`
+
+        :raises ValueError: The cable cannot take a sleeve there (see
+                            :meth:`can_add_shield_sleeve`), the part is not a
+                            shielding solder sleeve, the cable is not within the
+                            part's range of diameters, the direction of the cable at
+                            that end is not known, or the sleeve has a pigtail and
+                            the catalog has no wire for it.
+        """
+
         db_obj = self.db_obj
 
         if not self.can_add_shield_sleeve(start):
@@ -1390,16 +1806,22 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def remove_shield_sleeve(self, start: bool, with_pigtail: bool = False) -> None:
-        """Take the solder sleeve off one end. A pigtail that has nothing connected at its far end goes with the sleeve; one that is
-        connected stays (it is left as a wire of its own, as with any splice), unless *with_pigtail*: the cable is being deleted, and
-        the pigtail goes whatever it is connected to (user's bug, 2026-11-12: it was left behind). The shield's own lead is not made
-        again: join the end and split it again for that.
+        """
+        Take the solder sleeve off one end.
 
-        :param start: Which end.
+        A pigtail that has nothing connected at its far end goes with the sleeve;
+        one that is connected stays as a wire of its own, as with any splice, unless
+        *with_pigtail* is given. The shield's own lead is not made again: join the
+        end and split it again for that. Does nothing when the end has no sleeve.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
         :type start: bool
-        :param with_pigtail: Delete every wire on the sleeve, connected or not.
+
+        :param with_pigtail: Delete every wire on the sleeve, connected or not (the
+                             cable is being deleted).
         :type with_pigtail: bool
         """
+
         sleeve = self.shield_sleeve(start)
 
         if sleeve is None:
@@ -1418,9 +1840,19 @@ class Cable(_ObjectBase):
 
     @_check_types.do
     def _sync_shield_sleeve(self, start: bool) -> None:
-        """Keep the sleeve of one end on the split plane after the end moved (the cable was dragged, a waypoint moved, the split
-        distance changed). A splice's angle is only worked out when it is made, so a sleeve that is out of place is made again; its
-        branch point is kept and moved (the pigtail's end on it goes along), and the pigtail is put on the new sleeve."""
+        """
+        Keep the sleeve of one end on the split plane after the end moved.
+
+        Used after the cable was dragged, a waypoint moved or the split distance
+        changed. A splice's angle is only worked out when it is made, so a sleeve
+        that is out of place is made again. Its branch point is kept and moved (the
+        pigtail's end on it goes along), the pigtail is put on the new sleeve, and
+        the schematic place, visibility and shield ring settings are carried over.
+
+        :param start: ``True`` for the start end, ``False`` for the stop end.
+        :type start: bool
+        """
+
         sleeve = self.shield_sleeve(start)
 
         if sleeve is None:
@@ -1493,24 +1925,43 @@ class Cable(_ObjectBase):
     @property
     @_check_types.do
     def start_sibling(self) -> None:
-        """What the cable's start end is attached to: nothing, ever. A cable's ends are free; its conductors attach.
+        """
+        What the cable's start end is attached to: nothing, ever.
 
+        A cable's ends are free; its conductors are what attach.
+
+        :returns: Always ``None``.
         :rtype: None
         """
+
         return None
 
     @property
     @_check_types.do
     def stop_sibling(self) -> None:
-        """What the cable's stop end is attached to: nothing, ever. A cable's ends are free; its conductors attach.
+        """
+        What the cable's stop end is attached to: nothing, ever.
 
+        A cable's ends are free; its conductors are what attach.
+
+        :returns: Always ``None``.
         :rtype: None
         """
+
         return None
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete the cable: its leads, its view, its registry entry, its conductors and its row."""
+        """
+        Delete the cable and everything that belongs to it.
+
+        The slack handler is released, then the sleeves and their pigtails, the
+        split markers, every wire of every conductor (rows whose wire object never
+        loaded included, as a row left pointing at a deleted conductor stops the
+        project from opening), the splices and loops left empty, the junction
+        objects, and finally the views, the registry entry and the cable's row.
+        """
+
         self._slack_handler.release()
 
         for start in (True, False):

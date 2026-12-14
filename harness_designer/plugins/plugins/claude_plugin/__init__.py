@@ -11,6 +11,10 @@ import harness_designer
 
 
 class AnthropicRequirement(harness_designer.plugins.Requirement):
+    """
+    The ``anthropic`` library, at the version the application itself pins.
+    """
+
     import_name = 'anthropic'
     package = 'anthropic==1.15.0'  # the version the application itself is built and tested with
 

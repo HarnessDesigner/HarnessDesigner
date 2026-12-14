@@ -1,11 +1,15 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The Qt side of the Claude package: run calls on a thread, let a tool ask
-the user a question, and the shared key / settings dialog.
+"""
+The Qt side of the Claude package.
 
-Import this only from code that already uses Qt. The dialog is not imported
-here (it pulls in the application's dialog machinery); use
-``from harness_designer.claude.qt import key_dialog`` when it is needed.
+It runs calls on a thread, lets a tool ask the user a question, and holds the
+shared key and settings dialog.
+
+Import this only from code that already uses Qt. The dialog is not imported here
+(it pulls in the application's dialog machinery); use
+``from harness_designer.plugins.plugins.claude_ai.qt import key_dialog`` when it
+is needed.
 """
 
 from . import gui_call as _gui_call

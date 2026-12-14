@@ -1,6 +1,10 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Interactive handler logic for adding wire layout points.
+"""
+Insert wire layout points (bends) into a wire's 3D path.
+
+Used by the "Add Layout" add session of the 3D view
+(``add_handlers.editor_3d.wire_layout``).
 """
 
 from typing import TYPE_CHECKING
@@ -24,12 +28,22 @@ _SNAP_THRESHOLD = 5.0
 
 @_check_types.do
 def _wire_segments(wire: _wire.Wire) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Every (p1, p2) sub-segment of *wire*'s current 3D path, as numpy
-    arrays -- start, through each interior waypoint in idx order, to
-    stop. Mirrors objects.objects_3d.mixins.wire_type.WireTypeMixin's own
-    _segments (kept as a small local helper here rather than reaching
-    into that mixin, matching this file's existing style of self-
-    contained module-level helpers)."""
+    """
+    Every straight sub-segment of a wire's current 3D path.
+
+    The path runs from the start, through each interior waypoint in index order, to
+    the stop. It mirrors ``_segments`` of
+    ``objects.objects_3d.mixins.wire_type.WireTypeMixin``, kept as a small local
+    helper rather than reaching into that mixin, matching this module's style of
+    self-contained helpers.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: One ``(p1, p2)`` pair of coordinate arrays per segment.
+    :rtype: list[tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]]
+    """
+
     points = [wire.obj3d.start_position.as_numpy]
     for waypoint in wire.db_obj.waypoints3d:
         points.append(waypoint.point.as_numpy)
@@ -44,7 +58,25 @@ def _find_wire(
     camera: "_camera.Camera",
     project: "_project.Project"
 ) -> _wire.Wire | None:
-    """Return the wire under the mouse, or the closest one within the snap threshold."""
+    """
+    Return the wire under the mouse, or the closest one within snapping range.
+
+    A wire the object picker hits wins. Otherwise the wire in the 3D view with the
+    segment nearest the mouse (on the focal plane) is taken.
+
+    :param mouse_pos: Mouse position on screen.
+    :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param camera: The 3D view's camera.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera`
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :returns: The wire, or ``None``.
+    :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+    """
+
     selected = _object_picker.find_object(mouse_pos, camera, camera.canvas)
 
     if isinstance(selected, _wire.Wire):
@@ -77,12 +109,25 @@ def _find_wire(
 
 @_check_types.do
 def _find_insertion_index(wire: _wire.Wire, position: np.ndarray) -> int:
-    """Return which sub-segment of *wire*'s current path *position* falls
-    closest to -- equivalently, how many of its existing interior
-    waypoints come before a new one inserted there. Same technique as
-    handlers.wire_topology.segment_index (duplicated locally rather than
-    imported -- that module is for the splice/service-loop fork/merge
-    case specifically; this file never forks a wire's own row anymore)."""
+    """
+    Find the segment of a wire's path that a position is closest to.
+
+    The result is also the number of existing interior waypoints that come before a
+    new one inserted there. It is the same technique as
+    ``handlers.wire_topology.segment_index``, duplicated locally rather than
+    imported: that module is for the splice and service loop fork/merge case, and
+    this one never forks a wire's row.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param position: World coordinates of the position.
+    :type position: :class:`~numpy.ndarray`
+
+    :returns: The segment index, ``0`` when no segment has any length.
+    :rtype: int
+    """
+
     best_idx = 0
     best_dist = None
 
@@ -109,6 +154,24 @@ def _create_wire_layout_at_endpoint(
     wire: _wire.Wire,
     endpoint: str
 ) -> _wire_layout.WireLayout:
+    """
+    Mark one end of a wire with a new wire layout.
+
+    The layout uses the end's existing point, so the wire's path is not changed.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param endpoint: ``'start'`` for the start; any other value is the stop.
+    :type endpoint: str
+
+    :returns: The new wire layout object.
+    :rtype: :class:`~harness_designer.objects.wire_layout.WireLayout`
+    """
+
     if endpoint == 'start':
         point = wire.obj3d.start_position
     else:
@@ -129,25 +192,34 @@ def _create_wire_layout_on_wire(
     position: _point.Point,
     insert_idx: int | None = None,
 ) -> _wire_layout.WireLayout:
-    """Insert a new interior waypoint into *wire*'s own path at
-    *position* and mark it with a WireLayout.
-
-    Unlike the row-splitting this used to do, no new ``pjt_wires`` row is
-    created -- an ordinary bend is just a tagged waypoint (``wire_id``/
-    ``idx``) on the same wire, shifting every existing waypoint at or
-    past the insertion point up by one index. Mirrors
-    ``handlers.pegboard_handler._insert_waypoint_on_edge``'s own shift-
-    in-reverse-order technique for a bundle's waypoint chain.
-
-    *insert_idx* should be the segment index
-    ``wire.obj3d.get_closest_point`` already found *position* on -- that
-    walk already determines which segment (and so which insertion index)
-    wins, so passing it through here avoids a second, separate walk over
-    the same segments to re-derive it. Only computed here (via
-    _find_insertion_index) when the caller doesn't have one on hand, e.g.
-    a position that didn't come from get_closest_point at all (the
-    wire's own midpoint, when no click was captured).
     """
+    Insert a new bend into a wire's 3D path and mark it with a wire layout.
+
+    No new ``pjt_wires`` row is created: an ordinary bend is just a tagged waypoint
+    (``wire_id``/``idx``) on the same wire, inserted at an index of the wire's 3D
+    route.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire to bend.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param position: Where the bend goes.
+    :type position: :class:`~harness_designer.geometry.point.Point`
+
+    :param insert_idx: The segment index ``wire.obj3d.get_closest_point`` already
+                       found the position on, which saves a second walk over the
+                       same segments. When ``None`` it is computed with
+                       :func:`_find_insertion_index`, for a position that did not
+                       come from ``get_closest_point`` (the wire's midpoint when no
+                       click was captured).
+    :type insert_idx: int | None
+
+    :returns: The new wire layout object.
+    :rtype: :class:`~harness_designer.objects.wire_layout.WireLayout`
+    """
+
     ptables = project.ptables
 
     if insert_idx is None:

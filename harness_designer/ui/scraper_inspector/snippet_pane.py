@@ -18,9 +18,21 @@ from ... import check_types as _check_types
 
 
 class SnippetPane(QtWidgets.QWidget, _insertion.SnippetSink):
+    """
+    The built-in "generated script" pane under the inspector.
+
+    Snippets accumulate in a code editor, with buttons to copy or clear it.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the editor and its buttons.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
 
         self._editor = _code_editor_ctrl.CodeEditorCtrl(self)
@@ -44,18 +56,43 @@ class SnippetPane(QtWidgets.QWidget, _insertion.SnippetSink):
 
     @_check_types.do
     def text(self) -> str:
+        """
+        Return the script in the pane.
+
+        :returns: The script text.
+        :rtype: str
+        """
+
         return self._editor.toPlainText()
 
     @_check_types.do
     def taken_names(self) -> set[str]:
+        """
+        Return the names the pane's script already uses.
+
+        :returns: The names.
+        :rtype: set[str]
+        """
+
         return _snippets.taken_names(self._editor.toPlainText())
 
     @_check_types.do
     def insert_snippet(self, snippet: _snippets.Snippet) -> None:
+        """
+        Add a snippet to the pane's script.
+
+        :param snippet: Generated code.
+        :type snippet: :class:`~harness_designer.scraping.snippets.Snippet`
+        """
+
         _insertion.insert_snippet(self._editor, snippet)
         self._label.setText(f'Generated script - added: {snippet.description}')
 
     @_check_types.do
     def _copy_all(self) -> None:
+        """
+        Copy the whole script to the clipboard.
+        """
+
         QtWidgets.QApplication.clipboard().setText(self._editor.toPlainText())
         self._label.setText('Generated script - copied to the clipboard')

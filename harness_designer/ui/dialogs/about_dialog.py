@@ -56,11 +56,37 @@ _LICENSES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 
 
 class _PackageInfo:
-    """Metadata for one credited package (a third-party dist, or the interpreter)."""
+    """
+    Credit information for one package shown in the about dialog.
+
+    The package is an installed distribution, or the Python interpreter itself.
+    """
 
     @_check_types.do
     def __init__(self, name: str, version: str, summary: str,
                  author: str, homepage: str, license_text: str):
+        """
+        Store the information about one package.
+
+        :param name: Package name.
+        :type name: str
+
+        :param version: Version string.
+        :type version: str
+
+        :param summary: One line description.
+        :type summary: str
+
+        :param author: Author name or email address.
+        :type author: str
+
+        :param homepage: Project URL, empty when unknown.
+        :type homepage: str
+
+        :param license_text: Full license text, or the best description available.
+        :type license_text: str
+        """
+
         self.name = name
         self.version = version
         self.summary = summary
@@ -71,7 +97,19 @@ class _PackageInfo:
 
 @_check_types.do
 def _dist_license_text(dist: _importlib_metadata.Distribution) -> str:
-    """Read the bundled license file out of a distribution's dist-info, if any."""
+    """
+    Get the license text of an installed distribution.
+
+    The first non-empty bundled license file of the distribution is used, then the
+    ``License`` metadata field, then a message saying that no license information
+    was found.
+
+    :param dist: The installed distribution.
+    :type dist: importlib.metadata.Distribution
+
+    :returns: The license text.
+    :rtype: str
+    """
 
     for f in dist.files or ():
         if f.name in _LICENSE_FILENAMES:
@@ -91,7 +129,17 @@ def _dist_license_text(dist: _importlib_metadata.Distribution) -> str:
 
 @_check_types.do
 def _read_license_file(filename: str) -> str:
-    """Read one of this project's bundled license texts (harness_designer/licenses/)."""
+    """
+    Read one of this project's bundled license texts.
+
+    The files live in ``harness_designer/licenses/``.
+
+    :param filename: Name of the file in the licenses directory.
+    :type filename: str
+
+    :returns: The file's text, or a note that the file was not found.
+    :rtype: str
+    """
 
     try:
         with open(os.path.join(_LICENSES_DIR, filename), 'r', encoding='utf-8') as f:
@@ -102,10 +150,16 @@ def _read_license_file(filename: str) -> str:
 
 @_check_types.do
 def _qt_license_text() -> str:
-    """LGPLv3 section 4(a)-(c) notice + the actual LGPLv3/GPLv3 text for PySide6/Qt.
+    """
+    Build the license text shown for PySide6 and Qt.
 
-    PySide6's own dist-info doesn't ship this text (see the comment on
-    _QT_FAMILY_DISTRIBUTIONS above), so it's supplied directly here instead.
+    This is the LGPLv3 section 4(a)-(c) notice, followed by the actual LGPLv3 and
+    GPLv3 text and PySide6's commercial-license referral notice. PySide6's own
+    dist-info does not ship the LGPL or GPL text (see the comment on
+    ``_QT_FAMILY_DISTRIBUTIONS`` above), so it is supplied directly here.
+
+    :returns: The combined notice and license text.
+    :rtype: str
     """
 
     notice = (
@@ -142,7 +196,18 @@ def _qt_license_text() -> str:
 
 @_check_types.do
 def _dist_homepage(dist: _importlib_metadata.Distribution) -> str:
-    """Best-effort project URL from dist-info metadata."""
+    """
+    Get a project URL from a distribution's metadata, on a best-effort basis.
+
+    The ``Home-page`` field is used when present, otherwise a URL taken from the
+    ``Project-URL`` entries.
+
+    :param dist: The installed distribution.
+    :type dist: importlib.metadata.Distribution
+
+    :returns: The URL, or an empty string when there is none.
+    :rtype: str
+    """
 
     meta = dist.metadata
     home = meta.get('Home-page')
@@ -160,7 +225,13 @@ def _dist_homepage(dist: _importlib_metadata.Distribution) -> str:
 
 @_check_types.do
 def _python_license_text() -> str:
-    """Read the CPython license file, falling back to the interpreter's copyright banner."""
+    """
+    Read the CPython license file.
+
+    :returns: The text of ``LICENSE.txt`` under ``sys.prefix``, or the
+              interpreter's copyright banner when it cannot be read.
+    :rtype: str
+    """
 
     candidate = os.path.join(sys.prefix, 'LICENSE.txt')
     try:
@@ -172,12 +243,17 @@ def _python_license_text() -> str:
 
 @_check_types.do
 def _collect_packages() -> list[_PackageInfo]:
-    """Enumerate every installed distribution plus the Python interpreter.
+    """
+    List every installed distribution plus the Python interpreter.
 
     Every third-party dependency is bundled into the compiled app alongside its
     ``*.dist-info`` directory (see ``builder/build.py`` ``_clean_dist``), so the
     same ``importlib.metadata`` lookup used here works identically in the dev
-    environment and the frozen build.
+    environment and the frozen build. Each name is listed once, and the PySide6
+    family gets the text from :func:`_qt_license_text`.
+
+    :returns: The packages, sorted by name without regard to case.
+    :rtype: list[_PackageInfo]
     """
 
     packages = []
@@ -223,7 +299,18 @@ def _collect_packages() -> list[_PackageInfo]:
 
 @_check_types.do
 def _version_tuple(v: str) -> tuple[int, ...]:
-    """Numeric (major, minor, micro, ...) parts of a version string, ignoring any suffix."""
+    """
+    Get the numeric parts of a version string.
+
+    Only the leading digits of each dot separated part count, so any suffix is
+    ignored. A part with no leading digits counts as 0.
+
+    :param v: Version string, such as ``1.2.3``.
+    :type v: str
+
+    :returns: The numbers, for comparing versions.
+    :rtype: tuple[int, ...]
+    """
 
     parts = []
     for chunk in v.split('.'):
@@ -238,12 +325,26 @@ def _version_tuple(v: str) -> tuple[int, ...]:
 
 
 class _UpdateCheckWorker(QtCore.QThread):
-    """Fetch the latest GitHub release tag off the main thread."""
+    """
+    A thread that fetches the latest GitHub release tag.
+
+    Signals:
+
+    * finished_check: Success flag, latest version (without a leading ``v``) and
+                      error message. The unused string is empty.
+    """
 
     finished_check: QtCore.SignalInstance = QtCore.Signal(bool, str, str)  # success, latest, error
 
     @_check_types.do
     def run(self) -> None:
+        """
+        Ask the GitHub releases API for the latest release.
+
+        Emits ``finished_check`` with the result. Request errors and responses that are
+        not valid JSON are reported as a failure.
+        """
+
         try:
             resp = requests.get(
                 _RELEASES_URL, timeout=8,
@@ -258,14 +359,21 @@ class _UpdateCheckWorker(QtCore.QThread):
 
 
 class AboutDialog(_dialog_base.BaseDialog):
-    """About box: application info, update check, and third-party package credits."""
+    """
+    The about box.
+
+    A list of the credited packages is on the left. The right side shows the
+    application information and update check, or the details and license of the
+    selected package.
+    """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
-        """Initialise the :class:`AboutDialog` instance.
+        """
+        Collect the package information and build the dialog.
 
-        :param parent: Main application frame.
-        :type parent: :class:`_ui.MainFrame`
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
         """
 
         _dialog_base.BaseDialog.__init__(
@@ -308,7 +416,13 @@ class AboutDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------
     @_check_types.do
     def _build_about_page(self) -> QtWidgets.QWidget:
-        """Build the default "about the software" page."""
+        """
+        Build the default "about the software" page.
+
+        :returns: The page, with the version, notices, homepage link and update check
+                  button.
+        :rtype: QtWidgets.QWidget
+        """
 
         page = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(page)
@@ -373,7 +487,11 @@ class AboutDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_check_updates(self) -> None:
-        """Kick off a background check against the GitHub releases API."""
+        """
+        Start a background check against the GitHub releases API.
+
+        Nothing happens if a check is already running.
+        """
 
         if self._update_worker is not None and self._update_worker.isRunning():
             return
@@ -387,7 +505,18 @@ class AboutDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_update_check_finished(self, success: bool, latest: str, error: str) -> None:
-        """Handle the result of the background update check."""
+        """
+        Show the result of the background update check.
+
+        :param success: Whether the release information was fetched.
+        :type success: bool
+
+        :param latest: Latest version, empty when there is none.
+        :type latest: str
+
+        :param error: Error message when the check failed.
+        :type error: str
+        """
 
         self._update_btn.setEnabled(True)
 
@@ -410,7 +539,12 @@ class AboutDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------
     @_check_types.do
     def _build_package_page(self) -> QtWidgets.QWidget:
-        """Build the per-package metadata + license page."""
+        """
+        Build the page that shows a package's metadata and license.
+
+        :returns: The page.
+        :rtype: QtWidgets.QWidget
+        """
 
         page = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(page)
@@ -463,7 +597,14 @@ class AboutDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_package_selected(self, row: int) -> None:
-        """Populate the package page for the clicked list entry."""
+        """
+        Fill the package page for the selected list entry.
+
+        An index outside the package list shows the about page instead.
+
+        :param row: Row selected in the package list.
+        :type row: int
+        """
 
         if row < 0 or row >= len(self._packages):
             self._stack.setCurrentWidget(self._about_page)
@@ -485,7 +626,12 @@ class AboutDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
-        """Give the background update-check thread a chance to wind down."""
+        """
+        Give a running update check up to 2 seconds to finish, then close.
+
+        :param event: The close event.
+        :type event: QtGui.QCloseEvent
+        """
 
         if self._update_worker and self._update_worker.isRunning():
             self._update_worker.wait(2000)

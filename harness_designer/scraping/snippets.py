@@ -40,14 +40,17 @@ _WORD_CHAR = re.compile(r'\w')
 
 @dataclass
 class Snippet:
-    """Code ready to be inserted into the script editor.
+    """
+    Code ready to be inserted into the script editor.
 
-    :ivar code: Python source, no trailing newline.
-    :ivar description: One line for the menu / status bar.
-    :ivar imports: Import lines the code needs (``import re`` ...).
-    :ivar warnings: Things the user should know (ambiguous selection,
-        a long marker, a selector that could not be verified).
-    :ivar result_name: The variable the code defines, if it defines one.
+    Public attributes:
+
+    * code: Python source, no trailing newline.
+    * description: One line for the menu / status bar.
+    * imports: Import lines the code needs (``import re`` ...).
+    * warnings: Things the user should know (ambiguous selection, a long marker,
+                a selector that could not be verified).
+    * result_name: The variable the code defines, if it defines one.
     """
 
     code: str
@@ -58,17 +61,36 @@ class Snippet:
 
 
 class Names:
-    """Hands out variable names that do not collide with anything already
-    in the script (or with names this snippet handed out earlier)."""
+    """
+    Hands out variable names that do not collide with anything already in the
+    script (or with names this snippet handed out earlier).
+    """
 
     @_check_types.do
     def __init__(self, taken: set[str] | None = None):
+        """
+        Start from the names already in use.
+
+        :param taken: Variable names already used; the set is copied.
+        :type taken: set[str] | None
+        """
+
         self._taken: set[str] = set()
         if taken is not None:
             self._taken.update(taken)
 
     @_check_types.do
     def new(self, base: str) -> str:
+        """
+        Reserve a new variable name.
+
+        :param base: Preferred name.
+        :type base: str
+
+        :returns: *base*, or *base* with a number added when it is in use.
+        :rtype: str
+        """
+
         name = free_name(base, self._taken)
         self._taken.add(name)
         return name
@@ -76,16 +98,37 @@ class Names:
 
 @_check_types.do
 def taken_names(script: str) -> set[str]:
-    """Every identifier appearing anywhere in *script*.
-
-    A plain token scan rather than a parse, so it still works while the
-    script is half typed and would not compile.
     """
+    Return every identifier appearing anywhere in a script.
+
+    A plain token scan rather than a parse, so it still works while the script is
+    half typed and would not compile.
+
+    :param script: The script.
+    :type script: str
+
+    :returns: The identifiers.
+    :rtype: set[str]
+    """
+
     return set(_IDENTIFIER.findall(script))
 
 
 @_check_types.do
 def free_name(base: str, taken: set[str]) -> str:
+    """
+    Return a name that is not in use, numbering from 2 when needed.
+
+    :param base: Preferred name.
+    :type base: str
+
+    :param taken: Names in use.
+    :type taken: set[str]
+
+    :returns: *base* or ``base_<n>``.
+    :rtype: str
+    """
+
     if base not in taken:
         return base
 
@@ -98,12 +141,26 @@ def free_name(base: str, taken: set[str]) -> str:
 
 @_check_types.do
 def trim_selection(document: str, start: int, end: int) -> tuple[int, int]:
-    """Drop whitespace from both ends of a selection.
-
-    Users select ``' Price: '`` with the stray spaces more often than not;
-    a marker with leading blanks is exactly the kind that stops matching
-    when the page's indentation changes.
     """
+    Drop white space from both ends of a selection.
+
+    Users select ``' Price: '`` with the stray spaces more often than not; a marker
+    with leading blanks is exactly the kind that stops matching when the page's
+    indentation changes.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :returns: The new start and end.
+    :rtype: tuple[int, int]
+    """
+
     while start < end and document[start].isspace():
         start += 1
 
@@ -115,15 +172,47 @@ def trim_selection(document: str, start: int, end: int) -> tuple[int, int]:
 
 @_check_types.do
 def python_literal(text: str) -> str:
-    """Python source for the string *text* (always a valid literal)."""
+    """
+    Return Python source for a string (always a valid literal).
+
+    :param text: The string.
+    :type text: str
+
+    :returns: The literal.
+    :rtype: str
+    """
+
     return repr(text)
 
 
 @_check_types.do
 def split_at_every(document: str, start: int, end: int, *, doc_name: str = 'html',
                    taken: set[str] | None = None) -> Snippet:
-    """``parts = html.split('selection')`` -- the document cut at every
-    occurrence of the selected text."""
+    """
+    Make ``parts = html.split('selection')``: the document cut at every occurrence
+    of the selected text.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param doc_name: Variable holding the document in the script.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`Snippet`
+
+    :raises ValueError: The selection is empty or outside the document.
+    """
+
     selected = _selected_text(document, start, end)
     names = Names(taken)
     result = names.new('parts')
@@ -143,7 +232,30 @@ def split_at_every(document: str, start: int, end: int, *, doc_name: str = 'html
 @_check_types.do
 def text_after(document: str, start: int, end: int, *, doc_name: str = 'html',
                taken: set[str] | None = None) -> Snippet:
-    """Everything in the document after the selected text."""
+    """
+    Make code that takes everything in the document after the selected text.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param doc_name: Variable holding the document in the script.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`Snippet`
+
+    :raises ValueError: The selection is empty or outside the document.
+    """
+
     selected = _selected_text(document, start, end)
     names = Names(taken)
     result = names.new('after')
@@ -165,7 +277,30 @@ def text_after(document: str, start: int, end: int, *, doc_name: str = 'html',
 @_check_types.do
 def text_before(document: str, start: int, end: int, *, doc_name: str = 'html',
                 taken: set[str] | None = None) -> Snippet:
-    """Everything in the document before the selected text."""
+    """
+    Make code that takes everything in the document before the selected text.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param doc_name: Variable holding the document in the script.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`Snippet`
+
+    :raises ValueError: The selection is empty or outside the document.
+    """
+
     selected = _selected_text(document, start, end)
     names = Names(taken)
     result = names.new('before')
@@ -187,8 +322,33 @@ def text_before(document: str, start: int, end: int, *, doc_name: str = 'html',
 @_check_types.do
 def find_position(document: str, start: int, end: int, *, at_end: bool = False,
                   doc_name: str = 'html', taken: set[str] | None = None) -> Snippet:
-    """The index of the selected text (its start, or with *at_end* the
-    index just past it)."""
+    """
+    Make code that finds the index of the selected text.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param at_end: Find the index just past the selection instead of its start.
+    :type at_end: bool
+
+    :param doc_name: Variable holding the document in the script.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`Snippet`
+
+    :raises ValueError: The selection is empty or outside the document.
+    """
+
     selected = _selected_text(document, start, end)
     names = Names(taken)
     lines: list[str] = []
@@ -218,7 +378,38 @@ def find_position(document: str, start: int, end: int, *, at_end: bool = False,
 @_check_types.do
 def between(document: str, first_start: int, first_end: int, second_start: int, second_end: int,
             *, doc_name: str = 'html', taken: set[str] | None = None) -> Snippet:
-    """The text between two selections: after the first, up to the second."""
+    """
+    Make code that takes the text between two selections: after the first, up to
+    the second.
+
+    :param document: The document.
+    :type document: str
+
+    :param first_start: Offset where the first selection starts.
+    :type first_start: int
+
+    :param first_end: Offset just past the first selection.
+    :type first_end: int
+
+    :param second_start: Offset where the second selection starts.
+    :type second_start: int
+
+    :param second_end: Offset just past the second selection.
+    :type second_end: int
+
+    :param doc_name: Variable holding the document in the script.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`Snippet`
+
+    :raises ValueError: The second selection does not come after the first, or a
+                        selection is empty or outside the document.
+    """
+
     if first_end > second_start:
         raise ValueError('the second selection must come after the first')
 
@@ -248,8 +439,31 @@ def between(document: str, first_start: int, first_end: int, second_start: int, 
 @_check_types.do
 def regex_capture(document: str, start: int, end: int, *, doc_name: str = 'html',
                   taken: set[str] | None = None) -> Snippet:
-    """``re.search`` with the selection as the capture group and just enough
-    text on each side to make the first match land on this selection."""
+    """
+    Make a ``re.search`` with the selection as the capture group and just enough
+    text on each side to make the first match land on this selection.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param doc_name: Variable holding the document in the script.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`Snippet`
+
+    :raises ValueError: The selection is empty or outside the document.
+    """
+
     selected = _selected_text(document, start, end)
     names = Names(taken)
     match_name = names.new('match')
@@ -278,8 +492,31 @@ def regex_capture(document: str, start: int, end: int, *, doc_name: str = 'html'
 @_check_types.do
 def regex_all(document: str, start: int, end: int, *, doc_name: str = 'html',
               taken: set[str] | None = None) -> Snippet:
-    """``re.findall`` for every piece of text that sits in the same markup
-    as the selection (the tag before it and the tag after it)."""
+    """
+    Make a ``re.findall`` for every piece of text that sits in the same markup as
+    the selection (the tag before it and the tag after it).
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param doc_name: Variable holding the document in the script.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`Snippet`
+
+    :raises ValueError: The selection is empty or outside the document.
+    """
+
     selected = _selected_text(document, start, end)
     names = Names(taken)
     result = names.new('values')
@@ -302,6 +539,24 @@ def regex_all(document: str, start: int, end: int, *, doc_name: str = 'html',
 
 @_check_types.do
 def _selected_text(document: str, start: int, end: int) -> str:
+    """
+    Return the selected text after checking the offsets.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :returns: The text.
+    :rtype: str
+
+    :raises ValueError: The selection is empty or outside the document.
+    """
+
     if not 0 <= start < end <= len(document):
         raise ValueError(f'selection {start}:{end} is not inside a document of {len(document)} characters')
 
@@ -310,12 +565,29 @@ def _selected_text(document: str, start: int, end: int) -> str:
 
 @_check_types.do
 def _literal_or_variable(text: str, base_name: str, names: Names, lines: list[str]) -> str:
-    """The expression to use for *text* inside a statement.
-
-    Short single-line text goes inline as a literal. Anything else is
-    assigned to its own variable first (one quoted line per source line, so
-    it reads like the document does), and the variable's name is returned.
     """
+    Return the expression to use for a text inside a statement.
+
+    Short single-line text goes inline as a literal. Anything else is assigned to
+    its own variable first (one quoted line per source line, so it reads like the
+    document does), and the variable's name is returned.
+
+    :param text: The text.
+    :type text: str
+
+    :param base_name: Preferred variable name.
+    :type base_name: str
+
+    :param names: Hands out variable names.
+    :type names: :class:`Names`
+
+    :param lines: Code lines written so far; the assignment is added here.
+    :type lines: list[str]
+
+    :returns: A literal or a variable name.
+    :rtype: str
+    """
+
     if '\n' not in text and len(text) <= _INLINE_LITERAL_LIMIT:
         return python_literal(text)
 
@@ -336,6 +608,25 @@ def _literal_or_variable(text: str, base_name: str, names: Names, lines: list[st
 
 @_check_types.do
 def _anchor_warnings(document: str, selected: str, grown: int, side: str) -> list[str]:
+    """
+    Describe the problems with a marker built from a selection.
+
+    :param document: The document.
+    :type document: str
+
+    :param selected: The selected text.
+    :type selected: str
+
+    :param grown: Characters added to the selection to make the marker unique.
+    :type grown: int
+
+    :param side: ``'left'`` or ``'right'``: where they were added.
+    :type side: str
+
+    :returns: Warnings; empty when the selection is unique.
+    :rtype: list[str]
+    """
+
     warnings: list[str] = []
     count = document.count(selected)
 
@@ -356,13 +647,28 @@ def _anchor_warnings(document: str, selected: str, grown: int, side: str) -> lis
 
 @_check_types.do
 def _anchor_ending_at(document: str, start: int, end: int) -> tuple[str, int]:
-    """The shortest text that ends exactly at *end* and whose first
-    occurrence in the document is the one at the selection.
-
-    Searching for it and taking what follows is then the same as taking
-    what follows the selection. Returns the text and how many characters
-    were added to the left of the selection to get there.
     """
+    Return the shortest text ending at a selection's end whose first occurrence in
+    the document is the one at the selection.
+
+    Searching for it and taking what follows is then the same as taking what
+    follows the selection. The marker is also stretched left so it does not start
+    in the middle of a word.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :returns: The text and how many characters were added to the left of the
+              selection.
+    :rtype: tuple[str, int]
+    """
+
     grown = 0
     while True:
         anchor_start = start - grown
@@ -383,12 +689,29 @@ def _anchor_ending_at(document: str, start: int, end: int) -> tuple[str, int]:
 
 @_check_types.do
 def _anchor_starting_at(document: str, start: int, end: int, search_from: int) -> tuple[str, int]:
-    """The shortest text that starts exactly at *start* and whose first
-    occurrence at or after *search_from* is the one at the selection.
-
-    Returns the text and how many characters were added to the right of
-    the selection.
     """
+    Return the shortest text starting at a selection's start whose first occurrence
+    at or after a position is the one at the selection.
+
+    The marker is also stretched right so it does not end in the middle of a word.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param search_from: Offset the generated code starts searching at.
+    :type search_from: int
+
+    :returns: The text and how many characters were added to the right of the
+              selection.
+    :rtype: tuple[str, int]
+    """
+
     grown = 0
     while True:
         anchor_end = end + grown
@@ -407,7 +730,19 @@ def _anchor_starting_at(document: str, start: int, end: int, search_from: int) -
 
 @_check_types.do
 def _is_word_boundary_cut(document: str, position: int) -> bool:
-    """True when a cut at *position* would split a word in two."""
+    """
+    Tell whether a cut at a position would split a word in two.
+
+    :param document: The document.
+    :type document: str
+
+    :param position: Offset of the cut.
+    :type position: int
+
+    :returns: ``True`` when it would.
+    :rtype: bool
+    """
+
     if position <= 0 or position >= len(document):
         return False
 
@@ -416,8 +751,23 @@ def _is_word_boundary_cut(document: str, position: int) -> bool:
 
 @_check_types.do
 def _left_tokens(document: str, start: int, max_chars: int) -> list[str]:
-    """Tokens (words, whitespace runs, single symbols) before *start*,
-    nearest first, from at most *max_chars* characters back."""
+    """
+    Return the tokens (words, white space runs, single symbols) before a position,
+    nearest first.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset the tokens end at.
+    :type start: int
+
+    :param max_chars: How far back to look.
+    :type max_chars: int
+
+    :returns: The tokens.
+    :rtype: list[str]
+    """
+
     window_start = max(0, start - max_chars)
     tokens = _TOKEN.findall(document[window_start:start])
 
@@ -431,7 +781,22 @@ def _left_tokens(document: str, start: int, max_chars: int) -> list[str]:
 
 @_check_types.do
 def _right_tokens(document: str, end: int, max_chars: int) -> list[str]:
-    """Tokens after *end*, nearest first, from at most *max_chars* on."""
+    """
+    Return the tokens after a position, nearest first.
+
+    :param document: The document.
+    :type document: str
+
+    :param end: Offset the tokens start at.
+    :type end: int
+
+    :param max_chars: How far ahead to look.
+    :type max_chars: int
+
+    :returns: The tokens.
+    :rtype: list[str]
+    """
+
     window_end = min(len(document), end + max_chars)
     tokens = _TOKEN.findall(document[end:window_end])
 
@@ -443,14 +808,29 @@ def _right_tokens(document: str, end: int, max_chars: int) -> list[str]:
 
 @_check_types.do
 def _unique_context(document: str, start: int, end: int) -> tuple[str, str]:
-    """Text before and after the selection such that
-    ``prefix(.*?)suffix`` first matches exactly the selection.
-
-    The prefix grows (token by token) until its first occurrence in the
-    document is the one just before the selection; the suffix then grows
-    until the first place it occurs after the prefix is just after the
-    selection.
     """
+    Find text before and after a selection so that ``prefix(.*?)suffix`` first
+    matches exactly the selection.
+
+    The prefix grows token by token until its first occurrence in the document is
+    the one just before the selection; the suffix then grows until the first place
+    it occurs after the selection's start is just after the selection. Both are
+    widened to whole tags, and the prefix grows further while the real pattern
+    disagrees.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :returns: The prefix and the suffix.
+    :rtype: tuple[str, str]
+    """
+
     left = _left_tokens(document, start, _MAX_CONTEXT * 2)
     prefix = ''
     prefix_tokens = 0
@@ -501,8 +881,23 @@ def _unique_context(document: str, start: int, end: int) -> tuple[str, str]:
 
 @_check_types.do
 def _snapped_prefix(document: str, start: int, prefix: str) -> str:
-    """*prefix* (the text just before *start*), extended left to the
-    beginning of the tag it starts inside, if it starts inside one."""
+    """
+    Extend a prefix left to the beginning of the tag it starts inside, if it starts
+    inside one.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset just past the prefix.
+    :type start: int
+
+    :param prefix: The text just before *start*.
+    :type prefix: str
+
+    :returns: The possibly longer prefix.
+    :rtype: str
+    """
+
     prefix_start = start - len(prefix)
     tag_open = document.rfind('<', 0, prefix_start + 1)
     tag_close = document.rfind('>', 0, prefix_start)
@@ -515,8 +910,20 @@ def _snapped_prefix(document: str, start: int, prefix: str) -> str:
 
 @_check_types.do
 def _snap_to_tag_end(document: str, position: int) -> int:
-    """*position*, moved right to just past the ``>`` of the tag it is
-    inside, if it is inside one."""
+    """
+    Move a position to just past the ``>`` of the tag it is inside, if it is inside
+    one.
+
+    :param document: The document.
+    :type document: str
+
+    :param position: Offset to move.
+    :type position: int
+
+    :returns: The new offset.
+    :rtype: int
+    """
+
     last_open = document.rfind('<', 0, position)
     last_close = document.rfind('>', 0, position)
 
@@ -530,9 +937,25 @@ def _snap_to_tag_end(document: str, position: int) -> int:
 
 @_check_types.do
 def _markup_context(document: str, start: int, end: int) -> tuple[str, str]:
-    """The tag just before the selection and the one just after it, when
-    the selection is the text between two tags; otherwise a few tokens
-    either side."""
+    """
+    Return the text around a selection that identifies its markup.
+
+    That is the tag just before and the one just after it, when the selection is
+    the text between two tags; otherwise a few tokens on either side.
+
+    :param document: The document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :returns: The prefix and the suffix.
+    :rtype: tuple[str, str]
+    """
+
     prefix = ''
     suffix = ''
 
@@ -558,7 +981,21 @@ def _markup_context(document: str, start: int, end: int) -> tuple[str, str]:
 
 @_check_types.do
 def _context_pattern(prefix: str, suffix: str) -> str:
-    """Regex source: the prefix, a lazy capture group, the suffix."""
+    """
+    Build regex source from a prefix, a capture group and a suffix.
+
+    The group is lazy when there is a suffix and greedy otherwise.
+
+    :param prefix: Text before the capture.
+    :type prefix: str
+
+    :param suffix: Text after the capture.
+    :type suffix: str
+
+    :returns: The pattern.
+    :rtype: str
+    """
+
     if suffix:
         capture = '(.*?)'
     else:
@@ -569,8 +1006,17 @@ def _context_pattern(prefix: str, suffix: str) -> str:
 
 @_check_types.do
 def _literal_pattern(text: str) -> str:
-    """Regex matching *text* literally, except that any run of whitespace in
-    it matches any run of whitespace -- so a re-indented page still matches."""
+    """
+    Return a regex matching a text literally, except that any run of white space in
+    it matches any run of white space, so a re-indented page still matches.
+
+    :param text: The text.
+    :type text: str
+
+    :returns: The pattern.
+    :rtype: str
+    """
+
     out: list[str] = []
     for piece in re.split(r'(\s+)', text):
         if not piece:
@@ -586,7 +1032,16 @@ def _literal_pattern(text: str) -> str:
 
 @_check_types.do
 def _regex_literal(pattern: str) -> str:
-    """Python source for the pattern: a raw string when that is safe."""
+    """
+    Return Python source for a pattern: a raw string when that is safe.
+
+    :param pattern: The regex source.
+    :type pattern: str
+
+    :returns: The literal.
+    :rtype: str
+    """
+
     can_be_raw = "'" not in pattern and '\n' not in pattern and not pattern.endswith('\\')
     if can_be_raw:
         return "r'" + pattern + "'"
@@ -597,8 +1052,32 @@ def _regex_literal(pattern: str) -> str:
 @_check_types.do
 def _pattern_warnings(document: str, pattern: str, start: int, end: int, selected: str,
                       expect_unique: bool = True) -> list[str]:
-    """Run the pattern against the document and report anything that does
-    not hold up."""
+    """
+    Run a pattern against the document and report anything that does not hold up.
+
+    :param document: The document.
+    :type document: str
+
+    :param pattern: The regex source, with one capture group.
+    :type pattern: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param selected: The selected text.
+    :type selected: str
+
+    :param expect_unique: The code uses only the first match; otherwise it is
+                          enough that the selection is among the matches.
+    :type expect_unique: bool
+
+    :returns: Warnings; empty when all is well.
+    :rtype: list[str]
+    """
+
     warnings: list[str] = []
     matches = list(re.finditer(pattern, document, re.S))
 

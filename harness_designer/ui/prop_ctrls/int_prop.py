@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a whole number.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -8,29 +12,36 @@ from ... import check_types as _check_types
 
 
 class IntProperty(QtWidgets.QWidget):
-    """Represent an int property in :mod:`harness_designer.ui.prop_ctrls.int_prop`.
+    """
+    Captioned spin box with a matching slider for a whole number.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the user moves either
+    widget.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, min_value: int, max_value: int, units: str | None = None):
-        """Initialise the :class:`IntProperty` instance.
+        """
+        Build the spin box and slider, starting at the minimum.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: `str`
-        :param min_value: Value for ``min_value``.
-        :type min_value: `int`
-        :param max_value: Value for ``max_value``.
-        :type max_value: `int`
-        :param units: Value for ``units``.
-        :type units: `str | None`
+        :param label: Caption shown beside the control.
+        :type label: str
+
+        :param min_value: Smallest value.
+        :type min_value: int
+
+        :param max_value: Largest value.
+        :type max_value: int
+
+        :param units: Unit text shown after the spin box, or ``None``.
+        :type units: str | None
         """
 
         super().__init__(parent)
@@ -81,10 +92,12 @@ class IntProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: int) -> None:
         """
-        Execute the set value operation.
+        Show a value without emitting ``propertyChanged``.
 
-        :param value: Value to store or process.
-        :type value: `int`
+        The value is clamped to the range.
+
+        :param value: New value.
+        :type value: int
         """
 
         value = max(self._min_val, min(self._max_val, value))
@@ -102,20 +115,21 @@ class IntProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> int:
         """
-        Execute the get value operation.
+        Return the current value.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: `int`
+        :returns: The value.
+        :rtype: int
         """
+
         return self._value
 
     @_check_types.do
     def _on_slider_scroll(self, value: int) -> None:
         """
-        Handle the slider scroll event.
+        Take the value from the slider and report it.
 
-        :param value: Value to store or process.
-        :type value: `int`
+        :param value: New slider value.
+        :type value: int
         """
 
         self._value = value
@@ -134,10 +148,10 @@ class IntProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_spin_changed(self, value: int) -> None:
         """
-        Handle the spin changed event.
+        Take the value from the spin box and report it.
 
-        :param value: Value to store or process.
-        :type value: `int`
+        :param value: New spin box value.
+        :type value: int
         """
 
         self._value = value
@@ -155,9 +169,25 @@ class IntProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

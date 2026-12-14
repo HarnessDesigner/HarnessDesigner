@@ -150,6 +150,7 @@ class PJTBundleLayoutsTable(PJTTableBase):
         :rtype: :class:`PJTBundleLayout`
 
         :raises IndexError: There is no row with that id.
+
         :raises KeyError: ``item`` is a string.
         """
 

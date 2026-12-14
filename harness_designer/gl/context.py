@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Tracking of which OpenGL context is current on a thread.
+
+:class:`GLContext` wraps one canvas's context in a ``with`` statement, and the
+:data:`CONTEXTS` :class:`ContextManager` behind it puts the previously current
+context back on exit.
+"""
+
 from typing import Union as _Union
 
 import types
@@ -13,9 +21,21 @@ from .. import logger as _logger
 
 
 class _ThreadStack(threading.local):
-    """Each thread gets its own empty stack (``__init__`` runs once per thread)."""
+    """
+    The per-thread state of the context manager.
+
+    Each thread gets its own empty stack (``__init__`` runs once per thread).
+
+    * frames: The :class:`_Frame` of every enter not yet exited, oldest first.
+    * own_context: ``True`` on a thread that draws in a GL context of its own (a
+      render thread).
+    """
 
     def __init__(self):
+        """
+        Start the calling thread with an empty stack.
+        """
+
         super().__init__()
         self.frames: list = []
         # True on a thread that draws in a GL context of its own (a render thread)
@@ -23,11 +43,33 @@ class _ThreadStack(threading.local):
 
 
 class _Frame:
-    """One ``with canvas.context:`` as the manager saw it on entry: whether it had to switch the thread's current GL context and,
-    if it did, which context was current before (to be made current again on exit)."""
+    """
+    One ``with canvas.context:`` as the manager saw it on entry.
+
+    * context: The :class:`GLContext` entered.
+    * switched: ``True`` when the thread's current GL context had to be changed.
+    * previous_qt: The Qt context that was current before, or ``None``.
+    * previous: The :class:`GLContext` owning ``previous_qt``, or ``None``.
+    """
 
     def __init__(self, context: "GLContext", switched: bool, previous_qt: QtGui.QOpenGLContext | None,
                  previous: _Union["GLContext", None]):
+        """
+        Record one enter.
+
+        :param context: The context entered.
+        :type context: :class:`GLContext`
+
+        :param switched: Whether the current GL context was changed.
+        :type switched: bool
+
+        :param previous_qt: The Qt context that was current before.
+        :type previous_qt: :class:`PySide6.QtGui.QOpenGLContext` | None
+
+        :param previous: The canvas context that owns ``previous_qt``.
+        :type previous: :class:`GLContext` | None
+        """
+
         self.context = context
         self.switched = switched
         self.previous_qt = previous_qt
@@ -36,51 +78,98 @@ class _Frame:
 
 class ContextManager:
     """
-    The one place that knows which GL context is current on a thread, and puts the previous one back.
+    The one place that knows which GL context is current on a thread, and puts the
+    previous one back.
 
-    OpenGL has one current context per thread, and ``makeCurrent()`` / ``doneCurrent()`` just replace it. A ``with
-    canvas.context:`` that is entered while another context is current (the arena maintenance pass runs under the 3D
-    editor's context, and can be entered from inside the peg board's ``paintGL``) used to end with ``doneCurrent()``, leaving
-    NO context current for the rest of the caller, so every later GL call failed with ``GL_INVALID_OPERATION`` and Qt finished
-    the paint without a context (access violation).
+    OpenGL has one current context per thread, and ``makeCurrent()`` /
+    ``doneCurrent()`` just replace it. A ``with canvas.context:`` that is entered
+    while another context is current (the arena maintenance pass runs under the 3D
+    editor's context, and can be entered from inside the peg board's ``paintGL``)
+    used to end with ``doneCurrent()``, leaving NO context current for the rest of
+    the caller, so every later GL call failed with ``GL_INVALID_OPERATION`` and Qt
+    finished the paint without a context (access violation).
 
-    Every ``GLContext`` enter and exit goes through here. An enter that has to switch contexts remembers the one that was
-    current (a ``GLContext`` of a canvas, found through ``QOpenGLContext``, or any other context, such as an offscreen one); the
-    matching exit makes it current again. If nothing was current before, the exit is a plain ``doneCurrent()``. An enter that
-    finds its own context already current (inside that canvas's ``paintGL``) changes nothing and restores nothing.
+    Every :class:`GLContext` enter and exit goes through here. An enter that has to
+    switch contexts remembers the one that was current (a :class:`GLContext` of a
+    canvas, found through ``QOpenGLContext``, or any other context, such as an
+    offscreen one); the matching exit makes it current again. If nothing was current
+    before, the exit is a plain ``doneCurrent()``. An enter that finds its own
+    context already current (inside that canvas's ``paintGL``) changes nothing and
+    restores nothing.
 
     The stack is per thread, as the current context is.
     """
 
     def __init__(self):
+        """
+        Create the manager with no registered contexts.
+        """
+
         self._local = _ThreadStack()
         self._contexts: weakref.WeakSet = weakref.WeakSet()
 
     @_check_types.do
     def register(self, context: "GLContext") -> None:
-        """Make a canvas's ``GLContext`` known, so a context that is current can be traced back to its canvas."""
+        """
+        Make a canvas's :class:`GLContext` known, so that a context that is current can
+        be traced back to its canvas.
+
+        Only a weak reference is kept.
+
+        :param context: The context to register.
+        :type context: :class:`GLContext`
+        """
+
         self._contexts.add(context)
 
     @_check_types.do
     def use_own_context(self) -> None:
-        """This thread keeps its own GL context current for good (a render thread, ``canvas_base/render_thread.py``): every
-        ``with canvas.context:`` on it does nothing. Its context shares the canvases' buffers, textures and shaders, and a
-        canvas's own context must never be made current off the main thread."""
+        """
+        Say that the calling thread keeps its own GL context current for good.
+
+        This is for a render thread (``canvas_base/render_thread.py``): every
+        ``with canvas.context:`` on it then does nothing. Its context shares the
+        canvases' buffers, textures and shaders, and a canvas's own context must never be
+        made current off the main thread.
+        """
+
         self._local.own_context = True
 
     @property
     def has_own_context(self) -> bool:
+        """
+        Whether the calling thread called :meth:`use_own_context`.
+
+        :returns: The flag of this thread.
+        :rtype: bool
+        """
+
         return self._local.own_context
 
     @property
     def _stack(self) -> list[_Frame]:
+        """
+        The calling thread's stack of entered contexts.
+
+        :returns: The frames, oldest first.
+        :rtype: list[:class:`_Frame`]
+        """
+
         return self._local.frames
 
     @property
     @_check_types.do
     def active(self) -> _Union["GLContext", None]:
-        """The ``GLContext`` entered most recently on this thread and not yet exited (what the code running now asked for), or
-        ``None``. It is what was asked for, not a promise that Qt has not made another context current since."""
+        """
+        The :class:`GLContext` entered most recently on this thread and not yet exited.
+
+        This is what the code running now asked for, not a promise that Qt has not made
+        another context current since.
+
+        :returns: The context, or ``None`` when none is entered.
+        :rtype: :class:`GLContext` | None
+        """
+
         stack = self._stack
 
         if stack:
@@ -90,6 +179,16 @@ class ContextManager:
 
     @_check_types.do
     def _owner_of(self, qt_context: QtGui.QOpenGLContext) -> _Union["GLContext", None]:
+        """
+        Find the registered canvas context that wraps a Qt context.
+
+        :param qt_context: A Qt OpenGL context.
+        :type qt_context: :class:`PySide6.QtGui.QOpenGLContext`
+
+        :returns: The matching context, or ``None``.
+        :rtype: :class:`GLContext` | None
+        """
+
         for context in list(self._contexts):
             if not shiboken6.isValid(context.canvas):
                 continue
@@ -101,7 +200,13 @@ class ContextManager:
 
     @_check_types.do
     def enter(self, context: "GLContext") -> None:
-        """Make the canvas's context current if it is not, remembering what was current."""
+        """
+        Make a canvas's context current if it is not, remembering what was current.
+
+        :param context: The context being entered.
+        :type context: :class:`GLContext`
+        """
+
         current = QtGui.QOpenGLContext.currentContext()
         widget_context = QtOpenGLWidgets.QOpenGLWidget.context(context.canvas)
 
@@ -123,7 +228,16 @@ class ContextManager:
 
     @_check_types.do
     def exit(self, context: "GLContext") -> None:
-        """End the matching ``enter``: put back the context that was current before it, or none if there was none."""
+        """
+        End the matching :meth:`enter`.
+
+        The context that was current before it is made current again, or none if there
+        was none. An exit that does not match is logged.
+
+        :param context: The context being exited.
+        :type context: :class:`GLContext`
+        """
+
         stack = self._stack
 
         if not stack:
@@ -142,6 +256,16 @@ class ContextManager:
 
     @_check_types.do
     def _restore(self, frame: _Frame) -> None:
+        """
+        Undo the context switch recorded in a frame.
+
+        ``doneCurrent()`` is called when there was nothing to go back to, or what was
+        there no longer exists.
+
+        :param frame: The frame of the enter being ended.
+        :type frame: :class:`_Frame`
+        """
+
         previous_qt = frame.previous_qt
 
         if previous_qt is not None and shiboken6.isValid(previous_qt):
@@ -167,37 +291,39 @@ class GLContext:
     """
     Thread-safe OpenGL context manager for one canvas.
 
-    wx: wrapped glcanvas.GLContext + canvas.SetCurrent(context).
-    Qt:  QOpenGLWidget manages its own context internally; we call
-         widget.makeCurrent() at enter time and, at exit, hand the thread back
-         to whatever context was current before (``CONTEXTS``, the
-         ``ContextManager`` above), or ``doneCurrent()`` if there was none.
+    ``QOpenGLWidget`` manages its own context internally; ``makeCurrent()`` is called
+    on entry and, on exit, the thread is handed back to whatever context was current
+    before (:data:`CONTEXTS`), or ``doneCurrent()`` if there was none.
 
-    Re-entrant: the same thread may enter multiple times (e.g. a helper
-    called from inside paintGL) without deadlocking.  Entering while this
-    canvas's own context is already current (inside initializeGL/paintGL)
-    switches nothing, so nothing is released or restored on exit.
+    Re-entrant: the same thread may enter several times (for example a helper called
+    from inside ``paintGL``) without deadlocking. Entering while this canvas's own
+    context is already current (inside ``initializeGL`` / ``paintGL``) switches
+    nothing, so nothing is released or restored on exit.
 
-    ``with ctx:`` ONLY -- there is no public acquire()/release(). An
-    unhandled exception between a manual acquire() and its release() call
-    silently leaks the ref count upward forever (Qt's own slot/callback
-    dispatch swallows an uncaught Python exception instead of propagating
-    it, so the code never even reaches the release() line) -- every
-    later acquire() on that same instance then trusts a ref>0 it should
-    no longer trust, eventually surfacing as a "context has not been
-    acquired" crash at some unrelated, hard-to-reproduce later moment.
-    ``with`` closes this at the source: __exit__ always runs, exception
-    or not, so the ref count can never desync from reality. Confirmed
-    2026-07-29 as the actual root cause of exactly that crash.
+    Use ``with ctx:`` only; there is no public ``acquire()`` / ``release()``. An
+    unhandled exception between a manual acquire and its release call silently leaks
+    the reference count upward forever (Qt's own slot and callback dispatch swallows
+    an uncaught Python exception instead of propagating it, so the code never reaches
+    the release line): every later acquire on that instance then trusts a count above
+    zero that it should not, eventually surfacing as a "context has not been
+    acquired" crash at some unrelated, hard-to-reproduce later moment. ``with``
+    closes this at the source: ``__exit__`` always runs, exception or not, so the
+    count can never desync from reality. Confirmed 2026-07-29 as the actual root
+    cause of exactly that crash.
+
+    * canvas: The wrapped ``QOpenGLWidget``.
+    * ref: Number of enters not yet exited.
     """
 
     @_check_types.do
     def __init__(self, canvas: "QtOpenGLWidgets.QOpenGLWidget"):
-        """Initialise the :class:`GLContext` instance.
-
-        :param canvas: Canvas instance.
-        :type canvas: :class:`QOpenGLWidget`
         """
+        Wrap a canvas and register it with :data:`CONTEXTS`.
+
+        :param canvas: Canvas whose context is managed.
+        :type canvas: :class:`PySide6.QtOpenGLWidgets.QOpenGLWidget`
+        """
+
         self.canvas = canvas
         self._lock = threading.RLock()
         self.ref = 0
@@ -207,13 +333,24 @@ class GLContext:
     @property
     @_check_types.do
     def is_locked(self) -> bool:
-        """True while this context is entered (``with``) on any thread."""
+        """
+        Whether this context is entered (``with``) on any thread.
+
+        :returns: ``True`` while it is entered.
+        :rtype: bool
+        """
+
         return self.ref != 0
 
     @_check_types.do
     def _acquire(self) -> None:
-        """Internal: called only by __enter__. Not public -- see the
-        class docstring for why acquire()/release() were removed."""
+        """
+        Take the lock and make the context current; called only by :meth:`__enter__`.
+
+        Not public, see the class docstring for why. Does nothing on a thread that has a
+        context of its own.
+        """
+
         if CONTEXTS.has_own_context:
             return
 
@@ -223,8 +360,13 @@ class GLContext:
 
     @_check_types.do
     def _release(self) -> None:
-        """Internal: called only by __exit__. Not public -- see the
-        class docstring for why acquire()/release() were removed."""
+        """
+        Give the context and the lock back; called only by :meth:`__exit__`.
+
+        Not public, see the class docstring for why. Does nothing on a thread that has a
+        context of its own.
+        """
+
         if CONTEXTS.has_own_context:
             return
 
@@ -234,15 +376,32 @@ class GLContext:
 
     @_check_types.do
     def __enter__(self) -> "GLContext":
-        """Enter the managed context -- use as ``with ctx: ...``."""
+        """
+        Enter the managed context, as in ``with ctx: ...``.
+
+        :returns: This object.
+        :rtype: :class:`GLContext`
+        """
+
         self._acquire()
         return self
 
     @_check_types.do
     def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: types.TracebackType | None) -> None:
-        """Exit the managed context.
-
-        Always runs -- exception or not -- which is the entire point;
-        see the class docstring.
         """
+        Exit the managed context.
+
+        Always runs, exception or not, which is the entire point; see the class
+        docstring.
+
+        :param exc_type: Type of an exception raised in the block, if any.
+        :type exc_type: type[BaseException] | None
+
+        :param exc_val: The exception, if any.
+        :type exc_val: BaseException | None
+
+        :param exc_tb: Its traceback, if any.
+        :type exc_tb: :class:`types.TracebackType` | None
+        """
+
         self._release()

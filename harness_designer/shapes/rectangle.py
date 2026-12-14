@@ -22,13 +22,15 @@ _vbo_based: _vbo_handler.PooledVBOHandler = None
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached unit rectangle VBO.
+    """
+    Create or return the cached unit rectangle VBO.
 
     The cached mesh is built from :func:`create` using unit dimensions.
 
-    :returns: Cached VBO data for a rectangle with dimensions ``1 x 0 x 1``.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :returns: Cached VBO for a rectangle with dimensions ``1 x 0 x 1``.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
+
     global _vbo
 
     if _vbo is None:
@@ -50,19 +52,22 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create_vbo_based() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached unit "based" rectangle VBO -- same
-    shape as :func:`create_vbo`, but X spans ``[0, 1]`` instead of
-    ``[-0.5, 0.5]`` (see :func:`create_based`). For objects like a wire,
-    whose ``position`` is one endpoint (not a center) and whose length
-    is applied via ``scale.x`` -- mirrors ``shapes/cylinder.py``'s own
-    based-at-origin convention (a unit cylinder spans local Z ``[0,
-    length]``, not centered either), so ``objects_schematic/wire.py``'s ``Wire``
-    can use ``position = start point`` exactly like
-    ``objects_3d/wire.py``'s ``Wire`` does.
-
-    :returns: Cached VBO data for a rectangle with dimensions ``1 x 0 x 1``.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
     """
+    Create or return the cached unit "based" rectangle VBO.
+
+    It has the same shape as :func:`create_vbo`, but X spans ``[0, 1]`` instead of
+    ``[-0.5, 0.5]`` (see :func:`create_based`). It is for objects like a wire,
+    whose ``position`` is one endpoint (not a centre) and whose length is applied
+    via ``scale.x`` -- this mirrors the based-at-origin convention of
+    ``shapes/cylinder.py`` (a unit cylinder spans local Z ``[0, length]``, not
+    centred either), so ``objects_schematic/wire.py``'s ``Wire`` can use
+    ``position = start point`` exactly like ``objects_3d/wire.py``'s ``Wire``
+    does.
+
+    :returns: Cached VBO for a rectangle with dimensions ``1 x 0 x 1``.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
     global _vbo_based
 
     if _vbo_based is None:
@@ -84,18 +89,22 @@ def create_vbo_based() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create_based(width: float, height: float) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertex and face arrays for a flat rectangle based at the
-    origin along X (``[0, width]``) instead of centered (see
-    :func:`create`) -- otherwise identical (Y=0 plane, ``height`` along
-    Z, centered on Z).
+    """
+    Create a flat rectangle that starts at the origin along X.
+
+    X spans ``[0, width]`` instead of being centred (see :func:`create`);
+    otherwise it is identical: on the Y=0 plane, centred on Z, face normal +Y.
 
     :param width: Overall size along the X axis, spanning ``[0, width]``.
     :type width: float
-    :param height: Overall size along the Z axis, centered on Z.
+
+    :param height: Overall size along the Z axis, centred on Z.
     :type height: float
+
     :returns: Vertex and triangle index arrays for the rectangle mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
+
     half_h = height / 2.0
 
     vertices = np.array([
@@ -113,16 +122,18 @@ def create_based(width: float, height: float) -> tuple[np.ndarray, np.ndarray]:
 
 @_check_types.do
 def create(width: float, height: float) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertex and face arrays for a flat, axis-aligned rectangle.
+    """
+    Create vertex and face arrays for a flat, axis-aligned rectangle.
 
-    The generated rectangle is centered on the origin, lies flat on the
-    Y=0 plane (``height`` controls how far the two Y=±height/2 faces are
-    apart -- 0 collapses them onto the same plane) and uses triangle faces.
+    The rectangle is centred on the origin, lies flat on the Y=0 plane and is made
+    of two triangles with the face normal pointing +Y.
 
     :param width: Overall size along the X axis.
     :type width: float
-    :param height: Overall size along the Y axis.
+
+    :param height: Overall size along the Z axis.
     :type height: float
+
     :returns: Vertex and triangle index arrays for the rectangle mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """

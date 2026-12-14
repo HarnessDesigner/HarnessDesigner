@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The schematic scale of a project row and its editor control.
+
+Defines :class:`Scale2DMixin` and :class:`Scale2DControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -15,9 +21,9 @@ if TYPE_CHECKING:
 
 class Scale2DMixin(BaseMixin):
     """
-    Represent a position 2d mixin in :mod:`harness_designer.database.project_db.mixins.scale2d`.
+    The schematic scale of a project row, kept in a point row.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    No row class uses it at present.
     """
 
     _stored_scale2d: _pjt_point2d.PJTPoint2D | DefaultStoredValueType | None = DefaultStoredValue
@@ -26,13 +32,16 @@ class Scale2DMixin(BaseMixin):
     @_check_types.do
     def scale2d(self) -> _point.Point:
         """
-        Return the scale 2D.
+        The schematic scale of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(1, 1, 1)`` (see :attr:`scale2d_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         if self._stored_scale2d is DefaultStoredValue:
             point_id = self.scale2d_id
 
@@ -55,13 +64,15 @@ class Scale2DMixin(BaseMixin):
     @_check_types.do
     def scale2d_id(self) -> bytes:
         """
-        Return the scale 2D ID.
+        Row id of the point holding the schematic scale.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``scale2d_id`` is ``NULL`` a point is
+        inserted at ``(1, 1, 1)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('scale2d_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -76,13 +87,13 @@ class Scale2DMixin(BaseMixin):
     @scale2d_id.setter
     @_check_types.do
     def scale2d_id(self, value: bytes) -> None:
-        """Set the position 2D ID.
+        """
+        Point the schematic scale at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_scale2d = DefaultStoredValue
 
         self._table.update(self._db_id, scale2d_id=value)
@@ -91,21 +102,18 @@ class Scale2DMixin(BaseMixin):
 
 class Scale2DControl(_prop_ctrls.ScaleProperty):
     """
-    Represent a scale 2d control in :mod:`harness_designer.database.project_db.mixins.scale2d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Property editor for :attr:`Scale2DMixin.scale2d`, labelled "Schematic Scale".
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
         """
-        Initialise the :class:`Scale2DControl` instance.
+        Create the "Schematic Scale" editor.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
         """
+
         self.db_obj: Scale2DMixin | None = None
 
         super().__init__(parent, 'Schematic Scale')
@@ -113,13 +121,12 @@ class Scale2DControl(_prop_ctrls.ScaleProperty):
     @_check_types.do
     def set_obj(self, db_obj: Scale2DMixin | None) -> None:
         """
-        Set the obj.
+        Show the schematic scale of an object.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Scale2DMixin`
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`Scale2DMixin` | None
         """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(None)

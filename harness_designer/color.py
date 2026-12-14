@@ -463,12 +463,12 @@ class Color(_app_mixins.CallbackMixin, metaclass=ColorMeta):
                 + (f', db_id={self.db_id!r}' if self.db_id else '') + ')')
 
     @_check_types.do
-    def __eq__(self, other: object) -> bool:
+    def __eq__(self, other) -> bool:
         """
         Compare colours by channel values.
 
         :param other: Object to compare against.
-        :type other: object
+        :type other: 
 
         :returns: ``True`` when the RGBA channels match, ``NotImplemented`` when
                   ``other`` is not a :class:`Color`.

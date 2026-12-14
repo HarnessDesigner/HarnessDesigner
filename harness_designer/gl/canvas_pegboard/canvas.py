@@ -1,23 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Peg Board Editor Canvas using OpenGL
+OpenGL canvas of the Peg Board Editor.
 
-Phase 1 skeleton: camera/pan/zoom/grid plumbing only, mirroring
-gl.canvas_schematic.canvas.Canvas exactly where its pattern is canvas-agnostic
-(GLContext usage, Camera-based orthographic projection, background
-clear, ref-counted Refresh()). No peg-board scene-object rendering,
-VBO/model reuse, or DB queries happen here -- that is a later task's job,
-built on top of the extension points marked below.
-
-wx.glcanvas.GLCanvas -> QOpenGLWidget
-
-  - initializeGL()  one-time GL setup, called once the context is current
-  - resizeGL(w, h)  replaces EVT_SIZE handler
-  - paintGL()       replaces EVT_PAINT / _on_paint
-  - SwapBuffers()   implicit -- Qt does it automatically
-  - makeCurrent()   called by GLContext.acquire() (no explicit SetCurrent)
-  - GetClientSize() -> self.width(), self.height()
+Provides the floor grid, the locked top-down camera, the mouse handler and the
+orthographic projection on top of
+:class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`.
 """
 
 from typing import TYPE_CHECKING
@@ -41,6 +29,18 @@ if TYPE_CHECKING:
 
 
 class Canvas(_canvas_base.CanvasBase):
+    """
+    GL surface of the Peg Board Editor.
+
+    Draws each placed part's ``objpegboard`` view under a straight-down
+    orthographic camera with a fixed, angled light.
+
+    Public attributes:
+
+    * camera: The editor's :class:`~harness_designer.gl.canvas_pegboard.camera.Camera`.
+    * bounds_manager: The peg board editor's bounds manager, taken from the main
+                      frame.
+    """
 
     _floor: _floor2d.Floor = None
     camera: _camera.Camera = None
@@ -53,16 +53,16 @@ class Canvas(_canvas_base.CanvasBase):
                  size: QtCore.QSize | None = None):
 
         """
-        Initialise the :class:`Canvas` instance.
+        Create the canvas with its camera and mouse handler.
 
-        :param mainframe: Mainframe object.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
 
-        :param config: Value for ``config``.
-        :type config: :class:`_config.Config.editor_pegboard`
+        :param config: Peg board editor configuration.
+        :type config: :class:`~harness_designer.config.Config.editor_pegboard`
 
-        :param size: Value for ``size``.
-        :type size: :class:`QSize` | `None`
+        :param size: Size of the virtual canvas.
+        :type size: :class:`PySide6.QtCore.QSize` | None
         """
 
         self.bounds_manager = mainframe.bounds_manager.editor_pegboard
@@ -75,10 +75,12 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def set_draw_floor(self, value: bool) -> None:
         """
-        Show/hide the reference grid.
+        Show or hide the reference grid.
 
-        :param value: New grid-visibility state.
-        :type value: UNKNOWN
+        The state is stored in the editor configuration.
+
+        :param value: New grid visibility state.
+        :type value: bool
         """
 
         self.config.floor.enable = bool(value)
@@ -88,7 +90,10 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def initializeGL(self) -> None:
         """
-        One-time GL setup. Qt guarantees the context is already current here.
+        Do the one-time GL setup.
+
+        Creates the floor before running the base class setup. Qt guarantees the
+        context is already current here.
         """
 
         self._floor = _floor2d.Floor(self)
@@ -100,7 +105,15 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def resizeGL(self, width: int, height: int) -> None:
         """
-        Called by Qt on resize. Context is already current here.
+        Record the new size and set the viewport.
+
+        Called by Qt on resize, with the context already current.
+
+        :param width: New width in pixels.
+        :type width: int
+
+        :param height: New height in pixels.
+        :type height: int
         """
 
         self.size = (width, height)
@@ -109,6 +122,12 @@ class Canvas(_canvas_base.CanvasBase):
 
     @_check_types.do
     def _render_floor_after(self) -> None:
+        """
+        Draw the floor grid.
+
+        An exception is printed to stderr and raised again.
+        """
+
         try:
             self._floor.render(self._shaders)
         except:  # NOQA
@@ -119,19 +138,33 @@ class Canvas(_canvas_base.CanvasBase):
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_var.BaseVar":
+        """
+        Get the view of an object that this canvas draws.
+
+        :param obj: Project object.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+
+        :returns: The object's peg board view.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+        """
+
         return obj.objpegboard
 
     @property
     @_check_types.do
     def light_position(self) -> np.ndarray:
         """
-        Fixed light, angled off-vertical -- see ``CanvasBase.
-        light_position``'s own docstring for why the base's camera-eye
-        default (coincident with a permanently straight-down camera)
-        gives flat, shadeless lighting here. Offset from the current
-        focal point (not the camera eye) so panning doesn't leave it
-        behind, and independent of zoom (``camera.distance``) so it
-        doesn't dim/brighten as the user zooms.
+        Fixed light position, angled off vertical.
+
+        See the docstring of ``CanvasBase.light_position`` for why the base's camera
+        eye default (coincident with a permanently straight-down camera) gives flat,
+        shadeless lighting here. The light is offset from the current focal point
+        (not the camera eye) so panning does not leave it behind, and is independent
+        of zoom (``camera.distance``) so it does not dim or brighten as the user
+        zooms.
+
+        :returns: World position of the light as a 3 element array.
+        :rtype: numpy.ndarray
         """
 
         focal = self.camera.focal_position.as_numpy
@@ -141,23 +174,25 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def view_position(self) -> np.ndarray:
         """
-        Fixed height directly above the current focal point, NOT
-        ``camera.position`` -- see ``CanvasBase.view_position``'s own
-        docstring for why the base's camera-eye default is wrong here:
-        this camera's ``position.y`` IS its zoom distance (``Camera.
-        distance``), so it can sit as little as 10 world units above the
-        board when zoomed in, close enough that ``viewDir`` (faces.py's
-        fragment shader) swings sharply across even a modest-length
-        surface instead of the near-constant direction a genuine
-        orthographic eye-at-infinity gives -- confirmed 2026-09-13 as
-        the cause of a wire's cylinder appearing to taper to a point at
-        each end when zoomed in. Reuses the exact same fixed offset
-        ``light_position`` already uses above, for the same
-        zoom-independence reason (that offset was already correct for a
-        genuinely-far, angled light; equally fine reused as a stand-in
-        "eye" here since a top-down view's specular highlight is a
-        rough shape cue, not a precise reflection this needs to get
-        exactly right).
+        Eye position used for shading, a fixed offset from the focal point.
+
+        This is NOT ``camera.position``. See the docstring of
+        ``CanvasBase.view_position`` for why the base's camera eye default is wrong
+        here: this camera's ``position.y`` IS its zoom distance
+        (``Camera.distance``), so it can sit as little as 10 world units above the
+        board when zoomed in, close enough that ``viewDir`` (the fragment shader in
+        ``faces.py``) swings sharply across even a modest length surface instead of
+        the near-constant direction a genuine orthographic eye at infinity gives.
+        That was confirmed 2026-09-13 as the cause of a wire's cylinder appearing to
+        taper to a point at each end when zoomed in.
+
+        The same fixed offset as :attr:`light_position` is reused, for the same zoom
+        independence reason: it was already correct for a far, angled light, and is
+        equally fine as a stand-in eye since a top-down view's specular highlight is
+        only a rough shape cue.
+
+        :returns: World position of the eye as a 3 element array.
+        :rtype: numpy.ndarray
         """
 
         focal = self.camera.focal_position.as_numpy
@@ -166,19 +201,18 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def _set_view(self) -> None:
         """
-        Build the orthographic projection matrix for the current
-        camera distance/focal_position and store it on the camera.
+        Build the orthographic projection matrix and store it on the camera.
 
-        Same box convention as Camera2D.objects_in_view/screen_to_world/
-        world_to_screen (world_per_pixel = distance / 1000.0, centered on
-        focal_position.x/.z) -- computed locally instead of applied via
-        GL.glOrtho and read back from GL.
+        The visible box is the same one ``Camera.screen_to_world`` and
+        ``Camera.world_to_screen`` use (``world_per_pixel = distance / 1000.0``,
+        centered on ``focal_position.x``/``.z``). The matrix is computed locally
+        instead of being applied through ``GL.glOrtho`` and read back from GL.
 
-        Failsafe only -- rebuilt when the camera actually moves (marked
-        dirty by Camera2D's own pan/zoom methods), not unconditionally
-        every frame. The render surface is a fixed virtual size that a
-        plain window resize never changes, so there's no other source of
-        staleness to guard against here.
+        This is a failsafe only: it is rebuilt when the camera has actually moved
+        (marked dirty by the camera's own pan and zoom methods), not on every frame.
+        The render surface is a fixed virtual size that a plain window resize never
+        changes, so there is no other source of staleness to guard against here.
+        Nothing is done if the canvas has no size yet.
         """
 
         if not self.camera.is_dirty:

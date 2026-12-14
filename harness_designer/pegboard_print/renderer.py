@@ -37,15 +37,30 @@ _SAMPLES = 4
 
 
 def _no_op(*_, **__) -> None:
-    """Stands in for a draw method that should draw nothing."""
+    """
+    Stand in for a draw method that should draw nothing.
+
+    :param _: Positional arguments of the replaced method, ignored.
+
+    :param __: Keyword arguments of the replaced method, ignored.
+    """
 
 
 def content_bounds(canvas: "_canvas.Canvas") -> tuple[float, float, float, float] | None:
-    """Bounding box of everything visible on the peg board.
+    """
+    Return the bounding box of everything visible on the peg board.
+
+    Hidden objects are skipped, as are floating tables whose owner is hidden and
+    any object whose bounds are missing or not finite.
 
     :param canvas: The peg board's canvas.
-    :returns: ``(x0, z0, x1, z1)`` in world mm, or ``None`` when empty.
+    :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+
+    :returns: ``(x0, z0, x1, z1)`` in world mm, or ``None`` when there is
+              nothing visible with an area.
+    :rtype: tuple[float, float, float, float] | None
     """
+
     x0 = z0 = float('inf')
     x1 = z1 = float('-inf')
 
@@ -79,17 +94,31 @@ def content_bounds(canvas: "_canvas.Canvas") -> tuple[float, float, float, float
 
 @contextlib.contextmanager
 def sharp_tables(canvas: "_canvas.Canvas", dpi: int, scale: float) -> Iterator[None]:
-    """Re-capture the floating tables and sections finer for the length of a print.
+    """
+    Re-capture the floating tables and sections finer for the length of a print.
 
-    The tables are live widgets drawn into a texture at ``mdi_host.PIXELS_PER_MM``
-    pixels per mm (about 150 dpi), which is soft once printed at 300 dpi or
-    more. This has each one painted again at a whole-number multiple that gives
-    the texture about one pixel per printed pixel; they are put back on exit.
+    The tables are live widgets drawn into a texture at
+    ``mdi_host.PIXELS_PER_MM`` pixels per mm (about 150 dpi), which is soft once
+    printed at 300 dpi or more. This has each one painted again at a
+    whole-number multiple that gives the texture about one pixel per printed
+    pixel; they are put back on exit, whether or not the block raised. Nothing
+    is done when the multiple would be 1.
+
+    This is a context manager.
 
     :param canvas: The peg board's canvas.
+    :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+
     :param dpi: Resolution the peg board is rendered at.
+    :type dpi: int
+
     :param scale: Paper millimetres per world millimetre.
+    :type scale: float
+
+    :returns: A context manager that yields nothing.
+    :rtype: Iterator[None]
     """
+
     wanted = math.ceil(dpi * scale / (25.4 * _mdi_host.PIXELS_PER_MM))
 
     views = []
@@ -111,7 +140,24 @@ def sharp_tables(canvas: "_canvas.Canvas", dpi: int, scale: float) -> Iterator[N
 
 
 def _make_fbo(width: int, height: int) -> QtOpenGL.QOpenGLFramebufferObject:
-    """An offscreen framebuffer with depth, multisampled when it can be."""
+    """
+    Create an offscreen framebuffer with a depth buffer.
+
+    Multisampling is tried first; if the driver refuses, a framebuffer without
+    it is created instead.
+
+    :param width: Width in pixels.
+    :type width: int
+
+    :param height: Height in pixels.
+    :type height: int
+
+    :returns: A valid framebuffer of the requested size.
+    :rtype: :class:`~PySide6.QtOpenGL.QOpenGLFramebufferObject`
+
+    :raises RuntimeError: If neither kind of framebuffer can be created.
+    """
+
     for samples in (_SAMPLES, 0):
         fmt = QtOpenGL.QOpenGLFramebufferObjectFormat()
         fmt.setAttachment(QtOpenGL.QOpenGLFramebufferObject.Attachment.CombinedDepthStencil)
@@ -126,16 +172,39 @@ def _make_fbo(width: int, height: int) -> QtOpenGL.QOpenGLFramebufferObject:
 
 def render_tile(canvas: "_canvas.Canvas", left: float, top: float, width_px: int,
                 height_px: int, mm_per_pixel: float) -> QtGui.QImage:
-    """Render the part of the peg board whose top-left corner is (*left*, *top*).
+    """
+    Render one rectangular piece of the peg board at a fixed pixel size.
+
+    The canvas's own camera, size, selection, floor and clear colour are
+    borrowed for the render and put back before this returns, with no event
+    processing in between, so the editor never paints in the print state. The
+    canvas's frame lock is held for the whole time to keep its render thread
+    out.
 
     :param canvas: The peg board's canvas.
+    :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+
     :param left: World X of the picture's left edge, mm.
+    :type left: float
+
     :param top: World Z of the picture's top edge, mm.
+    :type top: float
+
     :param width_px: Picture width in pixels.
+    :type width_px: int
+
     :param height_px: Picture height in pixels.
+    :type height_px: int
+
     :param mm_per_pixel: World millimetres each pixel covers.
+    :type mm_per_pixel: float
+
     :returns: An opaque picture, white where nothing is drawn.
+    :rtype: :class:`~PySide6.QtGui.QImage`
+
+    :raises RuntimeError: If the offscreen framebuffer cannot be created.
     """
+
     camera = canvas.camera
 
     old_size = canvas.size

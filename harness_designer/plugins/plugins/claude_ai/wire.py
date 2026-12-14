@@ -17,27 +17,53 @@ from .... import check_types as _check_types
 
 @_check_types.do
 def message_text(message: Any) -> str:
-    """All of the text blocks of *message*, joined."""
+    """
+    Return all of the text blocks of a message, joined.
+
+    :param message: An SDK message.
+    :type message: Any
+
+    :returns: The text.
+    :rtype: str
+    """
+
     return ''.join(block.text for block in message.content if block.type == 'text')
 
 
 @_check_types.do
 def tool_uses(content: list) -> list:
-    """The ``tool_use`` blocks in *content*, in order."""
+    """
+    Return the ``tool_use`` blocks of a reply, in order.
+
+    :param content: Content blocks of a reply.
+    :type content: list
+
+    :returns: The tool use blocks.
+    :rtype: list
+    """
+
     return [block for block in content if block.type == 'tool_use']
 
 
 @_check_types.do
 def echo_content(content: list) -> list:
-    """The assistant content to keep in the history and send back.
-
-    Normally exactly what Claude produced (thinking blocks included: they
-    must be returned unchanged). The exception is a turn that a fallback
-    model finished after a refusal part-way through: the docs say everything
-    before the last ``fallback`` marker except plain text must be left out
-    (the fallback model cannot use the first model's thinking or tool calls),
-    and the marker itself is only an audit note.
     """
+    Return the assistant content to keep in the history and send back.
+
+    Normally that is exactly what Claude produced (thinking blocks included:
+    they must be returned unchanged). The exception is a turn that a fallback
+    model finished after a refusal part-way through: the docs say everything
+    before the last ``fallback`` marker except plain text must be left out (the
+    fallback model cannot use the first model's thinking or tool calls), and the
+    marker itself is only an audit note.
+
+    :param content: Content blocks of the reply.
+    :type content: list
+
+    :returns: The blocks to keep, as a new list.
+    :rtype: list
+    """
+
     boundary = -1
     for index, block in enumerate(content):
         if block.type == 'fallback':
@@ -61,7 +87,19 @@ def echo_content(content: list) -> list:
 
 @_check_types.do
 def served_by_fallback(message: Any, beta: bool) -> bool:
-    """Whether a refusal-fallback model produced *message*."""
+    """
+    Whether a refusal-fallback model produced a message.
+
+    :param message: An SDK message.
+    :type message: Any
+
+    :param beta: Whether it came from the beta endpoint.
+    :type beta: bool
+
+    :returns: ``True`` if the usage iterations include a fallback message.
+    :rtype: bool
+    """
+
     if not beta:
         return False
 
@@ -71,9 +109,23 @@ def served_by_fallback(message: Any, beta: bool) -> bool:
 
 @_check_types.do
 def message_usage(message: Any, beta: bool) -> _messages.Usage:
-    """Tokens used by *message*. With the refusal fallback, the per-attempt
-    list is the true total (the top-level figure covers only the attempt that
-    produced the returned message)."""
+    """
+    Return the tokens used by a message.
+
+    With the refusal fallback, the per-attempt list is the true total (the
+    top-level figure covers only the attempt that produced the returned
+    message).
+
+    :param message: An SDK message.
+    :type message: Any
+
+    :param beta: Whether it came from the beta endpoint.
+    :type beta: bool
+
+    :returns: The usage.
+    :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Usage`
+    """
+
     usage = message.usage
 
     if beta and usage.iterations:
@@ -88,6 +140,16 @@ def message_usage(message: Any, beta: bool) -> _messages.Usage:
 
 @_check_types.do
 def _usage_from(fields: dict[str, Any]) -> _messages.Usage:
+    """
+    Build a ``Usage`` from the SDK's usage fields.
+
+    :param fields: A usage object dumped to a dictionary.
+    :type fields: dict[str, Any]
+
+    :returns: The usage, with missing counts as zero.
+    :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Usage`
+    """
+
     return _messages.Usage(
         input_tokens=_count(fields.get('input_tokens')),
         output_tokens=_count(fields.get('output_tokens')),
@@ -96,7 +158,17 @@ def _usage_from(fields: dict[str, Any]) -> _messages.Usage:
 
 
 @_check_types.do
-def _count(value: object) -> int:
+def _count(value) -> int:
+    """
+    Return a token count as an integer.
+
+    :param value: The value from the SDK, which may be ``None``.
+    :type value: 
+
+    :returns: The value if it is an ``int``, otherwise ``0``.
+    :rtype: int
+    """
+
     if isinstance(value, int):
         return value
 

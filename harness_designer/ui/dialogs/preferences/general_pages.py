@@ -42,10 +42,25 @@ _DEFAULT_MAX_TEXTURE_SIZE = 8192
 
 
 class GraphicsPage(_page_base.PreferencesPage):
-    """OpenGL surface settings and the virtual canvas sizes."""
+    """
+    OpenGL surface settings and the virtual canvas sizes.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame"):
+        """
+        Build the page.
+
+        Only the anti-aliasing levels the driver supports are offered, and the
+        canvas sizes are limited to the largest texture size.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent, mainframe)
 
         info = _gl_info.get()
@@ -111,6 +126,13 @@ class GraphicsPage(_page_base.PreferencesPage):
 
     @_check_types.do
     def apply(self) -> list[str]:
+        """
+        Write the changes and resize the virtual canvases that changed.
+
+        :returns: Labels of the changed settings that need a restart.
+        :rtype: list[str]
+        """
+
         restart = super().apply()
 
         for editor, (width, height) in self._canvas_fields.items():
@@ -125,7 +147,17 @@ class GraphicsPage(_page_base.PreferencesPage):
 
     @_check_types.do
     def _editor_canvas(self, editor: str) -> "_canvas_window_base.CanvasWindowBase":
-        """The canvas widget of the editor whose ``Config`` section is *editor*."""
+        """
+        Return the canvas widget of an editor.
+
+        :param editor: ``Config`` section name of the editor, ``'editor_3d'``,
+                       ``'editor_pegboard'``, anything else is the schematic.
+        :type editor: str
+
+        :returns: The canvas widget.
+        :rtype: :class:`~harness_designer.gl.canvas_base.canvas_window_base.CanvasWindowBase`
+        """
+
         if editor == 'editor_3d':
             return self.mainframe.editor3d.editor
 
@@ -136,23 +168,56 @@ class GraphicsPage(_page_base.PreferencesPage):
 
 
 class _InterfacePage(_page_base.PreferencesPage):
-    """A page whose ``Config.interface`` settings are applied to the running
-    application (``qt_settings.apply_live``) when any of them changed."""
+    """
+    A page whose ``Config.interface`` settings apply to the running application.
+
+    ``qt_settings.apply_live`` is called when any of them changed.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame"):
+        """
+        Create the empty page.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent, mainframe)
 
         self._live_fields: list[_fields.Field] = []
 
     @_check_types.do
     def add_live_group(self, title: str, fields: list[_fields.Field]) -> _page_base.FieldGroup:
+        """
+        Add a group of fields that take effect at once.
+
+        :param title: Title of the group box.
+        :type title: str
+
+        :param fields: Fields to show.
+        :type fields: list[:class:`~harness_designer.ui.dialogs.preferences.fields.Field`]
+
+        :returns: The new group.
+        :rtype: :class:`~harness_designer.ui.dialogs.preferences.page_base.FieldGroup`
+        """
+
         self._live_fields.extend(fields)
 
         return self.add_group(title, fields)
 
     @_check_types.do
     def apply(self) -> list[str]:
+        """
+        Write the changes and apply live settings if one of them changed.
+
+        :returns: Labels of the changed settings that need a restart.
+        :rtype: list[str]
+        """
+
         restart = super().apply()
 
         if any(field.changed for field in self._live_fields):
@@ -162,10 +227,22 @@ class _InterfacePage(_page_base.PreferencesPage):
 
 
 class AppearancePage(_InterfacePage):
-    """Theme, fonts, widget style, toolbars and docks of the main window."""
+    """
+    Theme, fonts, widget style, toolbars and docks of the main window.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame"):
+        """
+        Build the page.  The "Windows" group is only shown on Windows.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent, mainframe)
 
         positions = QtWidgets.QTabWidget.TabPosition
@@ -240,6 +317,13 @@ class AppearancePage(_InterfacePage):
 
     @_check_types.do
     def apply(self) -> list[str]:
+        """
+        Write the changes and apply the theme and dock tab settings at once.
+
+        :returns: Labels of the changed settings that need a restart.
+        :rtype: list[str]
+        """
+
         restart = super().apply()
 
         mainframe_config = _config.Config.mainframe
@@ -260,10 +344,22 @@ class AppearancePage(_InterfacePage):
 
 
 class PointerPage(_InterfacePage):
-    """Mouse wheel, drag and double click behaviour, and pen and touch."""
+    """
+    Mouse wheel, drag and double click behaviour, and pen and touch.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame"):
+        """
+        Build the page.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent, mainframe)
 
         self.add_live_group('Mouse', [
@@ -294,11 +390,22 @@ class PointerPage(_InterfacePage):
 
 
 class _RayTracingItem(QtWidgets.QWidget):
-    """Hosts the ray tracing settings panel the View > Ray Tracing dialog
-    also uses; its ``apply()`` writes ``Config.ray_trace``."""
+    """
+    Hosts the ray tracing settings panel inside a preferences page.
+
+    It is the same panel the View > Ray Tracing dialog uses, and its
+    :meth:`apply` writes ``Config.ray_trace``.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None):
+        """
+        Create the settings panel.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
 
         self._panel = _render_settings.RenderSettingsPanel(self)
@@ -309,15 +416,35 @@ class _RayTracingItem(QtWidgets.QWidget):
 
     @_check_types.do
     def apply(self) -> list[str]:
+        """
+        Apply the ray tracing panel.
+
+        :returns: An empty list, none of these settings needs a restart.
+        :rtype: list[str]
+        """
+
         self._panel.apply()
 
         return []
 
 
 class RayTracingPage(_page_base.PreferencesPage):
+    """
+    The "Ray Tracing" preferences page.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame"):
+        """
+        Build the page.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent, mainframe)
 
         self.add_item(_RayTracingItem(self))
@@ -325,12 +452,29 @@ class RayTracingPage(_page_base.PreferencesPage):
 
 
 class _SimplePage(_page_base.PreferencesPage):
-    """A page that is only groups of fields: ``groups`` is
-    ``[(title, [field, ...]), ...]``."""
+    """
+    A page that is only groups of fields.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame",
                  groups: list[tuple[str, list[_fields.Field]]], restart_note: bool = False):
+        """
+        Build one group box per entry.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param groups: ``[(title, [field, ...]), ...]``.
+        :type groups: list[tuple[str, list[:class:`~harness_designer.ui.dialogs.preferences.fields.Field`]]]
+
+        :param restart_note: ``True`` to explain the ``*`` marker at the top.
+        :type restart_note: bool
+        """
+
         super().__init__(parent, mainframe)
 
         if restart_note:
@@ -344,6 +488,19 @@ class _SimplePage(_page_base.PreferencesPage):
 
 @_check_types.do
 def project_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> _SimplePage:
+    """
+    Build the "Project" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: _SimplePage
+    """
+
     return _SimplePage(parent, mainframe, [
         ('Project', [
             _fields.folder('project', 'model_dir', 'Model folder')
@@ -353,6 +510,19 @@ def project_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -
 
 @_check_types.do
 def logging_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> _SimplePage:
+    """
+    Build the "Logging" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: _SimplePage
+    """
+
     return _SimplePage(parent, mainframe, [
         ('Log files', [
             _fields.folder('logging', 'save_path', 'Log folder', restart=True),
@@ -375,6 +545,19 @@ def logging_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -
 
 @_check_types.do
 def resources_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> _SimplePage:
+    """
+    Build the "Models and Resources" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: _SimplePage
+    """
+
     return _SimplePage(parent, mainframe, [
         ('Download workers', [
             _fields.integer('resources', 'model_watchdog_timeout',
@@ -395,6 +578,19 @@ def resources_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame")
 
 @_check_types.do
 def database_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> _SimplePage:
+    """
+    Build the "Database" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: _SimplePage
+    """
+
     return _SimplePage(parent, mainframe, [
         ('Database', [
             _fields.file('database.sqlite', 'database_path', 'SQLite database file',
@@ -407,6 +603,19 @@ def database_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") 
 
 @_check_types.do
 def bundles_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> _SimplePage:
+    """
+    Build the "Bundles" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: _SimplePage
+    """
+
     return _SimplePage(parent, mainframe, [
         ('Bundle diameter', [
             _fields.real('bundle', 'unorganized_pack_fudge_factor',
@@ -424,6 +633,19 @@ def bundles_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -
 @_check_types.do
 def placement_colors_page(parent: QtWidgets.QWidget | None,
                           mainframe: "_ui.MainFrame") -> _SimplePage:
+    """
+    Build the "Placement Colors" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: _SimplePage
+    """
+
     names = [
         ('preview_color', 'Placement preview'),
         ('terminal_highlight', 'Terminal highlight'),

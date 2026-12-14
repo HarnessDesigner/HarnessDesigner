@@ -50,22 +50,85 @@ TOL = 1e-6
 
 
 def _sub(a: Vec, b: Vec) -> Vec:
+    """
+    Subtract one peg-board vector from another.
+
+    :param a: Vector ``(x, z)`` to subtract from.
+    :type a: tuple[float, float]
+
+    :param b: Vector to subtract.
+    :type b: tuple[float, float]
+
+    :returns: ``a - b``.
+    :rtype: tuple[float, float]
+    """
+
     return a[0] - b[0], a[1] - b[1]
 
 
 def _add(a: Vec, b: Vec) -> Vec:
+    """
+    Add two peg-board vectors.
+
+    :param a: First vector ``(x, z)``.
+    :type a: tuple[float, float]
+
+    :param b: Second vector.
+    :type b: tuple[float, float]
+
+    :returns: ``a + b``.
+    :rtype: tuple[float, float]
+    """
+
     return a[0] + b[0], a[1] + b[1]
 
 
 def _scale(a: Vec, k: float) -> Vec:
+    """
+    Multiply a peg-board vector by a number.
+
+    :param a: Vector ``(x, z)``.
+    :type a: tuple[float, float]
+
+    :param k: Scale factor.
+    :type k: float
+
+    :returns: ``a * k``.
+    :rtype: tuple[float, float]
+    """
+
     return a[0] * k, a[1] * k
 
 
 def dist(a: Vec, b: Vec) -> float:
+    """
+    Get the distance between two peg-board positions.
+
+    :param a: First position ``(x, z)``.
+    :type a: tuple[float, float]
+
+    :param b: Second position.
+    :type b: tuple[float, float]
+
+    :returns: The straight-line distance.
+    :rtype: float
+    """
+
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
 def _unit(a: Vec) -> Vec:
+    """
+    Get the unit vector of a peg-board vector.
+
+    :param a: Vector ``(x, z)``.
+    :type a: tuple[float, float]
+
+    :returns: The vector scaled to length 1, or ``(0.0, 0.0)`` when it is shorter
+              than ``1e-12``.
+    :rtype: tuple[float, float]
+    """
+
     length = math.hypot(a[0], a[1])
     if length < 1e-12:
         return 0.0, 0.0
@@ -73,7 +136,22 @@ def _unit(a: Vec) -> Vec:
 
 
 def _toward(frm: Vec, target: Vec, amount: float) -> Vec:
-    """*frm* moved *amount* straight toward *target* (never past it)."""
+    """
+    Move a position straight toward a target, never past it.
+
+    :param frm: Starting position ``(x, z)``.
+    :type frm: tuple[float, float]
+
+    :param target: Position to move toward.
+    :type target: tuple[float, float]
+
+    :param amount: Distance to move; capped at the distance to the target.
+    :type amount: float
+
+    :returns: The moved position, ``frm`` itself when it is already on the target.
+    :rtype: tuple[float, float]
+    """
+
     d = dist(frm, target)
     if d < 1e-12:
         return frm
@@ -82,8 +160,19 @@ def _toward(frm: Vec, target: Vec, amount: float) -> Vec:
 
 @dataclass
 class BundleModel:
-    """The bundle: two ends, a fixed length, an outward direction at each end
-    and the guard distance every stub leaving it has."""
+    """
+    The bundle part of the model.
+
+    Two ends, a fixed length, an outward direction at each end and the guard
+    distance every stub leaving it has. Attributes:
+
+    * ``ends``: The two end positions.
+    * ``length``: Length of the bundle; its ends can never be further apart.
+    * ``free``: Per end, whether it may be moved (``False`` means anchored).
+    * ``directions``: Per end, the outward unit direction the stub leaves along.
+    * ``guard_distance``: Stub length, one value for both ends or one per end
+                          (0 means no stub).
+    """
 
     ends: list[Vec]
     length: float
@@ -92,7 +181,22 @@ class BundleModel:
     guard_distance: float | tuple[float, float]  # one value, or one per end (0 = no stub)
 
     def guard(self, end_index: int, ends: list[Vec] | None = None) -> Vec:
-        """The guard stub tip of bundle end *end_index* (derived, never stored)."""
+        """
+        Get the guard stub tip of one bundle end.
+
+        The tip is always derived from the bundle end and is never stored.
+
+        :param end_index: Which bundle end, 0 or 1.
+        :type end_index: int
+
+        :param ends: End positions to derive the stub from, or ``None`` to use this
+                     model's own ``ends``.
+        :type ends: list[Vec] | None
+
+        :returns: Position of the stub tip.
+        :rtype: tuple[float, float]
+        """
+
         e = (ends or self.ends)[end_index]
         g = self.guard_distance
         if isinstance(g, tuple):
@@ -102,8 +206,20 @@ class BundleModel:
 
 @dataclass
 class WireModel:
-    """The wire: its two ends, which bundle end its ``a`` side leaves from,
-    the free length shared by its two stretches and the current split."""
+    """
+    The wire part of the model.
+
+    Its two ends, which bundle end its ``a`` side leaves from, the free length
+    shared by its two stretches and the current split. Attributes:
+
+    * ``a``: Position of the wire's A end.
+    * ``b``: Position of the wire's B end.
+    * ``a_free``: Whether the A end can be pulled (a terminal cannot).
+    * ``b_free``: Whether the B end can be pulled.
+    * ``free_length``: Wire length left beyond the stubs and the bundle.
+    * ``split``: Current ``(A stretch, B stretch)`` shares of the free length.
+    * ``a_end``: Index of the bundle end behind A's stub; B uses the other one.
+    """
 
     a: Vec
     b: Vec
@@ -116,6 +232,17 @@ class WireModel:
 
 @dataclass
 class Step:
+    """
+    One move of a plan.
+
+    Attributes:
+
+    * ``kind``: ``'slide'``, ``'pull_end'``, ``'pull_bundle'`` or ``'clamp_held'``.
+    * ``who``: ``'a'``, ``'b'`` or ``'bundle'``.
+    * ``amount``: How far the move goes.
+    * ``note``: Optional human readable remark.
+    """
+
     kind: str       # 'slide' | 'pull_end' | 'pull_bundle' | 'clamp_held'
     who: str        # 'a' | 'b' | 'bundle'
     amount: float
@@ -124,6 +251,23 @@ class Step:
 
 @dataclass
 class MovePlan:
+    """
+    The result of :meth:`Assembly.plan`.
+
+    Attributes:
+
+    * ``feasible``: Whether the assembly could be made valid.
+    * ``steps``: The moves, in the order they happen.
+    * ``a``: Final position of the wire's A end.
+    * ``b``: Final position of the wire's B end.
+    * ``ends``: Final positions of the two bundle ends.
+    * ``guards``: Final stub tips ``(G_a, G_b)``.
+    * ``split``: Final ``(A stretch, B stretch)`` shares of the free length.
+    * ``reason``: Why the plan is infeasible, empty otherwise.
+
+    An infeasible plan leaves the positions and the split at their defaults.
+    """
+
     feasible: bool
     steps: list[Step] = field(default_factory=list)
     a: Vec = (0.0, 0.0)
@@ -134,24 +278,57 @@ class MovePlan:
     reason: str = ''
 
     def describe(self) -> str:
+        """
+        Describe the plan as one line of text.
+
+        :returns: The steps as ``kind[who]amount`` joined by arrows,
+                  ``'nothing moves'`` when there are none, or ``'INFEASIBLE (...)'``
+                  with the reason.
+        :rtype: str
+        """
+
         if not self.feasible:
             return f'INFEASIBLE ({self.reason})'
         return ' -> '.join(f'{s.kind}[{s.who}]{s.amount:.2f}' for s in self.steps) or 'nothing moves'
 
 
 class Assembly:
-    """One wire through one bundle; :meth:`plan` is the only entry point."""
+    """
+    One wire through one bundle; :meth:`plan` is the only entry point.
+    """
 
     def __init__(self, wire: WireModel, bundle: BundleModel):
+        """
+        Hold the wire and bundle to be planned.
+
+        :param wire: The wire part of the model.
+        :type wire: :class:`WireModel`
+
+        :param bundle: The bundle part of the model.
+        :type bundle: :class:`BundleModel`
+        """
+
         self.wire = wire
         self.bundle = bundle
 
     # ------------------------------------------------------------------
 
     def _allocate(self, ds: tuple[float, float]) -> tuple[tuple[float, float], float]:
-        """Share the free length between the two stretches: one that has to
-        stretch takes the slack of the other (the wire slides through the
-        bundle); whatever cannot be taken is the returned deficit."""
+        """
+        Share the wire's free length between its two stretches.
+
+        A stretch that has to lengthen takes the slack of the other one (the wire
+        slides through the bundle), starting from the current split.
+
+        :param ds: Length each stretch needs, ``(A stretch, B stretch)``.
+        :type ds: tuple[float, float]
+
+        :returns: The new ``(A stretch, B stretch)`` shares and the deficit, the
+                  length that could not be taken from either side (0.0 when the wire
+                  is long enough).
+        :rtype: tuple[tuple[float, float], float]
+        """
+
         current = self.wire.split
         alloc = [max(current[0], ds[0]), max(current[1], ds[1])]
         excess = sum(alloc) - self.wire.free_length
@@ -172,12 +349,22 @@ class Assembly:
     # ------------------------------------------------------------------
 
     def plan(self, held: str | None = None) -> MovePlan:
-        """What has to move so the assembly is valid again.
-
-        :param held: ``'a'``/``'b'`` -- the wire end the user is dragging (it
-            is already at its target and is moved back only as a last
-            resort); ``None`` -- no wire end is held (3D change, bundle drag).
         """
+        Work out what has to move so the assembly is valid again.
+
+        The order of the moves is the one given in the module docstring. The model
+        objects are not modified.
+
+        :param held: ``'a'`` or ``'b'``, the wire end the user is dragging (it is
+                     already at its target and is moved back only as a last resort);
+                     ``None`` when no wire end is held (a 3D change or a bundle drag).
+        :type held: str | None
+
+        :returns: The moves and final positions; ``feasible`` is ``False`` when the
+                  assembly cannot be satisfied.
+        :rtype: :class:`MovePlan`
+        """
+
         w, bd = self.wire, self.bundle
         end_of = {'a': w.a_end, 'b': 1 - w.a_end}
         free = {'a': w.a_free, 'b': w.b_free}
@@ -186,9 +373,28 @@ class Assembly:
         steps: list[Step] = []
 
         def guard(side: str) -> Vec:
+            """
+            Get the stub tip that a wire end's stretch runs to.
+
+            The tip is derived from the bundle ends as they are being planned.
+
+            :param side: ``'a'`` or ``'b'``.
+            :type side: str
+
+            :returns: Position of the stub tip on that side.
+            :rtype: tuple[float, float]
+            """
+
             return bd.guard(end_of[side], ends)
 
         def ds() -> tuple[float, float]:
+            """
+            Get the length each stretch needs at the current positions.
+
+            :returns: Distances from each wire end to its stub tip, ``(A, B)``.
+            :rtype: tuple[float, float]
+            """
+
             return dist(pos['a'], guard('a')), dist(pos['b'], guard('b'))
 
         d = ds()
@@ -233,6 +439,20 @@ class Assembly:
         heading = _unit(_sub(pos[held], guard(held)))
 
         def pulled(x: float) -> list[Vec] | None:
+            """
+            Get the bundle end positions after pulling the held side's bundle end.
+
+            The held side's bundle end moves ``x`` toward the held wire end. When that
+            would stretch the bundle, its other end follows if it is free.
+
+            :param x: Distance to pull.
+            :type x: float
+
+            :returns: The new end positions, or ``None`` if the bundle's other end is
+                      anchored and would have to move.
+            :rtype: list[Vec] | None
+            """
+
             new_ends = list(ends)
             new_ends[eh] = _add(ends[eh], _scale(heading, x))
             if dist(new_ends[eh], ends[eo]) > bd.length + TOL:
@@ -242,8 +462,17 @@ class Assembly:
             return new_ends
 
         def shortfall(x: float) -> float | None:
-            """How far over the free length the wire would be after pulling
-            the bundle by *x* (negative = fits); None if the bundle cannot."""
+            """
+            Get how far over the free length the wire is after a bundle pull.
+
+            :param x: Distance the bundle is pulled.
+            :type x: float
+
+            :returns: Length needed minus the free length (negative means it fits), or
+                      ``None`` if the bundle cannot be pulled that far.
+            :rtype: float | None
+            """
+
             new_ends = pulled(x)
             if new_ends is None:
                 return None
@@ -312,6 +541,28 @@ class Assembly:
 
     def _result(self, feasible: bool, steps: list[Step], pos: dict, ends: list[Vec],
                 alloc: tuple[float, float]) -> MovePlan:
+        """
+        Build the :class:`MovePlan` for a finished calculation.
+
+        :param feasible: Whether the assembly could be made valid.
+        :type feasible: bool
+
+        :param steps: The moves made, in order.
+        :type steps: list[Step]
+
+        :param pos: Final wire end positions, keyed ``'a'`` and ``'b'``.
+        :type pos: dict
+
+        :param ends: Final bundle end positions.
+        :type ends: list[Vec]
+
+        :param alloc: Final ``(A stretch, B stretch)`` shares of the free length.
+        :type alloc: tuple[float, float]
+
+        :returns: The plan, with the stub tips derived from ``ends``.
+        :rtype: :class:`MovePlan`
+        """
+
         bd, w = self.bundle, self.wire
         return MovePlan(
             feasible, steps, pos['a'], pos['b'], ends,

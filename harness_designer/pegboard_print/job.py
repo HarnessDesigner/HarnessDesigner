@@ -27,20 +27,49 @@ MM_PER_INCH = 25.4
 
 def page_geometry(printer: QtPrintSupport.QPrinter, margin: float,
                   overlap: float) -> _layout.PageGeometry:
-    """The sheet the printer is currently set up for.
+    """
+    Return the sheet the printer is currently set up for.
+
+    The paper size is the printer page layout's full rectangle in millimetres,
+    so the chosen orientation is already applied to the width and height.
 
     :param printer: Printer whose paper size and orientation are used.
-    :param margin: Blank border, mm.
+    :type printer: :class:`~PySide6.QtPrintSupport.QPrinter`
+
+    :param margin: Blank border on every side, mm.
+    :type margin: float
+
     :param overlap: Overlap between neighbouring pages, mm.
+    :type overlap: float
+
     :returns: The geometry, orientation applied.
+    :rtype: :class:`~harness_designer.pegboard_print.layout.PageGeometry`
+
+    :raises ValueError: If the margin or overlap does not suit the paper (raised
+                        by
+                        :class:`~harness_designer.pegboard_print.layout.PageGeometry`).
     """
+
     paper = printer.pageLayout().fullRect(QtGui.QPageLayout.Unit.Millimeter)
 
     return _layout.PageGeometry(paper.width(), paper.height(), margin, overlap)
 
 
 def minimum_margin(printer: QtPrintSupport.QPrinter) -> float:
-    """The largest border (mm) the printer cannot print inside."""
+    """
+    Return the narrowest border the printer can actually print with.
+
+    This is the largest of the four minimum margins reported by the printer's
+    page layout, so a border of this size on every side is never inside an area
+    the printer cannot reach.
+
+    :param printer: Printer or PDF writer to ask.
+    :type printer: :class:`~PySide6.QtPrintSupport.QPrinter`
+
+    :returns: The margin, mm.
+    :rtype: float
+    """
+
     margins = printer.pageLayout().minimumMargins()
 
     return max(margins.left(), margins.top(), margins.right(), margins.bottom())
@@ -49,17 +78,41 @@ def minimum_margin(printer: QtPrintSupport.QPrinter) -> float:
 def print_layout(canvas: "_canvas.Canvas", printer: QtPrintSupport.QPrinter,
                  layout: _layout.PrintLayout, dpi: int,
                  progress: Callable[[int, int], bool] | None = None) -> bool:
-    """Print every page of *layout*.
+    """
+    Print every page of a layout.
+
+    Each tile is rendered with
+    :func:`~harness_designer.pegboard_print.renderer.render_tile`, drawn into
+    the printable area of its own sheet and then overlaid with
+    :func:`~harness_designer.pegboard_print.marks.draw_page_marks`. The painter
+    works in device pixels with the origin at the paper's corner. Floating
+    tables and sections are captured sharper once for the whole job, not once
+    per page.
 
     :param canvas: The peg board's canvas.
-    :param printer: Printer or PDF writer to print on; its paper must be the
-        one *layout* was built for.
+    :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+
+    :param printer: Printer or PDF writer to print on; its paper must be the one
+                    *layout* was built for. It is switched to full page mode.
+    :type printer: :class:`~PySide6.QtPrintSupport.QPrinter`
+
     :param layout: What to print.
+    :type layout: :class:`~harness_designer.pegboard_print.layout.PrintLayout`
+
     :param dpi: Resolution the peg board is rendered at.
+    :type dpi: int
+
     :param progress: Called with ``(pages done, pages in all)`` before each
-        page; return ``False`` to cancel.
+                     page, and once more after the last one; returning ``False``
+                     before a page cancels the job.
+    :type progress: Callable[[int, int], bool] | None
+
     :returns: ``True`` if every page was printed, ``False`` if cancelled.
+    :rtype: bool
+
+    :raises RuntimeError: If a painter cannot be opened on the printer.
     """
+
     geo = layout.geometry
 
     # With a full page the origin is the paper's corner, so the margins are

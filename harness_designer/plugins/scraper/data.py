@@ -21,20 +21,40 @@ DOCUMENT_OTHER = 'other'
 
 
 class ScraperError(Exception):
-    """A request or lookup failed; the message is shown to the user."""
+    """
+    A request or lookup failed; the message is shown to the user.
+    """
 
 
 class BlockedError(ScraperError):
-    """The site refused the request, also after a fresh session. Nothing works around it."""
+    """
+    The site refused the request, also after a fresh session.
+
+    Nothing works around it.
+    """
 
 
 class AuthenticationError(ScraperError):
-    """Signing in failed, or the site wants a sign in that there are no credentials for."""
+    """
+    Signing in failed, or a sign in is wanted with no credentials for it.
+    """
 
 
 @dataclasses.dataclass
 class PartData:
-    """One part as the provider answered it, not yet turned into field values."""
+    """
+    One part as the provider answered it, not yet turned into field values.
+
+    * part_number: The part number.
+    * url: Address of the part's page.
+    * table: The catalog table the part belongs in
+             (:data:`PART_TABLES`), ``None`` when it could not be told.
+    * table_guessed: ``table`` was worked out from the description and needs
+                     checking.
+    * description: The part's description.
+    * record: The provider's own record, handed to the table's
+              :class:`~harness_designer.plugins.scraper.components.PartReader`.
+    """
 
     part_number: str
     url: str = ''
@@ -49,10 +69,15 @@ class PartData:
 
 @dataclasses.dataclass
 class Reading:
-    """Field values for one table.
+    """
+    Field values for one table.
 
-    Only values that were found are in ``values``; its keys are the parameter
-    names of the table's ``add_<part>`` function.
+    Only values that were found are in ``values``.
+
+    * values: Values by the parameter names of the table's ``add_<part>``
+              function.
+    * review: The keys of ``values`` that are a guess and need checking.
+    * notes: Remarks to show with the reading.
     """
 
     values: dict[str, Any] = dataclasses.field(default_factory=dict)
@@ -63,7 +88,14 @@ class Reading:
 
 @dataclasses.dataclass
 class AssociatedPart:
-    """A part the provider lists as related to another one."""
+    """
+    A part the provider lists as related to another one.
+
+    * part_number: The related part's number.
+    * relation: How the provider says it is related.
+    * table: Its catalog table, or ``None`` when it could not be told.
+    * description: Its description.
+    """
 
     part_number: str
     relation: str = ''
@@ -73,7 +105,18 @@ class AssociatedPart:
 
 @dataclasses.dataclass
 class Document:
-    """A document the provider has for a part."""
+    """
+    A document the provider has for a part.
+
+    * url: Address of the document.
+    * kind: One of the ``DOCUMENT_*`` kinds.
+    * number: The provider's document number.
+    * title: The document's title.
+    * format: The file format as the provider names it, e.g. ``pdf`` or
+              ``3d_stp.zip``.
+    * language: The document's language.
+    * revision: The document's revision.
+    """
 
     url: str
     #: one of the ``DOCUMENT_*`` kinds

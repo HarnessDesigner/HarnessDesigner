@@ -9,16 +9,21 @@ from ... import check_types as _check_types
 
 
 class AppleBackend(GPUBackend):
-    """Collects metrics from Apple Silicon's GPU via :mod:`apple_smi`.
+    """
+    Collects metrics from the Apple Silicon GPU via :mod:`apple_smi`.
 
-    Every metric is queried once at construction time; any single reading
-    failing degrades to :class:`..backend_base.GPUBackend`'s default of
-    ``None`` rather than raising, same convention as every other vendor
+    Every metric is queried once at construction time; a reading that fails
+    degrades to the :class:`~harness_designer.gpu.backend_base.GPUBackend` default
+    of ``None`` rather than raising, the same convention as every other vendor
     backend.
     """
 
     @_check_types.do
     def __init__(self):
+        """
+        Query the chip details and one sample of the live metrics.
+        """
+
         from apple_smi import soc_info, sampler
 
         self.gpu_manufacturer = 'Apple'

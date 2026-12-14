@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a splice or a solder sleeve.
+"""
+
 from typing import TYPE_CHECKING
 
 import math
@@ -31,23 +35,14 @@ Config = _config.Config.editor_pegboard
 @capturable()
 class Splice(_base_pegboard.BasePegboard):
     """
-    Peg Board Editor representation of a splice -- mirrors
-    ``objects_3d.splice.Splice`` exactly: one fixed-length cylinder
-    (``part.length``, from the catalog part, never derived from the
-    distance between the two points below) whose position/angle are
-    computed once from its own two independent, draggable peg-board
-    points (``start_position_pegboard``/``stop_position_pegboard`` --
-    the peg-board mirrors of ``start_position3d``/``stop_position3d``),
-    with diameter derived live from whichever wires are actually
-    attached at each end (``db_obj.wires``), same as 3D.
+    Peg board view of a splice.
 
-    Previously rendered as a single freely-rotatable anchor at
-    ``start_position_pegboard`` alone (TODO from 2026-09-02) --
-    ``stop_position_pegboard``/``branch_position_pegboard`` are real
-    columns (``StartStopPositionPegboardMixin``/``branch_position_pegboard``
-    on ``PJTSplice``) that were never read or seeded anywhere. This wires
-    them up the same way the 3D view already uses
-    ``start_position3d``/``stop_position3d``/``branch_position3d``.
+    As in the 3D view it is a cylinder of the catalog part's length (never the
+    distance between its points), whose angle runs between its two own draggable
+    peg board points (``start_position_pegboard`` and
+    ``stop_position_pegboard``). The diameter comes from the combined area of the
+    wires attached at the thicker end. A solder sleeve is drawn instead as a
+    translucent tube sized by the cable it is on, with its solder ring inside.
     """
 
     __dump_schema__ = (
@@ -61,13 +56,20 @@ class Splice(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_splice.Splice",
                  db_obj: "_pjt_splice.PJTSplice"):
-        """Initialise the :class:`Splice` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_splice.Splice`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_splice.PJTSplice`
         """
+        Build the splice between its two peg board points.
+
+        An end that still has the fresh row default (0, 0) is first seeded from the X
+        and Z of its 3D point. A unit cylinder (or the sleeve tube) stands in until
+        the part's model, if any, has loaded.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.splice.Splice`
+
+        :param db_obj: Project database row of the splice.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_splice.PJTSplice`
+        """
+
         self._part = db_obj.part
         self._model = self._part.model3d
 
@@ -176,8 +178,15 @@ class Splice(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def reload_pose(self) -> None:
-        """Turn the splice to lie from its start point to its stop point again. The angle is worked out once, when the view is made; a
-        solder sleeve whose cable moved on the board has its points moved (``Cable._sync_board_sleeve``) and turns here."""
+        """
+        Turn the splice to lie from its start point to its stop point again.
+
+        The angle is only worked out when the view is made, so this is needed after
+        the points move, for instance for a solder sleeve whose cable moved on the
+        board (``Cable._sync_board_sleeve``). The angle object is changed in place,
+        because the view is bound to it.
+        """
+
         angle = _angle.Angle.from_points(self._p1, self._p2)
 
         # in place: the view is bound to this angle object (its bound callback turns the boxes); the difference is added so the
@@ -188,11 +197,16 @@ class Splice(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the splice. A solder sleeve is drawn as in the 3D view (``objects_3d.splice.Splice.render``): its solder ring first, then
-        the translucent tube over it without writing depth.
+        """
+        Draw the splice.
+
+        A solder sleeve is drawn as in the 3D view: the solder ring first, then the
+        translucent tube over it without writing depth (unless it is selected).
 
         :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
         """
+
         if self._ring_vbo is None or not self.is_visible or self._vbo is not _sleeve.create_vbo():
             super().render(shaders)
             return
@@ -212,7 +226,16 @@ class Splice(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _render_ring(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the solder ring of a sleeve, inside the wall of the tube, centred on it along its axis."""
+        """
+        Draw the solder ring of a sleeve inside the wall of its tube.
+
+        The ring is placed along the sleeve's axis; nothing is drawn while the two
+        points coincide.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         start = self._p1.as_numpy
         stop = self._p2.as_numpy
         key = (tuple(start), tuple(stop))
@@ -239,34 +262,64 @@ class Splice(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def start_position(self) -> _point.Point:
-        """Wire start position (peg-board mirror of ``start_position3d``)."""
+        """
+        Start point of the splice on the peg board.
+
+        :returns: The live Point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @property
     @_check_types.do
     def stop_position(self) -> _point.Point:
-        """Wire stop position (peg-board mirror of ``stop_position3d``)."""
+        """
+        Stop point of the splice on the peg board.
+
+        :returns: The live Point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
     @property
     @_check_types.do
     def wire_position(self) -> _point.Point:
-        """Branch/third-wire attach point -- peg-board mirror of
-        ``objects_3d.splice.Splice.wire_position``.
         """
+        Attach point of the branch (third) wire, same as :attr:`branch_position`.
+
+        :returns: The live Point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.branch_position
 
     @property
     @_check_types.do
     def branch_position(self) -> _point.Point:
-        """Branch/third-wire attach point (peg-board mirror of
-        ``branch_position3d``).
         """
+        Attach point of the branch (third) wire on the peg board.
+
+        :returns: The row's ``branch_position_pegboard``.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.db_obj.branch_position_pegboard
 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the splice is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_splices`` setting when the row
+        has no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_splices
@@ -276,6 +329,13 @@ class Splice(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:

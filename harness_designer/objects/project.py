@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The in-memory scene graph of an open project.
+
+:class:`Project` owns the scene object wrappers of everything placed in a
+project. The module level functions build them on loader threads when a
+project is opened and rebuild the in-memory links between them.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -55,10 +63,28 @@ _PROGRESS_INTERVAL = 0.05
 
 
 class _LoadProgress:
-    """What has been built of a project that is loading, shown on the progress bar. Used by every loader thread."""
+    """
+    Count of what has been built of a loading project, shown on the progress bar.
+
+    One instance is shared by every loader thread.
+
+    Public attributes:
+
+    * count: Number of objects started so far.
+    """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", total: int):
+        """
+        Start counting from zero.
+
+        :param mainframe: Main application window, which owns the progress bar.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param total: Number of objects the project is stored as having.
+        :type total: int
+        """
+
         self.count = 0
 
         self._mainframe = mainframe
@@ -68,7 +94,16 @@ class _LoadProgress:
 
     @_check_types.do
     def step(self, label: str) -> None:
-        """One more *label* object is about to be built."""
+        """
+        Count one more object that is about to be built.
+
+        The progress bar is moved on the main thread, at most once every
+        ``_PROGRESS_INTERVAL`` seconds, and never past one short of the total.
+
+        :param label: Kind of object being loaded, shown in the progress message.
+        :type label: str
+        """
+
         with self._lock:
             self.count += 1
             value = min(self.count, self._total - 1)
@@ -85,10 +120,27 @@ class _LoadProgress:
 
 @_check_types.do
 def _load_tables(mainframe: "_ui.MainFrame", progress: _LoadProgress, tables: tuple) -> None:
-    """Build the objects of *tables*, one table after the other. Runs on a loader thread.
-
-    The object browser is filled by ``mainframe.add_object``, which every wrapper's constructor calls itself.
     """
+    Build the objects of several tables, one table after the other.
+
+    Runs on a loader thread. The object browser is filled by
+    ``mainframe.add_object``, which every wrapper's constructor calls itself.
+
+    :param mainframe: Main application window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param progress: Shared load progress.
+    :type progress: :class:`_LoadProgress`
+
+    :param tables: One tuple per table, in build order:
+
+                   * rows: The table's rows.
+                   * label: Name of the object kind, for progress and the log.
+                   * obj_cls: Wrapper class to build from a row.
+                   * container: Dict that keeps the objects, keyed by row id.
+    :type tables: tuple
+    """
+
     for rows, label, obj_cls, container in tables:
         for db_obj in rows:
             progress.step(label)
@@ -100,7 +152,25 @@ def _load_tables(mainframe: "_ui.MainFrame", progress: _LoadProgress, tables: tu
 
 @_check_types.do
 def _load_side_by_side(mainframe: "_ui.MainFrame", progress: _LoadProgress, *lanes: tuple) -> None:
-    """Build each lane (tables that are built in order) on a loader thread of its own, and wait for all of them."""
+    """
+    Build groups of tables side by side and wait for all of them.
+
+    Each lane (tables that are built in order) gets a loader thread of its own.
+    Lanes with no rows at all are skipped. Every lane is waited for, also when
+    one fails: nothing may still be building when the load unwinds.
+
+    :param mainframe: Main application window.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param progress: Shared load progress.
+    :type progress: :class:`_LoadProgress`
+
+    :param lanes: One tuple per thread, each as :func:`_load_tables` takes it.
+    :type lanes: tuple
+
+    :raises Exception: The first error one of the loader threads ended with.
+    """
+
     tasks = [_task_threads.submit(_load_tables, mainframe, progress, lane, estimate=1.0, gl=True)
              for lane in lanes if any(rows for rows, *_ in lane)]
 
@@ -115,18 +185,29 @@ def _load_side_by_side(mainframe: "_ui.MainFrame", progress: _LoadProgress, *lan
 
 @_check_types.do
 def _link_junction_board_points(project: "Project") -> None:
-    """Make every wire service loop and splice share its peg-board end points with the wires on its two sides.
-
-    A wire is linked to a loop or a splice by a shared point id (the rope pull finds what a pull on a wire's end moves through the
-    point ids on the board, as the sibling graph does through the 3D ones). A loop or a splice made before the board points were
-    shared has two board points of its own, apart from the ends of the wires beside it: pulled on from one side, the wire there
-    came away from it, and what was past it (the rest of a conductor, say) did not follow, so the wires added up to more than the
-    length they have in 3D. The loop or splice takes the board end points of the wires on its sides, which is where the wires are:
-    the wire that starts at its start point gives it that board point, the wire that ends at its stop point gives it that one.
-
-    A junction with no wire (or more than one) on a side, or a wire without board end points, is left as it is. Runs before the
-    loops and the splices are built: they read their board position when they are made.
     """
+    Make loops and splices share their board points with the wires beside them.
+
+    A wire is linked to a wire service loop or a splice by a shared point id
+    (the rope pull finds what a pull on a wire's end moves through the point ids
+    on the board, as the sibling graph does through the 3D ones). A loop or a
+    splice made before the board points were shared has two board points of its
+    own, apart from the ends of the wires beside it: pulled on from one side,
+    the wire there came away from it, and what was past it (the rest of a
+    conductor, say) did not follow, so the wires added up to more than the
+    length they have in 3D. The loop or splice takes the board end points of the
+    wires on its sides, which is where the wires are: the wire that starts at
+    its start point gives it that board point, the wire that ends at its stop
+    point gives it that one.
+
+    A junction with no wire (or more than one) on a side, or a wire without
+    board end points, is left as it is. Runs before the loops and the splices
+    are built: they read their board position when they are made.
+
+    :param project: The project being loaded.
+    :type project: :class:`Project`
+    """
+
     ptables = project.ptables
     ends: dict[bytes, list[bytes]] = {}
 
@@ -153,25 +234,32 @@ def _link_junction_board_points(project: "Project") -> None:
 
 @_check_types.do
 def _reconcile_wire_sibling_graph(project: "Project") -> None:
-    """Rebuild the in-memory sibling graph (Wire <-> Terminal/Splice/
-    WireServiceLoop) from persisted point-id matches.
-
-    set_sibling/add_wire/set_siblings only ever build weakref bookkeeping
-    in memory -- nothing about the graph itself is a DB column (a wire's
-    own start/stop point ids already encode it; see
-    objects.wire.Wire.set_sibling) -- so a freshly reloaded project has
-    none of it until this runs once, after every Terminal/Wire/
-    WireServiceLoop/Splice for the project already exists (see
-    Project.load_project's own load order, which loads Splice last of
-    the four for exactly this reason).
-
-    Reaches directly into each object's own sibling-tracking attributes
-    (_wire_refs, _start_sibling_ref, etc.) rather than through add_wire()/
-    set_siblings() themselves -- those also perform the DB-mutation side
-    of a *fresh* attach (routing waypoints, cross-section checks) that a
-    reload must never redo; only the in-memory bookkeeping needs
-    rebuilding here, from geometry already persisted.
     """
+    Rebuild the in-memory links between wires and what they end on.
+
+    That covers terminals, splices, wire service loops and cable conductor
+    junctions, matched by the persisted point ids. ``set_sibling`` /
+    ``add_wire`` / ``set_siblings`` only ever build weak reference bookkeeping
+    in memory, nothing about the graph itself is a database column (a wire's own
+    start and stop point ids already encode it, see
+    ``objects.wire.Wire.set_sibling``), so a freshly loaded project has none of
+    it until this runs once, after every terminal, wire, wire service loop and
+    splice of the project exists.
+
+    It reaches directly into each object's own sibling tracking attributes
+    (``_wire_refs``, ``_start_sibling_ref`` and so on) rather than going through
+    ``add_wire()`` / ``set_siblings()``: those also perform the database side of
+    a fresh attach (routing waypoints, cross section checks) that a reload must
+    never redo.
+
+    Afterwards the object browser lists each cable's leads, and every conductor
+    with both leads on a terminal or splice is drawn in the schematic on its
+    stored path.
+
+    :param project: The project being loaded.
+    :type project: :class:`Project`
+    """
+
     for wire in project.wires:
         start_id = wire.db_obj.start_position3d_id
         stop_id = wire.db_obj.stop_position3d_id
@@ -251,23 +339,25 @@ def _reconcile_wire_sibling_graph(project: "Project") -> None:
 
 @_check_types.do
 def _register_connected_wires_in_schematic(project: "Project") -> None:
-    """Register every already-fully-connected wire with the schematic
-    canvas, once :func:`_reconcile_wire_sibling_graph` above has rebuilt
-    the sibling graph -- ``mainframe.add_object`` (called unconditionally
-    from every ``Wire.__init__``, including during this same load, well
-    before the reconciliation above runs) fans out to
-    ``gl.canvas_schematic.canvas.Canvas.add_object``, which skips
-    registering a wire that isn't fully connected yet (see
-    ``wire_routing.reroute.on_wire_attached``'s own
-    docstring) -- during a reload every wire's sibling refs are still
-    unset at that point, so every wire gets skipped there regardless of
-    its real, persisted connection state. This is the catch-up pass.
-
-    Deliberately does not re-route: each wire's 2D path is already
-    persisted (``on_wire_attached`` only ever needs to run once, at the
-    moment a fresh attach genuinely completes the connection for the
-    first time) -- only the canvas registration needs to catch up here.
     """
+    Put every fully connected wire on the schematic canvas.
+
+    Run after :func:`_reconcile_wire_sibling_graph`. ``mainframe.add_object``
+    (called from every ``Wire.__init__``, long before the links are rebuilt)
+    passes to the schematic canvas's ``add_object``, which skips a wire that is
+    not fully connected yet (see ``wire_routing.reroute.on_wire_attached``).
+    During a load every wire's sibling links are still unset at that point, so
+    every wire is skipped there whatever its persisted connection state. This is
+    the catch-up pass.
+
+    It deliberately does not route: each wire's 2D path is already persisted
+    (``on_wire_attached`` only needs to run once, at the moment a fresh attach
+    completes the connection), only the canvas registration has to catch up.
+
+    :param project: The project being loaded.
+    :type project: :class:`Project`
+    """
+
     editor2d = project.mainframe.editor2d
     for wire in project.wires:
         if wire.is_connected:
@@ -276,18 +366,22 @@ def _register_connected_wires_in_schematic(project: "Project") -> None:
 
 @_check_types.do
 def _reconcile_bundle_sibling_graph(project: "Project") -> None:
-    """Rebuild the in-memory sibling graph (Bundle <-> Transition) from
-    persisted point-id matches, mirroring _reconcile_wire_sibling_graph
-    above -- see objects.bundle.Bundle.set_sibling and
-    objects.transition.Transition.add_bundle for why none of this is a
-    DB column needing no reconciliation in the first place.
-
-    Reaches directly into Transition._bundle_refs rather than through
-    add_bundle() itself -- that call also performs the DB-mutation side
-    of a *fresh* attach (nothing here, today, but see add_bundle's own
-    docstring), which a reload must never redo; only the in-memory
-    bookkeeping needs rebuilding here, from geometry already persisted.
     """
+    Rebuild the in-memory links between bundles and transitions.
+
+    Bundle ends are matched to transition branches by the persisted point ids,
+    the counterpart of :func:`_reconcile_wire_sibling_graph`. See
+    ``objects.bundle.Bundle.set_sibling`` and
+    ``objects.transition.Transition.add_bundle``.
+
+    It reaches directly into ``Transition._bundle_refs`` rather than calling
+    ``add_bundle()``, which is the fresh attach path whose database side a
+    reload must never redo.
+
+    :param project: The project being loaded.
+    :type project: :class:`Project`
+    """
+
     for bundle in project.bundles:
         bdb = bundle.db_obj
         start_id = bdb.start_position3d_id
@@ -310,15 +404,30 @@ def _reconcile_bundle_sibling_graph(project: "Project") -> None:
 
 @capturable(severity=2)
 class Project:
-    """Represent a project in :mod:`harness_designer.objects.project`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
-
-    No ``ObjectBase`` ancestor to inherit severity from (this is the
-    top-level in-memory container, not a scene object) -- severity is
-    given explicitly, same as ``ObjectBase`` itself does for every scene
-    object's hierarchy.
     """
+    An open project: the registries of every placed object.
+
+    This is the top level in-memory container, not a scene object, so it has no
+    :class:`~harness_designer.objects.object_base.ObjectBase` ancestor and its
+    crash dump severity is given explicitly.
+
+    Each kind of object has an ``add_<kind>`` / ``delete_<kind>`` pair and a list
+    property; most kinds also have a ``get_<kind>``. The ``add`` and ``delete``
+    methods only keep the registry and the stored object count; creating and
+    deleting rows and views is the object's own job.
+
+    Public attributes:
+
+    * mainframe: The main window.
+    * db_obj: The project's database row.
+    * project_id: Row id of the project.
+    * project_name: Name of the project.
+    * ptables: The project database tables.
+    * gtables: The global (catalog) database tables.
+    * connector: The database connector.
+    * cleanup: The project's database cleanup helper.
+    """
+
     __dump_schema__ = (
         Attr('project_id', severity=2),
         Attr('project_name', severity=2),
@@ -348,6 +457,16 @@ class Project:
 
     @_check_types.do
     def _set_model(self, model3d: "_model3d.Model3D") -> None:
+        """
+        Build the project's own 3D model object once its model file is ready.
+
+        The mesh is taken from the VBO pool, or loaded from the model's data file,
+        turned by the model's angle and pooled.
+
+        :param model3d: The loaded catalog model.
+        :type model3d: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         uuid = model3d.uuid
         project_obj = self.mainframe.project_db.projects_table[self.project_id]
 
@@ -372,13 +491,21 @@ class Project:
 
     @_check_types.do
     def set_project_model(self, path: str, color_id: bytes) -> None:
-        """Make the 3D model file at *path*, drawn in the color *color_id*,
-        this project's own model -- replacing the current one, if any.
-
-        Same load path a project takes when it opens (see ``__init__``):
-        the model is converted on first use and :meth:`_set_model` builds
-        the object once it is ready (immediately, if it already was).
         """
+        Make a 3D model file this project's own model, replacing the current one.
+
+        The load path is the one a project takes when it opens (see
+        :meth:`__init__`): the model is converted on first use and :meth:`_set_model`
+        builds the object once it is ready (immediately, if it already was). Nothing
+        happens when the models table cannot take the file.
+
+        :param path: Path of the 3D model file.
+        :type path: str
+
+        :param color_id: Id of the color the model is drawn in.
+        :type color_id: bytes
+        """
+
         project_obj = self.mainframe.project_db.projects_table[self.project_id]
 
         model = self.gtables.models3d_table.insert(path)
@@ -398,18 +525,28 @@ class Project:
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", db_obj: "_project.Project", project_name: str, project_id: int):
-        """Initialise the :class:`Project` instance.
+        """
+        Open a project: load its tables and build every object in it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The project assigns itself to ``mainframe.project`` before any object is
+        built, because object constructors read it. The three editors are framed
+        from the bounds stored at the last unload, then the objects are built on a
+        loader thread while this thread keeps the event loop running with editing
+        locked, and :meth:`_finish_load` does the main thread work.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_project.Project`
-        :param project_name: Value for ``project_name``.
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The project's database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.project.Project`
+
+        :param project_name: Name of the project.
         :type project_name: str
-        :param project_id: Identifier for the project.
+
+        :param project_id: Row id of the project.
         :type project_id: int
+
+        :raises Exception: Whatever error building the objects ended with.
         """
 
         _logger.info(f'project loading - db_id: {project_id}, name: {project_name}')
@@ -523,11 +660,17 @@ class Project:
 
     @_check_types.do
     def _build_objects(self) -> int:
-        """Build the project's objects. Runs on a loader thread, which hands the types that do not depend on each other to
-        loader threads of their own and waits for them at the points where something does depend on them.
-
-        :returns: How many were built.
         """
+        Build the project's objects.
+
+        Runs on a loader thread, which hands the kinds that do not depend on each
+        other to loader threads of their own and waits for them at the points where
+        something does depend on them. The sibling links are rebuilt at the end.
+
+        :returns: How many objects were built.
+        :rtype: int
+        """
+
         # Nothing is reconciled while the objects load (see WireSlackHandler.loading).
         from ..handlers import wire_slack_handler as _wire_slack_handler  # NOQA -- avoid a cycle at import time
 
@@ -597,9 +740,32 @@ class Project:
         return progress.count
 
     @_check_types.do
-    def _finish_load(self, count: int, start_time: float, bounds_3d: object, schematic_bounds: object,
-                     pegboard_bounds: object) -> None:
-        """What follows the objects, on the main thread: widgets, the camera framing and the plugin check."""
+    def _finish_load(self, count: int, start_time: float, bounds_3d, schematic_bounds,
+                     pegboard_bounds) -> None:
+        """
+        Finish loading on the main thread, after the objects are built.
+
+        Builds the concentric section widgets, corrects the stored object count,
+        frames any view that had no stored bounds, straightens pinned wires, loads
+        the circuit editor, redraws the editors and warns about required plugins
+        that are not usable.
+
+        :param count: Number of objects that were built.
+        :type count: int
+
+        :param start_time: ``time.time()`` at the start of the load.
+        :type start_time: float
+
+        :param bounds_3d: Stored 3D bounds, or ``None`` when there are none.
+        :type bounds_3d: 
+
+        :param schematic_bounds: Stored schematic bounds, or ``None``.
+        :type schematic_bounds: 
+
+        :param pegboard_bounds: Stored peg board bounds, or ``None``.
+        :type pegboard_bounds: 
+        """
+
         mainframe = self.mainframe
         ptables = self.ptables
 
@@ -674,27 +840,32 @@ class Project:
 
     @_check_types.do
     def begin_gesture(self) -> None:
-        """Open one move/rotate gesture -- see
-        ``ptables.begin_gesture``/WRITE_DESIGN.md section 4.12.
         """
+        Open one move or rotate gesture.
+
+        See ``ptables.begin_gesture`` and WRITE_DESIGN.md section 4.12.
+        """
+
         self.ptables.begin_gesture()
 
     @_check_types.do
     def end_gesture(self) -> None:
-        """Close one move/rotate gesture, flushing on the outermost close --
-        see ``ptables.end_gesture``/WRITE_DESIGN.md section 4.12.
-
-        The outermost close first writes any rope-pull drag overlay still
-        open (``rope_pull_handler.finalize_drag``): every frame of a drag
-        -- a peg-board drag's own, and the slack handler's reconcile for a
-        3D one alike -- runs with ``in_progress=True`` while a gesture is
-        open, which only repositions an in-memory overlay and never writes
-        the chain's route, so nothing but this release-time commit ever
-        does. It runs while the gesture is still open so its row
-        inserts/deletes batch into the same flush, and the gesture is
-        closed even if it raises -- a gesture left open would silently
-        defer every later write app-wide.
         """
+        Close one move or rotate gesture, flushing on the outermost close.
+
+        See ``ptables.end_gesture`` and WRITE_DESIGN.md section 4.12.
+
+        The outermost close first writes any rope pull drag overlay still open
+        (``rope_pull_handler.finalize_drag``): every frame of a drag (a peg board
+        drag's own, and the slack handler's reconcile for a 3D one alike) runs with
+        ``in_progress=True`` while a gesture is open, which only repositions an
+        in-memory overlay and never writes the chain's route, so nothing but this
+        release time commit ever does. It runs while the gesture is still open so
+        that its row inserts and deletes batch into the same flush, and the gesture
+        is closed even if it raises: a gesture left open would silently defer every
+        later write app wide.
+        """
+
         try:
             if self.ptables.gesture_depth == 1:
                 from ..handlers import rope_pull_handler as _rope_pull_handler  # NOQA -- avoid a cycle at import time
@@ -705,30 +876,34 @@ class Project:
 
     @_check_types.do
     def gesture(self) -> "_pjt_bases._GestureContext":
-        """``with project.gesture():`` -- the drag/rotate handlers' entry
-        point for section 4.12's write suppression. See ``ptables.gesture``.
+        """
+        Context manager for one move or rotate gesture.
+
+        Used as ``with project.gesture():``, it is the drag and rotate handlers'
+        entry point for the write suppression of WRITE_DESIGN.md section 4.12. See
+        ``ptables.gesture``.
 
         :returns: The context manager.
-        :rtype: _pjt_bases._GestureContext
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bases._GestureContext`
         """
+
         return self.ptables.gesture()
 
     @_check_types.do
     def close(self) -> None:
-        """Drop every reference this project holds to its own registered
-        objects, without touching the database or calling any object's
-        own ``delete()``.
-
-        Used when switching to a different project while the app is
-        running -- see :meth:`harness_designer.ui.mainframe.MainFrame.
-        unload`, the only caller, which clears every *other* place that
-        holds a reference to these same objects (the three canvases, the
-        object browser, the object editor dock, the current selection)
-        before calling this. Once nothing referencing them is left, normal
-        GC/weakref teardown releases their pooled VBOs back to the pool
-        (see ``gl.vbo.VBOSingleton._remove_ref``) -- nothing here needs to
-        touch a VBO directly.
         """
+        Drop every reference to the registered objects without deleting anything.
+
+        The database is not touched and no object's ``delete()`` is called. Used when
+        switching to another project while the app is running, by
+        :meth:`~harness_designer.ui.mainframe.MainFrame.unload`, the only caller,
+        which first clears every other place that holds these objects (the three
+        canvases, the object browser, the object editor dock, the current
+        selection). Once nothing references them, normal garbage collection releases
+        their pooled VBOs back to the pool (see ``gl.vbo.VBOSingleton._remove_ref``),
+        so nothing here touches a VBO.
+        """
+
         self._boots.clear()
         self._bundles.clear()
         self._bundle_layouts.clear()
@@ -752,21 +927,19 @@ class Project:
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete every object in the project, then the project's own row.
-
-        Project has no objschematic/obj3d/objpegboard of its own, so unlike a normal
-        ObjectBase there is no single view-teardown hook to lean on --
-        this walks every part-type registry directly instead, calling
-        each object's own ``delete()`` (the object is the entry point for
-        a delete, not project.delete_<type> -- those only pop the
-        registry now). Housings first: Housing.delete() cascades to its
-        cavities, each cavity's seated terminal and seal, its own seal,
-        its CPA lock, both TPA locks, its cover, and its boot -- each via
-        that child's own delete(), which pops itself out of the matching
-        registry -- so by the time the terminals sweep below runs, only
-        bare terminals (never seated in a cavity) are left in
-        ``self._terminals``.
         """
+        Delete every object in the project, then the project's own row.
+
+        A project has no views of its own, so there is no single view teardown hook:
+        the registries are walked and each object's own ``delete()`` is called (the
+        object is the entry point for a delete, the ``delete_<kind>`` methods only
+        pop the registry). Housings go first: ``Housing.delete()`` cascades to its
+        cavities, each cavity's seated terminal and seal, its own seal, its CPA lock,
+        both TPA locks, its cover and its boot, so by the time the terminals are
+        swept only bare terminals are left. Circuits go after their members, and the
+        project's plugin rows are deleted last, before the project row.
+        """
+
         for obj in list(self._housings.values()):
             obj.delete()
 
@@ -815,48 +988,51 @@ class Project:
     @property
     @_check_types.do
     def obj_count(self) -> int:
-        """Return the obj count.
+        """
+        Number of objects in the project.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The object count.
         :rtype: int
         """
+
         return self._obj_count
 
     @obj_count.setter
     @_check_types.do
     def obj_count(self, value: int) -> None:
-        """Set the obj count.
+        """
+        Set the object count and store it in the projects table.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new count.
         :type value: int
         """
+
         self._obj_count = value
         self.ptables.projects_table.set_object_count(self.project_id, value)
 
     @classmethod
     @_check_types.do
     def resolve_project_id(cls, mainframe: "_ui.MainFrame") -> tuple[str, int] | None:
-        """Show the open-project dialog and resolve the chosen name to a
-        project id, creating a new project row via ``AddProjectDialog`` if
-        the typed name doesn't exist yet.
+        """
+        Ask which project to open and give its name and id.
 
-        Split out of :meth:`select_project` so a caller that needs to
-        inspect the resolved id *before* deciding whether to construct a
-        new :class:`Project` (e.g. :meth:`harness_designer.ui.mainframe.
-        MainFrame.load_project`, which no-ops if the user picked the
-        project that's already open) can reuse the exact same picking/
-        creation flow without duplicating it.
+        Shows the open project dialog; a typed name that does not exist yet is
+        created through ``AddProjectDialog``. Canceling that second dialog goes back
+        to the first.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :returns: ``(project_name, project_id)``, or ``None`` if the user
-            canceled.
+        It is split out of :meth:`select_project` so that a caller that needs the id
+        before deciding whether to build a new :class:`Project` (such as
+        :meth:`~harness_designer.ui.mainframe.MainFrame.load_project`, which does
+        nothing when the project that is already open is picked) can reuse the same
+        picking and creation flow.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :returns: ``(project_name, project_id)``, or ``None`` if the user canceled.
         :rtype: tuple[str, int] | None
         """
+
         from ..ui.dialogs.project_dialog import OpenProjectDialog
 
         connector = mainframe.db_connector
@@ -910,15 +1086,18 @@ class Project:
     @classmethod
     @_check_types.do
     def select_project(cls, mainframe: "_ui.MainFrame") -> _Union["Project", None]:
-        """Execute the select project operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`Project`
         """
+        Let the user pick a project and open it.
+
+        The choice is remembered as the last project.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :returns: The opened project, or ``None`` if the user canceled.
+        :rtype: :class:`Project` | None
+        """
+
         resolved = cls.resolve_project_id(mainframe)
         if resolved is None:
             return
@@ -934,409 +1113,448 @@ class Project:
 
     @_check_types.do
     def delete_note(self, db_id: bytes) -> None:
-        """Delete the note.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a note out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the note.
+        :type db_id: bytes
+        """
+
         if self._notes.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_note(self, obj: _note.Note) -> None:
-        """Add a note.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_note.Note`
         """
+        Put a note in the project's registry and count it.
+
+        :param obj: The note object.
+        :type obj: :class:`~harness_designer.objects.note.Note`
+        """
+
         self._notes[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_note(self, db_id: bytes) -> _note.Note:
-        """Return the note.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_note.Note`
         """
+        The note object bound to a row id.
+
+        :param db_id: Row id of the note.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.note.Note`
+        """
+
         db_obj = self.ptables.pjt_notes_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def notes(self) -> list[_note.Note]:
-        """Return the notes.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_note.Note]
         """
+        Every registered note of the project.
+
+        :returns: A new list of the notes.
+        :rtype: list[:class:`~harness_designer.objects.note.Note`]
+        """
+
         return list(self._notes.values())
 
     @_check_types.do
     def delete_seal(self, db_id: bytes) -> None:
-        """Delete the seal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a seal out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the seal.
+        :type db_id: bytes
+        """
+
         if self._seals.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_seal(self, obj: _seal.Seal) -> None:
-        """Add a seal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_seal.Seal`
         """
+        Put a seal in the project's registry and count it.
+
+        :param obj: The seal object.
+        :type obj: :class:`~harness_designer.objects.seal.Seal`
+        """
+
         self._seals[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_seal(self, db_id: bytes) -> _seal.Seal:
-        """Return the seal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_seal.Seal`
         """
+        The seal object bound to a row id.
+
+        :param db_id: Row id of the seal.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.seal.Seal`
+        """
+
         db_obj = self.ptables.pjt_seals_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def seals(self) -> list[_seal.Seal]:
-        """Return the seals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_seal.Seal]
         """
+        Every registered seal of the project.
+
+        :returns: A new list of the seals.
+        :rtype: list[:class:`~harness_designer.objects.seal.Seal`]
+        """
+
         return list(self._seals.values())
 
     @_check_types.do
     def delete_terminal(self, db_id: bytes) -> None:
-        """Delete the terminal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a terminal out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the terminal.
+        :type db_id: bytes
+        """
+
         if self._terminals.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_terminal(self, obj: _terminal.Terminal) -> None:
-        """Add a terminal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_terminal.Terminal`
         """
+        Put a terminal in the project's registry and count it.
+
+        :param obj: The terminal object.
+        :type obj: :class:`~harness_designer.objects.terminal.Terminal`
+        """
+
         self._terminals[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_terminal(self, db_id: bytes) -> _terminal.Terminal:
-        """Return the terminal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_terminal.Terminal`
         """
+        The terminal object bound to a row id.
+
+        :param db_id: Row id of the terminal.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal`
+        """
+
         db_obj = self.ptables.pjt_terminals_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def terminals(self) -> list[_terminal.Terminal]:
-        """Return the terminals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_terminal.Terminal]
         """
+        Every registered terminal of the project.
+
+        :returns: A new list of the terminals.
+        :rtype: list[:class:`~harness_designer.objects.terminal.Terminal`]
+        """
+
         return list(self._terminals.values())
 
     @_check_types.do
     def delete_cavity(self, db_id: bytes) -> None:
-        """Delete the cavity.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a cavity out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the cavity.
+        :type db_id: bytes
+        """
+
         if self._cavities.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_cavity(self, obj: _cavity.Cavity) -> None:
-        """Add a cavity.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cavity.Cavity`
         """
+        Put a cavity in the project's registry and count it.
+
+        :param obj: The cavity object.
+        :type obj: :class:`~harness_designer.objects.cavity.Cavity`
+        """
+
         self._cavities[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_cavity(self, db_id: bytes) -> _cavity.Cavity:
-        """Return the cavity.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_cavity.Cavity`
         """
+        The cavity object bound to a row id.
+
+        :param db_id: Row id of the cavity.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.cavity.Cavity`
+        """
+
         db_obj = self.ptables.pjt_cavities_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def cavities(self) -> list[_cavity.Cavity]:
-        """Return the cavities.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_cavity.Cavity]
         """
+        Every registered cavity of the project.
+
+        :returns: A new list of the cavities.
+        :rtype: list[:class:`~harness_designer.objects.cavity.Cavity`]
+        """
+
         return list(self._cavities.values())
 
     @_check_types.do
     def delete_tpa_lock(self, db_id: bytes) -> None:
-        """Delete the TPA lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a TPA lock out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the TPA lock.
+        :type db_id: bytes
+        """
+
         if self._tpa_locks.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_tpa_lock(self, obj: _tpa_lock.TPALock) -> None:
-        """Add a TPA lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_tpa_lock.TPALock`
         """
+        Put a TPA lock in the project's registry and count it.
+
+        :param obj: The TPA lock object.
+        :type obj: :class:`~harness_designer.objects.tpa_lock.TPALock`
+        """
+
         self._tpa_locks[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_tpa_lock(self, db_id: bytes) -> _tpa_lock.TPALock:
-        """Return the TPA lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_tpa_lock.TPALock`
         """
+        The TPA lock object bound to a row id.
+
+        :param db_id: Row id of the TPA lock.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.tpa_lock.TPALock`
+        """
+
         db_obj = self.ptables.pjt_tpa_locks_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def tpa_locks(self) -> list[_tpa_lock.TPALock]:
-        """Return the TPA locks.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_tpa_lock.TPALock]
         """
+        Every registered TPA lock of the project.
+
+        :returns: A new list of the TPA locks.
+        :rtype: list[:class:`~harness_designer.objects.tpa_lock.TPALock`]
+        """
+
         return list(self._tpa_locks.values())
 
     @_check_types.do
     def delete_wire_marker(self, db_id: bytes) -> None:
-        """Delete the wire marker.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a wire marker out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the wire marker.
+        :type db_id: bytes
+        """
+
         if self._wire_markers.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_wire_marker(self, obj: _wire_marker.WireMarker) -> None:
-        """Add a wire marker.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_marker.WireMarker`
         """
+        Put a wire marker in the project's registry and count it.
+
+        :param obj: The wire marker object.
+        :type obj: :class:`~harness_designer.objects.wire_marker.WireMarker`
+        """
+
         self._wire_markers[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_wire_marker(self, db_id: bytes) -> _wire_marker.WireMarker:
-        """Return the wire marker.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_wire_marker.WireMarker`
         """
+        The wire marker object bound to a row id.
+
+        :param db_id: Row id of the wire marker.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.wire_marker.WireMarker`
+        """
+
         db_obj = self.ptables.pjt_wire_markers_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def wire_markers(self) -> list[_wire_marker.WireMarker]:
-        """Return the wire markers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_wire_marker.WireMarker]
         """
+        Every registered wire marker of the project.
+
+        :returns: A new list of the wire markers.
+        :rtype: list[:class:`~harness_designer.objects.wire_marker.WireMarker`]
+        """
+
         return list(self._wire_markers.values())
 
     @_check_types.do
     def delete_wire_service_loop(self, db_id: bytes) -> None:
-        """Delete the wire service loop.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a wire service loop out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the wire service loop.
+        :type db_id: bytes
+        """
+
         if self._wire_service_loops.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_wire_service_loop(self, obj: _wire_service_loop.WireServiceLoop) -> None:
-        """Add a wire service loop.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_service_loop.WireServiceLoop`
         """
+        Put a wire service loop in the project's registry and count it.
+
+        :param obj: The wire service loop object.
+        :type obj: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+        """
+
         self._wire_service_loops[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_wire_service_loop(self, db_id: bytes) -> _wire_service_loop.WireServiceLoop:
-        """Return the wire service loop.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_wire_service_loop.WireServiceLoop`
         """
+        The wire service loop object bound to a row id.
+
+        :param db_id: Row id of the wire service loop.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+        """
+
         db_obj = self.ptables.pjt_wire_service_loops_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def wire_service_loops(self) -> list[_wire_service_loop.WireServiceLoop]:
-        """Return the wire service loops.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_wire_service_loop.WireServiceLoop]
         """
+        Every registered wire service loop of the project.
+
+        :returns: A new list of the wire service loops.
+        :rtype: list[:class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`]
+        """
+
         return list(self._wire_service_loops.values())
 
     @_check_types.do
     def delete_circuit(self, db_id: bytes) -> None:
-        """Remove a circuit from the registry.
+        """
+        Take a circuit out of the project's registry.
 
-        Only drops the registry entry; the row and the object's own teardown
-        are :meth:`Circuit.delete`'s job.
+        Only the registry entry is dropped; the row and the object's own teardown are
+        :meth:`~harness_designer.objects.circuit.Circuit.delete`'s job.
 
         :param db_id: Row id of the circuit.
         :type db_id: bytes
         """
+
         if self._circuits.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_circuit(self, obj: _circuit.Circuit) -> None:
-        """Add a circuit to the registry.
+        """
+        Put a circuit in the project's registry and count it.
 
         :param obj: The circuit to register.
-        :type obj: :class:`_circuit.Circuit`
+        :type obj: :class:`~harness_designer.objects.circuit.Circuit`
         """
+
         self._circuits[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_circuit(self, db_id: bytes) -> _circuit.Circuit:
-        """Return the circuit with the given row id.
+        """
+        The circuit object bound to a row id.
 
         :param db_id: Row id of the circuit.
         :type db_id: bytes
+
         :returns: The circuit object.
-        :rtype: :class:`_circuit.Circuit`
+        :rtype: :class:`~harness_designer.objects.circuit.Circuit`
         """
+
         db_obj = self.ptables.pjt_circuits_table[db_id]
         return db_obj.get_object()
 
     @_check_types.do
     def create_circuit(self, circuit_num: int | None = None, name: str = '',
                        description: str = '') -> _circuit.Circuit:
-        """Create a circuit: insert the row, wrap it and register it.
+        """
+        Create a circuit: insert its row, wrap it and register it.
 
-        The one place a circuit comes into being after the project has
-        loaded, so the property panel, the wire handlers and the circuit
-        editor all end up with a registered object and an object-browser
-        node.
+        The one place a circuit comes into being after the project has loaded, so the
+        property panel, the wire handlers and the circuit editor all end up with a
+        registered object and an object browser node.
 
-        :param circuit_num: The circuit number. ``None`` takes the next free
-            number (:meth:`PJTCircuitsTable.next_circuit_num`).
+        :param circuit_num: The circuit number. ``None`` takes the next free number
+                            (``PJTCircuitsTable.next_circuit_num``).
         :type circuit_num: int | None
+
         :param name: The circuit's name.
         :type name: str
+
         :param description: The circuit's description.
         :type description: str
+
         :returns: The new circuit object.
-        :rtype: :class:`_circuit.Circuit`
+        :rtype: :class:`~harness_designer.objects.circuit.Circuit`
         """
+
         table = self.ptables.pjt_circuits_table
 
         if circuit_num is None:
@@ -1351,14 +1569,17 @@ class Project:
 
     @_check_types.do
     def merge_circuits(self, keep_id: bytes, drop_id: bytes) -> None:
-        """Merge one circuit into another and delete the emptied one.
+        """
+        Merge one circuit into another and delete the emptied one.
 
         :param keep_id: Row id of the circuit that survives.
         :type keep_id: bytes
-        :param drop_id: Row id of the circuit whose members move to *keep_id*
-            and which is then deleted (object, browser node and row).
+
+        :param drop_id: Row id of the circuit whose members move to *keep_id* and
+                        which is then deleted (object, browser node and row).
         :type drop_id: bytes
         """
+
         circuits_table = self.ptables.pjt_circuits_table
         circuits_table[keep_id].merge_from(circuits_table[drop_id])
 
@@ -1367,403 +1588,445 @@ class Project:
     @property
     @_check_types.do
     def circuits(self) -> list[_circuit.Circuit]:
-        """Return the circuits.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_circuit.Circuit]
         """
+        Every registered circuit of the project.
+
+        :returns: A new list of the circuits.
+        :rtype: list[:class:`~harness_designer.objects.circuit.Circuit`]
+        """
+
         return list(self._circuits.values())
 
     @_check_types.do
     def delete_cpa_lock(self, db_id: bytes) -> None:
-        """Delete the CPA lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a CPA lock out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the CPA lock.
+        :type db_id: bytes
+        """
+
         if self._cpa_locks.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_cpa_lock(self, obj: _cpa_lock.CPALock) -> None:
-        """Add a CPA lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cpa_lock.CPALock`
         """
+        Put a CPA lock in the project's registry and count it.
+
+        :param obj: The CPA lock object.
+        :type obj: :class:`~harness_designer.objects.cpa_lock.CPALock`
+        """
+
         self._cpa_locks[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_cpa_lock(self, db_id: bytes) -> _cpa_lock.CPALock:
-        """Return the CPA lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_cpa_lock.CPALock`
         """
+        The CPA lock object bound to a row id.
+
+        :param db_id: Row id of the CPA lock.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.cpa_lock.CPALock`
+        """
+
         db_obj = self.ptables.pjt_cpa_locks_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def cpa_locks(self) -> list[_cpa_lock.CPALock]:
-        """Return the CPA locks.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_cpa_lock.CPALock]
         """
+        Every registered CPA lock of the project.
+
+        :returns: A new list of the CPA locks.
+        :rtype: list[:class:`~harness_designer.objects.cpa_lock.CPALock`]
+        """
+
         return list(self._cpa_locks.values())
 
     @_check_types.do
     def delete_cover(self, db_id: bytes) -> None:
-        """Delete the cover.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a cover out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the cover.
+        :type db_id: bytes
+        """
+
         if self._covers.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_cover(self, obj: _cover.Cover) -> None:
-        """Add a cover.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_cover.Cover`
         """
+        Put a cover in the project's registry and count it.
+
+        :param obj: The cover object.
+        :type obj: :class:`~harness_designer.objects.cover.Cover`
+        """
+
         self._covers[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_cover(self, db_id: bytes) -> _cover.Cover:
-        """Return the cover.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_cover.Cover`
         """
+        The cover object bound to a row id.
+
+        :param db_id: Row id of the cover.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.cover.Cover`
+        """
+
         db_obj = self.ptables.pjt_covers_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def covers(self) -> list[_cover.Cover]:
-        """Return the covers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_cover.Cover]
         """
+        Every registered cover of the project.
+
+        :returns: A new list of the covers.
+        :rtype: list[:class:`~harness_designer.objects.cover.Cover`]
+        """
+
         return list(self._covers.values())
 
     @_check_types.do
     def delete_boot(self, db_id: bytes) -> None:
-        """Delete the boot.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a boot out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the boot.
+        :type db_id: bytes
+        """
+
         if self._boots.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_boot(self, obj: _boot.Boot) -> None:
-        """Add a boot.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_boot.Boot`
         """
+        Put a boot in the project's registry and count it.
+
+        :param obj: The boot object.
+        :type obj: :class:`~harness_designer.objects.boot.Boot`
+        """
+
         self._boots[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_boot(self, db_id: bytes) -> _boot.Boot:
-        """Return the boot.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_boot.Boot`
         """
+        The boot object bound to a row id.
+
+        :param db_id: Row id of the boot.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.boot.Boot`
+        """
+
         db_obj = self.ptables.pjt_boots_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def boots(self) -> list[_boot.Boot]:
-        """Return the boots.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_boot.Boot]
         """
+        Every registered boot of the project.
+
+        :returns: A new list of the boots.
+        :rtype: list[:class:`~harness_designer.objects.boot.Boot`]
+        """
+
         return list(self._boots.values())
 
     @_check_types.do
     def delete_transition(self, db_id: bytes) -> None:
-        """Delete the transition.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a transition out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the transition.
+        :type db_id: bytes
+        """
+
         if self._transitions.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_transition(self, obj: _transition.Transition) -> None:
-        """Add a transition.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_transition.Transition`
         """
+        Put a transition in the project's registry and count it.
+
+        :param obj: The transition object.
+        :type obj: :class:`~harness_designer.objects.transition.Transition`
+        """
+
         self._transitions[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_transition(self, db_id: bytes) -> _transition.Transition:
-        """Return the transition.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_transition.Transition`
         """
+        The transition object bound to a row id.
+
+        :param db_id: Row id of the transition.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.transition.Transition`
+        """
+
         db_obj = self.ptables.pjt_transitions_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def transitions(self) -> list[_transition.Transition]:
-        """Return the transitions.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_transition.Transition]
         """
+        Every registered transition of the project.
+
+        :returns: A new list of the transitions.
+        :rtype: list[:class:`~harness_designer.objects.transition.Transition`]
+        """
+
         return list(self._transitions.values())
 
     @_check_types.do
     def delete_housing(self, db_id: bytes) -> None:
-        """Delete the housing.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a housing out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the housing.
+        :type db_id: bytes
+        """
+
         if self._housings.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_housing(self, obj: _housing.Housing) -> None:
-        """Add a housing.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_housing.Housing`
         """
+        Put a housing in the project's registry and count it.
+
+        :param obj: The housing object.
+        :type obj: :class:`~harness_designer.objects.housing.Housing`
+        """
+
         self._housings[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_housing(self, db_id: bytes) -> _housing.Housing:
-        """Return the housing.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_housing.Housing`
         """
+        The housing object bound to a row id.
+
+        :param db_id: Row id of the housing.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.housing.Housing`
+        """
+
         db_obj = self.ptables.pjt_housings_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def housings(self) -> list[_housing.Housing]:
-        """Return the housings.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_housing.Housing]
         """
+        Every registered housing of the project.
+
+        :returns: A new list of the housings.
+        :rtype: list[:class:`~harness_designer.objects.housing.Housing`]
+        """
+
         return list(self._housings.values())
 
     @_check_types.do
     def delete_splice(self, db_id: bytes) -> None:
-        """Delete the splice.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a splice out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the splice.
+        :type db_id: bytes
+        """
+
         if self._splices.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_splice(self, obj: _splice.Splice) -> None:
-        """Add a splice.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_splice.Splice`
         """
+        Put a splice in the project's registry and count it.
+
+        :param obj: The splice object.
+        :type obj: :class:`~harness_designer.objects.splice.Splice`
+        """
+
         self._splices[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_splice(self, db_id: bytes) -> _splice.Splice:
-        """Return the splice.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_splice.Splice`
         """
+        The splice object bound to a row id.
+
+        :param db_id: Row id of the splice.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.splice.Splice`
+        """
+
         db_obj = self.ptables.pjt_splices_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def splices(self) -> list[_splice.Splice]:
-        """Return the splices.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_splice.Splice]
         """
+        Every registered splice of the project.
+
+        :returns: A new list of the splices.
+        :rtype: list[:class:`~harness_designer.objects.splice.Splice`]
+        """
+
         return list(self._splices.values())
 
     @_check_types.do
     def delete_wire(self, db_id: bytes) -> None:
-        """Delete the wire.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a wire out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the wire.
+        :type db_id: bytes
+        """
+
         if self._wires.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_wire(self, obj: _wire.Wire) -> None:
-        """Add a wire.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire.Wire`
         """
+        Put a wire in the project's registry and count it.
+
+        :param obj: The wire object.
+        :type obj: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         self._wires[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_wire(self, db_id: bytes) -> _wire.Wire:
-        """Return the wire.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_wire.Wire`
         """
+        The wire object bound to a row id.
+
+        :param db_id: Row id of the wire.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         db_obj = self.ptables.pjt_wires_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def wires(self) -> list[_wire.Wire]:
-        """Return the wires.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_wire.Wire]
         """
+        Every registered wire of the project.
+
+        :returns: A new list of the wires.
+        :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         return list(self._wires.values())
 
     @_check_types.do
     def delete_cable(self, db_id: bytes) -> None:
-        """Take a cable out of the project's registry.
+        """
+        Take a cable out of the project's registry.
+
+        The object count drops by one when it was registered.
 
         :param db_id: The cable's row id.
         :type db_id: bytes
         """
+
         if self._cables.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_cable(self, obj: _cable.Cable) -> None:
-        """Put a placed cable in the project's registry.
+        """
+        Put a placed cable in the project's registry and count it.
 
         :param obj: The cable.
-        :type obj: :class:`_cable.Cable`
+        :type obj: :class:`~harness_designer.objects.cable.Cable`
         """
+
         self._cables[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_cable(self, db_id: bytes) -> _cable.Cable:
-        """Return the cable with the given row id.
+        """
+        The cable object bound to a row id.
 
         :param db_id: The cable's row id.
         :type db_id: bytes
-        :rtype: :class:`_cable.Cable`
+
+        :returns: The cable object.
+        :rtype: :class:`~harness_designer.objects.cable.Cable`
         """
+
         return self.ptables.pjt_cables_table[db_id].get_object()
 
     @_check_types.do
     def reload_cable_looks(self, part_id: bytes) -> None:
-        """Draw every placed cable of the catalog wire *part_id* (and its leads) again: its conductors' colours and sizes are
-        the catalog's, so an edit of the part changes all of them.
+        """
+        Draw every placed cable of one catalog wire, and its leads, again.
+
+        The conductors' colours and sizes are the catalog's, so an edit of the part
+        changes all of them.
 
         :param part_id: The catalog wire's row id.
         :type part_id: bytes
         """
+
         for cable in self.cables:
             if cable.db_obj.part_id == part_id:
                 cable.reload_looks()
@@ -1771,22 +2034,31 @@ class Project:
     @property
     @_check_types.do
     def cables(self) -> list[_cable.Cable]:
-        """Every placed cable.
-
-        :rtype: list[:class:`_cable.Cable`]
         """
+        Every placed cable.
+
+        :returns: A new list of the cables.
+        :rtype: list[:class:`~harness_designer.objects.cable.Cable`]
+        """
+
         return list(self._cables.values())
 
     @property
     @_check_types.do
     def schematic_wires(self) -> list:
-        """Every wire the schematic draws or routes: the project's wires, and the cable conductors that are drawn there (a
-        :class:`~harness_designer.objects.cable_conductor.ConductorRun` answers what the router asks of a wire). The router, the
-        overlap sweep and Auto Arrange read this instead of :attr:`wires`, so that a conductor is an obstacle and is rerouted like
-        any other wire.
+        """
+        Every wire the schematic draws or routes.
 
+        That is the project's wires plus the cable conductors that are drawn there (a
+        :class:`~harness_designer.objects.cable_conductor.ConductorRun` answers what
+        the router asks of a wire). The router, the overlap sweep and Auto Arrange
+        read this instead of :attr:`wires`, so that a conductor is an obstacle and is
+        rerouted like any other wire.
+
+        :returns: The wire objects followed by the drawn conductor runs.
         :rtype: list
         """
+
         runs = [node.run for cable in self._cables.values() for node in cable.drawn_conductor_objects()
                 if node.run is not None]
 
@@ -1794,136 +2066,147 @@ class Project:
 
     @_check_types.do
     def delete_wire_layout(self, db_id: bytes) -> None:
-        """Delete the wire layout.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a wire layout out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the wire layout.
+        :type db_id: bytes
+        """
+
         if self._wire_layouts.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_wire_layout(self, obj: _wire_layout.WireLayout) -> None:
-        """Add a wire layout.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_wire_layout.WireLayout`
         """
+        Put a wire layout in the project's registry and count it.
+
+        :param obj: The wire layout object.
+        :type obj: :class:`~harness_designer.objects.wire_layout.WireLayout`
+        """
+
         self._wire_layouts[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @property
     @_check_types.do
     def wire_layouts(self) -> list[_wire_layout.WireLayout]:
-        """Return the wire layouts.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_wire_layout.WireLayout]
         """
+        Every registered wire layout of the project.
+
+        :returns: A new list of the wire layouts.
+        :rtype: list[:class:`~harness_designer.objects.wire_layout.WireLayout`]
+        """
+
         return list(self._wire_layouts.values())
 
     @_check_types.do
     def delete_bundle(self, db_id: bytes) -> None:
-        """Delete the bundle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a bundle out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the bundle.
+        :type db_id: bytes
+        """
+
         if self._bundles.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_bundle(self, obj: _bundle.Bundle) -> None:
-        """Add a bundle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_bundle.Bundle`
         """
+        Put a bundle in the project's registry and count it.
+
+        :param obj: The bundle object.
+        :type obj: :class:`~harness_designer.objects.bundle.Bundle`
+        """
+
         self._bundles[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_bundle(self, db_id: bytes) -> _bundle.Bundle:
-        """Return the bundle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_bundle.Bundle`
         """
+        The bundle object bound to a row id.
+
+        :param db_id: Row id of the bundle.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.bundle.Bundle`
+        """
+
         db_obj = self.ptables.pjt_bundles_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def bundles(self) -> list[_bundle.Bundle]:
-        """Return the bundles.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_bundle.Bundle]
         """
+        Every registered bundle of the project.
+
+        :returns: A new list of the bundles.
+        :rtype: list[:class:`~harness_designer.objects.bundle.Bundle`]
+        """
+
         return list(self._bundles.values())
 
     @_check_types.do
     def delete_bundle_layout(self, db_id: bytes) -> None:
-        """Delete the bundle layout.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
         """
+        Take a bundle layout out of the project's registry.
+
+        The object count drops by one when it was registered. The database row is
+        not touched.
+
+        :param db_id: Row id of the bundle layout.
+        :type db_id: bytes
+        """
+
         if self._bundle_layouts.pop(db_id, None) is not None:
             self.obj_count -= 1
 
     @_check_types.do
     def add_bundle_layout(self, obj: _bundle_layout.BundleLayout) -> None:
-        """Add a bundle layout.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_bundle_layout.BundleLayout`
         """
+        Put a bundle layout in the project's registry and count it.
+
+        :param obj: The bundle layout object.
+        :type obj: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
+        """
+
         self._bundle_layouts[obj.db_obj.db_id] = obj
         self.obj_count += 1
 
     @_check_types.do
     def get_bundle_layout(self, db_id: bytes) -> _bundle_layout.BundleLayout:
-        """Return the bundle layout.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_id: Identifier for the database.
-        :type db_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_bundle_layout.BundleLayout`
         """
+        The bundle layout object bound to a row id.
+
+        :param db_id: Row id of the bundle layout.
+        :type db_id: bytes
+
+        :returns: The object bound to that row.
+        :rtype: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
+        """
+
         db_obj = self.ptables.pjt_bundle_layouts_table[db_id]
         return db_obj.get_object()
 
     @property
     @_check_types.do
     def bundle_layouts(self) -> list[_bundle_layout.BundleLayout]:
-        """Return the bundle layouts.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list[_bundle_layout.BundleLayout]
         """
+        Every registered bundle layout of the project.
+
+        :returns: A new list of the bundle layouts.
+        :rtype: list[:class:`~harness_designer.objects.bundle_layout.BundleLayout`]
+        """
+
         return list(self._bundle_layouts.values())

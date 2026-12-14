@@ -176,12 +176,12 @@ class PseudoPJTBundleLayout(PJTBundleLayout):
         return None
 
     @_check_types.do
-    def set_object(self, obj: object) -> None:
+    def set_object(self, obj) -> None:
         """
         Ignore the scene object.
 
         :param obj: Unused.
-        :type obj: object
+        :type obj: 
         """
 
         pass

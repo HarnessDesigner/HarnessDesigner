@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed terminal and the wires crimped into it.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -32,11 +36,25 @@ _CAVITY_SELECTING_EDITORS = ('editor3d', 'editor_pegboard')
 
 @_check_types.do
 def _wire_end_id(wire_db, end: str, view: str) -> bytes | None:
-    """The point id a wire's *end* ('start' or 'stop') uses in *view*.
-
-    Explicit branches rather than a column name built from strings, so a
-    misspelled column fails at the line that reads it.
     """
+    The point id one end of a wire uses in one view.
+
+    The branches are explicit rather than a column name built from strings, so
+    that a misspelled column fails at the line that reads it.
+
+    :param wire_db: The wire's row.
+    :type wire_db: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param end: ``'start'``; anything else is taken as the stop end.
+    :type end: str
+
+    :param view: ``'3d'`` or ``'pegboard'``; anything else is the schematic.
+    :type view: str
+
+    :returns: The point's row id.
+    :rtype: bytes | None
+    """
+
     if end == 'start':
         if view == '3d':
             return wire_db.start_position3d_id
@@ -53,7 +71,24 @@ def _wire_end_id(wire_db, end: str, view: str) -> bytes | None:
 
 @_check_types.do
 def _set_wire_end_id(wire_db, end: str, view: str, value: bytes) -> None:
-    """Point a wire's *end* at *value* in *view* (see :func:`_wire_end_id`)."""
+    """
+    Point one end of a wire at a point id in one view.
+
+    The counterpart of :func:`_wire_end_id`.
+
+    :param wire_db: The wire's row.
+    :type wire_db: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param end: ``'start'``; anything else is taken as the stop end.
+    :type end: str
+
+    :param view: ``'3d'`` or ``'pegboard'``; anything else is the schematic.
+    :type view: str
+
+    :param value: Row id of the new point.
+    :type value: bytes
+    """
+
     if end == 'start':
         if view == '3d':
             wire_db.start_position3d_id = value
@@ -73,7 +108,22 @@ def _set_wire_end_id(wire_db, end: str, view: str, value: bytes) -> None:
 
 @_check_types.do
 def _wire_end_point(wire_db, end: str, view: str):
-    """The point object a wire's *end* resolves to in *view* (or ``None``)."""
+    """
+    The point object one end of a wire resolves to in one view.
+
+    :param wire_db: The wire's row.
+    :type wire_db: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param end: ``'start'``; anything else is taken as the stop end.
+    :type end: str
+
+    :param view: ``'3d'`` or ``'pegboard'``; anything else is the schematic.
+    :type view: str
+
+    :returns: The row's position for that end, or ``None``.
+    :rtype: :class:`~harness_designer.geometry.point.Point` | None
+    """
+
     if end == 'start':
         if view == '3d':
             return wire_db.start_position3d
@@ -90,10 +140,20 @@ def _wire_end_point(wire_db, end: str, view: str):
 
 @capturable()
 class Terminal(_ObjectBase):
-    """Represent a terminal in :mod:`harness_designer.objects.terminal`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed terminal, its editor views and the wires attached to it.
+
+    A terminal has no fixed start and stop shape: any number of wires can be
+    attached to it.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The terminal's project database row.
+    """
+
     objschematic: _terminal_schematic.Terminal = None
     obj3d: _terminal_3d.Terminal = None
     objpegboard: _terminal_pegboard.Terminal = None
@@ -102,14 +162,26 @@ class Terminal(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_terminal.PJTTerminal", project_load: bool = False, free: bool = False):
-        """Initialise the :class:`Terminal` instance.
+        """
+        Build the views of a terminal and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A terminal that is not in a cavity is either a free standing one (created
+        with *free*, or loaded from a project, since a preview that is about to be
+        seated is never saved) or a placement preview, which the schematic view
+        leaves unseen.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_terminal.PJTTerminal`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The terminal's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
+
+        :param project_load: Whether the terminal is being built while its project
+                             loads.
+        :type project_load: bool
+
+        :param free: Whether it is being created as a free standing terminal.
+        :type free: bool
         """
 
         db_obj.set_object(self)
@@ -139,7 +211,15 @@ class Terminal(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def wires(self) -> list["_wire_obj.Wire"]:
-        """Every Wire currently attached to this terminal."""
+        """
+        Every wire currently attached to the terminal.
+
+        References to wires that no longer exist are dropped on the way.
+
+        :returns: A new list of the wires.
+        :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         alive = []
         result = []
 
@@ -154,14 +234,20 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def replace_wire(self, old_wire: "_wire_obj.Wire", new_wire: "_wire_obj.Wire") -> None:
-        """Swap *old_wire* for *new_wire* in this terminal's own attached-
-        wire list, in place, preserving position.
-
-        Used when a wire attached to this terminal gets forked or merged
-        elsewhere along its length (handlers.wire_topology) -- the
-        terminal's own end of the relationship doesn't change, only
-        which Wire object represents that end now.
         """
+        Swap one attached wire for another, keeping its place in the list.
+
+        Used when a wire attached to the terminal is forked or merged elsewhere
+        along its length (``handlers.wire_topology``): the terminal's end of the
+        relationship does not change, only which object represents that end.
+
+        :param old_wire: The wire being replaced.
+        :type old_wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param new_wire: Its replacement.
+        :type new_wire: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         for i, ref in enumerate(self._wire_refs):
             if ref() is old_wire:
                 self._wire_refs[i] = weakref.ref(new_wire)
@@ -169,52 +255,63 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def remove_wire(self, wire: "_wire_obj.Wire") -> None:
-        """Forget *wire* -- called when the wire is deleted.
-
-        The list holds weak references, and those only die once the wire
-        is garbage collected, which can be long after its delete() (a
-        wire and its views reference each other). Until then wires would
-        keep returning the deleted wire.
         """
+        Forget a wire. Called when the wire is deleted.
+
+        The list holds weak references, and those only die once the wire is garbage
+        collected, which can be long after its ``delete()`` (a wire and its views
+        reference each other). Until then :attr:`wires` would keep returning the
+        deleted wire.
+
+        :param wire: The deleted wire.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         self._wire_refs = [ref for ref in self._wire_refs if ref() is not wire]
 
     @_check_types.do
     def add_wire(self, wire: "_wire_obj.Wire", end: str) -> bool:
-        """Attach *wire*'s *end* ('start' or 'stop') to this terminal.
-
-        Extends *wire*'s own route through this terminal's back point
-        (``wire_point3d_id``) and, when seated in a cavity, on through the
-        cavity's own wire-position point -- as interior waypoints on this
-        *same* wire (no new ``pjt_wires`` rows), each marked with its own
-        :class:`~harness_designer.objects.wire_layout.WireLayout`. No 2D
-        waypoints are added -- the wire's 2D endpoint is simply this
-        terminal's own ``wire_position2d_id`` (the far end of its
-        wire-stub line, past every cavity name in the housing -- see
-        ``objects_schematic/terminal.py``'s ``Terminal.__init__``/
-        ``Terminal.render`` -- distinct from ``position2d_id``, this
-        terminal's own name anchor).
-
-        When this is not the first wire on the terminal, the back/cavity
-        points can't be shared directly (one point row can only carry one
-        wire's own ``wire_id``/``idx`` tag at a time) -- a fresh point is
-        cloned at the same location for this wire instead, same as a
-        splice's branch wires need on removal (see ``objects.splice.
-        Splice.delete``'s TODO).
-
-        Never refuses based on combined cross-section exceeding the
-        terminal's own ``wire_size_cross_max`` -- confirmed 2026-08-06:
-        only the upper bound is ever a concern, and even that should never
-        actually block the connection (there's no way to know whether more
-        wires are still going to be attached later; a future design-rules
-        checker is the right place to flag it, not here). See
-        ``handlers.wire_snap.check_terminal_compat``, which the interactive
-        placement/drag code already calls before this to show a
-        non-blocking capacity warning -- this method itself always
-        performs the attachment.
-
-        :returns: Always ``True`` -- kept as a return value (rather than
-            ``None``) since existing callers already check it.
         """
+        Attach one end of a wire to this terminal.
+
+        The wire's own route is extended through the terminal's back point
+        (``wire_point3d_id``) and, when seated in a cavity, on through the cavity's
+        wire position point, as interior waypoints on this same wire (no new
+        ``pjt_wires`` rows), each marked with its own
+        :class:`~harness_designer.objects.wire_layout.WireLayout`. The peg board
+        route gets the same walk. No 2D waypoints are added: the wire's 2D end is
+        the terminal's ``wire_position2d_id`` (the far end of its wire stub line,
+        past every cavity name in the housing, see
+        ``objects_schematic/terminal.py``), distinct from ``position2d_id``, the
+        terminal's own name anchor. A free standing (ring) terminal gives each wire
+        its own point on the ring instead.
+
+        When this is not the first wire on the terminal, the back and cavity points
+        cannot be shared directly (one point row can only carry one wire's
+        ``wire_id`` / ``idx`` tag at a time), so a new point is cloned at the same
+        location for this wire. On the second wire the schematic stub is pushed
+        further out and the first wire rerouted before this one.
+
+        It never refuses because the combined cross section exceeds the terminal's
+        ``wire_size_cross_max``: only the upper bound is ever a concern, and even
+        that should never block the connection (there is no way to know whether more
+        wires will be attached later; a design rules checker is the right place to
+        flag it). ``handlers.wire_snap.check_terminal_compat``, which the
+        interactive placement and drag code calls first, shows a non blocking
+        capacity warning.
+
+        :param wire: The wire to attach.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end: Which end of the wire: ``'start'`` or ``'stop'``.
+        :type end: str
+
+        :returns: Always ``True``; it is kept because existing callers check it.
+        :rtype: bool
+
+        :raises ValueError: *end* is neither ``'start'`` nor ``'stop'``.
+        """
+
         if end not in ('start', 'stop'):
             raise ValueError(f"end must be 'start' or 'stop', got {end!r}")
 
@@ -341,30 +438,29 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def detach_wires(self) -> None:
-        """Cut every wire attached to this terminal free, in all three views.
-
-        Which point is the cut depends on the view (see :meth:`add_wire`,
-        which builds this route):
-
-        - 3D/peg-board: the wire's real end is the terminal's crimp point
-          (``attach_position``), with interior waypoints (each with its own
-          WireLayout) at the terminal's own back point and, when seated, the
-          cavity's wire-side point. The wire is trimmed back to the
-          outermost of those -- the cavity's when seated, otherwise the
-          terminal's own -- which becomes the wire's new free end, and the
-          waypoints at/inside it (with their layouts) are removed.
-        - Schematic: the wire's end is the terminal's ``wire_position2d``
-          (the far end of its stub). The wire keeps that location as its
-          free end.
-
-        In every view the free end gets its own brand-new point row, so
-        nothing is left shared with this terminal or its cavity. That
-        location is what :meth:`reconnect_free_wires` later matches a
-        replacement terminal against.
-
-        Which end of the wire was attached comes from the sibling graph, not
-        from proximity.
         """
+        Cut every wire attached to this terminal free, in all three views.
+
+        Which point is the cut depends on the view (see :meth:`add_wire`, which
+        builds the route):
+
+        * 3D and peg board: the wire's real end is the terminal's crimp point
+          (``attach_position``), with interior waypoints (each with its own wire
+          layout) at the terminal's back point and, when seated, the cavity's wire
+          side point. The wire is trimmed back to the outermost of those (the
+          cavity's when seated, else the terminal's own), which becomes its new free
+          end, and the waypoints at or inside it are removed with their layouts.
+        * Schematic: the wire's end is the terminal's ``wire_position2d`` (the far
+          end of its stub). The wire keeps that location as its free end.
+
+        In every view the free end gets a new point row of its own, so nothing is
+        left shared with this terminal or its cavity. That location is what
+        :meth:`reconnect_free_wires` later matches a replacement terminal against.
+
+        Which end of a wire was attached comes from the sibling graph, not from
+        proximity.
+        """
+
         for wire in list(self.wires):
             if wire.start_sibling is self:
                 end = 'start'
@@ -383,8 +479,23 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def _detach_wire_waypoints(self, wire: "_wire_obj.Wire", end: str, view: str) -> None:
-        """3D (``view='3d'``) or peg-board (``view='pegboard'``) half of
-        :meth:`detach_wires` for one wire end."""
+        """
+        Cut one wire end free in the 3D or the peg board view.
+
+        The 3D / peg board half of :meth:`detach_wires`. The terminal's and cavity's
+        own point rows are only taken out of the wire's route, never deleted; the
+        wire's cloned points are deleted.
+
+        :param wire: The wire being cut.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end: ``'start'`` or ``'stop'``.
+        :type end: str
+
+        :param view: ``'3d'``; anything else is the peg board.
+        :type view: str
+        """
+
         ptables = self.mainframe.project.ptables
         db_obj = self.db_obj
         cavity = db_obj.cavity
@@ -466,7 +577,20 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def _detach_wire_2d(self, wire: "_wire_obj.Wire", end: str) -> None:
-        """Schematic half of :meth:`detach_wires` for one wire end."""
+        """
+        Cut one wire end free in the schematic.
+
+        The wire's end gets a new point where the terminal's stub ends. Nothing is
+        done for a free standing terminal, whose wires each attach at a point of
+        their own, or when the stub point does not exist.
+
+        :param wire: The wire being cut.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end: ``'start'`` or ``'stop'``.
+        :type end: str
+        """
+
         # A ring's wires each attach at a point of their own (see
         # attach_wire_point), so there is no shared point to cut at.
         if self.objschematic._is_free:  # NOQA
@@ -490,18 +614,20 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def reconnect_free_wires(self) -> None:
-        """Reattach any wire whose free end sits where this newly placed
-        terminal's wire-side point is -- the "wrong terminal, replace it"
-        case (see :meth:`detach_wires`, which leaves a cut wire's end at
-        exactly that spot).
-
-        Seated in a cavity, the spot is the cavity's own wire-side point;
-        otherwise it is this terminal's own back point. A wire end matches
-        when it is within ``_RECONNECT_TOLERANCE`` of that spot in any one
-        of the three views (the schematic one is only compared when this
-        terminal's stub point has actually been computed) and is not already
-        attached to something.
         """
+        Reattach any wire whose free end sits on this terminal's wire side point.
+
+        This is the "wrong terminal, replace it" case (see :meth:`detach_wires`,
+        which leaves a cut wire's end at exactly that spot).
+
+        Seated in a cavity, the spot is the cavity's wire side point; otherwise it
+        is the terminal's own back point. A wire end matches when it is within
+        ``_RECONNECT_TOLERANCE`` of that spot in any one of the three views (the
+        schematic one is only compared when the stub or ring points exist) and is
+        not already attached to something. The free end point rows that are left
+        unused are deleted.
+        """
+
         project = self.mainframe.project
         db_obj = self.db_obj
         cavity = db_obj.cavity
@@ -579,31 +705,29 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def _make_room_for_second_wire(self, existing_wire_count: int) -> None:
-        """Schematic-view only: push this terminal's own ``wire_position2d``
-        further out, once, the moment it is about to gain its SECOND wire.
-
-        Unlike the 3D/peg-board views (see :meth:`_own_or_cloned_point_id`),
-        a terminal has no per-wire clone of its own wire attach point in the
-        schematic view -- ``add_wire`` points every wire's own
-        ``start_position2d_id``/``stop_position2d_id`` straight at this
-        SAME shared ``wire_position2d`` (see that method's own docstring).
-        A single wire there is fine -- but a second one arriving at that
-        exact point, right at the terminal's own pin edge, has nowhere to
-        run without overlapping the first wire's own mandatory exit stub.
-        So the moment a terminal's wire count is about to go from one to
-        two, this moves that ONE shared point further out (see
-        :meth:`_junction_push_length` for how far), straight along the
-        direction the rendered wire-stub cylinder is already headed --
-        giving every wire that ends there (the existing one included,
-        since they all share this one Point) room to actually fan out and
-        keep proper lane spacing from each other. A 3rd/4th/... wire finds
-        it already moved and this is a no-op.
-
-        Deliberately nothing more than moving a Point already in place for
-        exactly this purpose, plus a purely visual marker at the new spot
-        (see ``Terminal.render``'s own ``wire_junction`` sphere pass) -- no
-        new object, no new database row/table.
         """
+        Push the schematic wire point further out before a second wire arrives.
+
+        This is the schematic view only. Unlike the 3D and peg board views (see
+        :meth:`_own_or_cloned_point_id`), a terminal has no per wire clone of its
+        wire attach point there: every wire's 2D end point is this same shared
+        ``wire_position2d``. A single wire there is fine, but a second one arriving
+        at that exact point, right at the terminal's pin edge, has nowhere to run
+        without overlapping the first wire's mandatory exit stub. So when the wire
+        count is about to go from one to two, the shared point is moved further out
+        along the direction of the drawn wire stub (see
+        :meth:`_junction_push_length`), giving every wire that ends there room to
+        fan out and keep its lane spacing. A third or later wire finds it already
+        moved and nothing happens.
+
+        It only moves an existing point and has the stub redrawn; the marker at the
+        new spot is drawn by ``Terminal.render``'s ``wire_junction`` pass. No new
+        object, row or table is made.
+
+        :param existing_wire_count: Number of wires attached before the new one.
+        :type existing_wire_count: int
+        """
+
         if existing_wire_count != 1:
             return
 
@@ -637,44 +761,37 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def _junction_push_length(self, base_length: float) -> float:
-        """How far out (from this terminal's own ``_cylinder_start``, along
-        the shared stub direction) :meth:`_make_room_for_second_wire`
-        should push ``wire_position2d`` -- always a whole-number MULTIPLE
-        of *base_length* (this terminal's own original, un-extended stub
-        length, the same for every terminal in the housing -- see
-        ``Terminal``'s own docstring), starting at
-        ``_JUNCTION_PUSH_MULTIPLIER`` (3x) and stepped up one whole
-        multiple at a time (4x, 5x, ...) only as far as needed.
-
-        A STATIC 3x was enough to just barely cause a real bug: every
-        terminal in a housing shares the same stub direction and the same
-        row pitch (``geometry.cavity_layout.compute_stack_geometry``), so a
-        fixed multiplier can land this terminal's own junction point at the
-        exact same depth a NEIGHBOURING terminal's wire(s) already need to
-        bend at -- landing two different wires' routed 90-degree turns
-        (and their ``WireLayout`` handles) on top of each other (confirmed
-        2026-09-22, Kevin).
-
-        Since every terminal in this housing starts from that SAME
-        *base_length*, a neighbour's own current reach -- pushed out
-        itself, if it's a junction too -- already sits on that same whole-
-        multiple step lattice; there's never a need to land in between two
-        steps. So: look at whichever terminal seated in an IMMEDIATELY
-        ADJACENT cavity row (directly above or below this one in the
-        housing's own stack order -- found by row pitch, not name/index,
-        since natural-sort stack order isn't stored on ``CavityGeometry``
-        itself) reaches furthest along that same shared direction, and if
-        this terminal's own starting multiplier wouldn't already clear past
-        it, this terminal's own multiplier becomes that neighbour's own
-        multiplier PLUS one whole step -- otherwise the starting multiplier
-        is already enough, unchanged.
-
-        Only DIRECT neighbours are considered, not a recursive walk further
-        out the stack -- a neighbour's own reach already accounts for ITS
-        neighbours (this exact method, run for it whenever IT became a
-        junction), so it's already the furthest anything on its far side
-        can be.
         """
+        How far out the schematic wire point of a junction should be.
+
+        Measured from the terminal's ``_cylinder_start`` along the stub direction,
+        it is always a whole number multiple of *base_length* (the original stub
+        length, the same for every terminal in the housing), starting at
+        ``_JUNCTION_PUSH_MULTIPLIER`` and stepped up one multiple at a time only as
+        far as needed.
+
+        A static multiplier is not enough: every terminal in a housing shares the
+        same stub direction and row pitch
+        (``geometry.cavity_layout.compute_stack_geometry``), so it could put this
+        junction at the exact depth a neighbouring terminal's wires already bend at,
+        landing two wires' 90 degree turns (and their wire layout handles) on top of
+        each other.
+
+        Since every terminal starts from the same *base_length*, a neighbour's reach
+        sits on the same whole multiple steps. So the terminals seated in the
+        immediately adjacent cavity rows (found by row pitch, since the stack order
+        is not stored on ``CavityGeometry``) are looked at, and if the starting
+        multiplier would not clear past one of them, this one becomes that
+        neighbour's multiplier plus one step. Only direct neighbours are considered:
+        their reach already accounts for their own neighbours.
+
+        :param base_length: The terminal's original, un-extended stub length.
+        :type base_length: float
+
+        :returns: The distance for the junction point.
+        :rtype: float
+        """
+
         multiplier = self._JUNCTION_PUSH_MULTIPLIER
 
         cavity = self.db_obj.cavity
@@ -738,25 +855,35 @@ class Terminal(_ObjectBase):
     @_check_types.do
     def _own_or_cloned_point_id(points_table: _Union["_pjt_point3d.PJTPoints3DTable", "_pjt_point_pegboard.PJTPointsPegboardTable"],
                             shared_point_id: bytes, is_first_wire: bool) -> bytes:
-        """The first wire on a terminal reuses its shared back/cavity
-        point row directly (so it keeps tracking the terminal/cavity if
-        the housing moves); every subsequent wire gets its own fresh point
-        cloned at the same location, since a point row can only carry one
-        wire's own wire_id/idx tag at a time.
-
-        The clone's own ``parent_point_id`` is set to *shared_point_id* --
-        the real, canonical point -- so it still tracks that point's own
-        future movement instead of being left behind: see
-        ``pjt_housing.PJTHousing._update_position3d``/``_update_angle3d``,
-        which look up every clone of a terminal's/cavity's own wire-side
-        points by this column and move them along with their parent.
-
-        :param points_table: The specific points table this shared point
-            belongs to (``pjt_points3d_table`` or
-            ``pjt_points_pegboard_table``) -- both share the same
-            ``x``/``y``/``z``/``insert``/``parent_point_id`` shape, so
-            this works unchanged for either.
         """
+        Get the point id one wire uses for a shared terminal or cavity point.
+
+        The first wire on a terminal uses the shared back or cavity point row
+        directly, so it keeps tracking the terminal and cavity when the housing
+        moves. Every later wire gets a new point cloned at the same location, since
+        a point row can only carry one wire's ``wire_id`` / ``idx`` tag at a time.
+
+        The clone's ``parent_point_id`` is set to the shared point, so it still
+        follows that point's movement: see ``pjt_housing.PJTHousing``'s
+        ``_update_position3d`` / ``_update_angle3d``, which look up every clone of a
+        terminal's or cavity's wire side points by this column and move them with
+        their parent.
+
+        :param points_table: The points table the shared point belongs to; the 3D
+                             and peg board tables have the same shape.
+        :type points_table: :class:`~harness_designer.database.project_db.pjt_point3d.PJTPoints3DTable`
+                            | :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
+
+        :param shared_point_id: Row id of the shared point.
+        :type shared_point_id: bytes
+
+        :param is_first_wire: Whether the wire is the first one on the terminal.
+        :type is_first_wire: bool
+
+        :returns: The shared point's id, or the id of the new clone.
+        :rtype: bytes
+        """
+
         if is_first_wire:
             return shared_point_id
 
@@ -767,16 +894,20 @@ class Terminal(_ObjectBase):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Selecting a terminal selects its owning cavity instead.
-
-        That is so in the 3D view and the peg board only -- all manipulation
-        of a terminal there happens through the cavity it's placed in. In the
-        schematic a terminal's name is its own click target (see
-        objects_schematic/terminal.py), so the terminal itself is selected.
-        The editor a click came from is what the mouse handler leaves in
-        ``mainframe._selection_source_editor`` just before it selects (see
-        MouseHandlerBase.on_left_up).
         """
+        Select the terminal, or its cavity in the 3D and peg board editors.
+
+        All manipulation of a terminal in 3D and on the peg board happens through
+        the cavity it sits in. In the schematic a terminal's name is its own click
+        target (see ``objects_schematic/terminal.py``), so the terminal itself is
+        selected. The editor a click came from is what the mouse handler leaves in
+        ``mainframe._selection_source_editor`` just before it selects (see
+        ``MouseHandlerBase.on_left_up``).
+
+        :param flag: ``True`` to select, ``False`` to deselect.
+        :type flag: bool
+        """
+
         if flag and self.mainframe._selection_source_editor in _CAVITY_SELECTING_EDITORS:  # NOQA
             cavity = self.db_obj.cavity
             cavity_obj = cavity.get_object() if cavity is not None else None
@@ -789,17 +920,24 @@ class Terminal(_ObjectBase):
     @property
     @_check_types.do
     def wire_position(self) -> _point.Point:
-        """Return the wire position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The terminal's 3D wire side point (the centre of its back face).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.db_obj.wire_position3d
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the terminal and its seal, cutting the attached wires free.
+
+        The wires are detached before any view is torn down, which needs the
+        terminal's points and cavity link still intact.
+        """
+
         seal = self.db_obj.seal
         if seal is not None:
             seal_obj = seal.get_object()

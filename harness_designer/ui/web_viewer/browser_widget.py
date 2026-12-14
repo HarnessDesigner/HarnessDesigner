@@ -1,14 +1,17 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The built-in browser: address bar, navigation, the page, and the
-plumbing that reports the page's fetch / XHR traffic and its source.
+"""
+The built-in browser: address bar, navigation, the page and its capture.
+
+It also carries the plumbing that reports the page's fetch / XHR traffic and
+its source.
 
 QtWebEngine (Chromium) is heavy, so this module is only imported when the
 browser dock is first opened -- never at application start.
 
-The page is locked down the way a scraping browser should be: downloads
-are refused, every permission request (camera, location, notifications)
-is denied, and a link that wants a new window opens in this one.
+The page is locked down the way a scraping browser should be: downloads are
+refused, every permission request (camera, location, notifications) is denied,
+and a link that wants a new window opens in this one.
 """
 
 from typing import Any
@@ -43,15 +46,36 @@ _URL_HEAD = 70
 
 @_check_types.do
 def clean_user_agent(user_agent: str) -> str:
-    """The default user agent without its ``QtWebEngine/x.y.z`` token, so
-    sites see an ordinary Chrome."""
+    """
+    Remove the ``QtWebEngine/x.y.z`` token from a user agent string.
+
+    Without the token sites see an ordinary Chrome.
+
+    :param user_agent: The browser's default user agent.
+    :type user_agent: str
+
+    :returns: The user agent without the token.
+    :rtype: str
+    """
+
     return _ENGINE_TOKEN.sub('', user_agent)
 
 
 @_check_types.do
 def shorten_url(url: str) -> str:
-    """*url* as it goes into a message: a long address (search links run past
-    a thousand characters) keeps its start and its end."""
+    """
+    Cut a long web address down for use in a message.
+
+    Search links run past a thousand characters. A long address keeps its start
+    and its end with ``...`` between them; a short one is returned unchanged.
+
+    :param url: The address.
+    :type url: str
+
+    :returns: The address, at most 100 characters long.
+    :rtype: str
+    """
+
     if len(url) <= _URL_SHOWN:
         return url
 
@@ -59,32 +83,73 @@ def shorten_url(url: str) -> str:
 
 
 class _ScraperPage(QtWebEngineCore.QWebEnginePage):
-    """A page that keeps navigation in the one view and says no to
-    permission requests."""
+    """
+    A page that keeps navigation in one view and refuses permission requests.
+    """
 
     openRequested = QtCore.Signal(QtCore.QUrl)
 
     @_check_types.do
     def __init__(self, profile: QtWebEngineCore.QWebEngineProfile, parent: QtCore.QObject | None = None):
+        """
+        Create the page and deny every permission it asks for.
+
+        :param profile: Browser profile holding the cookies and cache.
+        :type profile: :class:`~PySide6.QtWebEngineCore.QWebEngineProfile`
+
+        :param parent: Parent object.
+        :type parent: :class:`~PySide6.QtCore.QObject` | None
+        """
+
         super().__init__(profile, parent)
         self.permissionRequested.connect(self._deny)
 
     @_check_types.do
     def _deny(self, permission: QtWebEngineCore.QWebEnginePermission) -> None:
+        """
+        Refuse a permission request from the page.
+
+        :param permission: The request.
+        :type permission: :class:`~PySide6.QtWebEngineCore.QWebEnginePermission`
+        """
+
         permission.deny()
 
     @_check_types.do
     def createWindow(self, window_type: QtWebEngineCore.QWebEnginePage.WebWindowType  # NOQA -- Qt override
                      ) -> QtWebEngineCore.QWebEnginePage:
-        """``target="_blank"`` and ``window.open``: open the address in
-        this view. The new page only exists long enough to report where it
-        was going."""
+        """
+        Supply a throw-away page for ``target="_blank"`` and ``window.open``.
+
+        The new page only exists long enough to report where it was going; that
+        address is then opened in this view.
+
+        :param window_type: Kind of window Chromium asked for (not used).
+        :type window_type: :class:`~PySide6.QtWebEngineCore.QWebEnginePage.WebWindowType`
+
+        :returns: The temporary page.
+        :rtype: :class:`~PySide6.QtWebEngineCore.QWebEnginePage`
+        """
+
         popup = QtWebEngineCore.QWebEnginePage(self.profile(), self)
         popup.urlChanged.connect(lambda url: self._popup_navigated(popup, url))
         return popup
 
     @_check_types.do
     def _popup_navigated(self, popup: QtWebEngineCore.QWebEnginePage, url: QtCore.QUrl) -> None:
+        """
+        Forward the address a temporary popup page was sent to.
+
+        A blank address is ignored. Any other one is emitted through
+        ``openRequested`` and the popup is deleted.
+
+        :param popup: The temporary page.
+        :type popup: :class:`~PySide6.QtWebEngineCore.QWebEnginePage`
+
+        :param url: The address the popup changed to.
+        :type url: :class:`~PySide6.QtCore.QUrl`
+        """
+
         if url.toString() in _BLANK_URLS:
             return
 
@@ -95,14 +160,34 @@ class _ScraperPage(QtWebEngineCore.QWebEnginePage):
     def javaScriptConsoleMessage(  # NOQA -- Qt override
             self, level: QtWebEngineCore.QWebEnginePage.JavaScriptConsoleMessageLevel, message: str,
             line_number: int, source_id: str) -> None:
-        """The page's console output is not the user's business here."""
+        """
+        Discard the page's console output; it is not the user's business here.
+
+        :param level: Severity of the message.
+        :type level: :class:`~PySide6.QtWebEngineCore.QWebEnginePage.JavaScriptConsoleMessageLevel`
+
+        :param message: The console message.
+        :type message: str
+
+        :param line_number: Line the message came from.
+        :type line_number: int
+
+        :param source_id: Script the message came from.
+        :type source_id: str
+        """
 
 
 class _ScraperView(QtWebEngineWidgets.QWebEngineView):
-    """:ivar showInSourceRequested: The user asked to find the selected
-        text in the Source tab (``str``).
-    :ivar pickRequested: The user asked for a selector for the element
-        under the pointer (position in CSS pixels, what to read).
+    """
+    The web view, with a "Scraper" submenu added to the context menu.
+
+    Public signals:
+
+    * showInSourceRequested: The user asked to find the selected text in the
+                             Source tab (``str``).
+    * pickRequested: The user asked for a selector for the element under the
+                     pointer (position in CSS pixels, what to read, every
+                     similar element).
     """
 
     showInSourceRequested = QtCore.Signal(str)
@@ -110,6 +195,18 @@ class _ScraperView(QtWebEngineWidgets.QWebEngineView):
 
     @_check_types.do
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:  # NOQA -- Qt override
+        """
+        Show the standard context menu with a "Scraper" submenu.
+
+        The submenu finds the selected text in the Source tab, or asks for a selector
+        for the element under the pointer: its text (this one or every similar one),
+        its link or its image. The pointer position is divided by the zoom factor to
+        get CSS pixels.
+
+        :param event: The context menu event.
+        :type event: :class:`~PySide6.QtGui.QContextMenuEvent`
+        """
+
         request = self.lastContextMenuRequest()
         menu = self.createStandardContextMenu()
         menu.addSeparator()
@@ -141,13 +238,19 @@ class _ScraperView(QtWebEngineWidgets.QWebEngineView):
 
 
 class BrowserWidget(QtWidgets.QWidget):
-    """:ivar requestCaptured: A fetch / XHR call finished (``CapturedRequest``).
-    :ivar pageLoaded: A page finished loading (url, user agent).
-    :ivar sourceReady: The page source arrived (url, text, rendered).
-    :ivar showInSourceRequested: Find this text in the Source tab (``str``).
-    :ivar elementPicked: A selector was built for an element
-        (pick dict, what to read, every similar).
-    :ivar messageRaised: Something the user should be told (``str``).
+    """
+    The browser: address bar, page view and page source controls.
+
+    Public signals:
+
+    * requestCaptured: A fetch / XHR call finished
+                       (:class:`~harness_designer.scraping.capture_model.CapturedRequest`).
+    * pageLoaded: A page finished loading (url, user agent).
+    * sourceReady: The page source arrived (url, text, rendered).
+    * showInSourceRequested: Find this text in the Source tab (``str``).
+    * elementPicked: A selector was built for an element (pick dict, what to read,
+                     every similar).
+    * messageRaised: Something the user should be told (``str``).
     """
 
     requestCaptured = QtCore.Signal(object)
@@ -160,10 +263,16 @@ class BrowserWidget(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, storage_path: str | None = None, parent: QtWidgets.QWidget | None = None):
         """
-        :param storage_path: Folder for cookies and cache, so logins
-            survive between sessions. ``None`` browses privately: nothing
-            is kept.
+        Build the profile, the page, the capture channel and the controls.
+
+        :param storage_path: Folder for cookies and cache, so logins survive between
+                             sessions. ``None`` browses privately: nothing is kept.
+        :type storage_path: str | None
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
         """
+
         super().__init__(parent)
 
         self._profile = self._make_profile(storage_path)
@@ -232,7 +341,15 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def load(self, text: str) -> None:
-        """Go to what was typed in the address bar."""
+        """
+        Go to what was typed in the address bar.
+
+        Emits ``messageRaised`` when the text cannot be turned into an address.
+
+        :param text: The typed text.
+        :type text: str
+        """
+
         url = _url_input.normalize_url(text)
         if not url:
             self.messageRaised.emit('That is not an address the browser can open.')
@@ -242,20 +359,47 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def current_url(self) -> str:
+        """
+        The address of the page being shown.
+
+        :returns: The address.
+        :rtype: str
+        """
+
         return self._view.url().toString()
 
     @_check_types.do
     def user_agent(self) -> str:
+        """
+        The user agent the browser profile sends.
+
+        :returns: The user agent string.
+        :rtype: str
+        """
+
         return self._profile.httpUserAgent()
 
     @_check_types.do
     def page(self) -> QtWebEngineCore.QWebEnginePage:
+        """
+        The web page shown in the view.
+
+        :returns: The page.
+        :rtype: :class:`~PySide6.QtWebEngineCore.QWebEnginePage`
+        """
+
         return self._page
 
     @_check_types.do
     def request_source(self) -> None:
-        """Fetch the page source in the chosen mode; the result arrives as
-        :attr:`sourceReady`."""
+        """
+        Fetch the page source in the chosen mode.
+
+        "Rendered DOM" reads the live document; "As served" asks the injected page
+        script to download the page again. The result arrives through the
+        ``sourceReady`` signal. Only pages loaded over http or https are supported.
+        """
+
         url = self._view.url().toString()
         if not url.startswith(('http://', 'https://')):
             self.messageRaised.emit('The source can only be shown for pages loaded over http or https.')
@@ -270,8 +414,14 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def shutdown(self) -> None:
-        """Release the page before the profile it uses (QtWebEngine warns,
-        and may misbehave, when a profile goes first)."""
+        """
+        Release the page before the profile it uses.
+
+        QtWebEngine warns, and may misbehave, when a profile goes first. The view is
+        stopped and given an empty page, then the scraper page and the profile are
+        scheduled for deletion.
+        """
+
         self._view.stop()
         self._view.setPage(QtWebEngineCore.QWebEnginePage(self))
         self._page.deleteLater()
@@ -281,6 +431,21 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _make_profile(self, storage_path: str | None) -> QtWebEngineCore.QWebEngineProfile:
+        """
+        Create the browser profile.
+
+        With a folder the profile keeps cookies and cache there; without one it is
+        off the record. In both cases the QtWebEngine token is removed from the user
+        agent and downloads are routed to :func:`_refuse_download`.
+
+        :param storage_path: Folder for cookies and cache (created if needed), or
+                             ``None``.
+        :type storage_path: str | None
+
+        :returns: The configured profile.
+        :rtype: :class:`~PySide6.QtWebEngineCore.QWebEngineProfile`
+        """
+
         if storage_path is None:
             profile = QtWebEngineCore.QWebEngineProfile(self)
         else:
@@ -297,6 +462,15 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _install_scripts(self) -> None:
+        """
+        Inject ``qwebchannel.js`` and the capture hook into every page.
+
+        Both run in the page's main world, in every frame, as soon as the document is
+        created.
+
+        :raises RuntimeError: ``qwebchannel.js`` is missing from the PySide6 install.
+        """
+
         resource = QtCore.QFile(_QWEBCHANNEL_RESOURCE)
         if not resource.open(QtCore.QIODevice.OpenModeFlag.ReadOnly):
             raise RuntimeError('QtWebChannel\'s qwebchannel.js is missing from this PySide6 install')
@@ -315,6 +489,10 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _connect(self) -> None:
+        """
+        Connect the controls, the view, the page and the capture bridge.
+        """
+
         self._back.clicked.connect(self._view.back)
         self._forward.clicked.connect(self._view.forward)
         self._reload.clicked.connect(self._reload_or_stop)
@@ -340,6 +518,12 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _reload_or_stop(self) -> None:
+        """
+        Handle the reload button: stop a load in progress, otherwise reload.
+
+        A load counts as in progress when the progress bar is neither 0 nor 100.
+        """
+
         if self._progress.value() not in (0, 100):
             self._view.stop()
         else:
@@ -347,11 +531,25 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _load_started(self) -> None:
+        """
+        Turn the reload button into a stop button while a page loads.
+        """
+
         self._reload.setIcon(self.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_BrowserStop))
         self._reload.setToolTip('Stop')
 
     @_check_types.do
     def _load_finished(self, ok: bool) -> None:
+        """
+        Restore the reload button and report the loaded page.
+
+        A failed load raises a message. A successful one emits ``pageLoaded`` and,
+        when "after each page load" is ticked, fetches the page source.
+
+        :param ok: ``False`` when the page could not be loaded.
+        :type ok: bool
+        """
+
         self._reload.setIcon(self.style().standardIcon(QtWidgets.QStyle.StandardPixmap.SP_BrowserReload))
         self._reload.setToolTip('Reload')
         self._progress.setValue(100)
@@ -367,17 +565,43 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _update_buttons(self, *_args: tuple[Any]) -> None:
+        """
+        Enable the back and forward buttons according to the history.
+
+        :param _args: Ignored signal arguments.
+        :type _args: tuple[Any]
+        """
+
         history = self._view.history()
         self._back.setEnabled(history.canGoBack())
         self._forward.setEnabled(history.canGoForward())
 
     @_check_types.do
-    def _served_started(self, started: object) -> None:
+    def _served_started(self, started) -> None:
+        """
+        Report a failure when the page could not start downloading its source.
+
+        :param started: Result of the script; ``True`` when the download started.
+        :type started: 
+        """
+
         if started is not True:
             self.messageRaised.emit('The page is not ready to report its source yet - try again in a moment.')
 
     @_check_types.do
     def _served_received(self, url: str, text: str) -> None:
+        """
+        Pass on the source the page downloaded again, as served.
+
+        An empty text raises a message instead of emitting ``sourceReady``.
+
+        :param url: Address of the page.
+        :type url: str
+
+        :param text: The downloaded source.
+        :type text: str
+        """
+
         if not text:
             self.messageRaised.emit(f'The source of {shorten_url(url)} could not be downloaded.')
             return
@@ -386,11 +610,39 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _pick(self, position: QtCore.QPoint, what: str, every_similar: bool) -> None:
+        """
+        Run the element picking script at a position in the page.
+
+        :param position: Click position in CSS pixels.
+        :type position: :class:`~PySide6.QtCore.QPoint`
+
+        :param what: What to read from the element: ``'text'``, ``'href'`` or
+                     ``'src'``.
+        :type what: str
+
+        :param every_similar: ``True`` to select every similar element.
+        :type every_similar: bool
+        """
+
         script = _browser_pick.pick_script(position.x(), position.y())
         self._page.runJavaScript(script, lambda answer: self._picked(answer, what, every_similar))
 
     @_check_types.do
-    def _picked(self, answer: object, what: str, every_similar: bool) -> None:
+    def _picked(self, answer, what: str, every_similar: bool) -> None:
+        """
+        Validate the picking script's answer and announce the element.
+
+        :param answer: What the script returned; untrusted data from the page.
+        :type answer: 
+
+        :param what: What to read from the element: ``'text'``, ``'href'`` or
+                     ``'src'``.
+        :type what: str
+
+        :param every_similar: ``True`` to select every similar element.
+        :type every_similar: bool
+        """
+
         pick = _browser_pick.parse_pick(answer)
         if pick is None:
             self.messageRaised.emit('No element was found under the pointer.')
@@ -400,5 +652,12 @@ class BrowserWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def _refuse_download(self, download: QtWebEngineCore.QWebEngineDownloadRequest) -> None:
+        """
+        Cancel a download the page started and tell the user.
+
+        :param download: The download request.
+        :type download: :class:`~PySide6.QtWebEngineCore.QWebEngineDownloadRequest`
+        """
+
         download.cancel()
         self.messageRaised.emit('Downloads are not supported in the scraper browser.')

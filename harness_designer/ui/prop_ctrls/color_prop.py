@@ -1,5 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a named colour.
+"""
 
 from PySide6 import QtGui
 from PySide6 import QtWidgets
@@ -12,23 +15,28 @@ from ... import check_types as _check_types
 
 
 class ColorProperty(QtWidgets.QWidget):
-    """Represent a color property in :mod:`harness_designer.ui.prop_ctrls.color_prop`.
+    """
+    Colour name combo box with a swatch button opening a colour picker.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The value is a ``[name, color]`` pair, where *color* is a
+    :class:`~harness_designer.color.Color`. ``propertyChanged`` is emitted with
+    a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the name text changes or a colour is picked.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`ColorProperty` instance.
+        """
+        Build the caption, name combo box and swatch button.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
+        :param label: Caption shown beside the control.
+        :type label: str
         """
 
         super().__init__(parent)
@@ -61,10 +69,13 @@ class ColorProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_colour(self) -> None:
-        """Handle the colour event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Pick a colour with the colour dialog and report it.
+
+        If the picked RGBA value matches a known choice its name is selected,
+        otherwise the name already in the combo box is kept.
+        """
+
         current = self._value[1] if isinstance(self._value[1], QtGui.QColor) else QtGui.QColor(0, 0, 0)
         color = QtWidgets.QColorDialog.getColor(current, self, 'Select Colour')
         if not color.isValid():
@@ -99,13 +110,15 @@ class ColorProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_change(self, value: str) -> None:
-        """Handle the change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Update the swatch for a typed or selected name and report it.
+
+        A name that is not among the choices is reported with black.
+
+        :param value: Colour name.
+        :type value: str
+        """
+
         values = [item[0] for item in self._choices]
         if value in values:
             index = values.index(value)
@@ -132,13 +145,18 @@ class ColorProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetValue(self, value: list[str, _color.Color | QtGui.QColor] | tuple[str, _color.Color | QtGui.QColor]) -> None:
-        """Execute the set value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Show a colour without emitting ``propertyChanged``.
+
+        :param value: ``(name, color)`` pair. A ``QColor`` is converted to an opaque
+                      :class:`~harness_designer.color.Color`. Any other *color* makes the
+                      colour be looked up by name, falling back to the choice ``'Black'``.
+        :type value: list | tuple
+
+        :raises ValueError: The colour has to be looked up by name and neither the
+                            name nor ``'Black'`` is among the choices.
+        """
+
         values = [item[0] for item in self._choices]
         self._ctrl.blockSignals(True)
 
@@ -174,44 +192,44 @@ class ColorProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> list[str, _color.Color]:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: list[str, _color.Color]
         """
+        Return the current ``[name, color]`` pair.
+
+        :returns: The colour name and colour.
+        :rtype: list
+        """
+
         return self._value
 
     @_check_types.do
     def Clear(self) -> None:  # NOQA
-        """Execute the clear operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Remove all colour choices.
+        """
+
         self._choices = []
         self._ctrl.clear()
 
     @_check_types.do
     def GetItems(self) -> list[tuple[str, int]]:
-        """Execute the get items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the colour choices.
+
+        :returns: ``(name, rgba)`` pairs, *rgba* packed as ``0xRRGGBBAA``.
+        :rtype: list[tuple[str, int]]
+        """
+
         return self._choices
 
     @_check_types.do
     def SetItems(self, items: list[tuple[str, int]]) -> None:
-        """Execute the set items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Replace the colour choices.
+
+        :param items: ``(name, rgba)`` pairs, *rgba* packed as ``0xRRGGBBAA``.
+        :type items: list[tuple[str, int]]
+        """
+
         self._choices = items
         self._ctrl.blockSignals(True)
 
@@ -222,9 +240,25 @@ class ColorProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Rotate and mirror submenus for the selected object in the views.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -13,22 +17,27 @@ if TYPE_CHECKING:
 
 
 class Rotate2DMenu(QtWidgets.QMenu):
-    """Represent a rotate 2dmenu in :mod:`harness_designer.ui.widgets.context_menus`.
+    """
+    Submenu that rotates an object in the schematic view in quarter turns.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Public attributes:
+
+    * selected: The object being rotated.
+    * canvas: The view the menu belongs to.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", obj: "_object_base.ObjectBase"):
-        """Initialise the :class:`Rotate2DMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Build the three rotation actions.
+
+        :param canvas: Parent of the menu.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+        :param obj: The object to rotate.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas)
         self.selected = obj
         self.canvas = canvas
@@ -45,11 +54,15 @@ class Rotate2DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_pos_90(self) -> None:
-        """Rotate clockwise 90 degrees -- see ``objects_schematic/housing.py``'s
-        ``# TODO: Lock a housing to only be able to be rotated in 90°
-        increments`` note; every write to a housing's ``angle2d.y`` stays
-        on a multiple of 90 by construction here.
         """
+        Rotate clockwise 90 degrees.
+
+        The angle is kept within -180 to 180 degrees. A housing may only be rotated in
+        90 degree increments (see the ``# TODO`` note about that in
+        ``objects_schematic/housing.py``); every write made to the angle here keeps it
+        on a multiple of 90 by construction.
+        """
+
         y = self.selected.angle.y + 90.0
         if y > 180.0:
             y -= 360.0
@@ -58,7 +71,10 @@ class Rotate2DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_neg_90(self) -> None:
-        """Rotate counter-clockwise 90 degrees -- see :meth:`on_pos_90`."""
+        """
+        Rotate counter-clockwise 90 degrees (see :meth:`on_pos_90`).
+        """
+
         y = self.selected.angle.y - 90.0
         if y < -180.0:
             y += 360.0
@@ -67,7 +83,10 @@ class Rotate2DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_pos_180(self) -> None:
-        """Rotate 180 degrees -- see :meth:`on_pos_90`."""
+        """
+        Rotate 180 degrees (see :meth:`on_pos_90`).
+        """
+
         y = self.selected.angle.y + 180.0
         if y > 180.0:
             y -= 360.0
@@ -76,22 +95,29 @@ class Rotate2DMenu(QtWidgets.QMenu):
 
 
 class Mirror2DMenu(QtWidgets.QMenu):
-    """Represent a mirror 2dmenu in :mod:`harness_designer.ui.widgets.context_menus`.
+    """
+    Submenu for mirroring an object in the schematic view (X or Y).
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The two actions do nothing yet.
+
+    Public attributes:
+
+    * selected: The object the menu was opened for.
+    * canvas: The view the menu belongs to.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", obj: "_object_base.ObjectBase"):
-        """Initialise the :class:`Mirror2DMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Build the X and Y actions.
+
+        :param canvas: Parent of the menu.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+        :param obj: The object to mirror.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas)
         self.selected = obj
         self.canvas = canvas
@@ -104,38 +130,43 @@ class Mirror2DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_x(self) -> None:
-        """Handle the x event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Do nothing; mirroring in X is not implemented.
+        """
+
         pass
 
     @_check_types.do
     def on_y(self) -> None:
-        """Handle the y event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Do nothing; mirroring in Y is not implemented.
+        """
+
         pass
 
 
 class Rotate3DMenu(QtWidgets.QMenu):
-    """Represent a rotate 3dmenu in :mod:`harness_designer.ui.widgets.context_menus`.
+    """
+    Submenu that turns an object's 3D view by 90 degrees about X, Y or Z.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Public attributes:
+
+    * selected: The object being rotated.
+    * canvas: The view the menu belongs to.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "_object_base.ObjectBase"):
-        """Initialise the :class:`Rotate3DMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the six rotation actions.
+
+        :param canvas: Parent of the menu.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The object to rotate.
+        :type selected: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas)
         self.selected = selected
         self.canvas = canvas
@@ -151,10 +182,10 @@ class Rotate3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_x_pos_90(self) -> None:
-        """Handle the x pos 90 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add 90 degrees to the 3D X angle, kept within -180 to 180.
+        """
+
         x = self.selected.obj3d.angle.x
         x += 90.0
         if x > 180.0:
@@ -164,10 +195,10 @@ class Rotate3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_x_neg_90(self) -> None:
-        """Handle the x neg 90 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Subtract 90 degrees from the 3D X angle, kept within -180 to 180.
+        """
+
         x = self.selected.obj3d.angle.x
         x -= 90.0
         if x < -180.0:
@@ -177,10 +208,10 @@ class Rotate3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_y_pos_90(self) -> None:
-        """Handle the y pos 90 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add 90 degrees to the 3D Y angle, kept within -180 to 180.
+        """
+
         y = self.selected.obj3d.angle.y
         y += 90.0
         if y > 180.0:
@@ -190,10 +221,10 @@ class Rotate3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_y_neg_90(self) -> None:
-        """Handle the y neg 90 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Subtract 90 degrees from the 3D Y angle, kept within -180 to 180.
+        """
+
         y = self.selected.obj3d.angle.y
         y -= 90.0
         if y < -180.0:
@@ -203,10 +234,10 @@ class Rotate3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_z_pos_90(self) -> None:
-        """Handle the z pos 90 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add 90 degrees to the 3D Z angle, kept within -180 to 180.
+        """
+
         z = self.selected.obj3d.angle.z
         z += 90.0
         if z > 180.0:
@@ -216,10 +247,10 @@ class Rotate3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_z_neg_90(self) -> None:
-        """Handle the z neg 90 event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Subtract 90 degrees from the 3D Z angle, kept within -180 to 180.
+        """
+
         z = self.selected.obj3d.angle.z
         z -= 90.0
         if z < -180.0:
@@ -229,22 +260,30 @@ class Rotate3DMenu(QtWidgets.QMenu):
 
 
 class Mirror3DMenu(QtWidgets.QMenu):
-    """Represent a mirror 3dmenu in :mod:`harness_designer.ui.widgets.context_menus`.
+    """
+    Submenu that "mirrors" an object's 3D view in X, Y or Z.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Each action adds 180 degrees to the angle about that axis, so it is a half turn
+    rather than a reflection of the geometry.
+
+    Public attributes:
+
+    * selected: The object being changed.
+    * canvas: The view the menu belongs to.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "_object_base.ObjectBase"):
-        """Initialise the :class:`Mirror3DMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the X, Y and Z actions.
+
+        :param canvas: Parent of the menu.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The object to change.
+        :type selected: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas)
         self.selected = selected
         self.canvas = canvas
@@ -254,9 +293,8 @@ class Mirror3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_x(self) -> None:
-        """Handle the x event.
-
-        UNKNOWN details are inferred from the callable name and signature.
+        """
+        Add 180 degrees to the 3D X angle, kept within -180 to 180.
         """
 
         x = self.selected.obj3d.angle.x
@@ -268,10 +306,10 @@ class Mirror3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_y(self) -> None:
-        """Handle the y event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add 180 degrees to the 3D Y angle, kept within -180 to 180.
+        """
+
         y = self.selected.obj3d.angle.y
         y += 180.0
         if y > 180.0:
@@ -281,10 +319,10 @@ class Mirror3DMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_z(self) -> None:
-        """Handle the z event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add 180 degrees to the 3D Z angle, kept within -180 to 180.
+        """
+
         z = self.selected.obj3d.angle.z
         z += 180.0
         if z > 180.0:

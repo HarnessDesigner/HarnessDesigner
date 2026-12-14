@@ -43,6 +43,22 @@ TEXT_LIST = 'text_list'
 
 @dataclasses.dataclass(frozen=True)
 class FieldSpec:
+    """
+    Description of one field of a part type.
+
+    * name: Parameter name in the table's ``add_<part>`` function.
+    * label: Caption shown to the user.
+    * tab: Tab the field is on.
+    * kind: One of the field kinds, ``TEXT``, ``INT`` and so on.
+    * default: The add function's default, ``None`` when there is none.
+    * unit: Unit shown after the editor.
+    * lookup: Lookup table a ``CHOICE`` field's values come from.
+    * column: Column of the lookup table that holds the values.
+    * open_choice: A ``CHOICE`` field that accepts a value the lookup table does
+                   not have yet.
+    * required: The part cannot be added without a value.
+    """
+
     name: str
     label: str
     tab: str
@@ -59,6 +75,15 @@ class FieldSpec:
 
 @dataclasses.dataclass(frozen=True)
 class PartType:
+    """
+    Description of one kind of part that can be added.
+
+    * table: Catalog table name.
+    * label: Name shown to the user.
+    * add: The function that adds a part to the table.
+    * fields: The :class:`FieldSpec` of every field.
+    """
+
     table: str
     label: str
     add: Callable
@@ -76,19 +101,92 @@ _COMPAT = 'Compatible Parts'
 
 def _choice(name: str, label: str, lookup: str, tab: str = _SPECS, open_choice: bool = True,
             default: str | None = None, column: str = 'name') -> FieldSpec:
+    """
+    Create a choice field.
+
+    :param name: Parameter name of the field.
+    :type name: str
+
+    :param label: Caption of the field.
+    :type label: str
+
+    :param lookup: Lookup table holding the choices.
+    :type lookup: str
+
+    :param tab: Tab the field is on.
+    :type tab: str
+
+    :param open_choice: Whether values outside the lookup table are accepted.
+    :type open_choice: bool
+
+    :param default: Default value.
+    :type default: str | None
+
+    :param column: Column of the lookup table holding the values.
+    :type column: str
+
+    :returns: The field description.
+    :rtype: FieldSpec
+    """
+
     return FieldSpec(name, label, tab, CHOICE, default=default, lookup=lookup, column=column,
                      open_choice=open_choice)
 
 
 def _mm(name: str, label: str, tab: str = _SIZE) -> FieldSpec:
+    """
+    Create a millimetre field with a default of zero.
+
+    :param name: Parameter name of the field.
+    :type name: str
+
+    :param label: Caption of the field.
+    :type label: str
+
+    :param tab: Tab the field is on.
+    :type tab: str
+
+    :returns: The field description.
+    :rtype: FieldSpec
+    """
+
     return FieldSpec(name, label, tab, FLOAT, default=0.0, unit='mm')
 
 
 def _compat(name: str, label: str) -> FieldSpec:
+    """
+    Create a compatible parts list field.
+
+    :param name: Parameter name of the field.
+    :type name: str
+
+    :param label: Caption of the field.
+    :type label: str
+
+    :returns: The field description.
+    :rtype: FieldSpec
+    """
+
     return FieldSpec(name, label, _COMPAT, TEXT_LIST, default=())
 
 
 def _color(default: str | None = None, name: str = 'color', label: str = 'Color') -> FieldSpec:
+    """
+    Create a color field that only takes colors from the lookup table.
+
+    :param default: Default color name.
+    :type default: str | None
+
+    :param name: Parameter name of the field.
+    :type name: str
+
+    :param label: Caption of the field.
+    :type label: str
+
+    :returns: The field description.
+    :rtype: FieldSpec
+    """
+
     return _choice(name, label, 'colors', tab=_GENERAL, open_choice=False, default=default)
 
 

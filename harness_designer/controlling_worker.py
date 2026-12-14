@@ -81,7 +81,7 @@ class _Call:
         Run the stored call.
 
         :returns: What the function returned.
-        :rtype: object
+        :rtype: 
         """
 
         return self._func(*self._args)
@@ -114,7 +114,7 @@ class _WaitedCall:
         self._func = func
         self._args = args
         self.done = threading.Event()
-        self.result: object = None
+        self.result = None
 
     @_check_types.do
     def __call__(self) -> None:
@@ -415,7 +415,7 @@ class ControllingWorker(threading.Thread):
         :returns: What ``func`` returned. ``None`` if it raised on the main
                   thread or for the worker (the error is logged), if the worker
                   is stopping, or if the call was only queued.
-        :rtype: object
+        :rtype: 
         """
 
         if threading.current_thread() is threading.main_thread():
@@ -517,7 +517,7 @@ class ControllingWorker(threading.Thread):
 
         :returns: What ``func`` returned: ``None`` if it raised
                   (the error is logged) or the worker is stopping.
-        :rtype: object
+        :rtype: 
         """
 
         call = _WaitedCall(func, args)

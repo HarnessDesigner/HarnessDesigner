@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a text note.
+"""
+
 from typing import TYPE_CHECKING, Any
 
 from . import base_pegboard as _base_pegboard
@@ -20,22 +24,24 @@ Config = _config.Config.editor_pegboard
 
 
 class Note(_base_pegboard.BasePegboard):
-    """Peg-board representation of a note -- mirrors
-    ``objects.objects_3d.note.Note``/``objects.objects_schematic.note.Note``
-    exactly (same ``Text``-as-``_vbo`` approach -- see shapes/text.py's
-    own "VBOHandlerBase-compatible interface" docstring -- so this
-    class needs no ``render()``/``_compute_obb``/``_compute_aabb``
-    override of its own, the generic ``BaseVar`` pipeline handles all
-    of it), adapted for the peg-board's own ``position_pegboard``/
-    ``angle_pegboard`` columns (and this view's own fixed
-    ``shapes.text.TOP_DOWN_TILT``), and built with its own independent
-    material (never borrowed from ``obj3d`` -- see
-    ``base_pegboard.BasePegboard.__init__``'s own docstring on why).
-    ``size``/``h_align``/``style`` are shared by every view (see
-    ``pjt_note.PJTNotesTable.insert()``'s own docstring) -- this Note
-    stays in sync with changes made from any other view via the
-    ``bind()`` calls at the end of __init__.
     """
+    Peg board view of a note.
+
+    As in the 3D and schematic views, the ``Text`` label is used as the
+    ``_vbo`` (see the "VBOHandlerBase-compatible interface" section of
+    ``shapes/text.py``), so this class needs no ``render()``, ``_compute_obb`` or
+    ``_compute_aabb`` of its own. It uses the peg board position and angle, the
+    fixed ``shapes.text.TOP_DOWN_TILT`` and its own material, never one borrowed
+    from ``obj3d`` (see :meth:`BasePegboard.__init__`).
+
+    The text, size, style and horizontal alignment are shared by every view (see
+    ``PJTNotesTable.insert``), and this note follows changes made from any view
+    through the row bindings made in :meth:`__init__`.
+
+    A note belongs to one view only. One that was never placed on the peg board is
+    built as an inert, hidden placeholder.
+    """
+
     _parent: "_note.Note" = None
     db_obj: "_pjt_note.PJTNote"
 
@@ -46,13 +52,19 @@ class Note(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def __init__(self, parent: "_note.Note", db_obj: "_pjt_note.PJTNote"):
-        """Initialise the :class:`Note` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_note.Note`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_note.PJTNote`
         """
+        Build the label, or a hidden placeholder for a note not on the board.
+
+        ``position_pegboard_id`` is only set for a note placed on the peg board and is
+        never created just by being read.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.note.Note`
+
+        :param db_obj: Project database row of the note.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_note.PJTNote`
+        """
+
         self.db_obj = db_obj
 
         with parent.mainframe.editor_pegboard.context:
@@ -99,6 +111,16 @@ class Note(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_label_changed(self, *_: tuple[Any], **__: dict[str, Any]) -> None:
+        """
+        Rebuild the label after a shared text property changed, and redraw.
+
+        :param _: Positional callback arguments, not used.
+        :type _: tuple
+
+        :param __: Keyword callback arguments, not used.
+        :type __: dict
+        """
+
         with self.pegboard.context:
             self._rebuild()
         self.pegboard.Refresh()
@@ -106,6 +128,16 @@ class Note(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the note is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_notes`` setting when the row has
+        no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_notes
@@ -115,6 +147,13 @@ class Note(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -124,22 +163,18 @@ class Note(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _build_label(self) -> _text.Text:
-        """Build this note's own text label, from this note's live
-        db_obj fields -- see objects_3d.note.Note._build_label's own
-        docstring for the one real behavior change from the old
-        create()/create_vbo() API (fixed 1.0-unit depth) that applies
-        here identically. h_align is passed straight through to
-        ``Text`` itself -- it handles per-line LEFT/CENTER/RIGHT
-        alignment natively (relevant only once ``notes`` has more than
-        one line; a single line always renders the same regardless).
-        ``local_tilt=_text.TOP_DOWN_TILT`` -- see that constant's own
-        docstring for why the peg-board view specifically needs it.
-        ``center_anchor=True`` so this note's own stored position (what
-        a drag actually moves) is the label's own center, not its
-        bottom-left corner -- the anchor a mouse dragging it around
-        actually expects to be holding, regardless of how many lines/
-        how long the text is.
         """
+        Build the text label from the row's current fields.
+
+        The label is tilted to be read from above (``TOP_DOWN_TILT``) and anchored at
+        its center, so the stored position, which is what a drag moves, is where the
+        user holds it however many lines it has and however long they are.
+        ``h_align`` goes to ``Text``, which aligns each line itself.
+
+        :returns: The new label.
+        :rtype: :class:`~harness_designer.shapes.text.Text`
+        """
+
         return _text.Text(
             self.db_obj.notes, self.db_obj.size,
             _ocp_ops.FontStyle(self.db_obj.style),
@@ -148,33 +183,56 @@ class Note(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _rebuild(self) -> None:
-        """Rebuild this note's label from its current db_obj fields and
-        re-derive its OBB/AABB -- called by every ``set_*`` method below.
         """
+        Replace the label and recompute the bounding boxes.
+        """
+
         self._vbo = self._build_label()
         self._compute_obb()
         self._compute_aabb()
 
     @_check_types.do
     def set_size(self, size: int) -> None:
-        """Set this note's (shared) font size -- rebuild/refresh happens
-        via the bound callback from __init__, for every view, not just
-        this one.
         """
+        Set the note's font size, which every view shares.
+
+        The bound row callback rebuilds the label in each view.
+
+        :param size: Font size.
+        :type size: int
+        """
+
         self.db_obj.size = size
 
     @_check_types.do
     def set_style(self, style: int) -> None:
-        """Set this note's (shared) font style -- see :meth:`set_size`."""
+        """
+        Set the note's font style, see :meth:`set_size`.
+
+        :param style: Value of an ``ocp_ops.FontStyle``.
+        :type style: int
+        """
+
         self.db_obj.style = style
 
     @_check_types.do
     def set_alignment(self, alignment: int) -> None:
-        """Set this note's (shared) horizontal alignment -- see
-        :meth:`set_size`."""
+        """
+        Set the note's horizontal alignment, see :meth:`set_size`.
+
+        :param alignment: Value of an ``ocp_ops.TextAlign``.
+        :type alignment: int
+        """
+
         self.db_obj.h_align = alignment
 
     @_check_types.do
     def set_text(self, text: str) -> None:
-        """Set this note's (shared) text -- see :meth:`set_size`."""
+        """
+        Set the note's text, see :meth:`set_size`.
+
+        :param text: New text.
+        :type text: str
+        """
+
         self.db_obj.notes = text

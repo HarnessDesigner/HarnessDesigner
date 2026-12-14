@@ -20,9 +20,18 @@ from .... import check_types as _check_types
 
 
 class ClaudePlugin(_plugin.Plugin, _plugin.AIPlugin):
-    """Runs the Jobs of its Sessions on Claude."""
+    """
+    Claude as an ``AIBase`` backend: it runs the Jobs of its Sessions on Claude.
+
+    A Session maps onto one ``claude_ai`` ``Conversation`` and a Job onto one
+    ``send()`` on it.
+    """
 
     def __init__(self):
+        """
+        Set up the plugin; the Claude client is made on first use.
+        """
+
         self._lock = threading.RLock()
         self._client: _claude.ClaudeClient | None = None
         self._conversations: dict[_ai_session.Session, _claude.Conversation] = {}
@@ -33,6 +42,31 @@ class ClaudePlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _run(self, session: _ai_session.Session, job: _ai_job.Job, cancel: _ai_cancel.CancelToken) -> None:
+        """
+        Carry out one Job as a ``send()`` on the Session's conversation.
+
+        The contract's cancel token is bridged to the one ``claude_ai`` uses. A
+        message steered into a running Job is remembered, because a cancelled
+        send leaves Claude's history as it was and the retry sends the
+        instruction again with the message folded in. ``job.on_usage`` and
+        ``job.on_complete`` are called at the end.
+
+        :param session: Session the Job belongs to.
+        :type session: :class:`~harness_designer.plugins.ai.session.Session`
+
+        :param job: The Job to carry out.
+        :type job: :class:`~harness_designer.plugins.ai.job.Job`
+
+        :param cancel: Token of this attempt.
+        :type cancel: :class:`~harness_designer.plugins.ai.cancel.CancelToken`
+
+        :raises harness_designer.plugins.ai.cancel.Cancelled:
+            If the call was cancelled, with the reason the Session cancelled
+            for.
+        :raises harness_designer.plugins.plugins.claude_ai.errors.ClaudeError:
+            If the request fails.
+        """
+
         steer = session.take_steer_message()
 
         if steer is not None:
@@ -78,7 +112,15 @@ class ClaudePlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _content_for(self, job: _ai_job.Job) -> str:
-        """The Job's instruction, with whatever the user added while it was running folded in."""
+        """
+        Return the Job's instruction with anything added while it ran folded in.
+
+        :param job: The Job.
+        :type job: :class:`~harness_designer.plugins.ai.job.Job`
+
+        :returns: The text to send.
+        :rtype: str
+        """
 
         with self._lock:
             added = list(self._steered.get(job, []))
@@ -92,6 +134,15 @@ class ClaudePlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _get_client(self) -> _claude.ClaudeClient:
+        """
+        Return the Claude client, creating it on first use.
+
+        It shares the key store and settings of the rest of the application.
+
+        :returns: The client.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.client.ClaudeClient`
+        """
+
         with self._lock:
             if self._client is None:
                 self._client = _claude.ClaudeClient()
@@ -100,7 +151,18 @@ class ClaudePlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _conversation_for(self, session: _ai_session.Session) -> _claude.Conversation:
-        """The Session's Conversation, made from the Session's system prompt, tools and output schema on first use."""
+        """
+        Return the Session's Conversation, making it on first use.
+
+        It is built from the Session's system prompt, tools and output schema.
+        Conversations of closed Sessions are dropped here.
+
+        :param session: The Session.
+        :type session: :class:`~harness_designer.plugins.ai.session.Session`
+
+        :returns: The conversation.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.conversation.Conversation`
+        """
 
         with self._lock:
             for closed in [known for known in self._conversations if known.is_closed]:

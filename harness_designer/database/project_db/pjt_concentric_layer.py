@@ -86,6 +86,7 @@ class PJTConcentricLayersTable(PJTTableBase):
         :rtype: :class:`PJTConcentricLayer`
 
         :raises IndexError: There is no row with that id.
+
         :raises KeyError: ``item`` is a string.
         """
 

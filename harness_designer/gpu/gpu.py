@@ -25,21 +25,38 @@ if TYPE_CHECKING:
 
 
 class GPU:
-    """Detected GPU details, plus the detection/fallback logic that fills
-    them in.
+    """
+    Detected GPU details and the detection and fallback logic that fills them.
 
-    :param opencl_device: Optional OpenCL device used for fallback estimation.
-    :type opencl_device: pyopencl.Device | None
+    Public attributes:
+
+    * device: Optional OpenCL device used for fallback estimation.
+    * driver_name, driver_version, driver_date: Driver details.
+    * gpu_model, gpu_name, gpu_manufacturer, gpu_serial, gpu_cores: Identity of
+      the card.
+    * architecture, generation, foundry: Static model details.
+    * vram_size, vram_width, vram_use, memory_type, memory_bandwidth: Video
+      memory.
+    * gpu_engine, memory_engine: Engine utilization.
+    * soc_clock, boost_clock, memory_clock: Clock speeds.
+    * pcie_max_width, pcie_width, pcie_max_speed, pcie_speed, pcie_bandwidth,
+      pcie_version: Bus details.
+    * fan_speed_rpm, fan_speed: Fan readings.
+    * gpu_temp: Temperature.
+
+    Each metric is a :class:`~harness_designer.gpu.gpu_base.GPUAttribute`.
     """
 
     @_check_types.do
     def __init__(self, opencl_device: _Union["_cl.Device", None] = None):
-        """Create the attribute set (all start at ``'Unknown'``) and store
-        the optional OpenCL device used for fallback estimation.
-
-        :param opencl_device: Optional OpenCL device exposing ``global_mem_size``.
-        :type opencl_device: pyopencl.Device | None
         """
+        Create the attribute set, with every value ``'Unknown'``.
+
+        :param opencl_device: Optional OpenCL device exposing ``global_mem_size``,
+                              used for fallback estimation.
+        :type opencl_device: :class:`pyopencl.Device` | None
+        """
+
         self.device = opencl_device
 
         self.driver_name = GPUAttribute('Name: ')
@@ -82,11 +99,13 @@ class GPU:
 
     @_check_types.do
     def detect(self) -> None:
-        """Detect the GPU vendor and populate this instance's attributes.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Detect the GPU vendor and populate this instance's attributes.
+
+        An OpenGL context must be current on the calling thread, otherwise the vendor
+        is unknown and only the default VRAM values are filled in.
+        """
+
         vendor = _get_vendor()
 
         if vendor == GPU_NVIDIA:
@@ -103,11 +122,14 @@ class GPU:
 
     @_check_types.do
     def is_ok(self) -> bool:
-        """Return whether the collected VRAM values look usable.
+        """
+        Check whether the collected VRAM values look usable.
 
-        :returns: ``True`` when VRAM size and usage are integers and size is positive.
+        :returns: ``True`` when VRAM size and usage are integers and the size is
+                  positive.
         :rtype: bool
         """
+
         return (
             isinstance(self.vram_size.value, int) and
             isinstance(self.vram_use.value, int) and
@@ -115,11 +137,14 @@ class GPU:
 
     @_check_types.do
     def __str__(self) -> str:
-        """Format the current GPU state as a multi-section report.
+        """
+        Format the current GPU state as a multi-section report.
 
-        :returns: Multiline summary of driver, GPU, VRAM, clock, PCIe, and fan data.
+        :returns: Multiline summary of driver, GPU, VRAM, clock, PCIe, fan,
+                  temperature and engine utilization data.
         :rtype: str
         """
+
         ret = [
             '==============  Driver  ================',
             f'\t{self.driver_name}',
@@ -174,20 +199,22 @@ class GPU:
 
     @_check_types.do
     def _backend_pairs(self, backend: _GPUBackend) -> list[tuple[GPUAttribute, Any]]:
-        """Pair each attribute on this instance with the same-named value on
-        *backend*, written out by hand.
+        """
+        Pair each attribute on this instance with the same value on a backend.
 
-        Explicit rather than looked up by name: a misspelled field shows up
-        as an ``AttributeError`` at the line that reads it, and nothing here
-        needs ``getattr``/``setattr``. Every name must also exist on
-        :class:`.backend_base.GPUBackend` (its ``ATTRIBUTE_NAMES`` lists the
-        same thirty).
+        The pairs are written out by hand rather than looked up by name: a misspelled
+        field shows up as an ``AttributeError`` at the line that reads it, and nothing
+        here needs ``getattr``/``setattr``. Every name must also exist on
+        :class:`~harness_designer.gpu.backend_base.GPUBackend` (its
+        ``ATTRIBUTE_NAMES`` lists the same thirty).
 
         :param backend: Backend whose values are being collected.
-        :type backend: :class:`.backend_base.GPUBackend`
-        :returns: ``(attribute, value)`` pairs, one per attribute.
+        :type backend: :class:`~harness_designer.gpu.backend_base.GPUBackend`
+
+        :returns: One ``(attribute, value)`` pair per attribute.
         :rtype: list[tuple[GPUAttribute, Any]]
         """
+
         return [
             (self.driver_name, backend.driver_name),
             (self.driver_version, backend.driver_version),
@@ -223,38 +250,37 @@ class GPU:
 
     @_check_types.do
     def _collect_generic(self, backend: _GPUBackend) -> None:
-        """Copy every non-``None`` metric off a vendor backend onto ``self``.
+        """
+        Copy every non-``None`` metric off a vendor backend onto this instance.
 
-        Every concrete backend (:class:`.nvidia.NvidiaBackend`,
-        :class:`.amd.AMDBackend`, ...) exposes the same attribute names as
-        :class:`.backend_base.GPUBackend` -- see that module's docstring --
-        so this one loop works for any vendor with no branching.
+        Every concrete backend exposes the same attribute names as
+        :class:`~harness_designer.gpu.backend_base.GPUBackend` (see that module's
+        docstring), so this one loop works for any vendor with no branching.
 
         :param backend: Vendor backend already queried at construction time.
-        :type backend: :class:`.backend_base.GPUBackend`
-        :returns: ``None``.
-        :rtype: None
+        :type backend: :class:`~harness_designer.gpu.backend_base.GPUBackend`
         """
+
         for attr, value in self._backend_pairs(backend):
             if value is not None:
                 attr.value = value
 
     @_check_types.do
     def _collect_gaps(self, backend: _GPUBackend) -> None:
-        """Like :meth:`_collect_generic`, but only fills attributes that
-        don't already have a real value.
+        """
+        Like :meth:`_collect_generic`, but only fill attributes still ``'Unknown'``.
 
-        Used for the GL/table-based fallback (:class:`.gl_meminfo.GLMemInfoBackend`)
-        so it can supplement a vendor SDK that partially succeeded --
-        e.g. filling in ``architecture``/``boost_clock`` nvapi/pyamd_adl
-        never reported -- without clobbering ``vram_use`` or anything else
-        the SDK already measured for real.
+        Used for the GL/table based fallback
+        (:class:`~harness_designer.gpu.gl_meminfo.GLMemInfoBackend`) so it can
+        supplement a vendor SDK that partially succeeded -- for example filling in
+        ``architecture``/``boost_clock`` that nvapi or pyamd_adl never reported --
+        without clobbering ``vram_use`` or anything else the SDK already measured for
+        real.
 
         :param backend: Fallback backend already queried at construction time.
-        :type backend: :class:`.backend_base.GPUBackend`
-        :returns: ``None``.
-        :rtype: None
+        :type backend: :class:`~harness_designer.gpu.backend_base.GPUBackend`
         """
+
         for attr, value in self._backend_pairs(backend):
             if attr.value != 'Unknown':
                 continue
@@ -264,16 +290,18 @@ class GPU:
 
     @_check_types.do
     def _gl_meminfo_fallback(self) -> bool:
-        """Run the GL/table-based fallback as a gap-fill; report whether
-        this instance now has a usable VRAM size/usage pair.
+        """
+        Run the GL/table based fallback as a gap fill.
 
-        Always worth running regardless of whether a vendor SDK already
-        succeeded -- see :meth:`_collect_gaps` and :mod:`.gl_meminfo`'s own
-        docstring for why this supplements rather than replaces SDK data.
+        Always worth running regardless of whether a vendor SDK already succeeded;
+        see :meth:`_collect_gaps` and the docstring of
+        :mod:`~harness_designer.gpu.gl_meminfo` for why this supplements rather than
+        replaces SDK data. A failure is logged as a warning.
 
         :returns: ``True`` if :meth:`is_ok` passes after this call.
         :rtype: bool
         """
+
         from .gl_meminfo import GLMemInfoBackend
 
         try:
@@ -285,23 +313,20 @@ class GPU:
 
     @_check_types.do
     def _nvidia(self) -> None:
-        """Collect NVIDIA metrics, then fill in anything nvapi couldn't,
-        then estimate VRAM if even that came up short.
-
-        OpenGL reporting NVIDIA as the active vendor doesn't guarantee
-        ``nvapi`` itself can actually get anywhere -- the shared library
-        can be missing/fail to load (a separate concern from OpenGL's own
-        ICD binding), or its own import-time init can raise for other
-        reasons. Either way, the GL/table-based fallback runs regardless
-        (as a gap-fill, see :meth:`_collect_gaps`) -- both to supply VRAM
-        when nvapi has nothing (``GL_NVX_gpu_memory_info`` is cheap, no new
-        library involved, and often still works even when nvapi can't load
-        at all), and to fill static fields (architecture, boost clock,
-        PCIe generation, ...) nvapi never reports even when it did work.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Collect NVIDIA metrics, fill the gaps and estimate VRAM if still needed.
+
+        OpenGL reporting NVIDIA as the active vendor does not guarantee that ``nvapi``
+        itself can get anywhere -- the shared library can be missing or fail to load
+        (a separate concern from OpenGL's own ICD binding), or its import time init
+        can raise for other reasons. Either way, the GL/table based fallback runs
+        regardless, as a gap fill (see :meth:`_collect_gaps`) -- both to supply VRAM
+        when nvapi has nothing (``GL_NVX_gpu_memory_info`` is cheap, involves no new
+        library, and often still works even when nvapi cannot load at all), and to
+        fill static fields (architecture, boost clock, PCIe generation, ...) that
+        nvapi never reports even when it did work.
+        """
+
         from .nvidia import NvidiaBackend
 
         try:
@@ -318,19 +343,18 @@ class GPU:
 
     @_check_types.do
     def _amd(self) -> None:
-        """Collect AMD metrics, then fill in anything pyamd_adl couldn't,
-        then estimate VRAM if even that came up short.
-
-        See :meth:`_nvidia` -- same reasoning. The GL fallback's VRAM half
-        here (``GL_ATI_meminfo``) can only produce a usable result when the
-        GPU model parsed from ``GL_RENDERER`` is in :mod:`.gpu_specs_lookup`'s
-        table (the extension itself has no total-capacity query at all) --
-        when it misses, VRAM stays whatever pyamd_adl left it at, but static
-        fields can still get filled in from the same table match.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Collect AMD metrics, fill the gaps and estimate VRAM if still needed.
+
+        See :meth:`_nvidia` for the reasoning. The VRAM half of the GL fallback here
+        (``GL_ATI_meminfo``) can only produce a usable result when the GPU model
+        parsed from ``GL_RENDERER`` is in the table of
+        :mod:`~harness_designer.gpu.gpu_specs_lookup` (the extension itself has no
+        total capacity query at all) -- when it misses, VRAM stays whatever pyamd_adl
+        left it at, but static fields can still be filled in from the same table
+        match.
+        """
+
         from .amd import AMDBackend
 
         try:
@@ -347,18 +371,18 @@ class GPU:
 
     @_check_types.do
     def _intel(self) -> None:
-        """Collect Intel metrics and estimate VRAM if required.
-
-        No vendor SDK exists for Intel in this codebase yet (:class:`.intel.IntelBackend`
-        is a placeholder, currently a no-op) -- the GL/table-based fallback
-        (:mod:`.gl_meminfo`) *is* the primary source here, not a fallback of
-        one: the combined spec table for static specs and total VRAM (Intel
-        has never had a ``GL_NVX_gpu_memory_info``/``GL_ATI_meminfo``
-        equivalent either), :mod:`.os_vram_usage` for the live "used" figure.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Collect Intel metrics and estimate VRAM if required.
+
+        No vendor SDK exists for Intel in this codebase yet
+        (:class:`~harness_designer.gpu.intel.backend.IntelBackend` is a placeholder,
+        currently a no-op). The GL/table based fallback
+        (:mod:`~harness_designer.gpu.gl_meminfo`) *is* the primary source here: the
+        combined spec table for static specs and total VRAM (Intel has never had a
+        ``GL_NVX_gpu_memory_info``/``GL_ATI_meminfo`` equivalent either), and
+        :mod:`~harness_designer.gpu.os_vram_usage` for the live "used" figure.
+        """
+
         from .intel import IntelBackend
 
         try:
@@ -375,11 +399,12 @@ class GPU:
 
     @_check_types.do
     def _apple(self) -> None:
-        """Collect Apple metrics and estimate VRAM if required.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Collect Apple metrics and estimate VRAM if required.
+
+        There is no GL based fallback step for Apple.
+        """
+
         from .apple import AppleBackend
 
         try:
@@ -396,22 +421,22 @@ class GPU:
 
     @_check_types.do
     def _opencl_estimate(self, multiplier: float) -> None:
-        """Estimate VRAM values from the configured OpenCL device.
-
-        The method stores total memory in bytes (``global_mem_size`` is
-        already bytes per the OpenCL standard -- previously divided by
-        1024**3 here, storing GiB instead, which both broke :meth:`is_ok`'s
-        ``isinstance(..., int)`` check on any real float total and was
-        inconsistent with every vendor backend and :meth:`_fallback`, which
-        both already store bytes) and computes used memory as
-        ``total - total * multiplier``. The intended semantic of ``multiplier``
-        beyond that calculation is UNKNOWN.
-
-        :param multiplier: Multiplier used by the current estimation formula.
-        :type multiplier: float
-        :returns: ``None``.
-        :rtype: None
         """
+        Estimate VRAM values from the configured OpenCL device.
+
+        Total memory is stored in bytes (``global_mem_size`` is already bytes per the
+        OpenCL standard). It was previously divided by 1024**3 here, storing GiB,
+        which both broke the ``isinstance(..., int)`` check of :meth:`is_ok` on any
+        real float total and was inconsistent with every vendor backend and
+        :meth:`_fallback`, which all store bytes. Used memory is computed as
+        ``total - total * multiplier``.
+
+        Without an OpenCL device the :meth:`_fallback` defaults are used.
+
+        :param multiplier: Fraction of the total that is left out of the used figure.
+        :type multiplier: float
+        """
+
         if self.device:
             total = int(self.device.global_mem_size)
             self.vram_size.value = total
@@ -422,33 +447,37 @@ class GPU:
 
     @_check_types.do
     def _fallback(self) -> None:  # NOQA
-        """Populate conservative default VRAM values.
-
-        The fallback uses 4 GiB total VRAM and 2 GiB used VRAM.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Fill in conservative default VRAM values.
+
+        The defaults are 4 GiB total VRAM and 2 GiB used VRAM.
+        """
+
         self.vram_size.value = 4294967296
         self.vram_use.value = 2147483648
 
     @_check_types.do
     def get_chunk_size(self, width: int, height: int, target_usage: float = 0.4) -> int:  # NOQA
-        """Compute a render chunk height from the stored VRAM information.
+        """
+        Compute a render chunk height from the stored VRAM information.
 
-        The method estimates per-chunk memory use for RGB ``float32`` pixels,
-        clamps the chunk height to at least 50 rows and at most ``height``, and
-        logs the resulting strategy.
+        Estimates per chunk memory use for RGB ``float32`` pixels, clamps the chunk
+        height to at least 50 rows and at most *height* (50 wins when *height* is
+        smaller), and logs the resulting strategy.
 
         :param width: Image width in pixels.
         :type width: int
+
         :param height: Image height in pixels.
         :type height: int
+
         :param target_usage: Fraction of free VRAM to target.
         :type target_usage: float
+
         :returns: Chunk height in rows.
         :rtype: int
         """
+
         free_mem = self.vram_size.value - self.vram_use.value
 
         target_vram = free_mem * target_usage

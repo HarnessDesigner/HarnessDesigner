@@ -32,19 +32,21 @@ _INNER_FRACTION = 0.9
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached unit square-outline VBO.
+    """
+    Create or return the cached unit square outline VBO.
 
     The geometry is one ``1 x 1 x 1`` box with a second, taller
-    (``0.9 x 1.2 x 0.9``) box subtracted from its middle -- since the
-    inner box is taller than the outer one, the subtraction punches
-    straight through along Y, leaving a hollow picture-frame. Built by
-    :func:`harness_designer.ocp_ops.build_box_frame_mesh` and cached to
-    disk the same way :func:`harness_designer.shapes.arrow.create_vbo`
-    caches its own mesh.
+    (``0.9 x 1.2 x 0.9``) box subtracted from its middle -- since the inner box is
+    taller than the outer one, the subtraction punches straight through along Y,
+    leaving a hollow picture frame. It is built by
+    :func:`~harness_designer.ocp_ops.build_box_frame_mesh` and cached to disk the
+    same way :func:`~harness_designer.shapes.arrow.create_vbo` caches its own
+    mesh.
 
-    :returns: Cached VBO data for a ``1 x 1 x 1`` square outline frame.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :returns: Cached VBO for a ``1 x 1 x 1`` square outline frame.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
+
     global _vbo
 
     if _vbo is not None:

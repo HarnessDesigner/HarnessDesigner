@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+An editable combo box with inline autocomplete.
+"""
+
 from PySide6 import QtCore, QtWidgets
 from PySide6 import QtCore
 from ... import check_types as _check_types
@@ -7,23 +11,27 @@ from ... import check_types as _check_types
 
 class AutoCompleteComboBox(QtWidgets.QComboBox):
     """
-    QComboBox with inline autocomplete and a mirrored choice list.
+    A :class:`~PySide6.QtWidgets.QComboBox` with inline autocomplete.
 
-    Public API is a superset of the original wx AutoCompleteComboBox so all
-    existing call sites continue to work unchanged.
+    The control keeps its own copy of the choice list and rebuilds the completer
+    from it. Use the methods of this class to change the choices: Qt's own
+    ``clear()`` and ``addItems()`` do not feed the completer.
+
+    Text typed into the control is never added to the list.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None, choices: list[str] | None = None):
-        """Initialise the :class:`AutoCompleteComboBox` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param choices: Value for ``choices``.
-        :type choices: UNKNOWN
         """
+        Create the editable combo box, its items and its completer.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param choices: Initial items; ``None`` for none.
+        :type choices: list[str] | None
+        """
+
         super().__init__(parent)
         self.setEditable(True)
         self.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
@@ -46,10 +54,10 @@ class AutoCompleteComboBox(QtWidgets.QComboBox):
     # ------------------------------------------------------------------
     @_check_types.do
     def _rebuild_completer(self) -> None:
-        """Execute the rebuild completer operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Give the completer a new model made from the current choices.
+        """
+
         self._completer.setModel(
             QtCore.QStringListModel(self._choices, self._completer))
 
@@ -58,53 +66,56 @@ class AutoCompleteComboBox(QtWidgets.QComboBox):
     # ------------------------------------------------------------------
     @_check_types.do
     def Clear(self) -> None:
-        """Execute the clear operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Remove every item.
+        """
+
         super().clear()
         self._choices.clear()
         self._rebuild_completer()
 
     @_check_types.do
     def Delete(self, n: int) -> None:
-        """Execute the delete operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param n: Value for ``n``.
-        :type n: int
         """
+        Remove the item at a position.
+
+        :param n: Index of the item.
+        :type n: int
+
+        :raises IndexError: There is no choice at *n*.
+        """
+
         self.removeItem(n)
         self._choices.pop(n)
         self._rebuild_completer()
 
     @_check_types.do
     def Insert(self, item: str, pos: int, _=None) -> None:
-        """Execute the insert operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: str
-        :param pos: Value for ``pos``.
-        :type pos: int
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Insert an item at a position.
+
+        :param item: Text of the item.
+        :type item: str
+
+        :param pos: Index to insert it at.
+        :type pos: int
+
+        :param _: Ignored.
+        """
+
         self.insertItem(pos, item)
         self._choices.insert(pos, item)
         self._rebuild_completer()
 
     @_check_types.do
     def Set(self, items: list[str]) -> None:
-        """Execute the set operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Replace every item.
+
+        :param items: The new items.
+        :type items: list[str]
+        """
+
         self.Clear()
         self._choices = list(items)
         self.addItems(self._choices)
@@ -112,36 +123,36 @@ class AutoCompleteComboBox(QtWidgets.QComboBox):
 
     @_check_types.do
     def SetItems(self, items: list[str]) -> None:
-        """Execute the set items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Replace every item (same as :meth:`Set`).
+
+        :param items: The new items.
+        :type items: list[str]
+        """
+
         self.Set(items)
 
     @_check_types.do
     def AppendItems(self, items: list[str]) -> None:
-        """Execute the append items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Add several items to the end of the list.
+
+        :param items: The items to add.
+        :type items: list[str]
+        """
+
         for item in items:
             self.Append(item)
 
     @_check_types.do
     def Append(self, item: str) -> None:
-        """Execute the append operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
         """
+        Add an item, or each item of a list, to the end of the list.
+
+        :param item: Text of the item, or a list of texts.
+        :type item: str
+        """
+
         if isinstance(item, list):
             for i in item:
                 self.Append(i)
@@ -155,24 +166,27 @@ class AutoCompleteComboBox(QtWidgets.QComboBox):
     # ------------------------------------------------------------------
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
+        """
+        The text currently in the control.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The text, whether picked from the list or typed.
         :rtype: str
         """
+
         return self.currentText()
 
     @_check_types.do
     def SetValue(self, value: str) -> None:
-        """Execute the set value operation.
+        """
+        Set the text of the control.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When an item matches *value* (ignoring case) it is selected; otherwise the
+        text is just put into the edit field.
 
-        :param value: Value to store or process.
+        :param value: The text.
         :type value: str
         """
+
         idx = self.findText(value, QtCore.Qt.MatchFlag.MatchFixedString)
         if idx >= 0:
             self.setCurrentIndex(idx)
@@ -181,11 +195,11 @@ class AutoCompleteComboBox(QtWidgets.QComboBox):
 
     @_check_types.do
     def GetItems(self) -> list[str]:
-        """Execute the get items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The items in the drop-down list.
+
+        :returns: The text of every item, in order.
+        :rtype: list[str]
+        """
+
         return [self.itemText(i) for i in range(self.count())]

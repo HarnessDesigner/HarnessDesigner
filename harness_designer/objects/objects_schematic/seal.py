@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a seal, an inert placeholder.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_schematic as _base_schematic
@@ -13,23 +17,26 @@ if TYPE_CHECKING:
 
 
 class Seal(_base_schematic.BaseSchematic):
-    """Represent a seal in :mod:`harness_designer.objects.objects_schematic.seal`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Inert schematic view of a seal.
+
+    Seals are mechanical accessories, which a wiring schematic does not show. The view exists so that the part
+    has one in every editor.
+    """
+
     _parent: "_seal.Seal" = None
     db_obj: "_pjt_seal.PJTSeal"
 
     @_check_types.do
     def __init__(self, parent: "_seal.Seal", db_obj: "_pjt_seal.PJTSeal"):
-        """Initialise the :class:`Seal` instance.
+        """
+        Create the placeholder with no mesh, transform or material.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.seal.Seal`
 
-        :param parent: Parent object.
-        :type parent: :class:`_seal.Seal`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_seal.PJTSeal`
+        :param db_obj: Project database row of the part.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_seal.PJTSeal`
         """
 
         super().__init__(parent, db_obj, None, None,
@@ -37,4 +44,11 @@ class Seal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing: a seal has no schematic presence.
+
+        :param shaders: The canvas's compiled shader programs. Not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass

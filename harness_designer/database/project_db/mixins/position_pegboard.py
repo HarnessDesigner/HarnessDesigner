@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The peg board position of a project row and its editor control.
+
+Defines :class:`PositionPegboardMixin` and :class:`PositionPegboardControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -14,11 +20,12 @@ if TYPE_CHECKING:
 
 
 class PositionPegboardMixin(BaseMixin):
-    """Peg-board position, mirroring ``Position3DMixin`` exactly -- a
-    live, bindable ``Point`` backed by a shared ``pjt_points_pegboard`` row
-    (via a ``point_pegboard_id`` FK column, same pattern as ``point2d_id``/
-    ``point3d_id``), lazily created (at ``(0.0, 0.0, 0.0)``, same as
-    ``position3d``'s own lazy default) the first time it's needed.
+    """
+    The peg board position of a project row, kept in a point row.
+
+    It mirrors ``Position3DMixin``: a live, bindable point backed by a shared
+    ``pjt_points_pegboard`` row through the ``point_pegboard_id`` column, created
+    at ``(0.0, 0.0, 0.0)`` the first time it is needed.
     """
 
     _stored_position_pegboard: _pjt_point_pegboard.PJTPointPegboard | DefaultStoredValueType | None = DefaultStoredValue
@@ -26,11 +33,17 @@ class PositionPegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def position_pegboard(self) -> _point.Point:
-        """Return the peg-board position.
-
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
         """
+        The peg board position of this row, as a live shared point.
+
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`position_pegboard_id`). The row's scene object, when
+        there is one, is registered with the point row.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_position_pegboard is DefaultStoredValue:
             point_id = self.position_pegboard_id
 
@@ -52,11 +65,16 @@ class PositionPegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def position_pegboard_id(self) -> bytes:
-        """Return the peg-board position's row id.
+        """
+        Row id of the point holding the peg board position.
 
-        :returns: Property value.
+        Reading it has a side effect: when ``point_pegboard_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
+
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('point_pegboard_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -71,11 +89,13 @@ class PositionPegboardMixin(BaseMixin):
     @position_pegboard_id.setter
     @_check_types.do
     def position_pegboard_id(self, value: bytes) -> None:
-        """Set the peg-board position's row id.
+        """
+        Point the peg board position at another point row and drop the cached point.
 
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_position_pegboard = DefaultStoredValue
 
         self._table.update(self._db_id, point_pegboard_id=value)
@@ -83,29 +103,32 @@ class PositionPegboardMixin(BaseMixin):
 
 
 class PositionPegboardControl(_prop_ctrls.PositionProperty):
+    """
+    Property editor for :attr:`PositionPegboardMixin.position_pegboard`, labelled "Pegboard Position". Edits X, Y and Z.
+    """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`PositionPegboardControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Pegboard Position" editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: PositionPegboardMixin | None = None
 
         super().__init__(parent, 'Pegboard Position', axes='xyz')
 
     @_check_types.do
     def set_obj(self, db_obj: PositionPegboardMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PositionPegboardMixin`
         """
+        Show the peg board position of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`PositionPegboardMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(None)

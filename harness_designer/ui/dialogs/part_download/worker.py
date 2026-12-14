@@ -17,6 +17,15 @@ _running: set['Task'] = set()
 
 
 class Task(QtCore.QThread):
+    """
+    Thread that runs one provider call.
+
+    Signals:
+
+    * done: ``(token, result)`` when the call succeeds.
+    * failed: ``(token, message)`` when it raises.
+    """
+
     #: (token, result)
     done = QtCore.Signal(object, object)
     #: (token, message)
@@ -24,6 +33,20 @@ class Task(QtCore.QThread):
 
     @_check_types.do
     def __init__(self, token: tuple, func: Callable, *args: tuple[Any]):
+        """
+        Prepare the call.  It does not start until :meth:`begin`.
+
+        :param token: Emitted with the answer so it can be matched to the
+                      request.
+        :type token: tuple
+
+        :param func: Function to run on the thread.
+        :type func: collections.abc.Callable
+
+        :param args: Arguments for ``func``.
+        :type args: tuple[typing.Any]
+        """
+
         super().__init__()
 
         self._token = token
@@ -33,11 +56,21 @@ class Task(QtCore.QThread):
 
     @_check_types.do
     def begin(self) -> None:
+        """
+        Start the thread and keep the object alive while it runs.
+        """
+
         _running.add(self)
         self.start()
 
     @_check_types.do
     def run(self) -> None:
+        """
+        Call the function and emit :attr:`done` or :attr:`failed`.
+
+        No exception leaves the thread.  Unexpected ones are logged.
+        """
+
         try:
             result = self._func(*self._args)
         except _scraper.ScraperError as err:
@@ -50,4 +83,8 @@ class Task(QtCore.QThread):
 
     @_check_types.do
     def _release(self) -> None:
+        """
+        Drop the reference that kept the finished thread alive.
+        """
+
         _running.discard(self)

@@ -24,11 +24,19 @@ from ... import check_types as _check_types
 
 @_check_types.do
 def valid_snap_angles(max_angle: float = 180.0) -> list[float]:
-    """Return every legal snap angle up to ``max_angle``, ascending.
-
-    Legal: at most 2 decimal places AND divides 360 evenly — i.e. the value
-    in hundredths is a divisor of 36000.
     """
+    Return every legal snap angle up to a maximum, ascending.
+
+    A legal angle has at most 2 decimal places and divides 360 degrees evenly,
+    that is, its value in hundredths is a divisor of 36000.
+
+    :param max_angle: Largest angle to include, in degrees.
+    :type max_angle: float
+
+    :returns: The angles in degrees.
+    :rtype: list[float]
+    """
+
     limit = int(round(max_angle * 100.0))
 
     return [d / 100.0 for d in range(1, limit + 1) if 36000 % d == 0]
@@ -36,28 +44,32 @@ def valid_snap_angles(max_angle: float = 180.0) -> list[float]:
 
 @_check_types.do
 def _format_angle(value: float) -> str:
-    """Format a snap angle without trailing zeros (15, 22.5, 0.05)."""
+    """
+    Format a snap angle without trailing zeros (15, 22.5, 0.05).
+
+    :param value: Angle in degrees.
+    :type value: float
+
+    :returns: The text.
+    :rtype: str
+    """
+
     return f'{value:g}'
 
 
 class SnapAngleButton(QtWidgets.QToolButton):
     """
-    A QToolButton for use in a QToolBar.
+    Toolbar button for rotation drag snapping.
 
-    Renders the snap icon (with a checkbox state overlay) and the current
-    snap angle centred below it. Left click toggles snapping; right click
-    opens the angle popup.
+    It shows the snap angle under the icon. Left click toggles snapping (shown
+    by a checkbox drawn on the icon); right click opens a popup with an auto
+    completing combo box of the legal angles.
 
-    Signals
-    -------
-    snapEnabledChanged(bool)  emitted when the toggle state changes.
-    snapAngleChanged(float)   emitted when a new valid angle is committed.
+    Public signals:
 
-    Parameters
-    ----------
-    label          : Human-readable name → tooltip.
-    checked_icon   : QIcon shown while snapping is enabled.
-    unchecked_icon : QIcon shown while snapping is disabled.
+    * snapEnabledChanged: Emitted with a ``bool`` when the toggle changes.
+    * snapAngleChanged: Emitted with the ``float`` angle when a new one is
+                        committed.
     """
 
     snapEnabledChanged: QtCore.SignalInstance = QtCore.Signal(bool)
@@ -66,6 +78,22 @@ class SnapAngleButton(QtWidgets.QToolButton):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str,
                  checked_icon: QtGui.QIcon, unchecked_icon: QtGui.QIcon):
+        """
+        Build the button and its popup, snapping off.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Name shown in the tooltip.
+        :type label: str
+
+        :param checked_icon: Icon shown while snapping is on.
+        :type checked_icon: :class:`~PySide6.QtGui.QIcon`
+
+        :param unchecked_icon: Icon shown while snapping is off.
+        :type unchecked_icon: :class:`~PySide6.QtGui.QIcon`
+        """
+
         super().__init__(parent)
 
         self._label = label
@@ -115,13 +143,26 @@ class SnapAngleButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def GetValue(self) -> float:
-        """Return the current snap angle."""
+        """
+        Return the snap angle.
+
+        :returns: Angle in degrees.
+        :rtype: float
+        """
+
         return self._value
 
     @_check_types.do
     def SetValue(self, value: float) -> None:
-        """Set the snap angle programmatically (coerced to the nearest
-        valid value, no signal emitted)."""
+        """
+        Set the snap angle without emitting a signal.
+
+        The value is coerced to the nearest legal angle.
+
+        :param value: Angle in degrees.
+        :type value: float
+        """
+
         self._value = self._nearest_valid(value)
 
         with QtCore.QSignalBlocker(self._combo):
@@ -131,12 +172,24 @@ class SnapAngleButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def IsSnapEnabled(self) -> bool:
-        """Return whether snapping is enabled."""
+        """
+        Tell whether rotation snapping is on.
+
+        :returns: ``True`` if on.
+        :rtype: bool
+        """
+
         return self._enabled_state
 
     @_check_types.do
     def SetSnapEnabled(self, enabled: bool) -> None:
-        """Set the toggle state programmatically (no signal emitted)."""
+        """
+        Set the toggle state without emitting a signal.
+
+        :param enabled: ``True`` to show snapping as on.
+        :type enabled: bool
+        """
+
         self._enabled_state = bool(enabled)
         self._refresh_icon()
 
@@ -144,6 +197,15 @@ class SnapAngleButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Open the popup on a right click.
+
+        Other buttons are handled by ``QToolButton``.
+
+        :param event: Mouse press event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() == QtCore.Qt.MouseButton.RightButton:
             self._menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
             event.accept()
@@ -153,13 +215,29 @@ class SnapAngleButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def _on_clicked(self, _: bool = False) -> None:
+        """
+        Toggle snapping and emit ``snapEnabledChanged``.
+
+        :param _: Checked state from the ``clicked`` signal; not used.
+        :type _: bool
+        """
+
         self._enabled_state = not self._enabled_state
         self._refresh_icon()
         self.snapEnabledChanged.emit(self._enabled_state)
 
     @_check_types.do
     def _nearest_valid(self, value: float | int | str | None) -> float:
-        """Coerce any input to the closest legal snap angle."""
+        """
+        Coerce a value to the closest legal snap angle.
+
+        :param value: Number or numeric text.
+        :type value: float | int | str | None
+
+        :returns: The legal angle, or the current one if *value* is not a number.
+        :rtype: float
+        """
+
         try:
             v = float(value)
         except (TypeError, ValueError):
@@ -169,15 +247,32 @@ class SnapAngleButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def _refresh_icon(self) -> None:
+        """
+        Show the checked or unchecked icon to match the state.
+        """
+
         self.setIcon(self._checked_icon if self._enabled_state
                      else self._unchecked_icon)
 
     @_check_types.do
     def _refresh_text(self) -> None:
+        """
+        Show the current angle under the icon.
+        """
+
         self.setText(f'{_format_angle(self._value)}°')
 
     @_check_types.do
     def _on_combo_committed(self, *_) -> None:
+        """
+        Take the angle entered in the combo box.
+
+        The coerced value is written back into the box and ``snapAngleChanged`` is
+        emitted if it differs from the current one.
+
+        :param _: Arguments of the signal that fired; not used.
+        """
+
         new_value = self._nearest_valid(self._combo.GetValue())
 
         changed = new_value != self._value

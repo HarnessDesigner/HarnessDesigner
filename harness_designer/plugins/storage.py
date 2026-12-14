@@ -15,14 +15,33 @@ from .. import config as _config
 
 @_check_types.do
 def load_settings(plugin_id: str) -> dict[str, Any]:
-    """A copy of the settings saved for ``plugin_id`` (empty if it never saved any)."""
+    """
+    Return a copy of the settings saved for a plugin.
+
+    :param plugin_id: The plugin's GUID.
+    :type plugin_id: str
+
+    :returns: The settings, empty if the plugin never saved any.
+    :rtype: dict[str, Any]
+    """
 
     return dict(_config.Config.plugins.settings.get(plugin_id, {}))
 
 
 @_check_types.do
 def save_settings(plugin_id: str, values: dict[str, Any]) -> None:
-    """Replace the settings saved for ``plugin_id`` with ``values`` (plain JSON values only)."""
+    """
+    Replace the settings saved for a plugin.
+
+    A new dictionary is assigned to the config value, because changing the
+    stored one in place would not be written to the database.
+
+    :param plugin_id: The plugin's GUID.
+    :type plugin_id: str
+
+    :param values: The settings, plain JSON values only. Never a secret.
+    :type values: dict[str, Any]
+    """
 
     # A new dict is assigned: changing the stored one in place would not be written to the database.
     everyone = dict(_config.Config.plugins.settings)

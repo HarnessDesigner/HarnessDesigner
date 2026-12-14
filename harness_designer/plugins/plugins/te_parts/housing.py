@@ -14,6 +14,19 @@ from . import record as _record
 
 @_check_types.do
 def _contact_sizes(record: _record.Record) -> list[float]:
+    """
+    Return the numeric contact sizes TE lists for a housing.
+
+    Values written ``Size NN`` and values that contain a number are read; other
+    values containing ``K`` are skipped.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: The sizes.
+    :rtype: list[float]
+    """
+
     sizes = []
 
     for value in record.values('Contact Size'):
@@ -32,6 +45,17 @@ def _contact_sizes(record: _record.Record) -> list[float]:
 
 @_check_types.do
 def _read(record: _record.Record) -> dict[str, Any]:
+    """
+    Read the ``housings`` fields from a TE record.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: Field values by name, lengths in mm; ``None`` where TE did not
+              say.
+    :rtype: dict[str, Any]
+    """
+
     kind = record.first('Connector & Housing Type', 'Circular Connector Type', 'Data Bus Connector Type',
                         'Docking Connector Style', 'Solar Connector Style', 'RF Connector Style')
     gender = _common.gender(kind)
@@ -64,8 +88,22 @@ def _read(record: _record.Record) -> dict[str, Any]:
 
 
 class HousingReader(_scraper.PartReader):
+    """
+    Read TE records that belong in the ``housings`` table.
+    """
+
     table = 'housings'
 
     @_check_types.do
     def read(self, record: dict) -> dict[str, Any]:
+        """
+        Read one record as a ``housings`` part.
+
+        :param record: TE's raw product record.
+        :type record: dict
+
+        :returns: Field values by name.
+        :rtype: dict[str, Any]
+        """
+
         return _read(_record.Record(record))

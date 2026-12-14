@@ -40,25 +40,43 @@ class TorusRing:
     """
     One axis's activation ring.
 
-    :param position: World-space center -- shared with whatever it's wrapped
-                     around (not copied), same reasoning as the rest of this
-                     gizmo: always exactly centered with no follow-the-leader
-                     callback needed.
+    Public attributes:
 
-    :param angle: World-space orientation of the ring's plane.
-
-    :param radius: World-space ring radius.
-
-    :param tube_diameter_scale: Tube thickness as a fraction of *radius*
-                                (see ``Config.rotation_rings.tube_diameter_scale``).
-
-    :param material: Material this ring renders with.
+    * position: World-space centre, shared with whatever it is wrapped around.
+    * angle: Orientation of the ring's plane.
+    * radius: Ring radius.
+    * material: Material it renders with.
+    * is_visible: Whether it is drawn.
+    * is_pickable: Whether it can be clicked.
     """
 
     @_check_types.do
     def __init__(self, position: _point.Point, angle: _angle.Angle,
                  radius: float, tube_diameter_scale: float,
                  material: _materials.GLMaterial, context: "_gl_context.GLContext"):
+        """
+        Build the torus mesh.
+
+        :param position: World-space centre, shared (not copied), so the ring stays
+                         centered with no follow callback.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Orientation of the ring's plane.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param radius: World-space ring radius.
+        :type radius: float
+
+        :param tube_diameter_scale: Tube thickness as a fraction of *radius* (see
+                                    ``Config.rotation_handler.tube_diameter_scale``).
+        :type tube_diameter_scale: float
+
+        :param material: Material the ring renders with.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param context: GL context the buffer belongs to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+        """
 
         self.position = position
         self.angle = angle
@@ -84,9 +102,16 @@ class TorusRing:
     @_check_types.do
     def rebuild(self, tube_diameter_scale: float, context: "_gl_context.GLContext") -> None:
         """
-        Rebuild the mesh -- only needed when the tube-thickness config
-        value changes (the mesh bakes it in; radius/position/angle are
-        all applied as render-time uniforms and never need a rebuild).
+        Rebuild the mesh for a new tube thickness.
+
+        Radius, position and angle are applied at render time and never need this.
+        Nothing happens when the value is unchanged.
+
+        :param tube_diameter_scale: Tube thickness as a fraction of the radius.
+        :type tube_diameter_scale: float
+
+        :param context: GL context the buffer belongs to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
         """
 
         if tube_diameter_scale == self._tube_diameter_scale:
@@ -100,6 +125,13 @@ class TorusRing:
 
     @_check_types.do
     def render(self, shaders: _shaders.ShaderProgram) -> None:
+        """
+        Draw the ring when it is visible.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if not self.is_visible:
             return
 
@@ -136,11 +168,25 @@ class TorusRing:
                  tolerance: float = 6.0, samples: int = 64) -> bool:
 
         """
-        Sample points around the ring's circumference, project each to
-        screen space, and check whether *mouse_pos* falls within
-        *tolerance* pixels of the resulting polyline -- there's no
-        single fixed handle position to test against anymore, the whole
-        band is the click target.
+        Test whether the mouse is on the ring's band.
+
+        Points round the circumference are projected to the screen and the mouse is
+        compared with the resulting polyline.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :param tolerance: Hit distance in pixels.
+        :type tolerance: float
+
+        :param samples: Number of steps round the ring.
+        :type samples: int
+
+        :returns: ``True`` on a hit; ``False`` also when hidden or not pickable.
+        :rtype: bool
         """
 
         if not self.is_visible or not self.is_pickable:
@@ -185,6 +231,13 @@ class TorusRing:
 
     @_check_types.do
     def delete(self, context: "_gl_context.GLContext") -> None:
+        """
+        Release the ring's GL buffer, ignoring a context that is gone.
+
+        :param context: GL context the buffer belongs to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         try:
             with context:
                 self._vbo.release()

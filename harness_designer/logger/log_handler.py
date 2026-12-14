@@ -1,6 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""CSV-backed logging helpers for :mod:`harness_designer.logger`."""
+"""
+The CSV file log writer and application logger behind :mod:`harness_designer.logger`.
+
+:class:`LogHandler` writes entries to rotating CSV files on its own thread,
+:class:`NullLogHandler` stands in for it inside PyCharm's skeleton generator,
+and :class:`Log` is the logger the rest of the application calls.
+"""
 
 from collections.abc import Callable
 
@@ -29,12 +35,18 @@ Config = _config.Config.logging
 
 
 class RotationEvent(typing.NamedTuple):
-    """Sent to LogHandler's bound callback when the active
-    file rotates. `closed_path` is always where the just-closed file now
-    lives; `archive_path` is set too if that same rotation also bundled it
-    (and other closed files) into a new archive - in which case
-    `closed_path` no longer exists on its own, only as a member of it.
     """
+    Sent to the callback bound to :class:`LogHandler` when the active file rotates.
+
+    Public attributes:
+
+    * closed_path: Where the just closed file now lives.
+    * archive_path: Set when the same rotation also bundled that file (and other
+                    closed files) into a new archive, otherwise ``None``. When it
+                    is set, ``closed_path`` no longer exists on its own, only as a
+                    member of the archive.
+    """
+
     closed_path: str
     archive_path: str | None
 
@@ -70,20 +82,31 @@ _STOP = object()
 
 
 def build_message(msg_type: int, msg: str) -> dict[str, typing.Any]:
-    """Build a single log entry dict for a DataFrame row.
+    """
+    Build the dict of one log entry.
 
-    `timestamp` is kept as a real datetime, not a string, so DataFrames
-    built from this dict already have a proper datetime64 'timestamp'
-    column from birth - nothing downstream needs to re-parse or reassign
-    it (the .copy() + column-reassignment pattern pandas' chained-
-    assignment machinery warns about). There's no separate string column
-    for it either; formatting for display happens where it's displayed,
-    not cached here.
+    ``timestamp`` is kept as a real :class:`~datetime.datetime`, not a string, so a
+    DataFrame built from the dict has a proper datetime64 column from the start and
+    nothing downstream has to re-parse or reassign it (the pattern that pandas'
+    chained assignment machinery warns about). Formatting for display happens where
+    it is displayed.
 
     This runs on the thread that is logging (the writer thread only sees the
-    finished dict), which is what makes ``threading.current_thread()`` the
-    name of the thread that posted the entry.
+    finished dict), which is what makes the ``thread`` value the name of the thread
+    that posted the entry.
+
+    :param msg_type: One of the level constants of this module, such as
+                     :data:`INFO`. A value that is not one of them is still
+                     accepted and gets a placeholder level name.
+    :type msg_type: int
+
+    :param msg: The message text.
+    :type msg: str
+
+    :returns: A dict with the keys of :data:`LOG_COLUMNS`.
+    :rtype: dict[str, ~typing.Any]
     """
+
     return {
         'timestamp': datetime.datetime.now(),
         'level': _message_mapping.get(msg_type, 'UNKNOWN'),
@@ -111,18 +134,34 @@ _ARCHIVE_RE = re.compile(
 
 
 def _parse_ts(text: str) -> datetime.datetime:
-    """Parse a filename timestamp field back into a ``datetime``.
-
-    :param text: Timestamp field matched from a log/archive file name.
-    :type text: str
-    :returns: Parsed timestamp.
-    :rtype: datetime.datetime
     """
+    Parse the timestamp field of a log or archive file name.
+
+    :param text: The timestamp field of the file name.
+    :type text: str
+
+    :returns: The parsed time.
+    :rtype: :class:`~datetime.datetime`
+    """
+
     return datetime.datetime.strptime(text, _TS_FMT)
 
 
 def _unique_path(name: str) -> str:
-    """Return ``name`` under ``Config.save_path``, disambiguated on collision."""
+    """
+    Get a path in the log folder that no existing file uses.
+
+    The folder is ``Config.save_path``. When *name* is taken, ``-1``, ``-2`` and so
+    on is added before the extension, which happens when a burst of rotations lands
+    two files in the same second.
+
+    :param name: Wanted file name.
+    :type name: str
+
+    :returns: A free full path.
+    :rtype: str
+    """
+
     path = os.path.join(Config.save_path, name)
     if not os.path.exists(path):
         return path
@@ -137,29 +176,44 @@ def _unique_path(name: str) -> str:
 
 
 class LogHandler(threading.Thread):
-    """Write structured log entries to rotating CSV log files.
+    """
+    Thread that writes log entries to rotating CSV log files.
 
-    Writing runs entirely on this object's own thread. write() just
-    appends the entry to a plain list and releases a semaphore - it never
-    touches pandas, the CSV file, or blocks on anything, so callers never
-    stall on log I/O. run() (this thread's body) is the only code that
-    ever pops from that list and does the actual work, so there's nothing
-    to lock between one call to write() and another.
+    All the writing happens on this thread. :meth:`write` only puts the entry on a
+    queue, without touching pandas or the file and without taking a lock, so
+    logging never stalls the caller. :meth:`run` sleeps on the queue and is its
+    only consumer. The same queue carries the barriers of :meth:`flush` and the
+    stop marker of :meth:`stop`.
+
+    File names give the date range a file covers, the active one ending in
+    ``pending``. A file that reaches ``Config.max_logfile_size`` is closed and a new
+    one is opened. When ``Config.num_logfiles`` files have been collected they are
+    bundled into a ZIP ``.archive``, and the oldest archive is deleted once
+    ``Config.num_archives`` exist.
     """
 
     def _fake_callback(self, _: pd.DataFrame | RotationEvent | None = None) -> None:
-        """Placeholder callback invoked when no external callback is bound.
-
-        :param _: A DataFrame for a new entry, or a RotationEvent for a
-            rotation.
-        :type _: pandas.DataFrame | RotationEvent | None
-        :returns: ``None``.
-        :rtype: None
         """
+        Do nothing; the callback used while none is bound.
+
+        :param _: The entry's DataFrame or a :class:`RotationEvent`.
+        :type _: :class:`~pandas.DataFrame` | :class:`RotationEvent` | None
+        """
+
         pass
 
     def __init__(self):
-        """Initialize log file rotation state and open the current CSV file."""
+        """
+        Set up the log folder and open the file to write to.
+
+        The newest ``pending`` file is reopened and appended to. Older ``pending``
+        files are leftovers of a crash and are renamed as closed files, so they can be
+        archived like any other. :meth:`stop` is registered with :mod:`atexit` because
+        the writer is a daemon thread and queued entries would otherwise be lost.
+
+        The thread is not started here.
+        """
+
         super().__init__(name='Log Writer', daemon=True)
 
         self._callback = self._fake_callback
@@ -210,14 +264,17 @@ class LogHandler(threading.Thread):
 
     @staticmethod
     def _scan(*patterns: re.Pattern) -> list[str]:
-        """Enumerate ``Config.save_path`` for names matching ``patterns``.
+        """
+        List the files of the log folder whose names match any of the patterns.
 
-        :param patterns: Compiled regexes to match against file names.
-        :type patterns: re.Pattern
-        :returns: Matching paths, sorted oldest first by their parsed
-            starting timestamp.
+        :param patterns: Compiled patterns, each with the starting timestamp as its
+                         first group.
+        :type patterns: :class:`~re.Pattern`
+
+        :returns: Full paths, oldest starting timestamp first.
         :rtype: list[str]
         """
+
         entries = []
         for name in os.listdir(Config.save_path):
             for pattern in patterns:
@@ -231,11 +288,15 @@ class LogHandler(threading.Thread):
 
     @staticmethod
     def _create_logfile() -> str:
-        """Create a fresh, empty CSV log file named for the current time.
+        """
+        Create a new log file holding only the CSV header.
 
-        :returns: Path to the newly created file.
+        The file is named for the current time with the ``pending`` suffix.
+
+        :returns: Path of the new file.
         :rtype: str
         """
+
         start = datetime.datetime.now().strftime(_TS_FMT)
         path = _unique_path(f'{start} - pending.log')
 
@@ -244,61 +305,84 @@ class LogHandler(threading.Thread):
         return path
 
     def bind(self, callback: Callable[..., None]) -> None:
-        """Bind a callback invoked after writes and file rotation events.
-
-        It is called on the writer thread. A callback that touches the GUI passes itself to the main thread (the log
-        viewer's ``new_data`` is decorated with ``app.call_on_main_now``) and handles its own errors there without
-        logging them.
-
-        :param callback: Callable receiving either the written entry's
-            DataFrame, or - on rotation - a RotationEvent.
-        :type callback: collections.abc.Callable
-        :returns: ``None``.
-        :rtype: None
         """
+        Set the callback that is told about new entries and rotations.
+
+        It is called on the writer thread. A callback that touches the GUI passes itself
+        to the main thread (the log viewer's ``new_data`` is decorated with
+        ``app.call_on_main_now``) and handles its own errors there without logging
+        them.
+
+        :param callback: Called with the DataFrame of each written entry and with a
+                         :class:`RotationEvent` at each rotation.
+        :type callback: :class:`~collections.abc.Callable`
+        """
+
         self._callback = callback
 
     def get_current_log_path(self) -> str:
-        """Return the path to the current log file"""
+        """
+        Get the path of the file being written.
+
+        :returns: The active log file.
+        :rtype: str
+        """
+
         return self._logfile_path
 
     def list_logfiles(self) -> list[str]:
-        """Return current (non-archived) log file paths, oldest first.
+        """
+        List the log files that are not archived.
 
-        :returns: Snapshot of the registered, un-archived log file paths.
+        :returns: A copy of the list of paths, oldest first.
         :rtype: list[str]
         """
+
         return list(self._logfiles)
 
     def list_archives(self) -> list[str]:
-        """Return archive file paths, oldest first.
+        """
+        List the archive files.
 
-        :returns: Snapshot of the registered archive file paths.
+        :returns: A copy of the list of paths, oldest first.
         :rtype: list[str]
         """
+
         return list(self._archives)
 
     @staticmethod
     def list_archive_contents(archive_path: str) -> list[str]:
-        """Return the log file names bundled inside an archive.
+        """
+        List the log files bundled in an archive.
 
-        :param archive_path: Path to an archive returned by :meth:`list_archives`.
+        :param archive_path: An archive returned by :meth:`list_archives`.
         :type archive_path: str
-        :returns: Member log file names, in archive order.
+
+        :returns: Member file names, in archive order.
         :rtype: list[str]
         """
+
         with zipfile.ZipFile(archive_path, 'r') as zf:
             return zf.namelist()
 
     @staticmethod
     def read_log(path: str) -> pd.DataFrame:
-        """Read a log file into a DataFrame with ``timestamp`` parsed.
-
-        :param path: Path to a log file returned by :meth:`list_logfiles`.
-        :type path: str
-        :returns: Parsed log entries.
-        :rtype: pandas.DataFrame
         """
+        Read a log file into a DataFrame with ``timestamp`` parsed.
+
+        The timestamp must be parsed by :func:`~pandas.read_csv` itself, never by
+        assigning the column afterwards: in the frozen app this module is Cython
+        compiled, so the DataFrame has no Python frame to be a local of, and pandas 3.x
+        then raises a spurious ``ChainedAssignmentError``, blamed on an unrelated pure
+        Python frame below.
+
+        :param path: A log file returned by :meth:`list_logfiles`.
+        :type path: str
+
+        :returns: The entries.
+        :rtype: :class:`~pandas.DataFrame`
+        """
+
         # 'timestamp' must be parsed by read_csv itself, never by a
         # `df['timestamp'] = ...` after the fact: in the frozen app this
         # module is Cython-compiled, so `df` has no Python frame to be a
@@ -312,15 +396,22 @@ class LogHandler(threading.Thread):
 
     @staticmethod
     def read_archived_log(archive_path: str, member_name: str) -> pd.DataFrame:
-        """Read one bundled log file out of an archive into a DataFrame.
-
-        :param archive_path: Path to an archive returned by :meth:`list_archives`.
-        :type archive_path: str
-        :param member_name: Name from :meth:`list_archive_contents`.
-        :type member_name: str
-        :returns: Parsed log entries.
-        :rtype: pandas.DataFrame
         """
+        Read one log file out of an archive into a DataFrame.
+
+        The timestamp is parsed the same way as in :meth:`read_log`, for the same
+        reason.
+
+        :param archive_path: An archive returned by :meth:`list_archives`.
+        :type archive_path: str
+
+        :param member_name: A name returned by :meth:`list_archive_contents`.
+        :type member_name: str
+
+        :returns: The entries.
+        :rtype: :class:`~pandas.DataFrame`
+        """
+
         with zipfile.ZipFile(archive_path, 'r') as zf:
             data = zf.read(member_name)
 
@@ -330,11 +421,10 @@ class LogHandler(threading.Thread):
                            parse_dates=['timestamp'], date_format='ISO8601')
 
     def _open_next_file(self) -> None:
-        """Create, open, and register the next CSV log file.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Create a new log file, open it and make it the active one.
+        """
+
         path = self._create_logfile()
         self._logfiles.append(path)
 
@@ -343,11 +433,13 @@ class LogHandler(threading.Thread):
         self._logfile = open(path, 'a', encoding='utf-8', newline='')
 
     def _close_current_file(self) -> str:
-        """Close the active log file and rename it with its end timestamp.
+        """
+        Close the active file and rename it to include its end time.
 
-        :returns: The path the active file was renamed to.
+        :returns: The new path of the file.
         :rtype: str
         """
+
         self._logfile.close()
 
         start = _ACTIVE_LOG_RE.match(
@@ -360,11 +452,16 @@ class LogHandler(threading.Thread):
         return closed_path
 
     def _compact_logfiles(self) -> str:
-        """Bundle the registered log files into a single ZIP archive.
+        """
+        Bundle all the closed log files into one archive and delete them.
 
-        :returns: Path to the new archive.
+        The oldest archive is removed first if there are already
+        ``Config.num_archives``. The archive is named for the time range it covers.
+
+        :returns: Path of the new archive.
         :rtype: str
         """
+
         start = _CLOSED_LOG_RE.match(
             os.path.basename(self._logfiles[0])).group(1)
         end = _CLOSED_LOG_RE.match(
@@ -388,7 +485,16 @@ class LogHandler(threading.Thread):
         return archive_path
 
     def write(self, log_entry: dict) -> None:
-        """Queue a log entry for the worker thread to write. Never blocks."""
+        """
+        Queue an entry for the writer thread; never blocks.
+
+        Entries with no message, or only white space, are dropped, as is everything
+        written after :meth:`stop`.
+
+        :param log_entry: An entry from :func:`build_message`.
+        :type log_entry: dict
+        """
+
         if not log_entry or not log_entry.get('message', '').strip():
             return
 
@@ -399,7 +505,14 @@ class LogHandler(threading.Thread):
         self._queue.put(log_entry)
 
     def run(self) -> None:
-        """Worker thread body: the only code that writes/rotates log files."""
+        """
+        Body of the writer thread, the only code that writes and rotates files.
+
+        Waits for items on the queue: entries are written, flush barriers are released
+        once what came before them is on disk, and the stop marker ends the thread. The
+        file is flushed once per batch of queued entries, not once per entry.
+        """
+
         while True:
             # Sleeps here while there is nothing to do.
             item = self._queue.get()
@@ -430,7 +543,10 @@ class LogHandler(threading.Thread):
             self._flush_file()
 
     def _release_barriers(self) -> None:
-        """Release every flush() barrier still queued (the thread is ending)."""
+        """
+        Release every flush barrier still queued, as the thread is ending.
+        """
+
         while True:
             try:
                 item = self._queue.get_nowait()
@@ -441,11 +557,25 @@ class LogHandler(threading.Thread):
                 item.set()
 
     def _flush_file(self) -> None:
+        """
+        Flush the active file to disk, if there is one.
+        """
+
         if self._logfile is not None:
             self._logfile.flush()
 
     def _process_entry(self, log_entry: dict) -> None:
-        """Write one entry to the CSV file and rotate if it's now too big."""
+        """
+        Write one entry to the file, tell the callback and rotate if it is full.
+
+        Any error is reported straight to the real ``stderr``. The redirected streams
+        lead back into :meth:`write`, so printing there would turn a lasting error into
+        an endless loop.
+
+        :param log_entry: An entry from :func:`build_message`.
+        :type log_entry: dict
+        """
+
         try:
             df = pd.DataFrame([log_entry])
 
@@ -488,10 +618,13 @@ class LogHandler(threading.Thread):
                     pass
 
     def stop(self) -> None:
-        """Drain the queue, stop the worker thread, and close the file.
-
-        Blocks until every entry queued before this call is written.
         """
+        Write out the queue, stop the thread and close the file.
+
+        Blocks until every entry queued before this call is written. Calling it again
+        does nothing more.
+        """
+
         self.flush()
         self._exit_event.set()
 
@@ -503,22 +636,24 @@ class LogHandler(threading.Thread):
             self._logfile.close()
 
     def close(self) -> None:
-        """Stop the worker thread, writing everything already queued first."""
+        """
+        Same as :meth:`stop`.
+        """
+
         self.stop()
 
     def flush(self) -> None:
-        """Block until every entry queued before this call has been
-        written *and* flushed to disk.
-
-        write() is async (queued to the worker thread), so this is what
-        error()/traceback()/database() rely on to guarantee their line is
-        actually on disk before they return. The flush itself happens on
-        the worker thread, in run(), before it releases this barrier.
-
-        Returns at once when the worker is not running (stopped, or never
-        started): nothing will ever release a barrier then, and the file may
-        already be closed.
         """
+        Block until everything queued so far is written and flushed to disk.
+
+        :meth:`write` is asynchronous, so this is what :meth:`Log.error`,
+        :meth:`Log.traceback` and :meth:`Log.database` rely on to have their line on
+        disk before they return.
+
+        It returns at once when the worker is not running (stopped, or never started):
+        nothing would ever release a barrier then, and the file may already be closed.
+        """
+
         if self._exit_event.is_set() or not self.is_alive():
             return
 
@@ -536,36 +671,82 @@ class LogHandler(threading.Thread):
 
 
 class NullLogHandler(object):
-    """Stands in for :class:`LogHandler` inside PyCharm's skeleton generator.
+    """
+    Stand-in for :class:`LogHandler` inside PyCharm's skeleton generator.
 
-    ``LogHandler.__init__`` creates the log folder, finalizes leftover
-    "pending" log files and opens a new one, and its ``flush()`` waits on a
-    barrier only the (started) worker thread releases -- so merely not
-    starting the thread would hang the first ``error()`` call. This class
-    has none of that: every method is a no-op, and nothing touches disk.
+    ``LogHandler.__init__`` creates the log folder, finalizes leftover ``pending``
+    files and opens a new one, and its ``flush()`` waits on a barrier that only the
+    started worker thread releases, so merely not starting the thread would hang the
+    first ``error()`` call. This class has none of that: every method does nothing
+    and nothing touches disk.
     """
 
     def write(self, log_entry: dict) -> None:
+        """
+        Discard the entry.
+
+        :param log_entry: The entry.
+        :type log_entry: dict
+        """
+
         pass
 
     def flush(self) -> None:
+        """
+        Do nothing.
+        """
+
         pass
 
     def stop(self) -> None:
+        """
+        Do nothing.
+        """
+
         pass
 
     def close(self) -> None:
+        """
+        Do nothing.
+        """
+
         pass
 
     def bind(self, callback: Callable[..., None]) -> None:
+        """
+        Ignore the callback.
+
+        :param callback: The callback.
+        :type callback: :class:`~collections.abc.Callable`
+        """
+
         pass
 
 
 class Log(object):
-    """Application logger that routes messages to CSV logs and stream wrappers."""
+    """
+    The application logger.
+
+    Its methods are what ``logger.info()`` and the like call. Each turns its
+    arguments into entries of one level and hands them to the log handler. The
+    ``..._block`` forms make one entry, possibly of several lines, the others one
+    entry per line. It also redirects ``sys.stdout`` and ``sys.stderr`` into the
+    log.
+
+    Public attributes:
+
+    * log_handler: The :class:`LogHandler`, or a :class:`NullLogHandler`.
+    """
 
     def __init__(self):
-        """Initialize logging, stream redirection, and startup environment logging."""
+        """
+        Start the log writer and redirect the standard streams.
+
+        In PyCharm's skeleton generator worker (see ``utils.SKELETON_WORKER_NAME``) a
+        :class:`NullLogHandler` is used and ``sys.stdout`` and ``sys.stderr`` are left
+        alone, because the generator reports through them.
+        """
+
         # PyCharm builds stubs for compiled modules by importing each one in a
         # worker process (see ``utils.SKELETON_WORKER_NAME``). Don't write to
         # the application's log files there, and leave sys.stdout/sys.stderr
@@ -587,6 +768,13 @@ class Log(object):
         self._stderr = redirect.StdErr(self)
 
     def startup(self) -> None:
+        """
+        Write the startup entries to the log.
+
+        These are three INFO entries: the "started" banner with the version, the GL
+        information and the machine and Python information.
+        """
+
         from ..gl import info as _gl_info
         from .. import system_info as _system_info
 
@@ -663,81 +851,202 @@ class Log(object):
 
     @staticmethod
     def _join(args: tuple[typing.Any, ...]) -> str:
+        """
+        Join values into one message the way ``print`` does.
+
+        :param args: Values to convert with :class:`str` and join with spaces.
+        :type args: tuple[~typing.Any, ...]
+
+        :returns: The text with trailing white space removed.
+        :rtype: str
+        """
+
         return ' '.join(str(arg) for arg in args).rstrip()
 
     def _write_lines(self, msg_type: int, *args: typing.Any) -> None:
-        """Write each line of the joined args as its own log entry."""
+        """
+        Write each line of the joined values as its own entry.
+
+        :param msg_type: Level constant of the entries.
+        :type msg_type: int
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         for line in self._join(args).split('\n'):
             self.log_handler.write(build_message(msg_type, line))
 
     def _write_block(self, msg_type: int, *args: typing.Any) -> None:
-        """Write the joined args as a single, possibly multiline, log entry."""
+        """
+        Write the joined values as one entry, which may span lines.
+
+        :param msg_type: Level constant of the entry.
+        :type msg_type: int
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         self.log_handler.write(build_message(msg_type, self._join(args)))
 
     def flush(self) -> None:
-        """Flush the underlying :class:`LogHandler`.
-
-        :returns: ``None``.
-        :rtype: None
         """
+        Block until everything logged so far is on disk.
+        """
+
         self.log_handler.flush()
 
     def print(self, *args: typing.Any, msg_type: int = INFO) -> None:
+        """
+        Log one entry per line, at a chosen level.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+
+        :param msg_type: Level constant of the entries.
+        :type msg_type: int
+        """
+
         self._write_lines(msg_type, *args)
 
     def print_block(self, *args: typing.Any, msg_type: int = INFO) -> None:
+        """
+        Log a single entry, at a chosen level.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+
+        :param msg_type: Level constant of the entry.
+        :type msg_type: int
+        """
+
         self._write_block(msg_type, *args)
 
     def info(self, *args: typing.Any) -> None:
+        """
+        Log one INFO entry per line.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         self._write_lines(INFO, *args)
 
     def info_block(self, *args: typing.Any) -> None:
+        """
+        Log a single INFO entry.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         self._write_block(INFO, *args)
 
     def debug(self, *args: typing.Any) -> None:
+        """
+        Log one DEBUG entry per line, when debug logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_debug:
             self._write_lines(DEBUG, *args)
 
     def debug_block(self, *args: typing.Any) -> None:
+        """
+        Log a single DEBUG entry, when debug logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_debug:
             self._write_block(DEBUG, *args)
 
     def notice(self, *args: typing.Any) -> None:
+        """
+        Log one NOTICE entry per line, when notice logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_notice:
             self._write_lines(NOTICE, *args)
 
     def notice_block(self, *args: typing.Any) -> None:
+        """
+        Log a single NOTICE entry, when notice logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_notice:
             self._write_block(NOTICE, *args)
 
     def warning(self, *args: typing.Any) -> None:
+        """
+        Log one WARNING entry per line, when warning logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_warning:
             self._write_lines(WARNING, *args)
 
     def warning_block(self, *args: typing.Any) -> None:
+        """
+        Log a single WARNING entry, when warning logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_warning:
             self._write_block(WARNING, *args)
 
     def error(self, *args: typing.Any) -> None:
+        """
+        Log one ERROR entry per line and flush, when error logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_error:
             self._write_lines(ERROR, *args)
             self.log_handler.flush()
 
     def error_block(self, *args: typing.Any) -> None:
+        """
+        Log a single ERROR entry and flush, when error logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_error:
             self._write_block(ERROR, *args)
             self.log_handler.flush()
 
     def traceback(self, exception: BaseException, msg: str | None = None) -> None:
-        """Write an exception traceback and optional message.
-
-        :param exception: Exception instance to format.
-        :type exception: BaseException
-        :param msg: Optional message written before the traceback.
-        :type msg: str | None
-        :returns: ``None``.
-        :rtype: None
         """
+        Log an exception's traceback, after an optional message.
+
+        The message is logged with :meth:`error` and the traceback as one TRACEBACK
+        entry. Each depends on its own logging setting.
+
+        :param exception: The exception to format.
+        :type exception: BaseException
+
+        :param msg: Message logged before the traceback.
+        :type msg: str | None
+        """
+
         if msg:
             self.error(msg)
 
@@ -748,11 +1057,25 @@ class Log(object):
                 self.log_handler.flush()
 
     def database(self, *args: typing.Any) -> None:
+        """
+        Log one DATABASE entry per line and flush, when database logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_database:
             self._write_lines(DATABASE, *args)
             self.log_handler.flush()
 
     def database_block(self, *args: typing.Any) -> None:
+        """
+        Log a single DATABASE entry and flush, when database logging is enabled.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
         if Config.log_database:
             self._write_block(DATABASE, *args)
             self.log_handler.flush()

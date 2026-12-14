@@ -299,13 +299,17 @@ class SlotPoolsSchematic(_base.PoolsBase):
     @_check_types.do
     def column_changed(self, table_name: str, row_id: bytes, columns: dict[str, bytes | None]) -> None:
         """
-        A point-id column of a housing, cavity or terminal row was written: find the housing the row
-        belongs to and rebind the slot. A terminal that is in no cavity has no slots.
+        Rebind the slot of a point-id column that was just written.
+
+        The housing the row belongs to is found first. A terminal that is in no cavity
+        has no slots, so nothing happens for it.
 
         :param table_name: ``pjt_housings``, ``pjt_cavities`` or ``pjt_terminals``.
         :type table_name: str
+
         :param row_id: The row that was written.
         :type row_id: bytes
+
         :param columns: The point-id columns that were written, with their new values.
         :type columns: dict[str, bytes | None]
         """

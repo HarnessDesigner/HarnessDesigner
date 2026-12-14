@@ -148,6 +148,7 @@ class PJTBootsTable(PJTTableBase):
         :rtype: :class:`PJTBoot`
 
         :raises IndexError: There is no row with that id.
+
         :raises KeyError: ``item`` is a string.
         """
 

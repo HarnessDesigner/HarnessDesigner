@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed bundle covering.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import weakref
@@ -22,10 +26,21 @@ if TYPE_CHECKING:
 
 @capturable()
 class Bundle(_ObjectBase):
-    """Represent a bundle in :mod:`harness_designer.objects.bundle`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed bundle covering and its editor views.
+
+    A bundle is drawn in 3D and on the peg board; it has no schematic
+    presence. Each end is either free or attached to a transition, which the
+    sibling properties report.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view object.
+    * db_obj: The bundle's project database row.
+    """
+
     objschematic: _bundle_schematic.Bundle = None
     obj3d: _bundle_3d.Bundle = None
     objpegboard: _bundle_pegboard.Bundle = None
@@ -34,15 +49,22 @@ class Bundle(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_bundle.PJTBundle", project_load: bool = False):
-        """Initialise the :class:`Bundle` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_bundle.PJTBundle`
         """
+        Build the views of a bundle and put it on the canvases.
+
+        Both ends start out with no sibling.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The bundle's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
+        """
+
         db_obj.set_object(self)
         db_obj.add_object(self)
 
@@ -68,36 +90,57 @@ class Bundle(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def start_sibling(self) -> _Union["_transition_obj.Transition", None]:
-        """Whatever this bundle's start end attaches to (a Transition), or
-        None for a dangling/free-space end."""
+        """
+        What the bundle's start end attaches to.
+
+        :returns: The transition at the start end, or ``None`` for a dangling,
+                  free space end.
+        :rtype: :class:`~harness_designer.objects.transition.Transition` | None
+        """
+
         return None if self._start_sibling_ref is None else self._start_sibling_ref()
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def stop_sibling(self) -> _Union["_transition_obj.Transition", None]:
-        """Whatever this bundle's stop end attaches to (a Transition), or
-        None for a dangling/free-space end."""
+        """
+        What the bundle's stop end attaches to.
+
+        :returns: The transition at the stop end, or ``None`` for a dangling, free
+                  space end.
+        :rtype: :class:`~harness_designer.objects.transition.Transition` | None
+        """
+
         return None if self._stop_sibling_ref is None else self._stop_sibling_ref()
 
     @_check_types.do
     def set_sibling(
         self, other: _Union["_transition_obj.Transition", None], end_position: _point.Point
     ) -> None:
-        """Record *other* as what this bundle's end attaches to, where
-        *end_position* is the actual ``Point`` of that end (this
-        bundle's own ``obj3d.start_position``/``stop_position``) -- not
-        a 'start'/'stop' label.
-
-        One-sided: this only stores this bundle's own side of the link.
-        The reverse direction (Transition.add_bundle) is a separate,
-        explicit call made by whichever handler is wiring the two objects
-        together -- see handlers.transition_handler.
-
-        :param other: The Transition attached at *end_position*, or None
-            to clear it.
-        :param end_position: This bundle's own start or stop ``Point``.
         """
+        Record what one end of this bundle attaches to.
+
+        The end is named by its actual ``Point`` (this bundle's own
+        ``obj3d.start_position`` or ``stop_position``), not by a 'start' / 'stop'
+        label. The link is one sided: only this bundle's own side is stored. The
+        reverse direction (``Transition.add_bundle``) is a separate, explicit call
+        made by whichever handler wires the two objects together, see
+        ``handlers.transition_handler``.
+
+        Attaching to or detaching from a transition branch changes whether the
+        branch floor of :mod:`~harness_designer.handlers.bundle_diameter` applies
+        to this bundle, so its diameter is recomputed at once.
+
+        :param other: The transition attached at that end, or ``None`` to clear it.
+        :type other: :class:`~harness_designer.objects.transition.Transition` | None
+
+        :param end_position: This bundle's own start or stop point.
+        :type end_position: :class:`~harness_designer.geometry.point.Point`
+
+        :raises ValueError: *end_position* is neither of this bundle's end points.
+        """
+
         ref = None if other is None else weakref.ref(other)
 
         if end_position is self.obj3d.start_position:
@@ -116,6 +159,10 @@ class Bundle(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the bundle's views, its registry entry and its database row.
+        """
+
         super().delete()
         self.mainframe.project.delete_bundle(self.db_obj.db_id)
         self.db_obj.delete()

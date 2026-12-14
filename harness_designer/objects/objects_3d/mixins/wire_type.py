@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+3D editor specialization of the shared wire and bundle chain geometry.
+
+See :mod:`harness_designer.objects.mixins.wire` for the shared part. This
+module adds what depends on the free orbit camera: casting a ray under the
+mouse and intersecting it with the segments of the path.
+"""
+
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -15,35 +23,55 @@ if TYPE_CHECKING:
 
 
 class WireTypeMixin(_wire_type_base.WireTypeMixin):
-    """3D-editor specialization of the shared
-    ``objects.mixins.wire.WireTypeMixin`` -- see that module's own
-    docstring for the full rationale. Supplies this view's own
-    ``_waypoints``/``_point_on_wire``; ``_segments``/``get_closest_point``/
-    ``get_closest_endpoint`` are inherited unchanged.
     """
+    3D editor version of the shared wire chain mixin.
+
+    Extends ``objects.mixins.wire.WireTypeMixin`` with this view's own
+    ``_waypoints`` and ``_point_on_wire``, and the drag of a waypoint.
+    ``_segments``, ``get_closest_point`` and ``get_closest_endpoint`` are
+    inherited unchanged. The class that mixes this in supplies ``editor3d``.
+    """
+
     editor3d: "_canvas3d.Canvas3D" = None
 
     @staticmethod
     @_check_types.do
     def _waypoints(db_obj):
-        """This mixin is also shared by objects.objects_3d.bundle.Bundle
-        (see get_closest_endpoint's callers in handlers.
-        bundle_layout_handler) -- PJTBundle has no waypoints3d of its own
-        (bundles haven't been given the same single-row/tagged-waypoint
-        treatment PJTWire has), so it's read via getattr rather than
-        assumed present; a bundle simply has zero interior waypoints
-        today, same as it always has.
         """
+        Return the ordered interior waypoints of a path's 3D route.
+
+        :param db_obj: Project row of the wire, bundle or cable that owns the route.
+
+        :returns: The row's ``waypoints3d`` list.
+        :rtype: list
+        """
+
         return db_obj.waypoints3d
 
     @staticmethod
     @_check_types.do
     def _closest_point_on_segment_to_ray(seg_p1, seg_p2, ray_origin, ray_dir):
         """
-        Find the closest point on line segment (seg_p1, seg_p2) to a ray.
+        Find the point on a line segment that is closest to a ray.
 
-        Uses the parametric formula for closest points between two 3D lines,
-        then clamps the result to the line segment.
+        Uses the parametric formula for the closest points of two 3D lines, then
+        clamps the result to the segment. A segment shorter than 1e-6 gives its
+        start point.
+
+        :param seg_p1: Start of the segment.
+        :type seg_p1: :class:`numpy.ndarray`
+
+        :param seg_p2: End of the segment.
+        :type seg_p2: :class:`numpy.ndarray`
+
+        :param ray_origin: Origin of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Unit direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: Point on the segment.
+        :rtype: :class:`numpy.ndarray`
         """
 
         # Wire segment direction
@@ -83,12 +111,21 @@ class WireTypeMixin(_wire_type_base.WireTypeMixin):
 
     @_check_types.do
     def _make_waypoint_drag(self, point: _point.Point) -> object | None:
-        """The drag of the waypoint at *point* (``objects/mixins/waypoint_handles.py``): the plain 3D drag of the layout's data object
-        where the waypoint has one (``None`` when that cannot be dragged: a terminal's back point, a guard), the drag of the point
-        itself for a cable, which has none.
+        """
+        Create the drag handler of the waypoint at a point.
+
+        Where the waypoint has a layout data object this is the plain 3D drag of that
+        object. A cable has no layouts, so its drag moves the point itself. See
+        :mod:`harness_designer.objects.mixins.waypoint_handles`.
 
         :param point: The waypoint's Point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The drag handler, or None when the layout cannot be dragged (a
+                  terminal's back point, a wire guard).
+        :rtype:  | None
         """
+
         from ....drag_handlers.editor_3d import generic as _drag_generic  # NOQA -- avoid a cycle at import time
         from ....drag_handlers.editor_3d import waypoint as _drag_waypoint  # NOQA -- avoid a cycle at import time
 
@@ -104,8 +141,17 @@ class WireTypeMixin(_wire_type_base.WireTypeMixin):
 
     @_check_types.do
     def _mouse_ray(self, mouse_pos: _point.Point) -> tuple[np.ndarray, np.ndarray] | tuple[None, None]:
-        """The ray under *mouse_pos* (viewport coordinates): its origin on the near plane and its unit direction, or
-        ``(None, None)`` when it cannot be constructed."""
+        """
+        Build the ray under the mouse.
+
+        :param mouse_pos: Mouse position in viewport coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Origin on the near plane and unit direction, or ``(None, None)``
+                  when the ray cannot be built.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] | tuple[None, None]
+        """
+
         viewport = self.editor3d.camera.viewport
 
         vx, vy, vw, vh = viewport
@@ -130,12 +176,22 @@ class WireTypeMixin(_wire_type_base.WireTypeMixin):
 
     @_check_types.do
     def get_closest_curve_point(self, mouse_pos: _point.Point) -> np.ndarray | None:
-        """The point on the path AS DRAWN (corners rounded, ``objects/mixins/tube.py``) that the ray under *mouse_pos* passes
-        closest to, or ``None`` when there is no ray. The placement preview of a waypoint rides on this, so it sits on the tube
-        the user sees; the waypoint itself is committed on the straight path (:meth:`get_closest_endpoint`).
+        """
+        Find the point on the drawn path that the mouse ray passes closest to.
+
+        The path as drawn has rounded corners (see
+        :mod:`harness_designer.objects.mixins.tube`). The placement preview of a
+        waypoint rides on this point so it sits on the tube the user sees; the
+        waypoint itself is committed on the straight path (see
+        :meth:`get_closest_endpoint`).
 
         :param mouse_pos: Mouse position in viewport coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The point, or None when there is no ray.
+        :rtype: :class:`numpy.ndarray` | None
         """
+
         ray_origin, ray_direction = self._mouse_ray(mouse_pos)
 
         if ray_origin is None:
@@ -162,26 +218,25 @@ class WireTypeMixin(_wire_type_base.WireTypeMixin):
     ) -> tuple[np.ndarray, int] | tuple[None, None]:
 
         """
-        Project a mouse ray onto the closest point along the wire's whole
-        path -- every sub-segment from start through each interior
-        waypoint to stop is tried, and whichever one the ray actually
-        passes closest to wins (perpendicular ray-to-point distance, not
-        just the clamped parametric position along that one segment).
+        Project the mouse ray onto the closest point of the whole path.
 
-        The winning segment's index is returned too -- since segment i
-        sits between interior waypoint i-1 and waypoint i (0-based, see
-        _segments()), that's already exactly the insertion index a caller
-        needs to add a new waypoint there (shift every waypoint from that
-        index onward up by one, tag the new point at the freed index) --
-        finding it doesn't require a second, separate walk over the
-        wire's segments the way computing it from the resolved point
-        afterward would (see handlers.wire_layout_handler's old
-        _find_insertion_index, now unused for this reason).
+        Every segment from the start through each interior waypoint to the stop is
+        tried. Segments that the ray touches within the wire's radius are ranked by
+        camera depth, because where a bent wire's segments cross on screen the
+        perpendicular distance alone cannot tell which one the user sees. If none is
+        touched, the segment the ray passes closest to wins, and if there is still no
+        point the midpoint of the wire is used.
+
+        The segment index is also the insertion index for a new waypoint at that
+        point, since segment i lies between interior waypoint i-1 and waypoint i, so
+        callers do not have to walk the segments a second time.
 
         :param mouse_pos: Mouse position in viewport coordinates.
-        :type mouse_pos: _point.Point
-        :returns: (closest_point, winning_segment_index), or
-            ``(None, None)`` when the ray cannot be constructed.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``(closest_point, segment_index)``, or ``(None, None)`` when the
+                  ray cannot be built.
+        :rtype: tuple[:class:`numpy.ndarray`, int] | tuple[None, None]
         """
 
         ray_origin, ray_direction = self._mouse_ray(mouse_pos)

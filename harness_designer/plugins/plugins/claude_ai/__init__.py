@@ -1,15 +1,18 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The application's one doorway to the Claude API.
+"""
+The application's one doorway to the Claude API.
 
-    from harness_designer import claude
+::
 
-    client = claude.ClaudeClient()
+    from harness_designer.plugins.plugins import claude_ai
+
+    client = claude_ai.ClaudeClient()
     reply = client.ask('Write a regex for AWG sizes.')
 
-See CLAUDE_API_DESIGN.md (repo root) for how it works and why. Importing
-this package imports neither Qt nor the Anthropic SDK; the Qt helpers are in
-``harness_designer.claude.qt``.
+See CLAUDE_API_DESIGN.md (repo root) for how it works and why. Importing this
+package imports neither Qt nor the Anthropic SDK; the Qt helpers are in
+:mod:`harness_designer.plugins.plugins.claude_ai.qt`.
 """
 
 from . import cancel as _cancel

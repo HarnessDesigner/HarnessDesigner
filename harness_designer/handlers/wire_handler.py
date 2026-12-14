@@ -56,8 +56,20 @@ def _wire_cross_search_params(
     cross_min: float | None, cross_max: float | None
 ) -> _Union["_part_search.SearchParameters", None]:
 
-    """Build a ``wire_size_cross`` min/max range search-box seed, or
-    None if neither bound is known."""
+    """
+    Build a ``wire_size_cross`` range search-box seed.
+
+    :param cross_min: Smallest conductor cross-section in mm², or ``None`` for no
+                      lower bound.
+    :type cross_min: float | None
+
+    :param cross_max: Largest conductor cross-section in mm², or ``None`` for no
+                      upper bound.
+    :type cross_max: float | None
+
+    :returns: The search seed, or ``None`` if neither bound is known.
+    :rtype: :class:`~harness_designer.ui.dialogs.part_search.SearchParameters` | None
+    """
 
     if cross_min is None and cross_max is None:
         return None
@@ -79,7 +91,16 @@ def _wire_cross_search_params(
 
 @_check_types.do
 def terminal_wire_search_params(terminal_obj: "_terminal_obj.Terminal") -> _Union["_part_search.SearchParameters", None]:
-    """Wire cross-section range search-box seed for *terminal_obj*'s crimp range."""
+    """
+    Build the wire search-box seed for a terminal's crimp range.
+
+    :param terminal_obj: The terminal a wire is being picked for.
+    :type terminal_obj: :class:`~harness_designer.objects.terminal.Terminal`
+
+    :returns: A ``wire_size_cross`` range seed, or ``None`` when the terminal has
+              no part or its part has no crimp bounds.
+    :rtype: :class:`~harness_designer.ui.dialogs.part_search.SearchParameters` | None
+    """
 
     term_part = terminal_obj.db_obj.part
     if term_part is None:
@@ -91,7 +112,16 @@ def terminal_wire_search_params(terminal_obj: "_terminal_obj.Terminal") -> _Unio
 
 @_check_types.do
 def splice_wire_search_params(splice_obj: "_splice_obj.Splice") -> _Union["_part_search.SearchParameters", None]:
-    """Wire cross-section range search-box seed for *splice_obj*'s crimp range."""
+    """
+    Build the wire search-box seed for a splice's crimp range.
+
+    :param splice_obj: The splice a wire is being picked for.
+    :type splice_obj: :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: A ``wire_size_cross`` range seed, or ``None`` when the splice has no
+              part or its part has no crimp bounds.
+    :rtype: :class:`~harness_designer.ui.dialogs.part_search.SearchParameters` | None
+    """
 
     splice_part = splice_obj.db_obj.part
     if splice_part is None:

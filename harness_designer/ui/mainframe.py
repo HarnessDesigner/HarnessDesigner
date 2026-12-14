@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The application's single main window.
+
+:class:`MainFrame` builds the editor docks, toolbars and menus, connects the
+view canvases' signals and forwards object and project operations to every
+view.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -74,7 +82,22 @@ _STATUS_COORD_INTERVAL = 100
 
 class MainFrame(QtWidgets.QMainWindow):
     """
-    Represent a main frame in :mod:`harness_designer.ui.mainframe`.
+    The application's main window, the hub everything else plugs into.
+
+    It creates the editor docks and toolbars, routes canvas events to the active
+    placement handler, fans object add, remove and selection out to every view,
+    and loads and unloads projects.
+
+    Public attributes:
+
+    * db_connector: The database connection.
+    * global_db: The parts catalog tables.
+    * project_db: The project tables.
+    * project_loading: ``True`` while a project loads (see
+                       :meth:`loading_project`).
+    * editor3d: The 3D editor dock.
+    * editor2d: The schematic editor dock.
+    * editor_pegboard: The peg board editor dock.
     """
 
     db_connector: "_SQLConnector" = None
@@ -92,8 +115,18 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @contextlib.contextmanager
     def loading_project(self):
-        """A ``with`` block around a project's load: :attr:`project_loading` is true in it and everything that edits the project is
-        disabled (both are undone also when the load raises)."""
+        """
+        A ``with`` block around a project's load.
+
+        :attr:`project_loading` is true inside it and everything that edits the project
+        is disabled; both are undone also when the load raises. The objects are built
+        on a loader thread, so the views can be looked around but nothing can be picked
+        or edited. A close asked for during the load is carried out when it is over.
+
+        :returns: A context manager; it yields nothing.
+        :rtype: contextlib.AbstractContextManager
+        """
+
         self.project_loading = True
         locked = [widget for widget in self._editing_widgets() if widget.isEnabled()]
 
@@ -114,7 +147,13 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @_check_types.do
     def _editing_widgets(self) -> list[QtWidgets.QWidget]:
-        """What a user can edit a project with, apart from the three views."""
+        """
+        What a user can edit a project with, apart from the three views.
+
+        :returns: The menu bar, the toolbars and the side docks.
+        :rtype: list[:class:`~PySide6.QtWidgets.QWidget`]
+        """
+
         return [self.system_menu, self.general_toolbar, self.editor_toolbar, self.note_toolbar, self.object_toolbar,
                 self.settings3d_toolbar, self.pegboard_toolbar, self.object_browser.dock, self.editor_db.dock,
                 self.editor_circuit.dock, self.editor_obj.dock, self.editor_assembly.dock]
@@ -122,6 +161,15 @@ class MainFrame(QtWidgets.QMainWindow):
     @property
     @_check_types.do
     def project(self) -> "_project.Project":
+        """
+        The open project.
+
+        While no project is open this runs :meth:`_open_project`, repeating until one
+        has been selected.
+
+        :returns: The project.
+        :rtype: :class:`~harness_designer.objects.project.Project`
+        """
 
         while self._project is None:
             self._open_project()
@@ -131,6 +179,18 @@ class MainFrame(QtWidgets.QMainWindow):
     @project.setter
     @_check_types.do
     def project(self, value: _Union["_project.Project", None]) -> None:
+        """
+        Set the open project.
+
+        A project's notes are built directly, without the recompute a newly placed
+        note gets, so for a project (not ``None``) the 3D camera is nudged by a
+        negligible amount. That fires the same callback as a real camera move, which
+        turns every unlocked note to face the camera in one pass.
+
+        :param value: The project, or ``None``.
+        :type value: :class:`~harness_designer.objects.project.Project` or None
+        """
+
         self._project = value
 
         if value is not None:
@@ -155,13 +215,19 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def __init__(self, splash: "_splash_screen.Splash", logger: _Union["_logger.Log", types.ModuleType]):
         """
-        Initialise the :class:`MainFrame` instance.
+        Build the main window, reporting progress on the splash screen.
 
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
+        The saved window position and size are dropped if the title bar would be off
+        every display. It then creates the status bar, editor docks, toolbars, menus,
+        plugin host and database table controls, restores the saved dock layout,
+        connects the canvas signals and starts the idle notifier and process manager.
 
-        :param logger: Value for ``logger``.
-        :type logger: :class:`_logger.Log`
+        :param splash: Startup splash that shows the progress text; it is kept until
+                       :meth:`_open_project` has finished.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+        :param logger: The application log.
+        :type logger: :class:`~harness_designer.logger.Log` or module
         """
 
         QtWidgets.QMainWindow.__init__(self)
@@ -627,18 +693,26 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @_check_types.do
     def end_progress_bar(self) -> None:
+        """
+        Hide the status bar progress bar.
+        """
+
         self.progress_bar.hide()
 
     @_check_types.do
     def set_progress(self, value: int, label: str | None = None) -> None:
         """
-        Set the progress.
+        Move the status bar progress bar and repaint.
 
-        :param value: Value to store or process.
+        Reaching the maximum hides the bar and shows "Ready". The event queue is
+        processed so the bar repaints and Windows does not flag the window "Not
+        Responding" during a long synchronous loop.
+
+        :param value: New progress value.
         :type value: int
 
-        :param label: Value for ``label``.
-        :type label: str | None
+        :param label: Status bar message to show, or ``None`` to leave it.
+        :type label: str or None
         """
 
         if label is not None:
@@ -660,12 +734,12 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def start_progress(self, label: str, max_value: int) -> None:
         """
-        Start the progress.
+        Show the status bar progress bar, starting at zero.
 
-        :param label: Value for ``label``.
+        :param label: Status bar message to show.
         :type label: str
 
-        :param max_value: Value for ``max_value``.
+        :param max_value: Value at which the bar is full.
         :type max_value: int
         """
 
@@ -677,7 +751,7 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _center_on_screen(self) -> None:
         """
-        Execute the center on screen operation.
+        Move the window to the centre of its screen.
         """
 
         screen = self.screen()
@@ -693,7 +767,7 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _connect_editor3d_signals(self) -> None:
         """
-        Wire all EVT_GL_* signal sentinels to their mainframe handlers.
+        Bind every ``EVT_GL_*`` signal of the 3D editor to its handler.
         """
 
         self.editor3d.bind(_gl.EVT_GL_OBJECT_SELECTED, self._on_obj_selected_3d)
@@ -737,30 +811,76 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @_check_types.do
     def _on_camera_zoom_3d(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after a 3D camera zoom.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
         self.Set3DCoordinates(evt)
 
     @_check_types.do
     def _on_camera_orbit_3d(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after a 3D camera orbit.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
         self.Set3DCoordinates(evt)
 
     @_check_types.do
     def _on_camera_walk_3d(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after a 3D camera walk.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
         self.Set3DCoordinates(evt)
 
     @_check_types.do
     def _on_camera_truckpedistal_3d(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after a 3D camera truck or pedestal.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
         self.Set3DCoordinates(evt)
 
     @_check_types.do
     def _on_camera_rotate_3d(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after a 3D camera rotation.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
         self.Set3DCoordinates(evt)
 
     @_check_types.do
     def _on_camera_reset_3d(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after a 3D camera reset.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
         self.Set3DCoordinates(evt)
 
     @_check_types.do
     def _connect_editor2d_signals(self) -> None:
+        """
+        Bind the ``EVT_GL_*`` signals of the schematic editor to their handlers.
+        """
+
         self.editor2d.bind(_gl.EVT_GL_OBJECT_SELECTED,      self._on_obj_selected_2d)
         self.editor2d.bind(_gl.EVT_GL_OBJECT_UNSELECTED, self._on_obj_unselected_2d)
         self.editor2d.bind(_gl.EVT_GL_OBJECT_ACTIVATED, self._on_obj_activated_2d)
@@ -795,6 +915,10 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @_check_types.do
     def _connect_editor_pegboard_signals(self) -> None:
+        """
+        Bind the ``EVT_GL_*`` signals of the peg board editor to their handlers.
+        """
+
         self.editor_pegboard.bind(_gl.EVT_GL_OBJECT_SELECTED,      self._on_obj_selected_pegboard)
         self.editor_pegboard.bind(_gl.EVT_GL_OBJECT_UNSELECTED, self._on_obj_unselected_pegboard)
         self.editor_pegboard.bind(_gl.EVT_GL_OBJECT_ACTIVATED, self._on_obj_activated_pegboard)
@@ -834,10 +958,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def moveEvent(self, event: QtGui.QMoveEvent) -> None:
         """
-        Execute the move event operation.
+        Handle a window move and save the new position afterwards.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The Qt move event.
+        :type event: :class:`~PySide6.QtGui.QMoveEvent`
         """
 
         QtWidgets.QMainWindow.moveEvent(self, event)
@@ -846,10 +970,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         """
-        Execute the resize event operation.
+        Handle a window resize and save the new size afterwards.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The Qt resize event.
+        :type event: :class:`~PySide6.QtGui.QResizeEvent`
         """
 
         QtWidgets.QMainWindow.resizeEvent(self, event)
@@ -858,8 +982,9 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def show_scraper_browser(self) -> None:
         """
-        Open the scraper's web browser (and its inspector), creating the
-        dock the first time. Meant for a toolbar button or a menu entry.
+        Open the scraper's web browser and its inspector.
+
+        The dock is created the first time. Meant for a toolbar button or a menu entry.
         """
 
         if self.scraper_browser is None:
@@ -876,9 +1001,9 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def show_script_editor(self) -> None:
         """
-        Open the scraper's script editor (and its Claude assistant),
-        creating the dock the first time. Meant for a toolbar button or a
-        menu entry.
+        Open the scraper's script editor and its Claude assistant.
+
+        The dock is created the first time. Meant for a toolbar button or a menu entry.
         """
 
         if self.scraper_editor is None:
@@ -893,8 +1018,9 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def show_ray_tracing(self) -> None:
         """
-        Open the ray tracing dialog (settings and rendered image), creating
-        it the first time. It is not modal, so the 3D editor stays usable
+        Open the ray tracing dialog (settings and rendered image).
+
+        It is created the first time. It is not modal, so the 3D editor stays usable
         while a render runs. Meant for a toolbar button or a menu entry.
         """
 
@@ -910,10 +1036,11 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def show_pegboard_print(self) -> None:
         """
-        Open the dialog that prints the Peg Board Editor at a chosen scale,
-        creating it the first time. It is modal: the print renders through the
-        peg board's own canvas, so the editor is left alone until it is done.
-        Meant for a menu entry.
+        Open the dialog that prints the Peg Board Editor at a chosen scale.
+
+        It is created the first time. It is modal: the print renders through the peg
+        board's own canvas, so the editor is left alone until it is done. Meant for a
+        menu entry.
         """
 
         if self.pegboard_print_dialog is None:
@@ -926,9 +1053,12 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @_check_types.do
     def _link_scraper_docks(self) -> None:
-        """Once both scraper docks exist, connect them: code made in the
-        browser's inspector goes into the script editor, and the editor's
-        assistant can see the page, its selection and the picked request."""
+        """
+        Connect the two scraper docks once both exist.
+
+        Code made in the browser's inspector goes into the script editor, and the
+        editor's assistant can see the page, its selection and the picked request.
+        """
 
         if self.scraper_browser is None or self.scraper_editor is None:
             return
@@ -939,10 +1069,16 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         """
-        Execute the close event operation.
+        Run the staged shutdown when the window is asked to close.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        A close during a project load is refused and remembered. Otherwise the
+        coordinate thread is stopped, the project unloaded and the process manager
+        stopped; then the UI layout is saved, the editors and database are closed
+        through the application worker and the application quits. The event is ignored
+        while those queued steps run, and accepted if a close is asked for again.
+
+        :param event: The Qt close event.
+        :type event: :class:`~PySide6.QtGui.QCloseEvent`
         """
 
         # small splash dialog appears letting the user know that the
@@ -1004,6 +1140,10 @@ class MainFrame(QtWidgets.QMainWindow):
 
         @_check_types.do
         def _finished() -> None:
+            """
+            Stop the application worker and quit the application.
+            """
+
             # close_dlg.close()
 
             # This call is itself running through the controlling worker (CallLater), so stopping it here releases the wait
@@ -1013,6 +1153,14 @@ class MainFrame(QtWidgets.QMainWindow):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Wait for the processes, save the layout and close everything.
+
+            The process manager is given up to 30 seconds to stop. The editor docks, the
+            log viewer, any scraper docks and the database connection are then closed, and
+            :func:`_finished` is queued.
+            """
+
             count = 0
             import time
 
@@ -1040,6 +1188,20 @@ class MainFrame(QtWidgets.QMainWindow):
 
             @_check_types.do
             def _run(label: str, func: Callable[[], None], step: int) -> None:  # NOQA
+                """
+                Log and run one shutdown step, processing events around it.
+
+                :param label: Text logged for the step.
+                :type label: str
+
+                :param func: Callable that does the step.
+                :type func: Callable[[], None]
+
+                :param step: Step number of the closing progress bar, which is currently
+                             commented out.
+                :type step: int
+                """
+
                 # time.sleep(0.250)
                 self.logger.info(label)
                 # close_dlg.set_message(label)
@@ -1073,7 +1235,7 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _save_position(self) -> None:
         """
-        Save the position.
+        Store the window position in the config.
         """
 
         pos = self.pos()
@@ -1082,7 +1244,7 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _save_size(self) -> None:
         """
-        Save the size.
+        Store the window size in the config.
         """
 
         sz = self.size()
@@ -1097,15 +1259,17 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Idle callback: the event queue is empty.
 
-        Does one chunk of work and returns ``True`` if more remains, in which
-        case it is called again once the queue is empty (see
-        ``idle_notifier``). It also runs between bursts of events while the
-        application is in use: keep a chunk short, and when there is no work
-        do not post events or request repaints from here, or each call brings
-        on the next one.
+        The notifier expects one chunk of work and ``True`` if more remains, in which
+        case it calls again once the queue is empty (see ``idle_notifier``). It also
+        runs between bursts of events while the application is in use: keep a chunk
+        short, and when there is no work do not post events or request repaints from
+        here, or each call brings on the next one.
 
-        Meant for orphan-point cleanup by the project's ProjectCleanup
-        instance; that is currently switched off.
+        Meant for orphan point cleanup by the project's ``ProjectCleanup`` instance;
+        that is currently switched off.
+
+        :returns: ``False``: there is no work.
+        :rtype: bool
         """
 
         return False
@@ -1122,12 +1286,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def SetStatusText(self, text: str, _: None = None) -> None:
         """
-        Execute the set status text operation.
+        Show a message in the status bar.
 
-        :param text: Text value.
-        :type text: UNKNOWN
+        :param text: Message to show.
+        :type text: str
 
-        :param _:
+        :param _: Ignored.
+        :type _: None
         """
 
         self.status_bar.showMessage(text)
@@ -1135,7 +1300,7 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def RevertStatusText(self) -> None:
         """
-        Execute the revert status text operation.
+        Clear the status bar message.
         """
 
         self.status_bar.clearMessage()
@@ -1143,10 +1308,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def Set3DCoordinates(self, evt: _gl.GLEvent | _gl.GLCameraEvent) -> None:
         """
-        Execute the set 3dcoordinates operation.
+        Show the 3D position of an event in the status bar.
 
-        :param evt: event.
-        :type evt: UNKNOWN
+        For an object event the position is read from the event object; for other
+        events it is the mouse position projected onto the camera's focal plane.
+
+        :param evt: A canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent` or
+                   :class:`~harness_designer.gl.events.GLCameraEvent`
         """
 
         if isinstance(evt, _gl.GLObjectEvent):
@@ -1165,17 +1334,45 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _set_status_coordinates(self, x_text: str, y_text: str,
                                 z_text: str) -> None:
-        """Hand the status bar coordinate text to the coordinate thread; it
-        keeps only the newest and has :meth:`_write_status_coordinates` run
+        """
+        Hand the status bar coordinate text to the coordinate thread.
+
+        The thread keeps only the newest and has :meth:`_write_status_coordinates` run
         on the GUI thread at most once per ``_STATUS_COORD_INTERVAL`` ms (see
-        ``__init__`` for why)."""
+        :meth:`__init__` for why).
+
+        :param x_text: Text of the X label.
+        :type x_text: str
+
+        :param y_text: Text of the Y label.
+        :type y_text: str
+
+        :param z_text: Text of the Z label.
+        :type z_text: str
+        """
+
         self._coordinate_thread.add(
             self._write_status_coordinates, x_text, y_text, z_text)
 
     @_check_types.do
     def _write_status_coordinates(self, x_text: str, y_text: str,
                                   z_text: str) -> None:
-        """Runs on the GUI thread (called by the coordinate thread)."""
+        """
+        Write the three coordinate labels.
+
+        Runs on the GUI thread (called by the coordinate thread). A label whose text is
+        unchanged is skipped.
+
+        :param x_text: Text of the X label.
+        :type x_text: str
+
+        :param y_text: Text of the Y label.
+        :type y_text: str
+
+        :param z_text: Text of the Z label.
+        :type z_text: str
+        """
+
         labels = (self._status_x, self._status_y, self._status_z)
         for label, text in zip(labels, (x_text, y_text, z_text)):
             # An unchanged text still costs a re-layout, so skip it.
@@ -1185,10 +1382,12 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def Set2DCoordinates(self, evt: _gl.GLEvent | _gl.GLCameraEvent | _gl.GLObjectEvent) -> None:
         """
-        Execute the set 3dcoordinates operation.
+        Show an event's world X and Y in the status bar; the Z label is blanked.
 
-        :param evt: event.
-        :type evt: UNKNOWN
+        :param evt: A canvas event that has a world position.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent` or
+                   :class:`~harness_designer.gl.events.GLCameraEvent` or
+                   :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         # if isinstance(evt, _gl.GLObjectEvent):
@@ -1204,10 +1403,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def showEvent(self, event: QtGui.QShowEvent) -> None:
         """
-        Execute the show event operation.
+        Handle the window being shown and queue the project opening.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        The splash stays up: caching the primitive shapes and glyphs needs a GL
+        context, which only exists once this window has been shown.
+
+        :param event: The Qt show event.
+        :type event: :class:`~PySide6.QtGui.QShowEvent`
         """
 
         super().showEvent(event)
@@ -1223,6 +1425,15 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @_check_types.do
     def _open_project(self) -> None:
+        """
+        Finish startup on the first call, then ask the user to select a project.
+
+        The one-time work (building the primitive meshes and glyphs on a task thread,
+        removing the splash, loading the database editor) runs only once. The
+        ``project`` property calls this again while there is no project, for example
+        after the user cancels the selection, and must not repeat the splash teardown.
+        """
+
         # The one-time startup work below (VBO/glyph caching, tearing down
         # the splash, loading editor_db) must run exactly once, from
         # showEvent -- guarded here because the `project` property above
@@ -1290,17 +1501,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def load_project(self) -> None:
         """
-        Handler for the ``File > Load Project...`` menu action.
+        Handle the ``File > Load Project...`` menu action.
 
-        Shows the same open-project dialog :meth:`objects.project.Project.
-        select_project` uses at startup, but can run any time the app is
-        already open (``_open_project`` above only ever runs once, from
-        ``showEvent``). Picking the project that's already loaded is a
-        no-op -- there is no reason to tear down and reload it. Picking a
-        different one constructs a new ``Project`` the same way
-        ``select_project`` does, which -- via ``PJTTables.load()`` --
-        calls :meth:`unload` first to release every in-memory reference to
-        the outgoing project before the new project's objects load.
+        Shows the same open-project dialog ``Project.select_project`` uses at startup,
+        but can run at any time (:meth:`_open_project` does its startup work only
+        once). Picking the project that is already loaded does nothing. Picking
+        another one constructs a new ``Project``, which -- via ``PJTTables.load()`` --
+        calls :meth:`unload` first to release every in-memory reference to the outgoing
+        project before the new one's objects load.
         """
 
         from ..objects import project as _proj
@@ -1326,10 +1534,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_selected_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj selected 3D event.
+        React to an object being selected in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1340,10 +1551,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_unselected_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj unselected 3D event.
+        React to an object being unselected in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1354,10 +1568,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_activated_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj activated 3D event.
+        React to an object being activated in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1368,10 +1585,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_right_click_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj right click 3D event.
+        Show an object's context menu in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is only stopped. Otherwise the
+        click position is stored on the object's 3D view, the active plugins add their
+        entries to its context menu and the menu is shown at the click.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1400,12 +1621,21 @@ class MainFrame(QtWidgets.QMainWindow):
     # pure-Python-mode ArgTypeTest (it rejects any `type` subclass) the
     # moment this is actually called. Keep this `object`, not `type`.
     @_check_types.do
-    def _show_empty_space_menu(self, gl_widget: QtWidgets.QWidget, menu_cls: object, evt: _gl.GLEvent) -> None:
+    def _show_empty_space_menu(self, gl_widget: QtWidgets.QWidget, menu_cls, evt: _gl.GLEvent) -> None:
         """
-        Pop up *menu_cls* (see ``ui.widgets.empty_space_menus``) at the
-        position of the right click *evt* reports, over *gl_widget* (the
-        inner GL widget -- ``evt.GetPosition()`` is in its local coords).
-        The same position is handed to the menu to place whatever gets added.
+        Pop up a menu for a right click on empty space.
+
+        The click position is handed to the menu to place whatever gets added.
+
+        :param gl_widget: Inner GL widget, whose local coordinates the event's position
+                          is in.
+        :type gl_widget: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param menu_cls: A menu class of ``ui.widgets.empty_space_menus``.
+        :type menu_cls: 
+
+        :param evt: The right click event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         mouse_pos = evt.GetPosition()
@@ -1418,7 +1648,12 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_empty_right_click_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Right click over empty space in the 3D editor.
+        Show the empty space menu of the 3D editor.
+
+        While a placement handler is active the event is only stopped.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -1435,7 +1670,12 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_empty_right_click_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Right click over empty space in the schematic editor.
+        Show the empty space menu of the schematic editor.
+
+        While a placement handler is active the event is only stopped.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -1452,7 +1692,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_empty_right_click_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Right click over empty space in the peg board editor.
+        Show the empty space menu of the peg board editor.
+
+        The status bar coordinates are updated first. While a placement handler is
+        active the event is only stopped.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -1471,10 +1717,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_right_dclick_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj right dclick 3D event.
+        React to a right double click on an object in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1485,10 +1734,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_middle_click_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj middle click 3D event.
+        React to a middle click on an object in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1499,10 +1751,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_middle_dclick_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj middle dclick 3D event.
+        React to a middle double click on an object in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1513,10 +1768,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux1_click_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 1 click 3D event.
+        React to a first extra button click on an object in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1527,10 +1785,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux1_dclick_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 1 dclick 3D event.
+        React to a first extra button double click on an object in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1541,10 +1802,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux2_click_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 2 click 3D event.
+        React to a second extra button click on an object in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1555,10 +1819,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux2_dclick_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 2 dclick 3D event.
+        React to a second extra button double click on an object in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1571,10 +1839,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_drag_3d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj drag 3D event.
+        React to an object being dragged in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1587,10 +1859,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_key_down_3d(self, evt: _gl.GLKeyEvent) -> None:
         """
-        Handle the key down 3D event.
+        Handle a key press in the 3D editor; only Escape does anything.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLKeyEvent`
+        With a placement handler active, Escape cancels it, or tells it to ignore the
+        next input when a mouse button is held. Without one, Escape cancels the active
+        object-owned handler of the canvas, if any.
+
+        :param evt: The key event.
+        :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
         """
 
         if self._obj_handler is not None:
@@ -1624,15 +1900,24 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _cancel_active_handler_obj(self, canvas: _Union["_editor_3d.Editor3DPanel", "_editor_schematic.EditorSchematicPanel", "_editor_pegboard.EditorPegboardPanel"]) -> bool:
         """
-        Escape for the new object-owned handler system (see
-        objectsvar.base_var.BaseVar.handle_interaction) -- there's no
-        mouse position to give a CANCEL interaction (it's a key event),
-        so this bypasses the normal mouse dispatch and calls straight
-        through, mirroring exactly what _dispatch_to_active_handler does
-        with a real mouse event: forward, then clear the pointer if
-        is_handler_active went False.
+        Cancel the handler of the object-owned handler system on a canvas.
 
-        :returns: Whether an active handler was actually cancelled.
+        This is what Escape does for that system (see
+        ``objectsvar.base_var.BaseVar.handle_interaction``). A key event has no mouse
+        position to give a CANCEL interaction, so this bypasses the normal mouse
+        dispatch and calls straight through, mirroring what
+        ``_dispatch_to_active_handler`` does with a real mouse event: forward, then
+        clear the pointer if ``is_handler_active`` went false.
+
+        :param canvas: Editor panel whose active handler is cancelled.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+                      or
+                      :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+                      or
+                      :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :returns: Whether there was an active handler to cancel.
+        :rtype: bool
         """
 
         target = canvas.active_handler_obj
@@ -1650,10 +1935,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_key_up_3d(self, evt: _gl.GLKeyEvent) -> None:
         """
-        Handle the key up 3D event.
+        React to a key release in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLKeyEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
         """
 
         if self._obj_handler is not None:
@@ -1664,10 +1952,12 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_mouse_move_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the mouse move 3D event.
+        Update the coordinates and hover the placement handler in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        The event is stopped while a placement handler is active and skipped otherwise.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1681,10 +1971,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_capture_lost_3d(self, evt: _gl.GLCaptureLostEvent) -> None:
         """
-        Handle the capture lost 3D event.
+        React to the mouse capture being lost in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLCaptureLostEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLCaptureLostEvent`
         """
 
         if self._obj_handler is not None:
@@ -1695,10 +1988,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_down_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left down 3D event.
+        Handle a left button press in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        With a placement handler active the press position is given to it and the
+        canvas grabs the mouse.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1715,10 +2011,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_up_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left up 3D event.
+        Handle a left button release in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        With a placement handler active its capture is released and it is dropped once
+        finalized. Without one, the zoom in and zoom out toolbar modes zoom the camera.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1746,10 +2045,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_dclick_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left dclick 3D event.
+        React to a left double click in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1762,10 +2065,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_down_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right down 3D event.
+        React to a right button press in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1778,10 +2085,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_up_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right up 3D event.
+        Handle a right button release in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        With a placement handler active it is finalized at its last point and dropped
+        once finalized.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1797,10 +2107,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_dclick_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right dclick 3D event.
+        React to a right double click in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1813,10 +2127,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_down_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle down 3D event.
+        React to a middle button press in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1829,10 +2147,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_up_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle up 3D event.
+        React to a middle button release in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1845,10 +2167,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_dclick_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle dclick 3D event.
+        React to a middle double click in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1861,10 +2187,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_down_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 down 3D event.
+        React to a first extra button press in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1877,10 +2207,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_up_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 up 3D event.
+        React to a first extra button release in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1893,10 +2227,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_dclick_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 dclick 3D event.
+        React to a first extra button double click in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -1907,10 +2244,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_down_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 down 3D event.
+        React to a second extra button press in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1923,10 +2264,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_up_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 up 3D event.
+        React to a second extra button release in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1939,10 +2284,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_dclick_3d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 dclick 3D event.
+        React to a second extra button double click in the 3D editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set3DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set3DCoordinates(evt)
@@ -1961,10 +2310,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_selected_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj selected 2D event.
+        React to an object being selected in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1975,10 +2327,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_unselected_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj unselected 2D event.
+        React to an object being unselected in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -1989,10 +2344,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_activated_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj activated 2D event.
+        React to an object being activated in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2003,10 +2361,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_right_click_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj right click 2D event.
+        Show an object's context menu in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is only stopped. Otherwise the
+        active plugins add their entries to the object's schematic context menu and the
+        menu is shown at the click.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2028,10 +2390,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_right_dclick_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj right dclick 2D event.
+        React to a right double click on an object in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2042,10 +2407,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_middle_click_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj middle click 2D event.
+        React to a middle click on an object in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2056,10 +2424,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_middle_dclick_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj middle dclick 2D event.
+        React to a middle double click on an object in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2070,10 +2441,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux1_click_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 1 click 2D event.
+        React to a first extra button click on an object in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2084,10 +2458,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux1_dclick_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 1 dclick 2D event.
+        React to a first extra button double click on an object in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2098,10 +2475,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux2_click_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 2 click 2D event.
+        React to a second extra button click on an object in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2112,10 +2492,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux2_dclick_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 2 dclick 2D event.
+        React to a second extra button double click on an object in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2126,10 +2509,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_drag_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj drag 2D event.
+        React to an object being dragged in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         if self._obj_handler is not None:
@@ -2140,10 +2526,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_key_down_2d(self, evt: _gl.GLKeyEvent) -> None:
         """
-        Handle the key down 2D event.
+        Handle a key press in the schematic editor; only Escape does anything.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLKeyEvent`
+        With a placement handler active, Escape cancels it, or tells it to ignore the
+        next input when a mouse button is held. Otherwise the event is skipped.
+
+        :param evt: The key event.
+        :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
         """
 
         if self._obj_handler is not None:
@@ -2173,10 +2562,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_key_up_2d(self, evt: _gl.GLKeyEvent) -> None:
         """
-        Handle the key up 2D event.
+        React to a key release in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLKeyEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
         """
 
         if self._obj_handler is not None:
@@ -2187,10 +2579,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_mouse_move_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the mouse move 2D event.
+        React to mouse motion in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2209,10 +2604,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_capture_lost_2d(self, evt: _gl.GLCaptureLostEvent) -> None:
         """
-        Handle the capture lost 2D event.
+        React to the mouse capture being lost in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLCaptureLostEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLCaptureLostEvent`
         """
 
         if self._obj_handler is not None:
@@ -2223,12 +2621,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_down_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left down 2D event.
+        Handle a left button press in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        With a placement handler active the press position is given to it and the
+        canvas grabs the mouse.
 
-        :raises RuntimeError: Raised when the operation cannot be completed.
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2305,10 +2704,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_up_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left up 2D event.
+        Handle a left button release in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        With a placement handler active its capture is released and it is dropped once
+        finalized.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2324,10 +2726,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_dclick_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left dclick 2D event.
+        React to a left double click in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2338,10 +2743,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_down_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right down 2D event.
+        React to a right button press in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2352,10 +2760,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_up_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right up 2D event.
+        React to a right button release in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2366,10 +2777,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_dclick_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right dclick 2D event.
+        React to a right double click in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2380,10 +2794,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_down_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle down 2D event.
+        React to a middle button press in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2394,10 +2811,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_up_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle up 2D event.
+        React to a middle button release in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2408,10 +2828,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_dclick_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle dclick 2D event.
+        React to a middle double click in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2422,10 +2845,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_down_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 down 2D event.
+        React to a first extra button press in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2436,10 +2862,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_up_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 up 2D event.
+        React to a first extra button release in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2450,10 +2879,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_dclick_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 dclick 2D event.
+        React to a first extra button double click in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2464,10 +2896,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_down_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 down 2D event.
+        React to a second extra button press in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2478,10 +2913,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_up_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 up 2D event.
+        React to a second extra button release in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2492,10 +2930,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_dclick_2d(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 dclick 2D event.
+        React to a second extra button double click in the schematic editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         if self._obj_handler is not None:
@@ -2515,10 +2956,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_selected_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj selected peg board event.
+        React to an object being selected in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2531,10 +2976,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_unselected_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj unselected peg board event.
+        React to an object being unselected in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2547,10 +2996,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_activated_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj activated peg board event.
+        React to an object being activated in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2563,12 +3016,15 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_right_click_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj right click peg board event
+        Show an object's context menu in the peg board editor.
 
-         see _on_obj_right_click_3d, mirrored exactly.
+        The status bar coordinates are updated first. While a placement handler is
+        active the event is only stopped. Otherwise the click position is stored on the
+        object's peg board view, the active plugins add their entries to its context
+        menu and the menu is shown at the click.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2593,10 +3049,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_right_dclick_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj right dclick peg board event.
+        React to a right double click on an object in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2609,10 +3069,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_middle_click_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj middle click peg board event.
+        React to a middle click on an object in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2625,10 +3089,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_middle_dclick_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj middle dclick peg board event.
+        React to a middle double click on an object in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2641,10 +3109,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux1_click_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 1 click peg board event.
+        React to a first extra button click on an object in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2657,10 +3129,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux1_dclick_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 1 dclick peg board event.
+        React to a first extra button double click on an object in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2673,10 +3149,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux2_click_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 2 click peg board event.
+        React to a second extra button click on an object in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2689,10 +3169,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_aux2_dclick_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj aux 2 dclick peg board event.
+        React to a second extra button double click on an object in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2705,10 +3189,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_obj_drag_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
-        Handle the obj drag peg board event.
+        React to an object being dragged in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLObjectEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2721,10 +3209,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_key_down_pegboard(self, evt: _gl.GLKeyEvent) -> None:
         """
-        Handle the key down peg board event.
+        Handle a key press in the peg board editor; only Escape does anything.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLKeyEvent`
+        With a placement handler active, Escape cancels it, or tells it to ignore the
+        next input when a mouse button is held. Otherwise the event is skipped.
+
+        :param evt: The key event.
+        :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
         """
 
         if self._obj_handler is not None:
@@ -2754,10 +3245,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_key_up_pegboard(self, evt: _gl.GLKeyEvent) -> None:
         """
-        Handle the key up peg board event.
+        React to a key release in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLKeyEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
         """
 
         if self._obj_handler is not None:
@@ -2768,10 +3262,12 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_mouse_move_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the mouse move peg board event.
+        Update the coordinates and hover the placement handler on the peg board.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        The event is stopped while a placement handler is active and skipped otherwise.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2785,10 +3281,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_capture_lost_pegboard(self, evt: _gl.GLCaptureLostEvent) -> None:
         """
-        Handle the capture lost peg board event.
+        React to the mouse capture being lost in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLCaptureLostEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLCaptureLostEvent`
         """
 
         if self._obj_handler is not None:
@@ -2799,10 +3298,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_down_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left down peg board event.
+        Handle a left button press in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        With a placement handler active the press position is given to it and the
+        canvas grabs the mouse.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2818,10 +3320,13 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_up_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left up peg board event.
+        Handle a left button release in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        With a placement handler active its capture is released and it is dropped once
+        finalized.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2839,10 +3344,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_left_dclick_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the left dclick peg board event.
+        React to a left double click in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2855,10 +3364,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_down_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right down peg board event.
+        React to a right button press in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2871,10 +3384,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_up_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right up peg board event.
+        React to a right button release in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2887,10 +3404,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_right_dclick_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the right dclick peg board event.
+        React to a right double click in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2903,11 +3424,15 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_down_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle down peg board event.
+        React to a middle button press in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        While a placement handler is active the event is stopped from
+        propagating; otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
         if self._obj_handler is not None:
             evt.StopPropagation()
         else:
@@ -2916,10 +3441,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_up_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle up peg board event.
+        React to a middle button release in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2932,10 +3461,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_middle_dclick_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the middle dclick peg board event.
+        React to a middle double click in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2948,10 +3481,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_down_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 down peg board event.
+        React to a first extra button press in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2964,10 +3501,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_up_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 up peg board event.
+        React to a first extra button release in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2980,10 +3521,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux1_dclick_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 1 dclick peg board event.
+        React to a first extra button double click in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -2996,10 +3541,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_down_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 down peg board event.
+        React to a second extra button press in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -3012,10 +3561,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_up_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 up peg board event.
+        React to a second extra button release in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -3028,10 +3581,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_aux2_dclick_pegboard(self, evt: _gl.GLEvent) -> None:
         """
-        Handle the aux 2 dclick peg board event.
+        React to a second extra button double click in the peg board editor.
 
-        :param evt: Event object.
-        :type evt: :class:`_gl.GLEvent`
+        :meth:`Set2DCoordinates` is called with the event first. While a
+        placement handler is active the event is stopped from propagating;
+        otherwise it is skipped, so other processing carries on.
+
+        :param evt: The canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
 
         self.Set2DCoordinates(evt)
@@ -3044,13 +3601,17 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_canvas_view_activated(self, view_key: str, visible: bool) -> None:
         """
-        Fired by whichever of editor3d/editor2d/editor_pegboard's own
-        dock just became the active tab (visible=True) or got replaced
-        by another tab becoming active (visible=False) -- see the
-        visibilityChanged wiring in __init__. Only the "became active"
-        edge matters here; the "no longer active" edge for the
-        previously-active view fires as its own separate, redundant
-        False call and is ignored.
+        Record which of the three view docks became the active tab.
+
+        It is connected to each dock's ``visibilityChanged`` (see :meth:`__init__`).
+        Only the "became active" call matters; the ``False`` call for the previously
+        active view is ignored. The editor toolbar is told the new view.
+
+        :param view_key: ``'editor3d'``, ``'editor2d'`` or ``'editor_pegboard'``.
+        :type view_key: str
+
+        :param visible: Whether the dock became visible.
+        :type visible: bool
         """
 
         if not visible:
@@ -3066,10 +3627,12 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_pane_activated(self, dock: QtWidgets.QDockWidget) -> None:
         """
-        Handle the pane activated event.
+        Unused placeholder for reacting to a dock gaining focus.
 
-        :param dock: Value for ``dock``.
-        :type dock: :class:`QDockWidget`
+        It tells which editor the dock holds but does nothing with it.
+
+        :param dock: The activated dock, or ``None``.
+        :type dock: :class:`~PySide6.QtWidgets.QDockWidget`
         """
 
         widget = dock.widget() if dock is not None else None
@@ -3094,10 +3657,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def set_clone_obj(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the clone obj.
+        Set the object to clone, in every view.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: Object to clone, or ``None`` to clear it.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` or None
         """
 
         self._clone_obj = obj
@@ -3108,10 +3671,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def get_clone_obj(self) -> _Union["_objects.ObjectBase", None]:
         """
-        Return the clone obj.
+        The object set to be cloned.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: The object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` or None
         """
 
         return self._clone_obj
@@ -3121,11 +3684,12 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Install an interactive placement handler.
 
-        Cancels any handler that is currently active. Used by the editor
-        context menus to start the same add-object flows as the toolbar.
+        Any handler that is still active is cancelled first. Used by the editor context
+        menus to start the same add-object flows as the toolbar.
 
-        :param handler: Handler to install.
-        :type handler: :class:`_handlers.HandlerBase`
+        :param handler: Handler to install, or ``None``.
+        :type handler: :class:`~harness_designer.handlers.handler_base.HandlerBase` or
+                       None
         """
 
         if self._obj_handler is not None and not self._obj_handler.is_finalized:
@@ -3136,17 +3700,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Add an object.
+        Add an object to every view and to the object browser.
 
-        Fans out to all three editors -- peg board add is now genuinely
-        incremental (``obj_pegboard`` is built once, at ``obj.__init__``
-        time, and ``editor_pegboard.add_object`` just registers it), matching
-        ``editor2d``/``editor3d`` exactly. This no longer triggers a full
-        peg-board anchor-list rebuild on every call (that used to happen via
-        an unconditional ``load_project()`` here -- removed).
+        The add is incremental: each view just registers the object. On a thread with
+        its own GL context ``glFinish`` is called first, so what was uploaded is on the
+        GPU before a view draws it; the browser is filled on the main thread.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: Object to add.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         if _gl_context.CONTEXTS.has_own_context:
@@ -3162,17 +3723,15 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _add_to_object_browser(self, obj: "_objects.ObjectBase") -> None:
         """
-        Register ``obj`` under the appropriate category in the object
-        browser tree, if it is a part type the browser tracks.
+        Put an object under its category in the object browser tree.
 
-        Single dispatch point for populating the browser -- covers both a
-        freshly-placed object (this runs from :meth:`add_object`, which
-        every wrapper's ``__init__`` calls unconditionally) and project load
-        (``objects.project.Project`` loads objects in dependency order, and
-        each one's ``__init__`` still calls ``mainframe.add_object`` the same
-        way). Gizmo/non-part objects (e.g. ``RotationRings``, ``MoveArrows``)
-        and part types the browser has no category for (project, generic,
-        project_model, wire_layout, bundle_layout) fall through untouched.
+        This is the single dispatch point for filling the browser: it covers a freshly
+        placed object and project load alike, since every object wrapper calls
+        :meth:`add_object`. Gizmos and part types the browser has no category for
+        (project, generic, project model, wire layout, bundle layout) are ignored.
+
+        :param obj: Object to add.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         if obj.is_boot:
@@ -3213,13 +3772,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Remove the object.
+        Remove an object from the three views.
 
-        See :meth:`add_object` -- same incremental-fan-out shape, same
-        removed unconditional peg-board rebuild.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: Object to remove.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self.editor2d.remove_object(obj)
@@ -3229,10 +3785,15 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the selected.
+        Show a selection in every view, the browser and the object editor.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_objects.ObjectBase`
+        A newly selected object that is not visible in an editor is centred there
+        (panning, and zooming out only as far as needed to fit it). The editor the
+        selecting click came from is skipped, so the view does not jump under the
+        user's cursor.
+
+        :param obj: The selected object, or ``None`` for no selection.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` or None
         """
 
         self._selected_obj = obj
@@ -3294,10 +3855,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def set_selected(self, obj: "_objects.ObjectBase") -> None:  # NOQA
         """
-        Set the selected.
+        Ask an object to select itself; nothing happens for ``None``.
 
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_objects.ObjectBase`
+        :param obj: Object to select.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         if obj is not None:
@@ -3306,10 +3867,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def get_selected(self) -> _Union["_objects.ObjectBase", None]:
         """
-        Return the selected.
+        The selected object.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_objects.ObjectBase`
+        :returns: The object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` or None
         """
 
         return self._selected_obj
@@ -3321,10 +3882,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _get_active_canvas(self) -> _Union["_editor_3d.Editor3DPanel", "_editor_schematic.EditorSchematicPanel", "_editor_pegboard.EditorPegboardPanel"]:
         """
-        Return the currently-active canvas's own inner editor widget
-        (editor3d.editor / editor2d.editor / editor_pegboard.editor) --
-        see self._active_canvas_view, kept up to date by
-        _on_canvas_view_activated.
+        The editor panel of the active view tab.
+
+        :returns: ``editor3d.editor``, ``editor2d.editor`` or
+                  ``editor_pegboard.editor``.
+        :rtype: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel` or
+                :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+                or
+                :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
         """
 
         return {
@@ -3335,6 +3900,18 @@ class MainFrame(QtWidgets.QMainWindow):
 
     @_check_types.do
     def _on_tool_mode_change(self, mode: int) -> None:
+        """
+        Start the add-object session for a newly chosen toolbar mode.
+
+        Any placement handler and the active view's object-owned handler are cancelled
+        first. The select mode starts nothing; the other add modes call the object
+        class's ``start_add``, using the current selection as the starting object where
+        the mode supports it.
+
+        :param mode: One of the toolbar ``ID_*`` mode ids.
+        :type mode: int
+        """
+
         if self._obj_handler is not None:
             if not self._obj_handler.is_finalized:
                 self._obj_handler.cancel()
@@ -3543,28 +4120,24 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def unload(self) -> None:
         """
-        Tear down the currently loaded project's in-memory state,
-        without touching the database or deleting anything.
+        Tear down the loaded project's in-memory state.
 
-        The sole caller is ``database.project_db.pjt_bases.PJTTables.
-        load()``, which runs this as its very first step, before it
-        re-scopes every ``PJT*Table`` wrapper to a (possibly different)
-        project id -- so this fires for every project load, including the
-        very first one at startup (when there is nothing yet to tear down,
-        hence the early return) and every subsequent switch made through
-        :meth:`load_project`/``objects.project.Project.select_project``.
+        Nothing in the database is touched or deleted. The sole caller is
+        ``database.project_db.pjt_bases.PJTTables.load()``, which runs this as its very
+        first step, before it re-scopes every ``PJT*Table`` wrapper to a (possibly
+        different) project id -- so it fires for every project load, including the very
+        first one at startup (when there is nothing to tear down, hence the early
+        return) and every later switch made through :meth:`load_project` or
+        ``Project.select_project``.
 
-        Clears every reference this app holds to the outgoing project's
-        objects -- any in-progress placement handler, the current
-        selection, the three canvases' scene lists, the object browser
-        tree, the object editor dock, and the ``Project``'s own per-type
-        registries -- so the pooled VBOs those objects hold onto
-        (``gl.vbo.PooledVBOHandler``) can be released back to the pool.
-        Never calls ``ObjectBase.delete()``/``db_obj.delete()`` -- the DB
-        rows and the project's own row are untouched; ``self._project``
-        itself is left as-is, since ``objects.project.Project.__init__``
-        (the only thing that ever calls this, indirectly) always
-        overwrites it with the new project moments after this returns.
+        It clears every reference the app holds to the outgoing project's objects --
+        any placement handler, the selection, the three canvases' scene lists, the
+        object browser tree, the object editor dock and the ``Project``'s own per-type
+        registries -- so the pooled VBOs those objects hold
+        (``gl.vbo.PooledVBOHandler``) can be released back to the pool. It never calls
+        ``ObjectBase.delete()`` or ``db_obj.delete()``: the rows are untouched.
+        ``self._project`` is left as is, since ``Project.__init__`` (the only thing
+        that ever calls this, indirectly) overwrites it moments after this returns.
         """
 
         old_project = self._project
@@ -3614,21 +4187,30 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _save_project_bounds(self, project: "_project.Project") -> None:
         """
-        Write the extent of everything *project* occupies in each editor
-        view (from that view's AABB pool) into its ``bounds_3d``/
-        ``bounds_schematic``/``bounds_pegboard`` columns, so the next load
-        can frame the cameras before any object exists.
+        Store the extent of everything a project occupies in each view.
 
-        A view with nothing in it stores ``None``. Failures are logged
-        rather than raised: this runs on the shutdown path, where an
-        exception would stop the application from ever closing.
+        The extent of each view's AABB pool is written to the project's ``bounds_3d``,
+        ``bounds_schematic`` and ``bounds_pegboard`` columns, so the next load can
+        frame the cameras before any object exists. A view with nothing in it stores
+        ``None``. Failures are logged rather than raised: this runs on the shutdown
+        path, where an exception would stop the application from ever closing.
 
         :param project: The project whose bounds to store.
-        :type project: :class:`_project.Project`
+        :type project: :class:`~harness_designer.objects.project.Project`
         """
 
         @_check_types.do
         def _extent_value(view: "_bounds.View") -> list[list[float]] | None:
+            """
+            The extent of a view's AABB pool in the form stored in the database.
+
+            :param view: One view of the bounds manager.
+            :type view: :class:`~harness_designer.bounds.View`
+
+            :returns: ``[minimum, maximum]`` corners, or ``None`` when the view is empty.
+            :rtype: list[list[float]] or None
+            """
+
             extent = view.aabb.extent()
             if extent is None:
                 return None
@@ -3645,10 +4227,10 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def open_database(self, splash: "_splash_screen.Splash") -> None:
         """
-        Open the database.
+        Connect the database and create the catalog and project table objects.
 
-        :param splash: Value for ``splash``.
-        :type splash: UNKNOWN
+        :param splash: Startup splash used to report progress.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
         """
 
         from ..database.db_connectors import SQLConnector

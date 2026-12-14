@@ -21,8 +21,19 @@ if TYPE_CHECKING:
 @_check_types.do
 def _wire_fits(splice_part: "_splice.Splice", wire: "_wire_obj.Wire") -> bool:
     """
-    Return True when the wire's AWG falls within the splice's accepted range.
+    Test whether a wire's AWG is within a splice's accepted range.
+
+    :param splice_part: The splice global part.
+    :type splice_part: :class:`~harness_designer.database.global_db.splice.Splice`
+
+    :param wire: The wire the splice would be inserted into.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: ``False`` when the wire has no part or no AWG, or its AWG is outside
+              the splice's range. A splice bound that is not set is not checked.
+    :rtype: bool
     """
+
     part = wire.db_obj.part
     if part is None:
         return False

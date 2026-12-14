@@ -1,33 +1,16 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Generic Error Dialog for PySide6 applications.
+A generic, reusable error dialog.
 
-Usage:
-    from error_dialog import ErrorDialog
+Usage::
 
-    # Simple usage
-    ErrorDialog.show_error(parent, "Something went wrong.")
+    dlg = ErrorDialog(parent, 'Failed to load file.', 'File Error')
+    dlg.exec()
 
-    # With title and details
-    ErrorDialog.show_error(
-        parent,
-        message="Failed to load file.",
-        title="File Error",
-        details="Traceback (most recent call last):\n  ...",
-    )
-
-    # With extra widgets (parentless widgets are reparented to the dialog)
-    retry_cb = QCheckBox("Retry automatically")   # no parent
-    log_cb   = QCheckBox("Write to log file")     # no parent
-    ErrorDialog.show_error(
-        parent,
-        message="Export failed.",
-        extra_widgets=[retry_cb, log_cb],
-    )
-
-    # As an instance
-    dlg = ErrorDialog(parent, message="Oops!", title="Error", details="...")
+    # parentless widgets passed after the title are shown below the message
+    retry_cb = QtWidgets.QCheckBox('Retry automatically')
+    dlg = ErrorDialog(parent, 'Export failed.', 'Error', retry_cb)
     dlg.exec()
 """
 
@@ -41,36 +24,31 @@ class ErrorDialog(QtWidgets.QDialog):
     """
     A generic, reusable error dialog.
 
-    :param parent: Parent widget, typically the mainframe.
-    :type parent: QWidget
-
-    :param message: The primary error message shown to the user.
-    :type message: str
-
-    :param title: Window title.
-    :type title: str
-
-    :param widgets: Optional parentless widgets to embed after the message
-                    Each widget is reparented to this dialog automatically
-                    when it is added to the layout.
-    :type widgets: tuple[QWidget]
+    It shows an error icon and the message, any widgets the caller passed in, and
+    an OK button. It is a plain ``QDialog``, not a
+    :class:`~harness_designer.ui.dialogs.dialog_base.BaseDialog`.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, message: str, title: str,
                  *widgets: QtWidgets.QWidget):
-        """Initialise the :class:`ErrorDialog` instance.
+        """
+        Build the dialog.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget, typically the main window.
+        :type parent: QtWidgets.QWidget | None
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param message: Value for ``message``.
+        :param message: The error message shown to the user. It can be selected with
+                        the mouse.
         :type message: str
-        :param title: Value for ``title``.
+
+        :param title: Window title.
         :type title: str
-        :param widgets: Value for ``widgets``.
-        :type widgets: tuple[QtWidgets.QWidget]
+
+        :param widgets: Optional widgets to show below the message. Adding them to the
+                        layout reparents them to this dialog, so they may be created
+                        without a parent.
+        :type widgets: QtWidgets.QWidget
         """
 
         super().__init__(parent)

@@ -1,22 +1,20 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Directional-arrow gizmo for a wire-marker drag, oriented along the
-wire the marker is constrained to instead of a world axis.
+"""
+Directional arrow gizmo for a drag that is held to a wire, lying along the wire
+instead of a world axis.
 
-Structurally mirrors :class:`~.move_arrows.MoveArrows`/``Arrows3D`` (same
-single cached arrow VBO -- see ``shapes.arrow.create_vbo`` -- drawn twice
-per frame with different position/rotation uniforms for the bidirectional
-look) but takes the arrow's orientation/position/scale supplied directly
-rather than derived internally from a fixed ``'x'``/``'y'``/``'z'`` axis
-string -- a wire marker's drag is constrained to an arbitrary (not
-axis-aligned) line, so there is no discrete axis to look up.
+It mirrors :class:`~.move_arrows.MoveArrows` and ``Arrows3D`` (the same single
+cached arrow VBO, see ``shapes.arrow.create_vbo``, drawn twice per frame with
+different position and rotation uniforms for the bidirectional look) but takes
+the direction directly instead of an ``'x'``, ``'y'`` or ``'z'`` axis name: a
+wire marker, or a service loop locked to its wire, is held to an arbitrary line.
 
-The rotation math (:func:`angle_for_direction`) was verified numerically
-against ``Arrows3D``'s own hardcoded per-axis quaternions before use (see
-session notes) -- ``shapes.arrow.create_vbo``'s mesh points along local
-+X, NOT local -Z like :meth:`~harness_designer.geometry.angle.angle.Angle.from_points`
-assumes for every other object in the codebase, so ``from_points`` itself
-cannot be reused here without producing a mirrored/incorrect orientation.
+The rotation (:func:`angle_for_direction`) was verified numerically against the
+hardcoded per axis rotations of ``Arrows3D`` before use. The mesh of
+``shapes.arrow.create_vbo`` points along local +X, NOT local -Z as
+``Angle.from_points`` assumes for every other object in the codebase, so
+``from_points`` cannot be reused here without a mirrored, wrong orientation.
 """
 
 from typing import Union as _Union
@@ -49,21 +47,24 @@ ARROW_OFFSET_SCALE = 1.40
 
 @_check_types.do
 def angle_for_direction(direction: np.ndarray) -> _angle.Angle:
-    """Return the :class:`Angle` that rotates the arrow mesh's local
-    forward axis (+X, per ``shapes.arrow.create_vbo``'s geometry) onto
-    world-space *direction*.
-
-    Mirrors the right/up/forward orthonormal-basis construction
-    :meth:`Angle.from_points` uses internally, but for a local-forward of
-    +X (this mesh's own convention) instead of -Z (the convention every
-    other object in the codebase uses via ``from_points``) -- verified
-    numerically to reproduce ``Arrows3D``'s own hardcoded per-axis
-    quaternions for the world X/Y/Z cases, plus two arbitrary
-    non-axis-aligned directions, before being used here.
-
-    :param direction: World-space direction to point the arrow along.
-        Need not be pre-normalized.
     """
+    The rotation that points the arrow mesh along a world direction.
+
+    The mesh's forward axis is local +X (see ``shapes.arrow.create_vbo``). This
+    builds the same right, up, forward basis that ``Angle.from_points`` uses, but
+    for a forward of +X instead of the -Z every other object in the codebase uses.
+    It was verified numerically to reproduce the hardcoded per axis rotations of
+    :class:`~harness_designer.drag_handlers.move_arrows.Arrows3D` for world X, Y and
+    Z, and checked on two arbitrary directions.
+
+    :param direction: World space direction to point the arrow along; it need not
+                      be normalised.
+    :type direction: :class:`numpy.ndarray`
+
+    :returns: The rotation; no rotation for a zero length direction.
+    :rtype: :class:`~harness_designer.geometry.angle.Angle`
+    """
+
     direction = np.asarray(direction, dtype=np.float32)
     norm = np.linalg.norm(direction)
     if norm < 1e-8:
@@ -85,21 +86,38 @@ def angle_for_direction(direction: np.ndarray) -> _angle.Angle:
 
 
 class WireMarkerArrow(_object_base.ObjectBase):
-    """Wraps the bidirectional wire-direction arrow gizmo -- see the
-    module docstring."""
+    """
+    The bidirectional arrow gizmo that lies along a wire.
+
+    See the module docstring. Unlike
+    :class:`~harness_designer.drag_handlers.move_arrows.MoveArrows` it is registered
+    with the main frame as a scene object. Public attributes:
+
+    * obj3d: The :class:`ArrowMarker3D` that is drawn.
+    * objschematic: Schematic stand in.
+    """
 
     @_check_types.do
     def __init__(self, obj_position: _point.Point, direction: np.ndarray,
                  mainframe: "_ui.MainFrame", aabb: np.ndarray):
-        """Initialise the :class:`WireMarkerArrow` instance.
-
-        :param obj_position: The dragged marker's own Point (bound so the
-            gizmo follows it as it's constrained back onto the wire).
-        :param direction: World-space direction of the wire the marker
-            sits on (either endpoint order -- the gizmo is bidirectional).
-        :param mainframe: MainFrame reference.
-        :param aabb: The marker's axis-aligned bounding box, for sizing.
         """
+        Build the arrows and add them to the main frame.
+
+        :param obj_position: The dragged object's own point, bound so the gizmo follows
+                             it as it is constrained onto the wire.
+        :type obj_position: :class:`~harness_designer.geometry.point.Point`
+
+        :param direction: World space direction of the wire (either end order, the
+                          gizmo points both ways).
+        :type direction: :class:`numpy.ndarray`
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param aabb: The dragged object's axis aligned bounding box, for sizing.
+        :type aabb: :class:`numpy.ndarray`
+        """
+
         _object_base.ObjectBase.__init__(self, mainframe, None)
         self.objschematic = _ArrowMarker2D(self)
         self.obj3d = ArrowMarker3D(self, obj_position, direction, mainframe, aabb)
@@ -108,14 +126,32 @@ class WireMarkerArrow(_object_base.ObjectBase):
 
     @_check_types.do
     def set_treeitem(self, treeitem: "_objectbrowser.TreeItem") -> None:
+        """
+        Remember the object browser item of this object.
+
+        :param treeitem: The tree item.
+        :type treeitem: :class:`~harness_designer.ui.object_browser.objectbrowser.TreeItem`
+        """
+
         self._treeitem = treeitem
 
     @_check_types.do
     def get_treeitem(self) -> _Union["_objectbrowser.TreeItem", None]:
+        """
+        The object browser item of this object.
+
+        :returns: The tree item, ``None`` when none was set.
+        :rtype: :class:`~harness_designer.ui.object_browser.objectbrowser.TreeItem` | None
+        """
+
         return self._treeitem
 
     @_check_types.do
     def __del__(self) -> None:
+        """
+        Call :meth:`delete`, ignoring any error raised during teardown.
+        """
+
         try:
             self.delete()
         except Exception:  # NOQA
@@ -125,56 +161,133 @@ class WireMarkerArrow(_object_base.ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Remove the gizmo from the main frame.
+        """
+
         self.mainframe.remove_object(self)
 
     @_check_types.do
     def close(self) -> None:
+        """
+        Not supported for this gizmo.
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing; a gizmo cannot be selected.
+
+        :param flag: Ignored.
+        :type flag: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether the gizmo is selected; it never is.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
         return False
 
     @is_selected.setter
     @_check_types.do
     def is_selected(self, value: bool) -> None:
+        """
+        Ignore the assignment; a gizmo cannot be selected.
+
+        :param value: Ignored.
+        :type value: bool
+        """
+
         pass
 
 
 class _ArrowMarker2D(_base_schematic.BaseSchematic):
-    """Dummy 2D presence -- this gizmo is a 3D-editor-only concept (wire
-    markers have no schematic-view drag mechanics yet); see
-    ``move_arrows.Arrows2D`` for the identical pattern."""
+    """
+    Empty schematic view stand in for :class:`WireMarkerArrow`.
+
+    The gizmo exists only in the 3D editor (wire markers have no schematic drag
+    mechanics); :class:`~harness_designer.drag_handlers.move_arrows.ArrowsSchematic`
+    is the same pattern.
+    """
 
     @_check_types.do
     def __init__(self, parent: WireMarkerArrow):
+        """
+        Create a view object with nothing to draw.
+
+        :param parent: The gizmo this belongs to.
+        :type parent: :class:`WireMarkerArrow`
+        """
+
         angle = _angle.Angle()
         position = _point.Point(0, 0)
         super().__init__(parent, None, None, angle, position, None, None)
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing; a gizmo cannot be selected.
+
+        :param flag: Ignored.
+        :type flag: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether the gizmo is selected; it never is.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
         return False
 
 
 class ArrowMarker3D(_base_3d.Base3D):
-    """Renders the bidirectional wire-direction arrow pair."""
+    """
+    The 3D view of :class:`WireMarkerArrow`: the arrow pair along the wire.
+    """
 
     _floor_guard: bool = False
 
     @_check_types.do
     def __init__(self, parent: WireMarkerArrow, obj_position: _point.Point, direction: np.ndarray,
                  mainframe: "_ui.MainFrame", aabb: np.ndarray):
+        """
+        Size, orient and place the two arrows and follow the dragged point.
+
+        :param parent: The gizmo this belongs to.
+        :type parent: :class:`WireMarkerArrow`
+
+        :param obj_position: The dragged object's own point.
+        :type obj_position: :class:`~harness_designer.geometry.point.Point`
+
+        :param direction: World space direction of the wire.
+        :type direction: :class:`numpy.ndarray`
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param aabb: The dragged object's axis aligned bounding box.
+        :type aabb: :class:`numpy.ndarray`
+        """
+
         color = _color.Color(0, 170, 170, 255)
         material = _materials.Glowing(color)
 
@@ -225,9 +338,16 @@ class ArrowMarker3D(_base_3d.Base3D):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Track position changes WITHOUT Base3D's floor-lock logic --
-        see move_arrows.Arrows3D._update_position for the identical
-        rationale."""
+        """
+        Track a position change without the floor lock of the base class.
+
+        For the reason given on
+        :meth:`~harness_designer.drag_handlers.move_arrows.Arrows3D._update_position`.
+
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._o_position = position.copy()
         self.numpy_position[:] = position.as_numpy
 
@@ -236,6 +356,13 @@ class ArrowMarker3D(_base_3d.Base3D):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
+        """
+        Compute the bounding box, keeping it above ground during construction.
+
+        While ``_floor_guard`` is set the minimum height is clamped to the ground, so
+        the base class constructor does not apply the floor lock to the arrows.
+        """
+
         _base_3d.Base3D._compute_aabb(self)
 
         if self._floor_guard:
@@ -245,7 +372,13 @@ class ArrowMarker3D(_base_3d.Base3D):
 
     @_check_types.do
     def _on_obj_position(self, position: _point.Point) -> None:
-        """Update arrow position when the dragged marker moves."""
+        """
+        Move the arrows by as much as the dragged point moved.
+
+        :param position: The dragged point after its move.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         delta = position - self._o_obj_position
         self._o_obj_position = position.copy()
 
@@ -253,8 +386,13 @@ class ArrowMarker3D(_base_3d.Base3D):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render the bidirectional arrow -- same draw-the-VBO-twice
-        approach as move_arrows.Arrows3D.render."""
+        """
+        Draw the bidirectional arrow, without floor reflection or stripe clipping.
+
+        :param shaders: The shader programs of the frame being drawn.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         faces_program = shaders.faces
 
         with faces_program:

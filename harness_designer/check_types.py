@@ -373,7 +373,7 @@ def _key_of(value, depth):
     Describe a value as hashable data: its type and, for containers, contents.
 
     :param value: Value that arrived.
-    :type value: object
+    :type value: 
 
     :param depth: How many more levels of containers to look into.
     :type depth: int
@@ -662,7 +662,7 @@ def _lookup(dotted, scope):
     :type scope: dict
 
     :returns: The object, or ``_MISSING`` when it is not there at run time.
-    :rtype: object
+    :rtype: 
     """
 
     first, _, rest = dotted.partition('.')
@@ -688,7 +688,7 @@ def _tree_of(ann, scope, depth):
 
     :param ann: Annotation: a class, a typing construct, a string,
                 ``None`` and so on.
-    :type ann: object
+    :type ann: 
 
     :param scope: Globals of the function's module, for names in strings.
     :type scope: dict
@@ -1289,7 +1289,7 @@ def _bad_slot(state, slot, value):
     :type slot: str
 
     :param value: Value that arrived.
-    :type value: object
+    :type value: 
 
     :returns: The type, or ``(type, shape)``, if the value does not fit;
               otherwise ``None``.
@@ -1505,7 +1505,7 @@ def _ann_text(ann):
     For example ``"_canvas.Canvas"``, ``int | None`` or ``list[str]``.
 
     :param ann: Annotation.
-    :type ann: object
+    :type ann: 
 
     :returns: The text; its ``repr`` if nothing better can be made.
     :rtype: str
@@ -1563,7 +1563,7 @@ def _default_text(default):
     Write the default value of a parameter.
 
     :param default: The default.
-    :type default: object
+    :type default: 
 
     :returns: The ``repr`` for ``None``, booleans, numbers and short strings,
               otherwise ``'...'``, since printing it could run user code.
@@ -1868,7 +1868,7 @@ def _make_wrapper(func, state):
         :type kwargs: dict
 
         :returns: What the function returns.
-        :rtype: object
+        :rtype: 
         """
 
         state.calls += 1

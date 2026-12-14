@@ -1,5 +1,21 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+GPU vertex buffers for the meshes that are drawn.
+
+A mesh is one packed float32 array, ``[positions | smooth normals | face
+normals]``, with ``count * 3`` floats in each block. The vertices are in local
+(model) space: position, rotation and scale are given to the shader as
+uniforms, so moving an object never touches its buffer.
+
+* :class:`PooledVBOHandler`: One handler per model id, shared by every object
+                             that uses the model. Models are sub-allocated
+                             from large arena buffers; primitives get a buffer
+                             of their own.
+* :class:`NonPooledVBOHandler`: A private buffer for one mesh that its owner
+                                rewrites, such as overlay and gizmo geometry.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import ctypes
@@ -50,16 +66,32 @@ Config = _config.Config
 
 
 class _MeshArena(_arena_buffer.BufferArena):
-    """One GPU buffer that model meshes are sub-allocated from; a slot is a vertex.
+    """
+    One GPU buffer that model meshes are sub-allocated from; a slot is a vertex.
 
-    The bookkeeping is ``arena_pool.ArenaMap`` and the buffer mechanics (moving a model to another arena, packing down, trimming)
-    are ``arena_buffer.BufferArena``; what is left here is how a mesh is written into it.
+    The bookkeeping is :class:`~harness_designer.gl.arena_pool.ArenaMap` and the
+    buffer mechanics (moving a model to another arena, packing down, trimming) are
+    :class:`~harness_designer.gl.arena_buffer.BufferArena`; what is left here is
+    how a mesh is written into it.
     """
 
     STRIDE_BYTES: int = VERTEX_STRIDE_BYTES
 
     @_check_types.do
     def upload(self, key: str, data: np.ndarray) -> None:
+        """
+        Write a mesh into the part of the buffer allocated to it.
+
+        :param key: Allocation key, the id of the model.
+        :type key: str
+
+        :param data: Packed mesh array, ``FLOATS_PER_VERTEX`` floats for every vertex
+                     of the allocation.
+        :type data: numpy.ndarray
+
+        :raises ValueError: If the array length does not match the allocation.
+        """
+
         alloc = self.allocations[key]
 
         if len(data) != alloc.count * FLOATS_PER_VERTEX:
@@ -88,6 +120,20 @@ _NEW = '_new'
 
 
 class VBOSingleton(type):
+    """
+    Metaclass that keeps one vertex buffer handler per id.
+
+    Calling the class with an id that already has a live handler returns that
+    handler. Primitives are held by a strong reference. Models are held by a weak
+    reference whose callback frees the arena allocation.
+
+    That callback can run late (for an object in a reference cycle, whenever the
+    garbage collector gets to it), even after a new handler with the same id has
+    been asked for. A dead entry found at that point is stored aside under
+    ``<id>_old``, its allocation is freed right then, and the replacement is stored
+    under ``<id>_new`` until the old callback moves it back under ``<id>``.
+    """
+
     _instances = {}
     _primitives = {}
 
@@ -134,10 +180,21 @@ class VBOSingleton(type):
     @classmethod
     @_check_types.do
     def _live(cls, key: str) -> _Union["VBOHandlerBase", None]:
-        """The VBO stored under *key*, or ``None`` -- dereferenced ONCE and
-        returned as a strong reference. Checking that a reference is alive and
-        then dereferencing it again is not safe: the garbage collector can run
-        in between (any allocation can start it) and clear it."""
+        """
+        Get the handler stored under a key, if it is still alive.
+
+        The weak reference is dereferenced ONCE and the result returned as a strong
+        reference. Checking that a reference is alive and then dereferencing it again
+        is not safe: the garbage collector can run in between (any allocation can start
+        it) and clear it.
+
+        :param key: Storage key in ``_instances``.
+        :type key: str
+
+        :returns: The handler, or ``None``.
+        :rtype: :class:`VBOHandlerBase` | None
+        """
+
         ref = cls._instances.get(key)
 
         if ref is None:
@@ -148,6 +205,17 @@ class VBOSingleton(type):
     @classmethod
     @_check_types.do
     def _remove_ref(cls, ref: weakref.ref) -> None:
+        """
+        Weak reference callback: drop a dead model entry and free its allocation.
+
+        The entry is found by the identity of the weak reference. The old half of a
+        replaced pair frees nothing, as its allocation now belongs to its replacement,
+        which is moved back under the plain key.
+
+        :param ref: The weak reference whose handler was collected.
+        :type ref: weakref.ref
+        """
+
         with cls._instances_lock:
             for key, value in cls._instances.items():
                 if value == ref:
@@ -184,10 +252,20 @@ class VBOSingleton(type):
 
     @_check_types.do
     def get(cls, id_: str) -> _Union["VBOHandlerBase", None]:
-        """The VBO with id *id_*, or ``None`` if there isn't a live one -- in one
-        step, as a strong reference. ``id_ in cls`` followed by ``cls(id_)`` is
-        two steps, and the garbage collector can clear the reference between
-        them."""
+        """
+        Get the live handler with an id, without creating one.
+
+        It is a single step that returns a strong reference. ``id_ in cls`` followed by
+        ``cls(id_)`` is two steps, and the garbage collector can clear the reference
+        between them.
+
+        :param id_: Id of the model or primitive.
+        :type id_: str
+
+        :returns: The handler, or ``None`` if there is no live one.
+        :rtype: :class:`VBOHandlerBase` | None
+        """
+
         with cls._instances_lock:
             instance = cls._live(id_)
 
@@ -201,10 +279,20 @@ class VBOSingleton(type):
 
     @_check_types.do
     def __contains__(cls, item: str) -> bool:
-        """Whether a VBO with id *item* exists -- a live one: a model entry is a
-        weak reference, and one whose VBO has been collected (its callback may
-        not have run yet) doesn't count. Looks under ``item``, then under its
-        replacement's key (see the note at the top of this class)."""
+        """
+        Test whether a live handler with an id exists.
+
+        A model entry whose handler has been collected does not count, even if its
+        callback has not run yet. The id's own key is looked at first, then its
+        replacement's key (see the class docstring).
+
+        :param item: Id of the model or primitive.
+        :type item: str
+
+        :returns: ``True`` if there is one.
+        :rtype: bool
+        """
+
         with cls._instances_lock:
             if cls._live(item) is not None or cls._live(item + _NEW) is not None:
                 return True
@@ -213,7 +301,21 @@ class VBOSingleton(type):
 
     @_check_types.do
     def _existing(cls, id_: str, arena_kind: int) -> _Union["VBOHandlerBase", None]:
-        """The VBO ``cls(id_)`` would hand back without building one, or ``None``. Needs ``_instances_lock``."""
+        """
+        Get the handler ``cls(id_)`` would return without building one.
+
+        The caller must hold ``_instances_lock``.
+
+        :param id_: Id of the model or primitive.
+        :type id_: str
+
+        :param arena_kind: ``VBO_TYPE_PRIMITIVE`` or ``VBO_TYPE_MODEL``.
+        :type arena_kind: int
+
+        :returns: The handler, or ``None``.
+        :rtype: :class:`VBOHandlerBase` | None
+        """
+
         if arena_kind == VBO_TYPE_PRIMITIVE:
             return cls._primitives.get(id_)
 
@@ -231,6 +333,40 @@ class VBOSingleton(type):
                  obb: np.ndarray | None = None,
                  *, endpoint: _point.Point | None = None,
                  arena_kind: int = VBO_TYPE_MODEL) -> "PooledVBOHandler":
+        """
+        Get the handler with an id, creating it if there is none.
+
+        Creating one writes a buffer, so ``VBO_LOCK`` is taken for writing before
+        ``_instances_lock``. If a dead entry is still waiting for its callback, it is
+        set aside and the new handler stored beside it. The arguments after *id_* are
+        only used when a handler is built.
+
+        :param id_: Id of the model or primitive; also the arena allocation key.
+        :type id_: str
+
+        :param data: Packed mesh array. Required to build a handler.
+        :type data: numpy.ndarray | None
+
+        :param count: Vertex count, see
+                      :meth:`VBOHandlerBase._normalize_vertex_count`.
+        :type count: int
+
+        :param aabb: Local axis-aligned box (two corners); computed from the mesh if
+                     ``None``.
+        :type aabb: numpy.ndarray | None
+
+        :param obb: Local oriented box (eight corners); computed if ``None``.
+        :type obb: numpy.ndarray | None
+
+        :param endpoint: Stored on the handler as ``endpoint``.
+        :type endpoint: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param arena_kind: ``VBO_TYPE_PRIMITIVE`` or ``VBO_TYPE_MODEL``.
+        :type arena_kind: int
+
+        :returns: The handler for *id_*.
+        :rtype: :class:`PooledVBOHandler`
+        """
 
         with cls._instances_lock:
             instance = cls._existing(id_, arena_kind)
@@ -297,6 +433,17 @@ class VBOSingleton(type):
 
 
 class VBOHandlerBase:
+    """
+    Base class of the vertex buffer handlers: one mesh and how to draw it.
+
+    It holds the packed mesh array, the local bounding boxes and one vertex array
+    object per OpenGL context. A subclass decides where the mesh lives on the GPU
+    (:meth:`_create_vbo` and :meth:`_attribute_offsets`).
+
+    * local_aabb: Two corners of the mesh's axis-aligned box in local space.
+    * local_obb: Eight corners of its box in local space.
+    * endpoint: Optional point given by the creator.
+    """
 
     @_check_types.do
     def __init__(self, data: np.ndarray | None = None,
@@ -304,6 +451,33 @@ class VBOHandlerBase:
                  aabb: np.ndarray | None = None,
                  obb: np.ndarray | None = None,
                  *, endpoint: _point.Point | None = None):
+        """
+        Keep the mesh and work out its local bounding boxes.
+
+        No GPU buffer is made here, but a current OpenGL context is required.
+
+        :param data: Packed mesh array. Required despite the default.
+        :type data: numpy.ndarray | None
+
+        :param count: Vertex count, see :meth:`_normalize_vertex_count`.
+        :type count: int
+
+        :param aabb: Stored local axis-aligned box (two corners); computed from the
+                     mesh if ``None``.
+        :type aabb: numpy.ndarray | None
+
+        :param obb: Stored local oriented box (eight corners); computed if ``None``.
+        :type obb: numpy.ndarray | None
+
+        :param endpoint: Stored on the handler as ``endpoint``.
+        :type endpoint: :class:`~harness_designer.geometry.point.Point` | None
+
+        :raises RuntimeError: If no OpenGL context is current.
+
+        :raises ValueError: If *data* is ``None``, or its length and *count* do not
+                            agree.
+        """
+
         _ = self.ctx
 
         if data is None:
@@ -329,6 +503,17 @@ class VBOHandlerBase:
 
     @_check_types.do
     def _compute_local_aabb(self) -> np.ndarray:
+        """
+        Compute the axis-aligned box of the mesh in local space.
+
+        The boxes of a model are calculated when it is converted and stored in the
+        database; only primitives (and legacy rows without stored boxes) compute them
+        from the mesh here.
+
+        :returns: 2 x 3 float32 array: the minimum and the maximum corner.
+        :rtype: numpy.ndarray
+        """
+
         # Bounding volumes are calculated once when a model is converted
         # and stored in the database; only primitives (and legacy rows
         # without stored bounds) compute them from the mesh here.
@@ -339,6 +524,13 @@ class VBOHandlerBase:
 
     @_check_types.do
     def _compute_local_obb(self) -> np.ndarray:
+        """
+        Compute the box of the mesh as eight corners, from its axis-aligned box.
+
+        :returns: The corners as made by ``utils.compute_obb``.
+        :rtype: numpy.ndarray
+        """
+
         local_aabb = self._compute_local_aabb().reshape(2, 3)
         p1 = _point.Point(*[float(str(item)) for item in local_aabb[0].tolist()])
         p2 = _point.Point(*[float(str(item)) for item in local_aabb[1].tolist()])
@@ -350,6 +542,24 @@ class VBOHandlerBase:
     @staticmethod
     @_check_types.do
     def _normalize_vertex_count(count: int, array_len: int) -> int:
+        """
+        Work out the vertex count of a packed array and check the given one.
+
+        :param count: The caller's count. 0 or less is ignored; otherwise it may be
+                      the vertex count, or one of the legacy forms ``count * 3``
+                      (position floats) and ``count * 9`` (all floats).
+        :type count: int
+
+        :param array_len: Number of floats in the packed array.
+        :type array_len: int
+
+        :returns: Number of vertices in the array.
+        :rtype: int
+
+        :raises ValueError: If *array_len* is not a multiple of ``FLOATS_PER_VERTEX``
+                            or *count* matches none of the accepted forms.
+        """
+
         if array_len % FLOATS_PER_VERTEX != 0:
             raise ValueError('packed array length must be divisible by '
                              f'{FLOATS_PER_VERTEX}')
@@ -370,11 +580,24 @@ class VBOHandlerBase:
     @classmethod
     @_check_types.do
     def _log_debug(cls, *args) -> None:
+        """
+        Write a block of text to the debug log.
+
+        :param args: Passed on to ``logger.debug_block``.
+        """
+
         _logger.debug_block(*args)
 
     @staticmethod
     @_check_types.do
     def _is_vbo_debug_enabled() -> bool:
+        """
+        Test whether debug logging is switched on.
+
+        :returns: ``Config.logging.log_debug``, or ``False`` if it cannot be read.
+        :rtype: bool
+        """
+
         try:
             return bool(Config.logging.log_debug)
         except Exception:  # NOQA
@@ -383,39 +606,79 @@ class VBOHandlerBase:
     @property
     @_check_types.do
     def is_dirty(self) -> bool:
+        """
+        Whether the current context's vertex array is out of date.
+
+        :returns: Always ``False`` here; see :class:`NonPooledVBOHandler`.
+        :rtype: bool
+        """
+
         return False
 
     @_check_types.do
     def render_angle(self, angle: _angle.Angle) -> _angle.Angle:
-        """Return the angle this handler's owner should actually render/
-        derive its OBB and AABB with -- *angle* (the owner's own real
-        ``_angle``) unchanged, for every ordinary mesh VBO.
-
-        Consulted by ``objects.objectsvar.base_var.BaseVar``'s own
-        ``_render_geometry``/``_compute_obb``/``_compute_aabb`` instead
-        of reading ``self._angle`` directly, so a handler that needs to
-        show a different orientation than the object's own real, stored
-        angle (currently only ``shapes.text.Text``, while camera
-        tracking is enabled -- see its own docstring) can override this
-        one place and have rendering AND hit-testing/picking (which both
-        ultimately come from the OBB/AABB) automatically agree, no
-        matter what triggered the recompute (a camera move, a drag, a
-        scale change -- anything that ends up calling
-        ``_compute_obb``/``_compute_aabb`` already goes through here).
         """
+        Get the angle the owner should be drawn and boxed with.
+
+        :class:`~harness_designer.objects.objectsvar.base_var.BaseVar` asks this in
+        ``_render_geometry``, ``_compute_obb`` and ``_compute_aabb`` instead of reading
+        its ``_angle`` directly. A handler that has to show a different orientation
+        than the object's stored angle (currently only ``shapes.text.Text``, while
+        camera tracking is on) overrides this one method, and drawing and picking
+        (which both come from the boxes) then agree, whatever triggered the recompute.
+
+        :param angle: The owner's own angle.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+
+        :returns: *angle* unchanged, as for every ordinary mesh.
+        :rtype: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         return angle
 
     @_check_types.do
     def _attribute_offsets(self) -> tuple[int, int, int, int]:
+        """
+        Say where the mesh lives. Subclasses must implement this.
+
+        :returns: ``(buffer id, position offset, smooth normal offset, face normal
+                  offset)``, the offsets in bytes.
+        :rtype: tuple[int, int, int, int]
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _create_vbo(cls, data: np.ndarray) -> int:
+        """
+        Create a GPU buffer holding a mesh. Subclasses must implement this.
+
+        :param data: Packed mesh array.
+        :type data: numpy.ndarray
+
+        :returns: The buffer id.
+        :rtype: int
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _clear_vaos(self) -> None:
+        """
+        Forget every vertex array, deleting the current context's one.
+
+        A vertex array object is not shared between contexts: its id means something
+        only in the context that made it. Only the current context's can be deleted
+        here (deleting another context's id would delete an unrelated one of this
+        context). The other contexts' entries are dropped, so each of them builds a new
+        one the next time it draws.
+        """
+
         # A VAO is not shared between contexts: its id means something only in the context that made it. Only the VAO of the
         # current context can be deleted here; deleting another context's id would delete an unrelated VAO of this one. The
         # other contexts' entries are dropped, so each of them builds a new VAO the next time it draws.
@@ -430,6 +693,15 @@ class VBOHandlerBase:
     @property
     @_check_types.do
     def ctx(self) -> QtGui.QOpenGLContext:
+        """
+        The OpenGL context that is current on this thread.
+
+        :returns: The current context.
+        :rtype: PySide6.QtGui.QOpenGLContext
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx = QtGui.QOpenGLContext.currentContext()
         if ctx is None:
             raise RuntimeError('context has not been acquired')
@@ -438,6 +710,12 @@ class VBOHandlerBase:
 
     @_check_types.do
     def release(self) -> None:
+        """
+        Delete the current context's vertex array for this mesh, if it has one.
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx = self.ctx
         ctx_id = id(ctx)
 
@@ -448,6 +726,13 @@ class VBOHandlerBase:
     @staticmethod
     @_check_types.do
     def _release_vao(vao: int | None) -> None:
+        """
+        Delete a vertex array object, ignoring OpenGL errors.
+
+        :param vao: Id of the vertex array, or ``None`` to do nothing.
+        :type vao: int | None
+        """
+
         if vao is not None:
             try:
                 GL.glDeleteVertexArrays(1, [vao])
@@ -457,6 +742,13 @@ class VBOHandlerBase:
     @staticmethod
     @_check_types.do
     def _release_vbo(vbo: int | None = None) -> None:
+        """
+        Delete a GPU buffer, ignoring OpenGL errors.
+
+        :param vbo: Id of the buffer, or ``None`` to do nothing.
+        :type vbo: int | None
+        """
+
         if vbo is not None:
             try:
                 GL.glDeleteBuffers(1, [vbo])
@@ -465,6 +757,15 @@ class VBOHandlerBase:
 
     @_check_types.do
     def get_aspect(self) -> tuple[float, float]:
+        """
+        Get the proportions of the mesh's local axis-aligned box.
+
+        Width is the x extent, height the y extent and length the z extent.
+
+        :returns: ``(width / height, width / length, height / length)``.
+        :rtype: tuple[float, float, float]
+        """
+
         p1, p2 = self.local_aabb
 
         x1, y1, z1 = float(p1[0]), float(p1[1]), float(p1[2])
@@ -483,56 +784,112 @@ class VBOHandlerBase:
     @property
     @_check_types.do
     def data(self) -> np.ndarray:
+        """
+        The whole packed mesh array.
+
+        :returns: Positions, smooth normals and face normals.
+        :rtype: numpy.ndarray
+        """
+
         return self._data
 
     @property
     @_check_types.do
     def vertices(self) -> np.ndarray:
+        """
+        The position block of the packed array.
+
+        :returns: ``vertex_count * 3`` floats.
+        :rtype: numpy.ndarray
+        """
+
         return self._data[:self._vert_count * 3]
 
     @property
     @_check_types.do
     def smooth_normals(self) -> np.ndarray:
+        """
+        The smooth normal block of the packed array.
+
+        :returns: ``vertex_count * 3`` floats.
+        :rtype: numpy.ndarray
+        """
+
         return self._data[self._vert_count * 3:self._vert_count * 6]
 
     @property
     @_check_types.do
     def face_normals(self) -> np.ndarray:
+        """
+        The face (flat) normal block of the packed array.
+
+        :returns: ``vertex_count * 3`` floats.
+        :rtype: numpy.ndarray
+        """
+
         return self._data[self._vert_count * 6:]
 
     @property
     @_check_types.do
     def vertex_count(self) -> int:
+        """
+        Number of vertices in the mesh.
+
+        :returns: The vertex count.
+        :rtype: int
+        """
+
         return self._vert_count
 
     @property
     @_check_types.do
     def faces(self) -> None:
+        """
+        Face indices; there are none, as the mesh is a triangle soup.
+
+        :returns: Always ``None``.
+        :rtype: None
+        """
+
         return None
 
     @_check_types.do
     def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.TextureProgram"],
                position: _point.Point, angle: _angle.Angle, scale: _point.Point,
                smooth: bool | None) -> None:
-        """Set this mesh's own per-draw transform uniforms, then draw it.
-
-        Moved here (out of objects/objectsvar/base_var.py's own
-        _render_geometry, which used to set these same uniforms itself
-        before calling a bare ``self._vbo.render()``) so every VBO
-        handler owns its own uniform-setting -- a compound handler
-        (shapes/text.py's Text, one draw call per word rather than
-        one mesh) needs different per-glyph position/rotation/scale
-        values than the single set a real mesh VBO uses as-is, and can
-        only compute those itself, glyph by glyph, if ``render()`` is
-        the one place that both knows the transform *and* issues the
-        draw call -- see Text's own ``render()`` docstring.
-
-        *smooth* of ``None`` means "leave normalMode alone entirely" --
-        the equivalent of the old ``normal_loc=None`` callers (gizmos
-        like move_arrows.py/wire_marker_arrow.py that never resolved a
-        normalMode location to begin with), as opposed to a real
-        ``True``/``False`` which always pushes the uniform.
         """
+        Set the mesh's per-draw transform uniforms, then draw it.
+
+        The handler sets the uniforms itself so that a compound handler
+        (``shapes.text.Text``, one draw call per word) can compute a position,
+        rotation and scale for each of its parts: only here are both the transform
+        known and the draw call issued.
+
+        ``VBO_LOCK`` is read from looking up where the mesh is until it has been
+        drawn, so it cannot move in between.
+
+        :param program: Shader program to set the uniforms on, already in use.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.EdgesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.VerticesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.TextureProgram`
+
+        :param position: Position of the mesh.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Orientation of the mesh.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+
+        :param scale: Scale of the mesh per axis.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param smooth: ``True`` for smooth normals, ``False`` for flat ones, ``None``
+                       to leave ``normalMode`` alone (for gizmos that never set it).
+        :type smooth: bool | None
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx = self.ctx
         ctx_id = id(ctx)
 
@@ -565,19 +922,44 @@ class VBOHandlerBase:
     def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
                    position: tuple[float, float, float], rotation: list[float], scale: tuple[float, float, float],
                    smooth: bool | None, first: int = 0, count: int | None = None) -> None:
-        """:meth:`render` for a caller that already holds plain floats and
-        wants a range of the mesh: no ``Point`` / ``Angle`` objects, no
-        ``float(str(v))`` round trip per component (about half of what a
-        :meth:`render` call spends in Python), and optionally only vertices
-        ``first`` to ``first + count`` of the mesh (a protractor draws its
-        one hovered tick on its own out of the single mesh that holds all
-        360).
-
-        The exact types matter once this is compiled: *position* and
-        *scale* are tuples of three floats, *rotation* a list of four
-        (``w, x, y, z``), which is what the program's setters are hinted
-        with. *smooth* is as in :meth:`render`.
         """
+        :meth:`render` for plain floats, optionally drawing only part of the mesh.
+
+        For a caller that already holds floats and wants a range of the mesh: no
+        ``Point`` / ``Angle`` objects, no ``float(str(v))`` round trip per component
+        (about half of what a :meth:`render` call spends in Python), and optionally
+        only the vertices ``first`` to ``first + count`` (a protractor draws its one
+        hovered tick out of the single mesh that holds all 360).
+
+        The exact types matter once this is compiled: they are what the program's
+        setters are hinted with.
+
+        :param program: Shader program to set the uniforms on, already in use.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.EdgesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.VerticesProgram`
+
+        :param position: Position ``(x, y, z)``.
+        :type position: tuple[float, float, float]
+
+        :param rotation: Rotation quaternion ``[w, x, y, z]``.
+        :type rotation: list[float]
+
+        :param scale: Scale ``(x, y, z)``.
+        :type scale: tuple[float, float, float]
+
+        :param smooth: As in :meth:`render`.
+        :type smooth: bool | None
+
+        :param first: First vertex to draw.
+        :type first: int
+
+        :param count: Number of vertices to draw; ``None`` draws to the end.
+        :type count: int | None
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx_id = id(self.ctx)
 
         if smooth is not None and program.has_normal_mode:
@@ -600,6 +982,14 @@ class VBOHandlerBase:
 
     @_check_types.do
     def acquire(self) -> None:
+        """
+        Build the current context's vertex array for the mesh, if it has none.
+
+        The attribute offsets, including the arena allocation base, are baked into it.
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx = self.ctx
 
         ctx_id = id(ctx)
@@ -632,12 +1022,38 @@ class VBOHandlerBase:
 
 
 class NonPooledVBOHandler(VBOHandlerBase):
+    """
+    A mesh in a private buffer that is not shared between objects.
+
+    The buffer can be rewritten with :meth:`update`. Each context's vertex array
+    is then marked dirty and has its offsets set again on its next draw.
+    """
+
     @_check_types.do
     def __init__(self, data: np.ndarray | None = None,
                  count: int = 0,
                  aabb: np.ndarray | None = None,
                  obb: np.ndarray | None = None,
                  *, endpoint: _point.Point | None = None):
+        """
+        Keep the mesh and upload it to a new buffer.
+
+        :param data: Packed mesh array. Required despite the default.
+        :type data: numpy.ndarray | None
+
+        :param count: Vertex count, see
+                      :meth:`VBOHandlerBase._normalize_vertex_count`.
+        :type count: int
+
+        :param aabb: Local axis-aligned box; computed from the mesh if ``None``.
+        :type aabb: numpy.ndarray | None
+
+        :param obb: Local oriented box; computed if ``None``.
+        :type obb: numpy.ndarray | None
+
+        :param endpoint: Stored on the handler as ``endpoint``.
+        :type endpoint: :class:`~harness_designer.geometry.point.Point` | None
+        """
 
         super().__init__(data, count, aabb, obb, endpoint=endpoint)
         with _vbo_lock.VBO_LOCK.write():
@@ -648,6 +1064,12 @@ class NonPooledVBOHandler(VBOHandlerBase):
     @_vbo_lock.writes
     @_check_types.do
     def release(self) -> None:
+        """
+        Delete the current context's vertex array and, if it was the last, the buffer.
+
+        :raises RuntimeError: If no context is current.
+        """
+
         super().release()
 
         if self._vaos:
@@ -658,7 +1080,14 @@ class NonPooledVBOHandler(VBOHandlerBase):
 
     @_check_types.do
     def _attribute_offsets(self) -> tuple[int, int, int, int]:
-        """Return (buffer id, position/smooth/face byte offsets)."""
+        """
+        Say where the mesh lives in the private buffer.
+
+        :returns: ``(buffer id, position offset, smooth normal offset, face normal
+                  offset)``, the offsets in bytes.
+        :rtype: tuple[int, int, int, int]
+        """
+
         count = self._vert_count
         buffer_id = self._vbo
         base = 0
@@ -669,6 +1098,12 @@ class NonPooledVBOHandler(VBOHandlerBase):
 
     @_check_types.do
     def acquire(self) -> None:
+        """
+        Build the current context's vertex array, noting it as up to date if new.
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx = self.ctx
         ctx_id = id(ctx)
 
@@ -680,6 +1115,21 @@ class NonPooledVBOHandler(VBOHandlerBase):
     @classmethod
     @_check_types.do
     def _create_vbo(cls, data: np.ndarray, vbo: int | None = None) -> int:
+        """
+        Upload a mesh to a buffer with ``GL_DYNAMIC_DRAW``.
+
+        :param data: Packed mesh array.
+        :type data: numpy.ndarray
+
+        :param vbo: Buffer to re-fill; a new one is made if ``None``.
+        :type vbo: int | None
+
+        :returns: The buffer id.
+        :rtype: int
+
+        :raises RuntimeError: If OpenGL reports an error; the buffer is deleted.
+        """
+
         if vbo is None:
             vbo = GL.glGenBuffers(1)
 
@@ -700,6 +1150,20 @@ class NonPooledVBOHandler(VBOHandlerBase):
     @_vbo_lock.writes
     @_check_types.do
     def update(self, data: np.ndarray, count: int) -> None:
+        """
+        Replace the mesh, keeping the same buffer.
+
+        Every context's vertex array is marked dirty and the local boxes are computed
+        again from the new mesh.
+
+        :param data: New packed mesh array.
+        :type data: numpy.ndarray
+
+        :param count: Its vertex count, see
+                      :meth:`VBOHandlerBase._normalize_vertex_count`.
+        :type count: int
+        """
+
         self._data = data
         self._vert_count = self._normalize_vertex_count(count, len(data))
 
@@ -713,6 +1177,14 @@ class NonPooledVBOHandler(VBOHandlerBase):
 
     @_check_types.do
     def _rebuild(self) -> None:
+        """
+        Set the attribute offsets of a dirty vertex array again.
+
+        A context that has no vertex array yet gets one first.
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx = self.ctx
         ctx_id = id(ctx)
 
@@ -751,6 +1223,15 @@ class NonPooledVBOHandler(VBOHandlerBase):
     @property
     @_check_types.do
     def is_dirty(self) -> bool:
+        """
+        Whether the current context's vertex array is out of date.
+
+        :returns: ``True`` if it is dirty, or the context has never had one.
+        :rtype: bool
+
+        :raises RuntimeError: If no context is current.
+        """
+
         ctx = self.ctx
 
         ctx_id = id(ctx)
@@ -760,6 +1241,28 @@ class NonPooledVBOHandler(VBOHandlerBase):
     def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
                position: _point.Point, angle: _angle.Angle, scale: _point.Point,
                smooth: bool | None) -> None:
+        """
+        :meth:`VBOHandlerBase.render`, bringing a dirty vertex array up to date first.
+
+        :param program: Shader program to set the uniforms on, already in use.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.EdgesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.VerticesProgram`
+
+        :param position: Position of the mesh.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Orientation of the mesh.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+
+        :param scale: Scale of the mesh per axis.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param smooth: ``True`` for smooth normals, ``False`` for flat ones, ``None``
+                       to leave ``normalMode`` alone.
+        :type smooth: bool | None
+        """
+
         with _vbo_lock.VBO_LOCK.read():
             self._rebuild()
 
@@ -769,6 +1272,33 @@ class NonPooledVBOHandler(VBOHandlerBase):
     def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
                    position: tuple[float, float, float], rotation: list[float], scale: tuple[float, float, float],
                    smooth: bool | None, first: int = 0, count: int | None = None) -> None:
+        """
+        :meth:`VBOHandlerBase.render_raw`, rebuilding a dirty vertex array first.
+
+        :param program: Shader program to set the uniforms on, already in use.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.EdgesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.VerticesProgram`
+
+        :param position: Position ``(x, y, z)``.
+        :type position: tuple[float, float, float]
+
+        :param rotation: Rotation quaternion ``[w, x, y, z]``.
+        :type rotation: list[float]
+
+        :param scale: Scale ``(x, y, z)``.
+        :type scale: tuple[float, float, float]
+
+        :param smooth: As in :meth:`VBOHandlerBase.render`.
+        :type smooth: bool | None
+
+        :param first: First vertex to draw.
+        :type first: int
+
+        :param count: Number of vertices to draw; ``None`` draws to the end.
+        :type count: int | None
+        """
+
         with _vbo_lock.VBO_LOCK.read():
             self._rebuild()
 
@@ -776,6 +1306,20 @@ class NonPooledVBOHandler(VBOHandlerBase):
 
 
 class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VBOSingleton):
+    """
+    A mesh shared by every object that asks for the same id.
+
+    :class:`VBOSingleton` returns one handler per id. A model
+    (``VBO_TYPE_MODEL``) is sub-allocated from a :class:`_MeshArena`; a primitive
+    (``VBO_TYPE_PRIMITIVE``) has a buffer of its own.
+
+    Model arenas come in two tiers. A model with fewer than
+    ``MODEL_TIER_LONG_REFS`` users lives in a short-term arena, one with more in a
+    long-term arena. The moving is done at idle time by the maintenance pass of
+    :class:`~harness_designer.gl.arena_buffer.ArenaPoolBase`, whose hooks this
+    class fills in. The arenas are class-level state shared by all handlers.
+    """
+
     _model_arenas: list[_MeshArena] = []
 
     @_check_types.do
@@ -785,6 +1329,35 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
                  obb: np.ndarray | None = None,
                  *, endpoint: _point.Point | None = None,
                  arena_kind: int = VBO_TYPE_MODEL):
+        """
+        Keep the mesh and put it on the GPU.
+
+        A new model always starts in a short-term arena; a primitive gets its own
+        buffer. Do not call this for an existing id, :class:`VBOSingleton` handles
+        that.
+
+        :param id_: Id of the model or primitive; also the arena allocation key.
+        :type id_: str
+
+        :param data: Packed mesh array. Required despite the default.
+        :type data: numpy.ndarray | None
+
+        :param count: Vertex count, see
+                      :meth:`VBOHandlerBase._normalize_vertex_count`.
+        :type count: int
+
+        :param aabb: Local axis-aligned box; computed from the mesh if ``None``.
+        :type aabb: numpy.ndarray | None
+
+        :param obb: Local oriented box; computed if ``None``.
+        :type obb: numpy.ndarray | None
+
+        :param endpoint: Stored on the handler as ``endpoint``.
+        :type endpoint: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param arena_kind: ``VBO_TYPE_PRIMITIVE`` or ``VBO_TYPE_MODEL``.
+        :type arena_kind: int
+        """
 
         super().__init__(data, count, aabb, obb, endpoint=endpoint)
 
@@ -806,6 +1379,19 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @staticmethod
     @_check_types.do
     def _format_arena_metrics(title: str, metrics: dict) -> str:
+        """
+        Format an arena's metrics as an indented block for the debug log.
+
+        :param title: First line of the block.
+        :type title: str
+
+        :param metrics: As returned by the arena's ``debug_metrics``.
+        :type metrics: dict
+
+        :returns: The block, lines joined with newlines.
+        :rtype: str
+        """
+
         res = [title,
                f"  buffer_id: {metrics['buffer_id']}",
                f"  tier: {metrics['tier']} locked: {metrics['locked']}",
@@ -823,6 +1409,15 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _debug_print_new_buffer_allocation(cls, requested_vertices: int) -> None:
+        """
+        Log the state of every arena just before another one is created.
+
+        Does nothing unless debug logging is on.
+
+        :param requested_vertices: Size of the model that did not fit.
+        :type requested_vertices: int
+        """
+
         if not cls._is_vbo_debug_enabled():
             return
 
@@ -840,6 +1435,18 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _debug_print_compaction(cls, before: dict, after: dict) -> None:
+        """
+        Log the metrics of an arena before and after it was compacted.
+
+        Does nothing unless debug logging is on.
+
+        :param before: Metrics before compaction.
+        :type before: dict
+
+        :param after: Metrics after compaction.
+        :type after: dict
+        """
+
         if not cls._is_vbo_debug_enabled():
             return
 
@@ -854,6 +1461,27 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _allocate_model_arena(cls, key: str, vertex_count: int) -> _MeshArena:
+        """
+        Allocate space for a model in an arena, making an arena if needed.
+
+        An existing allocation for *key* is returned as it is. Otherwise the model goes
+        into the first short-term arena with room, then into a short-term arena that
+        has room after being compacted (the fallback for when the idle-time
+        maintenance has not run), and finally into a new short-term arena of at least
+        the model's size.
+
+        :param key: Allocation key, the id of the model.
+        :type key: str
+
+        :param vertex_count: Number of vertices to allocate.
+        :type vertex_count: int
+
+        :returns: The arena that holds the allocation.
+        :rtype: :class:`_MeshArena`
+
+        :raises ValueError: If *vertex_count* is not greater than 0.
+        """
+
         needed = int(vertex_count)
         if needed <= 0:
             raise ValueError('vertex_count must be > 0')
@@ -905,6 +1533,15 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _clear_model_vaos_for_arena(cls, arena: _MeshArena) -> None:
+        """
+        Drop the vertex arrays of every live model held in an arena.
+
+        Used after the arena's buffer or offsets changed.
+
+        :param arena: The arena whose models need new vertex arrays.
+        :type arena: :class:`_MeshArena`
+        """
+
         with VBOSingleton._instances_lock:  # NOQA
             refs = list(VBOSingleton._instances.values())  # NOQA
         for ref in refs:
@@ -917,7 +1554,16 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
 
     @_check_types.do
     def _attribute_offsets(self) -> tuple[int, int, int, int]:
-        """Return (buffer id, position/smooth/face byte offsets)."""
+        """
+        Say where the mesh lives: its arena allocation or its own buffer.
+
+        :returns: ``(buffer id, position offset, smooth normal offset, face normal
+                  offset)``, the offsets in bytes.
+        :rtype: tuple[int, int, int, int]
+
+        :raises RuntimeError: If a model has no arena allocation.
+        """
+
         count = self._vert_count
 
         if self._arena_kind == VBO_TYPE_MODEL:
@@ -942,6 +1588,24 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @_vbo_lock.writes
     @_check_types.do
     def update(self, data: np.ndarray, count: int) -> None:
+        """
+        Replace the mesh, for every object that shares the handler.
+
+        A model whose vertex count changed is freed and allocated again, loses its
+        vertex arrays, and a maintenance pass is requested. A primitive is rewritten in
+        place, or given a new buffer if it grew. The local boxes are computed again
+        from the new mesh.
+
+        :param data: New packed mesh array.
+        :type data: numpy.ndarray
+
+        :param count: Its vertex count, see
+                      :meth:`VBOHandlerBase._normalize_vertex_count`.
+        :type count: int
+
+        :raises RuntimeError: If a model has no arena allocation.
+        """
+
         new_vert_count = self._normalize_vertex_count(count, len(data))
 
         if self._arena_kind == VBO_TYPE_MODEL:
@@ -999,15 +1663,34 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @property
     @_check_types.do
     def ref_count(self) -> int:
-        """How many objects use this model. ``vbo.ref_count += 1`` when an object takes it, ``-= 1`` when it lets go. A model with
-        ``MODEL_TIER_LONG_REFS`` or more users lives in a long-term arena, fewer in a short-term one; crossing that boundary
-        asks for a maintenance pass (which does the moving, later, at idle time). Main thread only: ``+=`` is a read and a
-        write. Only a model (arena) handler counts; for any other handler this does nothing."""
+        """
+        How many objects use this model.
+
+        Use ``vbo.ref_count += 1`` when an object takes it and ``-= 1`` when it lets
+        go. A model with ``MODEL_TIER_LONG_REFS`` or more users belongs in a long-term
+        arena, fewer in a short-term one; crossing that boundary asks for a maintenance
+        pass (which does the moving later, at idle time). Main thread only: ``+=`` is a
+        read and a write.
+
+        :returns: The number of users.
+        :rtype: int
+        """
+
         return self._ref_count
 
     @ref_count.setter
     @_check_types.do
     def ref_count(self, value: int) -> None:
+        """
+        Set the number of users.
+
+        Only a model (arena) handler counts; for any other handler this does nothing.
+        A value below 0 is logged and treated as 0.
+
+        :param value: The new number of users.
+        :type value: int
+        """
+
         if self._arena_kind != VBO_TYPE_MODEL:
             return
 
@@ -1028,31 +1711,76 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _pool_arenas(cls) -> list[_arena_buffer.BufferArena]:
+        """
+        Pool hook: the list of model arenas.
+
+        :returns: The list itself, which plan steps add to and remove from.
+        :rtype: list[:class:`~harness_designer.gl.arena_buffer.BufferArena`]
+        """
+
         return cls._model_arenas
 
     @classmethod
     @_check_types.do
     def _compact_threshold(cls) -> float:
+        """
+        Pool hook: fragmentation ratio at which an arena is compacted.
+
+        :returns: ``MODEL_ARENA_FRAGMENTATION_THRESHOLD``.
+        :rtype: float
+        """
+
         return MODEL_ARENA_FRAGMENTATION_THRESHOLD
 
     @classmethod
     @_check_types.do
     def _compact_min_free(cls) -> int:
+        """
+        Pool hook: free vertices needed before compacting is worth it.
+
+        :returns: ``MODEL_ARENA_MIN_FREE_VERTICES``.
+        :rtype: int
+        """
+
         return MODEL_ARENA_MIN_FREE_VERTICES
 
     @classmethod
     @_check_types.do
     def _long_capacity(cls) -> int:
+        """
+        Pool hook: size of a long-term arena.
+
+        :returns: Capacity in vertices.
+        :rtype: int
+        """
+
         return MODEL_ARENA_CAPACITY_VERTICES
 
     @classmethod
     @_check_types.do
     def _short_capacity(cls) -> int:
+        """
+        Pool hook: size of a short-term arena.
+
+        :returns: Capacity in vertices.
+        :rtype: int
+        """
+
         return MODEL_ARENA_SHORT_CAPACITY_VERTICES
 
     @classmethod
     @_check_types.do
     def _desired_tiers(cls) -> dict[str, int]:
+        """
+        Pool hook: the tier each allocation should be in, from its user count.
+
+        A model whose handler is already gone, but whose allocation has not been freed
+        yet, keeps the tier of the arena it is in.
+
+        :returns: Allocation key to ``TIER_SHORT`` or ``TIER_LONG``.
+        :rtype: dict[str, int]
+        """
+
         desired: dict[str, int] = {}
 
         for arena in cls._model_arenas:
@@ -1072,11 +1800,36 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _make_arena(cls, op: _arena_pool.ArenaOp) -> _arena_buffer.BufferArena:
+        """
+        Pool hook: build the arena a ``create`` step of a plan names.
+
+        :param op: The step, giving capacity, tier and uid.
+        :type op: :class:`~harness_designer.gl.arena_pool.ArenaOp`
+
+        :returns: The new arena.
+        :rtype: :class:`~harness_designer.gl.arena_buffer.BufferArena`
+        """
+
         return _MeshArena(op.capacity, op.tier, op.uid)
 
     @classmethod
     @_check_types.do
     def _executed(cls, moved: list[tuple[str, _arena_buffer.BufferArena]], rebuilt: list[_arena_buffer.BufferArena]) -> None:
+        """
+        Pool hook: point the handlers at what the replayed plan changed.
+
+        A vertex array holds the buffer id and the offset of its model, so every model
+        that moved, and every model in an arena that was rebuilt, needs a new one
+        (made the next time it is drawn). ``glFlush`` makes the copies visible to the
+        other canvases' contexts.
+
+        :param moved: ``(model id, arena it is in now)`` pairs.
+        :type moved: list[tuple[str, :class:`~harness_designer.gl.arena_buffer.BufferArena`]]
+
+        :param rebuilt: Arenas whose buffer or offsets changed.
+        :type rebuilt: list[:class:`~harness_designer.gl.arena_buffer.BufferArena`]
+        """
+
         # A VAO holds the buffer id and the offset of its model, so every model that moved, and every model in an arena that
         # was rebuilt, needs a new one (render() makes it the next time the model is drawn).
         for key, target in moved:
@@ -1095,6 +1848,21 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _log_pass(cls, ops: list[_arena_pool.ArenaOp], before: list, after: list) -> None:
+        """
+        Pool hook: log what a maintenance pass did and the arenas it left.
+
+        Does nothing unless debug logging is on.
+
+        :param ops: The steps that were carried out.
+        :type ops: list[:class:`~harness_designer.gl.arena_pool.ArenaOp`]
+
+        :param before: ``debug_metrics`` of every arena before the pass.
+        :type before: list
+
+        :param after: ``debug_metrics`` of every arena after the pass.
+        :type after: list
+        """
+
         if not cls._is_vbo_debug_enabled():
             return
 
@@ -1118,6 +1886,16 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def release_model_allocation(cls, key: str) -> None:
+        """
+        Free a model's arena slot and request a maintenance pass.
+
+        This is bookkeeping only and does not take ``VBO_LOCK``, as a weak reference
+        callback can run it in the middle of a draw. An unknown key is ignored.
+
+        :param key: Id of the model.
+        :type key: str
+        """
+
         for arena in cls._model_arenas:
             if arena.get_allocation(key) is None:
                 continue
@@ -1130,11 +1908,16 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @_vbo_lock.writes
     @_check_types.do
     def evict(cls, key: str) -> None:
-        """Remove a key from the singleton cache and free its arena slot.
-
-        Call this before re-creating a VBO with the same key but different data.
-        Safe to call even if the key is not present.
         """
+        Remove a key from the singleton cache and free its arena slot.
+
+        Call this before re-creating a handler with the same key but different data.
+        Safe to call even if the key is not present. Primitives are not removed.
+
+        :param key: Id of the model.
+        :type key: str
+        """
+
         cls.release_model_allocation(key)
 
         # The plain key, and -- if it was mid-replacement -- both halves of the pair.
@@ -1153,6 +1936,15 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @_vbo_lock.writes
     @_check_types.do
     def release(self) -> None:
+        """
+        Delete the current context's vertex array for this mesh.
+
+        A primitive's buffer is deleted too once no vertex array is left; a model's
+        arena slot is kept.
+
+        :raises RuntimeError: If no context is current.
+        """
+
         super().release()
 
         if self._vaos:
@@ -1165,6 +1957,18 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
     @classmethod
     @_check_types.do
     def _create_vbo(cls, data: np.ndarray) -> int:
+        """
+        Upload a mesh to a new buffer with ``GL_STATIC_DRAW``.
+
+        :param data: Packed mesh array.
+        :type data: numpy.ndarray
+
+        :returns: The buffer id.
+        :rtype: int
+
+        :raises RuntimeError: If OpenGL reports an error; the buffer is deleted.
+        """
+
         vbo = GL.glGenBuffers(1)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, vbo)
 
@@ -1183,10 +1987,19 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
 
 @_check_types.do
 def create_model_vbo(model: "_model3d.Model3D") -> _Union["PooledVBOHandler", None]:
-    """Create or return a shared arena-backed model VBO for a model record.
-
-    Returns ``None`` when the model has no UUID or no cached mesh payload.
     """
+    Create or return the shared arena-backed handler of a model record.
+
+    An existing handler whose mesh length differs from the cached file is updated.
+
+    :param model: The model record.
+    :type model: :class:`~harness_designer.database.global_db.model3d.Model3D`
+
+    :returns: The handler, or ``None`` if there is no model, or it has no UUID or
+              no cached mesh.
+    :rtype: :class:`PooledVBOHandler` | None
+    """
+
     if model is None:
         return None
 

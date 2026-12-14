@@ -47,13 +47,16 @@ _NIL_ID = b'\x00' * 16
 
 
 class _Config(metaclass=_config.ConfigDB):
-    """Minimal config for this dialog's own canvas -- copied from
-    ``part_orientation.py``'s own ``_Config`` (a self-contained scene, not
-    a view into the mainframe's live editor3d).
-
-    A ``ConfigDB`` class, because that is what the canvas's ``config`` is checked against, but the name
-    starts with an underscore so it is never stored: no table and no rows.
     """
+    Settings of the transition editor's own 3D canvas.
+
+    The dialog has a self-contained scene rather than a view into the main 3D
+    editor.  This is a ``ConfigDB`` class, because that is what the canvas's
+    ``config`` is checked against, but the name starts with an underscore so it
+    is never stored: no table and no rows.  Lighting, keyboard, input and
+    renderer settings are the main 3D editor's own.
+    """
+
     lighting = _config.Config.editor_3d.lighting
     keyboard_settings = _config.Config.editor_3d.keyboard_settings
     input = _config.Config.editor_3d.input
@@ -63,22 +66,38 @@ class _Config(metaclass=_config.ConfigDB):
     background_color = [0.13, 0.13, 0.15, 1.0]
 
     class headlight:
+        """
+        Camera headlight settings.
+        """
+
         enable = False
         cutoff = 8.0
         dissipate = 50.0
         color = [0.6, 0.6, 0.4, 0.8]
 
     class virtual_canvas:
+        """
+        Size of the virtual canvas in pixels.
+        """
+
         width = 1920
         height = 1080
 
     class floor:
+        """
+        Floor plane settings of the preview scene.
+        """
+
         enable = False
         ground_height = 0.0
         size = 2000
         enable_floor_lock = False
 
         class grid:
+            """
+            Floor grid appearance settings.
+            """
+
             primary_color = [0.3039, 0.3549, 0.3902, 0.0]
             secondary_color = [0.2925, 0.3430, 0.3430, 0.0]
             primary_line_color = [0.87, 0.88, 0.92, 1.0]
@@ -92,31 +111,63 @@ class _Config(metaclass=_config.ConfigDB):
             enable = False
 
         class reflections:
+            """
+            Floor reflection settings.
+            """
+
             enable = False
             strength = 50.0
 
     class focal_target:
+        """
+        Settings of the camera focal point marker.
+        """
+
         enable = False
         color = [1.0, 0.4, 0.4, 1.0]
         radius = 0.25
 
     class axis_overlay:
+        """
+        Settings of the orientation axis overlay.
+        """
+
         is_visible = False
         size = (35, 35)
         position = (0, 0)
 
 
 class TransitionEditorDialog(_dialog_base.BaseDialog):
-    """Pick an existing transition, start a new one, or load an existing
-    one as a template (a copy saved under a new part number) -- then edit
-    every column (reusing the catalog's own ``TransitionControl``/
-    ``TransitionBranchControl`` widgets, see TRANSITION_EDITOR_DIALOG.md
-    section 2) with a live 3D preview alongside.
     """
+    Editor for catalog transitions with a live 3D preview.
+
+    The user picks an existing transition, starts a new one, or loads one as a
+    template (a copy saved under a new part number), then edits it with the
+    catalog's own ``TransitionControl`` and ``TransitionBranchControl`` widgets.
+    See ``TRANSITION_EDITOR_DIALOG.md``.
+
+    The dialog owns a self-contained 3D scene and stands in for the main window
+    towards it.
+
+    * config: Canvas settings of the dialog.
+    * canvas: The preview canvas.
+    * status: Label with the current hint or status.
+    """
+
     config = _Config
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
+        """
+        Build the dialog and borrow the catalog's transition control.
+
+        The control is shared: it is reparented into the dialog for as long as
+        the dialog is open.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         _dialog_base.BaseDialog.__init__(
             self, parent, 'Transition Editor', size=(1500, 900),
             button_ids=QtWidgets.QDialogButtonBox.StandardButton.Close)
@@ -187,6 +238,10 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_select_existing(self) -> None:
+        """
+        Ask for a catalog transition and load it for editing.
+        """
+
         part_id = self._pick_part('Select Transition')
         if part_id is None:
             return
@@ -195,6 +250,12 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_new(self) -> None:
+        """
+        Insert an empty transition with a placeholder part number and load it.
+
+        Every lookup reference points at the seeded "Unknown" rows.
+        """
+
         placeholder = f'NEW-{uuid.uuid4().hex[:8].upper()}'
 
         transition = self._mainframe.global_db.transitions_table.insert(
@@ -210,6 +271,10 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_load_template(self) -> None:
+        """
+        Ask for a transition and load a copy of it.
+        """
+
         part_id = self._pick_part('Load Transition As Template')
         if part_id is None:
             return
@@ -223,6 +288,16 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _pick_part(self, title: str) -> bytes | None:
+        """
+        Let the user choose a transition in the part search dialog.
+
+        :param title: Title of the search dialog.
+        :type title: str
+
+        :returns: Database id of the chosen part, or ``None`` if cancelled.
+        :rtype: bytes | None
+        """
+
         dlg = _part_search.SearchDialog(
             self._mainframe, _trans_editor_page.TransitionsPage,
             self._mainframe.global_db.transitions_table, title)
@@ -236,13 +311,20 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _clone_transition(self, source: "_g_transition.Transition") -> "_g_transition.Transition":
-        """Insert a new ``transitions`` row (and a copy of every one of
-        *source*'s branches) with all the same field values, under a
-        fresh, guaranteed-unique part number -- "load as template" is just
-        this plus loading the result instead of *source* itself, so the
-        user edits an independent copy from the very first keystroke, per
-        TRANSITION_EDITOR_DIALOG.md section 3.
         """
+        Copy a transition and its branches under a new part number.
+
+        "Load As Template" is this plus loading the result, so the user edits an
+        independent copy from the first keystroke (see
+        ``TRANSITION_EDITOR_DIALOG.md`` section 3).
+
+        :param source: Transition to copy.
+        :type source: :class:`~harness_designer.database.global_db.transition.Transition`
+
+        :returns: The new transition.
+        :rtype: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         table = self._mainframe.global_db.transitions_table
         new_part_number = f'{source.part_number}-COPY-{uuid.uuid4().hex[:6].upper()}'
 
@@ -277,6 +359,16 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _load(self, transition: "_g_transition.Transition") -> None:
+        """
+        Bind the control to a transition and show its preview.
+
+        The branch tab that was active is restored, limited to the new
+        transition's branch count.
+
+        :param transition: Transition to edit.
+        :type transition: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         previous_tab = self._control.branch_page.currentIndex()
         if previous_tab >= 0:
             self._last_branch_tab_index = previous_tab
@@ -299,15 +391,35 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_branch_tab_changed(self, index: int) -> None:
+        """
+        Remember which branch tab is active.
+
+        :param index: Tab index, ``-1`` when there are no tabs.
+        :type index: int
+        """
+
         if index >= 0:
             self._last_branch_tab_index = index
 
     @_check_types.do
     def _on_branch_count_changed(self, _evt: "_events.PropertyEvent") -> None:
+        """
+        Restart the timer that rebuilds the preview.
+
+        :param _evt: Property change event, not used.
+        :type _evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self._preview_timer.start()
 
     @_check_types.do
     def _rebuild_preview(self) -> None:
+        """
+        Reload the branches and rebuild the preview mesh.
+
+        Runs when the debounce timer expires.
+        """
+
         if self._transition is None or self._preview is None:
             return
 
@@ -325,61 +437,141 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
+        """
+        Add an object to the dialog's 3D scene.
+
+        :param obj: Object to add.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
+
         self.canvas.add_object(obj)
 
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
+        """
+        Remove an object from the dialog's 3D scene.
+
+        :param obj: Object to remove.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
+
         self.canvas.remove_object(obj)
 
     @property
     @_check_types.do
     def editor2d(self) -> None:
+        """
+        There is no schematic editor in this dialog.
+
+        :returns: Always ``None``.
+        :rtype: None
+        """
+
         return None
 
     @property
     @_check_types.do
     def editor3d(self) -> "TransitionEditorDialog":
+        """
+        The dialog itself, which acts as the 3D editor of its own scene.
+
+        :returns: ``self``.
+        :rtype: TransitionEditorDialog
+        """
+
         return self
 
     @property
     @_check_types.do
     def editor_pegboard(self) -> None:
+        """
+        There is no peg board editor in this dialog.
+
+        :returns: Always ``None``.
+        :rtype: None
+        """
+
         return None
 
     @property
     @_check_types.do
     def bounds_manager(self) -> _bounds.Manager:
+        """
+        Bounding box storage that belongs to this dialog's scene only.
+
+        :returns: The dialog's bounds manager.
+        :rtype: :class:`~harness_designer.bounds.Manager`
+        """
+
         return self._bounds_manager
 
     @_check_types.do
     def _set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
+        """
+        Ignore selection changes, nothing in this scene is selectable.
+
+        :param obj: Not used.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         pass
 
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
+        """
+        Ignore selection requests, nothing in this scene is selectable.
+
+        :param obj: Not used.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         pass
 
     @_check_types.do
     def get_selected(self) -> None:
+        """
+        There is never a selected object.
+
+        :returns: Always ``None``.
+        :rtype: None
+        """
+
         return None
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
+        """
+        Repaint the canvas.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
+        """
+
         self.canvas.Refresh()
 
     @property
     @_check_types.do
     def context(self) -> "_gl_context.GLContext":
+        """
+        OpenGL context of the dialog's canvas.
+
+        :returns: The canvas context.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         return self.canvas.context
 
     @_check_types.do
     def _release_control(self) -> None:
-        """Reparent the shared TransitionControl back onto the mainframe
-        and hide it -- exactly the state ``TransitionsTable.control``
-        leaves it in when nothing has requested it yet, so the next thing
-        that asks for it (this dialog again, or whatever else in the app
-        eventually shows it) gets it back in the same condition.
         """
+        Give the shared transition control back to the main window.
+
+        The control is disconnected, unbound, hidden and reparented, the state
+        the transitions table leaves it in, so that the next user gets it in the
+        same condition.
+        """
+
         self._control.branch_page.currentChanged.disconnect(self._on_branch_tab_changed)
         self._control.branch_count_ctrl.propertyChanged.disconnect(self._on_branch_count_changed)
         self._control.set_obj(None)
@@ -388,18 +580,33 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def accept(self) -> None:
+        """
+        Release the control and canvas, then accept the dialog.
+        """
+
         self._release_control()
         self.canvas.cleanup()
         super().accept()
 
     @_check_types.do
     def reject(self) -> None:
+        """
+        Release the control and canvas, then reject the dialog.
+        """
+
         self._release_control()
         self.canvas.cleanup()
         super().reject()
 
     @_check_types.do
     def closeEvent(self, event: "QtGui.QCloseEvent") -> None:
+        """
+        Release the control and canvas when the dialog is closed.
+
+        :param event: Close event from Qt.
+        :type event: :class:`~PySide6.QtGui.QCloseEvent`
+        """
+
         self._release_control()
         self.canvas.cleanup()
         super().closeEvent(event)

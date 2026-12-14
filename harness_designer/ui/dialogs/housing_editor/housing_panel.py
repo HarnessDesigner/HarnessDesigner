@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Housing level property tab of the housing editor dialog.
+"""
+
 from typing import TYPE_CHECKING
 
 
@@ -15,25 +19,29 @@ if TYPE_CHECKING:
 
 
 class HousingPanel(QtWidgets.QTabWidget):
-    """Represent a housing panel in :mod:`harness_designer.ui.dialogs.housing_editor.housing_panel`.
+    """
+    Tab widget with the angle and position controls of the edited housing.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    * housing: The dialog's :class:`~.housing_obj.Housing3D`.
+    * housing_angle_ctrl: Three-float editor of the housing angle.
+    * housing_position_ctrl: Three-float editor of the housing position.
     """
 
     @_check_types.do
     def __init__(self, dialog: "_housing_editor.HousingEditorDialog",
                  panel: QtWidgets.QTabWidget,
                  housing: _housing_obj.Housing3D):
-        """Initialise the :class:`HousingPanel` instance.
+        """
+        Build the "Angle" and "Position" pages, both enabled.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param dialog: Owning housing editor dialog.
+        :type dialog: :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog`
 
-        :param dialog: Value for ``dialog``.
-        :type dialog: UNKNOWN
-        :param panel: Value for ``panel``.
-        :type panel: :class:`_housing_editor.HousingEditorDialog`
-        :param housing: Value for ``housing``.
-        :type housing: :class:`_housing_obj.Housing3D`
+        :param panel: Parent tab widget.
+        :type panel: :class:`~PySide6.QtWidgets.QTabWidget`
+
+        :param housing: Housing being edited.
+        :type housing: :class:`~harness_designer.ui.dialogs.housing_editor.housing_obj.Housing3D`
         """
 
         QtWidgets.QTabWidget.__init__(self, panel)
@@ -65,13 +73,16 @@ class HousingPanel(QtWidgets.QTabWidget):
 
     @_check_types.do
     def enable_housing_ctrls(self, flag: bool) -> None:
-        """Execute the enable housing ctrls operation.
+        """
+        Enable or disable rotating and positioning the housing.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        While disabled, the tooltips explain that all added cavities have to be
+        removed first.
 
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to enable the controls.
         :type flag: bool
         """
+
         if flag:
             angle_tip = ''
             position_tip = ''

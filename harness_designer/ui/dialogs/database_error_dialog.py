@@ -19,25 +19,29 @@ if TYPE_CHECKING:
 
 
 class DatabaseErrorDialog(_dialog_base.BaseDialog):
-    """Show a database error, the context it happened in, and its traceback.
+    """
+    Show a database error, the context it happened in, and its traceback.
 
-    The caller logs the error. This dialog only displays it. The only way out
-    is the OK button: Escape is ignored, and the dialog has no native close
-    button.
+    The caller logs the error. This dialog only displays it. The only way out is
+    the OK button: Escape is ignored, and the dialog has no native close button.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", err: BaseException, context: str):
-        """Build the dialog.
+        """
+        Build the dialog.
 
         :param parent: Main window the dialog is centred on.
-        :type parent: :class:`_ui.MainFrame`
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
         :param err: The exception that was caught.
         :type err: BaseException
-        :param context: What was being written when it failed: the table, the
-            row id, and the SQL and parameters.
+
+        :param context: What was being written when it failed: the table, the row id,
+                        and the SQL and parameters.
         :type context: str
         """
+
         super().__init__(
             parent, 'Database Error', size=(640, 420),
             button_ids=QtWidgets.QDialogButtonBox.StandardButton.Ok)
@@ -58,11 +62,13 @@ class DatabaseErrorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
-        """Ignore Escape, so the dialog can only be dismissed with OK.
+        """
+        Ignore Escape, so the dialog can only be dismissed with OK.
 
         :param event: Key event.
-        :type event: :class:`QtGui.QKeyEvent`
+        :type event: QtGui.QKeyEvent
         """
+
         if event.key() == QtCore.Qt.Key.Key_Escape:
             event.ignore()
             return

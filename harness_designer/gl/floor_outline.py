@@ -38,13 +38,25 @@ _FLOATS_PER_VERTEX = 9
 
 @_check_types.do
 def silhouette_loops(chords: list[tuple[np.ndarray, np.ndarray]], radius: float) -> list[np.ndarray]:
-    """The outline of the path seen from above.
-
-    :param chords: ``(start, end)`` of each straight piece of the drawn path, in world space, in path order.
-    :param radius: Half the width of the tube, mm.
-    :returns: One closed loop per continuous run of the path: ``(n, 2)`` points (world x and z), the left side out and the right
-        side back.
     """
+    Make the outline of a path as seen from above.
+
+    Chords whose ends nearly touch form one continuous run. Each run is widened to
+    both sides with mitred corners (the mitre length is capped); a run that is
+    vertical from end to end gives a circle.
+
+    :param chords: ``(start, end)`` of each straight piece of the drawn path, in
+                   world space, in path order.
+    :type chords: list[tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]]
+
+    :param radius: Half the width of the tube, mm.
+    :type radius: float
+
+    :returns: One closed loop per continuous run of the path: ``(n, 2)`` points
+              (world x and z), the left side out and the right side back.
+    :rtype: list[:class:`numpy.ndarray`]
+    """
+
     if not chords:
         return []
 
@@ -105,11 +117,26 @@ def silhouette_loops(chords: list[tuple[np.ndarray, np.ndarray]], radius: float)
 
 @_check_types.do
 def outline_vertices(loops: list[np.ndarray], line_width: float, y: float) -> np.ndarray:
-    """Triangles for the loops as lines *line_width* wide lying flat at height *y*, both sides facing (the draw does not know
-    which way the camera looks).
-
-    :returns: ``(n, 9)`` float32: position, smooth normal and face normal (both straight up) of each vertex.
     """
+    Make triangles that draw the loops as flat lines at one height.
+
+    Both sides face, since the draw does not know which way the camera looks.
+
+    :param loops: Closed loops of ``(x, z)`` points, as from
+                  :func:`silhouette_loops`.
+    :type loops: list[:class:`numpy.ndarray`]
+
+    :param line_width: Width of the lines, mm.
+    :type line_width: float
+
+    :param y: World height the lines lie at.
+    :type y: float
+
+    :returns: ``(n, 9)`` float32 array: position, smooth normal and face normal (both
+              straight up) of each vertex.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     half = line_width * 0.5
     quads = []
 
@@ -153,16 +180,35 @@ def outline_vertices(loops: list[np.ndarray], line_width: float, y: float) -> np
 
 
 class FloorOutline(threading.local):
-    """Draws the outline triangles with the faces program. ``FLOOR_OUTLINE`` is thread local, so each render thread has a buffer of
-    its own; a vertex array is made per context."""
+    """
+    Draws the outline triangles with the faces program.
+
+    :data:`FLOOR_OUTLINE` is thread local, so each render thread has a buffer of its
+    own; a vertex array object is made per context.
+    """
 
     def __init__(self):
+        """
+        Start with no buffer and no vertex arrays; they are made on first draw.
+        """
+
         self._buffer = 0
         self._capacity = 0
         self._vaos: dict[int, int] = {}
 
     @_check_types.do
     def _vao(self) -> int:
+        """
+        Return the vertex array of the current context, creating it on first use.
+
+        The shared vertex buffer is created with the first one.
+
+        :returns: The vertex array name.
+        :rtype: int
+
+        :raises RuntimeError: No GL context is current.
+        """
+
         context = QtGui.QOpenGLContext.currentContext()
         if context is None:
             raise RuntimeError('context has not been acquired')
@@ -189,11 +235,20 @@ class FloorOutline(threading.local):
         return self._vaos[key]
 
     @_check_types.do
-    def draw(self, program: object, material: object, vertices: np.ndarray) -> None:
-        """Draw *vertices* (:func:`outline_vertices`) in *material*. Needs the GL context.
-
-        :param program: The faces program (``gl.shaders.program.FacesProgram``); entered here.
+    def draw(self, program, material, vertices: np.ndarray) -> None:
         """
+        Upload and draw outline vertices in one material. Needs the GL context.
+
+        :param program: The faces program; it is entered here.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param material: Material applied to the program.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+
+        :param vertices: ``(n, 9)`` array from :func:`outline_vertices`.
+        :type vertices: :class:`numpy.ndarray`
+        """
+
         if not len(vertices):
             return
 

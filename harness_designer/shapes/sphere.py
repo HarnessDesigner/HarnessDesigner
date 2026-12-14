@@ -19,11 +19,15 @@ _vbo: _vbo_handler.PooledVBOHandler = None
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached sphere VBO.
-
-    :returns: Cached VBO data for a default sphere mesh.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
     """
+    Create or return the cached sphere VBO.
+
+    The cached sphere has radius 0.5, so it is scaled by its diameter.
+
+    :returns: Cached VBO for the unit sphere mesh.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
     global _vbo
 
     if _vbo is None:
@@ -45,13 +49,19 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(radius: float = 1.0, resolution: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertices and faces for a sphere mesh.
+    """
+    Create vertices and faces for a sphere mesh.
+
+    The sphere is centred on the origin with its poles on the Z axis, and has
+    ``2 * resolution`` samples around each latitude ring.
 
     :param radius: Sphere radius.
     :type radius: float
-    :param resolution: Number of vertical subdivisions. If ``None``, a value
-        derived from ``radius`` is used.
+
+    :param resolution: Number of latitude subdivisions from pole to pole. If
+                       ``None``, a value derived from ``radius`` is used.
     :type resolution: int or None
+
     :returns: Vertex and triangle index arrays for the sphere mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """

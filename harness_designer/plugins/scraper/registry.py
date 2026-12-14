@@ -10,7 +10,13 @@ from . import base as _base
 
 @_check_types.do
 def active_providers() -> list[_base.ScraperBase]:
-    """Every provider of every active parts plugin, sorted by name."""
+    """
+    Return every provider of every active parts plugin.
+
+    :returns: The providers, sorted by name ignoring case.
+    :rtype: list[:class:`~harness_designer.plugins.scraper.base.ScraperBase`]
+    """
+
     providers = [instance
                  for plugin in _container.get_containers(_register.PLUGIN_TYPE_SCRAPER, active=True)
                  for instance in plugin.instances if isinstance(instance, _base.ScraperBase)]
@@ -20,6 +26,16 @@ def active_providers() -> list[_base.ScraperBase]:
 
 @_check_types.do
 def provider_for_url(url: str) -> _base.ScraperBase | None:
+    """
+    Return the active provider that handles an address.
+
+    :param url: A web address.
+    :type url: str
+
+    :returns: The first such provider, or ``None``.
+    :rtype: :class:`~harness_designer.plugins.scraper.base.ScraperBase` | None
+    """
+
     for provider in active_providers():
         if provider.handles_url(url):
             return provider

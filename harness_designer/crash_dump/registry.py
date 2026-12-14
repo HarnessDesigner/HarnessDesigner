@@ -52,7 +52,7 @@ class CaptureGroup:
     __slots__ = ('source_class', 'severity', 'attrs')
 
     @_check_types.do
-    def __init__(self, source_class: object,
+    def __init__(self, source_class,
                  severity: int, attrs: tuple[Attr, ...]):
         """
         Store the group.
@@ -86,7 +86,7 @@ class CaptureGroup:
 
 
 @_check_types.do
-def _own_dump_property_attrs(cls: object) -> list[Attr]:
+def _own_dump_property_attrs(cls) -> list[Attr]:
     """
     Collect the ``@dump_property`` properties defined directly on a class.
 
@@ -112,7 +112,7 @@ def _own_dump_property_attrs(cls: object) -> list[Attr]:
 
 
 @_check_types.do
-def _resolve_own_severity(cls: object, explicit_severity: int | None) -> int:
+def _resolve_own_severity(cls, explicit_severity: int | None) -> int:
     """
     Work out the severity gate of a class being decorated.
 
@@ -161,7 +161,7 @@ def capturable(*, severity: int | None = None):
     :rtype: Callable[[object], object]
     """
 
-    def decorator(cls: object) -> object:
+    def decorator(cls) -> object:
         """
         Register the capture groups of the decorated class.
 
@@ -169,7 +169,7 @@ def capturable(*, severity: int | None = None):
         :type cls:  object
 
         :returns: The same class, not modified.
-        :rtype: object
+        :rtype: 
         """
 
         own_severity = _resolve_own_severity(cls, severity)
@@ -217,7 +217,7 @@ def capturable(*, severity: int | None = None):
 
 
 @_check_types.do
-def capture_groups_for(cls: object) -> tuple[CaptureGroup, ...] | None:
+def capture_groups_for(cls) -> tuple[CaptureGroup, ...] | None:
     """
     Return the merged capture groups that apply to a class.
 

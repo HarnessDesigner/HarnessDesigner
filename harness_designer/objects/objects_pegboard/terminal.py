@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a terminal.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_pegboard as _base_pegboard
@@ -26,22 +30,12 @@ Config = _config.Config.editor_pegboard
 @capturable()
 class Terminal(_base_pegboard.BasePegboard):
     """
-    Peg Board Editor representation of a terminal.
+    Peg board view of a terminal.
 
-    Only a BARE terminal (``cavity_id is None`` -- not seated in any
-    housing cavity) has a real, rendered peg-board presence, reusing the
-    real 3D mesh/material/scale the 3D editor already holds, laid flat via
-    its part's OBB-derived "up" face. A seated terminal is visually
-    covered by its housing (which already has its own real anchor), so it
-    stays permanently inert (``vbo=None``, never registers a model load) --
-    :attr:`~.base_pegboard.BasePegboard.is_active` is ``False`` and no vbo/material/
-    rendering state is ever built.
-
-    This decision is made once, at construction time (matching how the
-    predecessor bulk-anchor-builder made the same check at each
-    ``load_project()`` walk) -- a terminal seated/unseated after
-    construction does not dynamically flip this instance's peg-board
-    presence.
+    A terminal is one of the anchors wires attach to. It is drawn as a placeholder
+    box or cylinder (by the part's ``round_terminal`` flag) until its 3D model has
+    loaded, then with that model, in its plating color. It has its own peg board
+    position and angle, whether or not it is seated in a housing cavity.
     """
 
     __dump_schema__ = (
@@ -54,12 +48,19 @@ class Terminal(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_terminal.Terminal",
                  db_obj: "_pjt_terminal.PJTTerminal"):
-        """Initialise the :class:`Terminal` instance.
+        """
+        Build the view with a placeholder mesh and start loading the real model.
 
-        :param parent: Parent object.
-        :type parent: :class:`_terminal.Terminal`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_terminal.PJTTerminal`
+        The position is always the terminal's own ``position_pegboard``, seated or
+        not, as in the 3D view (a housing move updates that value), and Y is
+        honoured. Scale comes from ``db_obj.scale3d`` and the material is built here;
+        neither is borrowed from ``obj3d``.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.terminal.Terminal`
+
+        :param db_obj: Project database row of the terminal.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
         """
 
         self._part = db_obj.part
@@ -116,6 +117,16 @@ class Terminal(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _update_position(self, position: "_point.Point") -> None:
+        """
+        Move the view and carry a free standing terminal's wire points along.
+
+        The wire point sync does nothing for a seated terminal, whose housing carries
+        those points.
+
+        :param position: The position Point that moved.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
 
         # A free-standing terminal's wire points ride along with it (no-op
@@ -124,12 +135,29 @@ class Terminal(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _update_angle(self, angle: "_angle.Angle") -> None:
+        """
+        Turn the view and carry a free standing terminal's wire points along.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         super()._update_angle(angle)
         self.db_obj.sync_free_wire_points('pegboard')
 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the terminal is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_terminals`` setting when the row
+        has no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_terminals
@@ -139,6 +167,13 @@ class Terminal(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:

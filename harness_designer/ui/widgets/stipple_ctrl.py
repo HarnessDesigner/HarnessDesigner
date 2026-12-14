@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Editors for a 32 bit line stipple pattern.
+"""
+
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6 import QtCore
 from PySide6 import QtGui
@@ -9,18 +13,24 @@ from ... import check_types as _check_types
 
 
 class StippleEditor(QtWidgets.QWidget):
-    """Row of 32 toggle squares representing a uint32 stipple pattern.
-
-    Square 0 (leftmost) = bit 0 (LSB) = first 1/32 of each tile-length
-    segment in the floor shader.  Squares are grouped into four bytes
-    of eight for readability.
-
-    Interactions
-    ────────────
-    Left-click          Toggle a single square.
-    Left-click-and-drag Paint a run of squares to the same state as the
-                        first square clicked (on → off, or off → on).
     """
+    Row of 32 toggle squares representing a ``uint32`` stipple pattern.
+
+    Square 0 (leftmost) is bit 0 (LSB), the first 1/32 of each tile-length segment
+    in the floor shader. The squares are meant to be grouped into four bytes of
+    eight for readability.
+
+    Interactions:
+
+    * Left click: Toggle a single square.
+    * Left click and drag: Paint a run of squares to the same state as the first
+                           square clicked (on to off, or off to on).
+
+    Public attributes:
+
+    * valueChanged: Signal carrying the current ``uint32`` on every change.
+    """
+
     # emits the current uint32 on every change
     valueChanged: QtCore.SignalInstance = QtCore.Signal(int)
 
@@ -40,6 +50,16 @@ class StippleEditor(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, value: int = 0, parent: QtWidgets.QWidget | None = None):
+        """
+        Create the editor with a starting pattern.
+
+        :param value: Starting pattern; only the low 32 bits are used.
+        :type value: int
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
 
         self._value = int(value) & 0xFFFFFFFF
@@ -50,11 +70,24 @@ class StippleEditor(QtWidgets.QWidget):
     # ── public API ────────────────────────────────────────────────────────────
     @_check_types.do
     def GetValue(self) -> int:
-        """Current uint32 stipple pattern value."""
+        """
+        The current stipple pattern.
+
+        :returns: The pattern as a ``uint32``.
+        :rtype: int
+        """
+
         return self._value
 
     @_check_types.do
     def SetValue(self, v: int) -> None:
+        """
+        Set the pattern, repainting and emitting ``valueChanged`` if it differs.
+
+        :param v: The new pattern; only the low 32 bits are used.
+        :type v: int
+        """
+
         v = int(v) & 0xFFFFFFFF
         if v != self._value:
             self._value = v
@@ -64,7 +97,16 @@ class StippleEditor(QtWidgets.QWidget):
     # ── geometry ──────────────────────────────────────────────────────────────
     @_check_types.do
     def _rect(self, i: int) -> QtCore.QRect:
-        """Return the bounding QRect of square i."""
+        """
+        The rectangle of a square, used for painting and hit testing.
+
+        :param i: Bit index of the square.
+        :type i: int
+
+        :returns: The rectangle in widget coordinates.
+        :rtype: :class:`~PySide6.QtCore.QRect`
+        """
+
         size = self.size()
 
         w = size.width()
@@ -86,8 +128,15 @@ class StippleEditor(QtWidgets.QWidget):
     @_check_types.do
     def _index_at(self, pt: QtCore.QPoint) -> int:
         """
-        Return the bit index under pt, or -1 if pt is not inside any square.
+        Find the square under a point.
+
+        :param pt: Position in widget coordinates.
+        :type pt: :class:`~PySide6.QtCore.QPoint`
+
+        :returns: The first bit index whose square holds the point, or ``-1``.
+        :rtype: int
         """
+
         for i in range(32):
             if self._rect(i).contains(pt):
                 return i
@@ -97,10 +146,30 @@ class StippleEditor(QtWidgets.QWidget):
     # ── bit helpers ───────────────────────────────────────────────────────────
     @_check_types.do
     def _bit(self, i: int) -> bool:
+        """
+        The state of one bit of the pattern.
+
+        :param i: Bit index.
+        :type i: int
+
+        :returns: ``True`` when the bit is set.
+        :rtype: bool
+        """
+
         return bool(self._value & (1 << i))
 
     @_check_types.do
     def _set_bit(self, i: int, on: bool) -> None:
+        """
+        Set or clear one bit, repaint and emit ``valueChanged``.
+
+        :param i: Bit index.
+        :type i: int
+
+        :param on: ``True`` to set the bit.
+        :type on: bool
+        """
+
         if on:
             self._value |= (1 << i)
         else:
@@ -112,6 +181,13 @@ class StippleEditor(QtWidgets.QWidget):
     # ── mouse events ──────────────────────────────────────────────────────────
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Toggle the clicked square and start painting with its new state.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             i = self._index_at(event.position().toPoint())
             if i >= 0:
@@ -121,6 +197,13 @@ class StippleEditor(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Paint the square under the pointer while dragging.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if self._drag_on is not None:
             i = self._index_at(event.position().toPoint())
             if i >= 0:
@@ -128,12 +211,26 @@ class StippleEditor(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Stop painting when the left button is released.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             self._drag_on = None
 
     # ── paint ─────────────────────────────────────────────────────────────────
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        """
+        Draw the 32 squares, dark for set bits and light for clear ones.
+
+        :param event: The paint event.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         p = QtGui.QPainter(self)
         pen = QtGui.QPen(self._C_BORDER, 1)
 
@@ -149,9 +246,24 @@ class StippleEditor(QtWidgets.QWidget):
 
 
 class StippleCtrl(QtWidgets.QWidget):
+    """
+    A stipple pattern editor with a "Shift Odd Lines" check box.
+
+    Public attributes:
+
+    * stipple_ctrl: The :class:`StippleEditor`.
+    * offset_ctrl: The check box.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
+        """
+        Create the editor and the check box.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         super().__init__(parent)
 
         sizer = QtWidgets.QVBoxLayout(self)
@@ -168,11 +280,28 @@ class StippleCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetValue(self, pattern: int, offset: bool) -> None:
+        """
+        Set the pattern and the odd line shift.
+
+        :param pattern: The ``uint32`` stipple pattern.
+        :type pattern: int
+
+        :param offset: ``True`` to shift odd lines.
+        :type offset: bool
+        """
+
         self.stipple_ctrl.SetValue(pattern)
         self.offset_ctrl.SetValue(offset)
 
     @_check_types.do
     def GetValue(self) -> tuple[int, bool]:
+        """
+        The pattern and the odd line shift.
+
+        :returns: ``(pattern, shift odd lines)``.
+        :rtype: tuple[int, bool]
+        """
+
         return self.stipple_ctrl.GetValue(), self.offset_ctrl.GetValue()
 
 

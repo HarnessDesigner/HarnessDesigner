@@ -34,18 +34,26 @@ _sleeve_vbo = None
 
 @_check_types.do
 def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.Splash", None] = None) -> dict[str, Any] | None:
-    """Build every non-pooled primitive VBO (arrow/box/cylinder/sphere/etc.)
-    plus the full text-glyph set. Called once, right after the mainframe first
-    becomes visible, as a task on a task thread with a GL context (see
-    ui/mainframe.py's ``_open_project``): it touches no widget but the splash,
+    """
+    Build the shared primitive VBOs and the full text-glyph set at startup.
+
+    Creates the helix, arrow, box, cylinder, service loop (body and stripe),
+    sphere, solder sleeve and disc ring VBOs, then every text glyph, and logs how
+    long each shape took. Called once, right after the mainframe first becomes
+    visible, as a task on a task thread with a GL context (see
+    ``ui/mainframe.py``'s ``_open_project``): it touches no widget but the splash,
     which hands its own updates to the main thread.
 
     :param mainframe: Mainframe whose 3D editor GL context is used.
-    :type mainframe: _ui.MainFrame
-    :param splash: If given, still-visible startup splash to post status
-        text and a real progress bar (glyph count is known up front) to
-        while these load. Left up to the caller to destroy afterward.
-    :type splash: _splash_screen.Splash | None
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param splash: Still-visible startup splash to post status text and a progress
+                   bar to (the glyph count is known up front) while these load.
+                   Left up to the caller to destroy afterward.
+    :type splash: :class:`~harness_designer.splash_screen.Splash` or None
+
+    :returns: ``None``. The annotation allows a dict, but nothing is returned.
+    :rtype: None
     """
 
     from . import arrow
@@ -74,6 +82,19 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.
 
     @_check_types.do
     def _on_glyph_progress(done: int, total: int) -> None:
+        """
+        Drive the splash progress bar while the text glyphs are built.
+
+        The call with ``done == 0`` starts the bar, later calls advance it and the
+        last one closes it.
+
+        :param done: Number of glyphs built so far.
+        :type done: int
+
+        :param total: Number of glyphs to build.
+        :type total: int
+        """
+
         if done == 0:
             splash.start_progress('Loading text glyphs...', total)
         else:
@@ -95,6 +116,19 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.
 
     @_check_types.do
     def _timed(label: str, fn: Callable[..., Any]) -> Any:
+        """
+        Run a shape builder and record how long it took.
+
+        :param label: Name the elapsed time is logged under.
+        :type label: str
+
+        :param fn: Builder taking no arguments.
+        :type fn: Callable[..., Any]
+
+        :returns: Whatever ``fn`` returned.
+        :rtype: Any
+        """
+
         t0 = time.perf_counter()
         result = fn()
         timings.append((label, time.perf_counter() - t0))

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D editor: its dock and the 3D canvas inside it.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -23,16 +27,19 @@ Config = _config.Config.editor_3d
 
 class Editor3D(_dock_base.DockBase):
     """
-    Represent an editor 3D in :mod:`harness_designer.ui.editor_3d.editor3d`.
+    Dock wrapper of the 3D editor.
+
+    It forwards the scene calls to its :class:`Editor3DPanel`, so that the main
+    window can treat every editor alike.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`Editor3D` instance.
+        Create the 3D canvas and put it in a dock on the right side.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self._ui_obj = Editor3DPanel(mainframe)
@@ -46,10 +53,10 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def context(self) -> "_gl_context.GLContext":
         """
-        Return the context.
+        OpenGL context of the 3D canvas.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: Use it as ``with editor.context:``.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
         """
 
         return self._ui_obj.context
@@ -58,10 +65,10 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def camera(self) -> "_camera.Camera":
         """
-        Return the camera.
+        Camera of the 3D canvas.
 
-        :returns: Camera instance
-        :rtype: :class:`harness_designer.gl.canvas3d.camera.Camera`
+        :returns: The camera.
+        :rtype: :class:`~harness_designer.gl.canvas_3d.camera.Camera`
         """
 
         return self._ui_obj.camera
@@ -70,10 +77,10 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def config(self) -> _config.ConfigEditor3DType:
         """
-        Return the config.
+        Settings the 3D canvas runs with.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_config.Config.editor_3d`
+        :returns: The ``Config.editor_3d`` section.
+        :rtype: :class:`~harness_designer.config.Config.editor_3d`
         """
 
         return self._ui_obj.config
@@ -81,10 +88,10 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the selected.
+        Select an object in the 3D canvas.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: Object to select, ``None`` to clear the selection.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
         """
 
         self._ui_obj.set_selected(obj)
@@ -92,10 +99,10 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Add an object.
+        Add an object to the 3D scene.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: Object to draw.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
         """
 
         self._ui_obj.add_object(obj)
@@ -103,10 +110,10 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Remove the object.
+        Remove an object from the 3D scene.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: Object to stop drawing.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
         """
 
         self._ui_obj.remove_object(obj)
@@ -116,7 +123,8 @@ class Editor3D(_dock_base.DockBase):
         """
         Drop every scene object in bulk, without touching the database.
 
-        See :meth:`harness_designer.gl.canvas3d.canvas.Canvas.clear`.
+        See
+        :meth:`harness_designer.gl.canvas_base.canvas_window_base.CanvasWindowBase.clear`.
         """
 
         self._ui_obj.clear()
@@ -124,13 +132,13 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def bind(self, signal_name: str, handler: Callable[..., None]) -> None:
         """
-        Execute the bind operation.
+        Connect a handler to one of the canvas's GL event signals.
 
-        :param signal_name: Value for ``signal_name``.
-        :type signal_name: UNKNOWN
+        :param signal_name: Event type name.
+        :type signal_name: str
 
-        :param handler: Value for ``handler``.
-        :type handler: UNKNOWN
+        :param handler: Slot to connect.
+        :type handler: collections.abc.Callable[..., None]
         """
 
         self._ui_obj.bind(signal_name, handler)
@@ -138,10 +146,10 @@ class Editor3D(_dock_base.DockBase):
     @_check_types.do
     def set_clone_obj(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the clone obj.
+        Pass the object to clone on to the 3D canvas.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: Object to clone, ``None`` to clear it.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
         """
 
         self._ui_obj.set_clone_obj(obj)
@@ -149,23 +157,32 @@ class Editor3D(_dock_base.DockBase):
     @property
     @_check_types.do
     def editor(self) -> "Editor3DPanel":
+        """
+        The 3D canvas widget inside the dock.
+
+        :returns: The panel.
+        :rtype: Editor3DPanel
+        """
+
         return self._ui_obj
 
 
 class Editor3DPanel(_canvas3d.Canvas3D):
-    """Represent an editor 3dpanel in :mod:`harness_designer.ui.editor_3d.editor3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    The 3D canvas of the main window.
     """
 
     @_check_types.do
     def __init__(self, parent: "_mainframe.MainFrame"):
-        """Initialise the :class:`Editor3DPanel` instance.
+        """
+        Create the canvas at the configured virtual size.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When no virtual canvas size is configured yet, one is derived from the
+        combined width of all screens at a 16:9 aspect ratio and stored in
+        ``Config``.
 
-        :param parent: Parent object.
-        :type parent: :class:`_mainframe.MainFrame`
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         if not Config.virtual_canvas.width or not Config.virtual_canvas.height:
@@ -195,18 +212,19 @@ class Editor3DPanel(_canvas3d.Canvas3D):
     @_check_types.do
     def center_on_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Pan the 3D camera to bring *obj* into view, then zoom out (never
-        in) just enough to fit it if it wouldn't otherwise fit in the
-        visible window -- mirrors ``editor_pegboard.EditorPegboardPanel.
-        center_on_object``/``editor_schematic.EditorSchematicPanel.
-        center_on_object`` exactly. Replaces ``MainFrame._set_selected``'s
-        old direct ``editor3d.camera.CenterOn(obj.obj3d.position)`` call,
-        forwarded here for the same reason those two are on their own
-        panels rather than raw ``.camera`` calls at the mainframe level.
+        Bring an object into view.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        The camera is panned to the object and then zoomed out (never in) just
+        enough to fit it, if it would not otherwise fit in the visible window.
+        This mirrors ``center_on_object`` of the peg board and schematic editor
+        panels.  Nothing is done while the automatic whole project framing is
+        still active, since everything is already in view and panning would
+        cancel that framing.
+
+        :param obj: Object to show.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
         """
+
         if obj.obj3d is None or obj.obj3d.position is None:
             return
 

@@ -49,7 +49,19 @@ _CPA_TYPES = ('CPA (Connector Position Assurance)', 'Latch Arm')
 
 @_check_types.do
 def table_of(record: _record.Record) -> str | None:
-    """The table, or ``None`` when TE's data does not say."""
+    """
+    Return the catalog table a TE product belongs in.
+
+    The category decides for most products; for a few categories one of the
+    product's own features decides between tables.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: The table name, or ``None`` when TE's data does not say.
+    :rtype: str | None
+    """
+
     category = record.category
 
     if category == _LOCKS:

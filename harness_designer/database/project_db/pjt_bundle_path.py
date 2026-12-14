@@ -30,8 +30,9 @@ _VIEW_COLUMNS = {
 
 class PJTBundlePathsTable(PJTTableBase):
     """
-    The table of bundle waypoint lists, one row per interior point per bundle per
-    view.
+    The table of the waypoint lists of bundles.
+
+    It holds one row per interior point, per bundle, per view.
 
     A bundle's waypoints in one view are its rows for that view ordered by ``idx``;
     the bundle's own start and stop stay columns on ``pjt_bundles``, exterior to
@@ -100,6 +101,7 @@ class PJTBundlePathsTable(PJTTableBase):
         :rtype: :class:`PJTBundlePath`
 
         :raises IndexError: There is no row with that id.
+
         :raises KeyError: ``item`` is a string.
         """
 

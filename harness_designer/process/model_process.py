@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Downloading and converting of 3D models on pool threads.
+
+A source file (STEP, IGES, VRML or anything pyassimp reads) is tessellated,
+centred, optionally simplified, given normals and saved as an ``.hdm`` file;
+only its metadata goes into the database. Each conversion runs on a thread of
+its own so that a watchdog can give up on it.
+"""
+
 from typing import TYPE_CHECKING, Any
 
 import os
@@ -38,18 +47,18 @@ if TYPE_CHECKING:
 
 
 class ModelException(Exception):
-    """Represent a model exception in :mod:`harness_designer.database.global_db.model3d.loader`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Base class of the model conversion errors.
+    """
+
     pass
 
 
 class ModelLoadError(ModelException):
-    """Represent a model load error in :mod:`harness_designer.database.global_db.model3d.loader`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A model file could not be read or gave no geometry.
+    """
+
     pass
 
 
@@ -59,6 +68,30 @@ def _ocp_read_shape(
     is_relative: bool = True,
     ang_deflection: float = 0.1
 ) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Tessellate an OpenCascade shape into vertex and triangle arrays.
+
+    Every face is meshed on its own, so vertices on an edge shared by two faces
+    are not welded. Faces that have no triangulation are skipped, and the
+    winding of reversed faces is flipped.
+
+    :param shape: The shape to tessellate.
+    :type shape: :class:`~OCP.TopoDS.TopoDS_Shape`
+
+    :param lin_deflection: Linear deflection of the mesher.
+    :type lin_deflection: float
+
+    :param is_relative: Whether *lin_deflection* is relative to the size of the
+                        edges.
+    :type is_relative: bool
+
+    :param ang_deflection: Angular deflection of the mesher.
+    :type ang_deflection: float
+
+    :returns: ``(vertices, faces)``: float32 vertex positions and int32 vertex
+              indices per triangle.
+    :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
+    """
 
     BRepMesh_IncrementalMesh(theShape=shape, theLinDeflection=lin_deflection,
                              isRelative=is_relative, theAngDeflection=ang_deflection,
@@ -104,15 +137,16 @@ def _ocp_read_shape(
 
 def _load_with_assimp(path: str) -> tuple[np.ndarray, np.ndarray]:
     """
-    Load the with assimp.
+    Load a model file with pyassimp.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    All meshes of the file are joined into one.
 
-    :param path: Filesystem path.
-    :type path: UNKNOWN
+    :param path: Path to the model file.
+    :type path: str
 
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
+    :returns: ``(vertices, faces)``: float32 vertex positions and int32 vertex
+              indices per triangle.
+    :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
     """
 
     flags = (pyassimp.postprocess.aiProcess_Triangulate |
@@ -148,10 +182,10 @@ def _load_vrml(file: str) -> tuple[np.ndarray, np.ndarray]:
     :param file: Path to the VRML file.
     :type file: str
 
-    :returns: Packed vertices/faces arrays, in the numbers written in the file.
-    :rtype: tuple[numpy.ndarray, numpy.ndarray]
+    :returns: Vertex and face arrays, in the numbers written in the file.
+    :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
 
-    :raises ModelLoadError: Raised when the file cannot be read or holds no geometry.
+    :raises ModelLoadError: If the file cannot be read or holds no geometry.
     """
 
     reader = VrmlAPI_CafReader()
@@ -200,11 +234,17 @@ _ASSEMBLY_MARKERS = (
 
 def _find_assembly_markers(file: str) -> list[str]:
     """
-    Return which (if any) of ``_ASSEMBLY_MARKERS`` appear in a STEP file.
+    Return which of ``_ASSEMBLY_MARKERS`` appear in a STEP file.
 
     STEP files are plain text, one entity definition per line
-    (``#123=ENTITY_NAME(...);``), so this is a straightforward text scan --
-    no need to actually parse the file through OCP just to answer this.
+    (``#123=ENTITY_NAME(...);``), so this is a straightforward text scan -- no
+    need to actually parse the file through OCP just to answer this.
+
+    :param file: Path to the STEP file.
+    :type file: str
+
+    :returns: The marker names found.
+    :rtype: list[str]
     """
 
     with open(file, 'r', errors='ignore') as f:
@@ -218,24 +258,24 @@ def _read_cad_shape(reader: STEPControl_Reader | IGESControl_Reader,
                     file: str) -> "TopoDS_Shape":
 
     """
-    Read *file* with *reader* and return everything in it as one shape.
+    Read a file with a CAD reader and return everything in it as one shape.
 
-    ``Shape()`` only returns the first transferred root. A STEP part is
-    normally a single solid root, but an IGES part is one root per surface
-    and per curve, so its first root can be a lone edge with nothing to
-    tessellate (TE 2399667-3: 71 roots, the first an edge, 69 faces).
-    ``OneShape()`` returns all of the roots combined into one compound.
+    ``Shape()`` only returns the first transferred root. A STEP part is normally
+    a single solid root, but an IGES part is one root per surface and per curve,
+    so its first root can be a lone edge with nothing to tessellate (TE
+    2399667-3: 71 roots, the first an edge, 69 faces). ``OneShape()`` returns
+    all of the roots combined into one compound.
 
     :param reader: A fresh STEP or IGES reader.
-    :type reader: STEPControl_Reader | IGESControl_Reader
+    :type reader: :class:`~OCP.STEPControl.STEPControl_Reader` | :class:`~OCP.IGESControl.IGESControl_Reader`
 
     :param file: Path to the file to read.
     :type file: str
 
     :returns: The whole file's geometry as a single shape.
-    :rtype: TopoDS_Shape
+    :rtype: :class:`~OCP.TopoDS.TopoDS_Shape`
 
-    :raises ModelLoadError: Raised when the file cannot be read or holds no geometry.
+    :raises ModelLoadError: If the file cannot be read or holds no geometry.
     """
 
     status = reader.ReadFile(file)
@@ -258,24 +298,45 @@ def _load_step(
 ) -> tuple[np.ndarray, np.ndarray]:
 
     """
-    Load the step.
+    Load a STEP file and tessellate it.
+
+    The default tessellation is used first; if it gives more triangles than
+    ``Config.model_processing.max_triangle_count`` the file is read again and
+    tessellated with the coarser settings.
 
     :param file: Path to the STEP file.
     :type file: str
 
-    :param use_loose_tessellation: Skip the default (tight/relative)
-        tessellation pass entirely and go straight to the coarser
-        settings -- for a retry after the default pass hung the model
-        watchdog on a first attempt (see ThreadWorker.run).
+    :param use_loose_tessellation: Skip the default (tight and relative)
+                                   tessellation pass entirely and go straight to
+                                   the coarser settings -- for a retry after the
+                                   default pass hung the model watchdog on a
+                                   first attempt (see :meth:`ModelHandler.run`).
     :type use_loose_tessellation: bool
 
-    :returns: Packed vertices/faces arrays.
-    :rtype: tuple[numpy.ndarray, numpy.ndarray]
+    :returns: Vertex and face arrays.
+    :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
+
+    :raises ModelLoadError: If the file cannot be read or holds no geometry.
     """
 
     cfg = _config.Config.model_processing
 
     def _read_loose() -> tuple[np.ndarray, np.ndarray]:
+        """
+        Read the file again and tessellate it with the coarse settings.
+
+        A fresh reader and shape are used, not a second
+        ``BRepMesh_IncrementalMesh`` call against a shape already meshed --
+        confirmed by direct test that re-meshing the same shape object a second
+        time segfaults (OCP/OCCT does not support re-triangulating a shape in
+        place like this). STEP parsing itself is cheap relative to meshing, so
+        re-reading the file is the safe option, not a real cost.
+
+        :returns: Vertex and face arrays.
+        :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
+        """
+
         # A fresh STEPControl_Reader/shape, not a second
         # BRepMesh_IncrementalMesh call against the shape already meshed
         # below -- confirmed by direct test that re-meshing the same
@@ -311,15 +372,15 @@ def _load_step(
 
 def _load_iges(file: str) -> tuple[np.ndarray, np.ndarray]:
     """
-    Load the iges.
+    Load an IGES file and tessellate it.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    :param file: Path to the IGES file.
+    :type file: str
 
-    :param file: Value for ``file``.
-    :type file: UNKNOWN
+    :returns: Vertex and face arrays.
+    :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
 
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
+    :raises ModelLoadError: If the file cannot be read or holds no geometry.
     """
 
     shape = _read_cad_shape(IGESControl_Reader(), file)
@@ -335,19 +396,24 @@ def _load(
 ) -> tuple[np.ndarray, np.ndarray]:
 
     """
-    Execute the load operation.
+    Load a model file with the reader its extension calls for.
 
-    :param file: Value for ``file``.
+    VRML, IGES and STEP files are read with OpenCascade, everything else with
+    pyassimp.
+
+    :param file: Path to the model file.
     :type file: str
 
-    :param use_loose_tessellation: Forwarded to ``_load_step`` -- only
-        meaningful for STEP files, ignored for every other format.
+    :param use_loose_tessellation: Forwarded to :func:`_load_step` -- only
+                                   meaningful for STEP files, ignored for every
+                                   other format.
     :type use_loose_tessellation: bool
 
-    :returns: Return value. UNKNOWN details.
-    :rtype: tuple[np.ndarray, np.ndarray]
+    :returns: Vertex and face arrays.
+    :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
 
-    :raises ModelLoadError: Raised when the operation cannot be completed.
+    :raises ModelLoadError: If the file cannot be read or gives no vertices or
+                            faces.
     """
 
     if file.endswith('.vrml') or file.endswith('wrl'):
@@ -374,6 +440,20 @@ def _load(
 
 
 def _center_model(vertices: np.ndarray) -> np.ndarray:
+    """
+    Move a model so that the mean of its vertices is at the origin.
+
+    The models loaded from the manufacturers do not always have 0, 0 as their
+    center, and aligning objects needs the centers to be used. The array passed
+    in may be changed in place.
+
+    :param vertices: Vertex positions.
+    :type vertices: :class:`~numpy.ndarray`
+
+    :returns: The centred positions, shaped ``(N, 3)``.
+    :rtype: :class:`~numpy.ndarray`
+    """
+
     # this code block makes sure the model has 0, 0 as the center of
     # the model. I have found that the models that are loaded from
     # the manufacturers don't always have 0, 0 as the center of the model
@@ -408,49 +488,63 @@ def _reduce_triangles(
 ) -> tuple[np.ndarray, np.ndarray]:
 
     """
-    target_count : int
-        Target number of triangles, not used if lossless is True
+    Simplify a mesh with pyfqmr.
 
-    update_rate : int
-        Number of iterations between each update
-        If lossless flag is set to True, rate is 1
+    This lets a user whose GPU has little memory or processing power lower the
+    quality of the models, which shrinks the memory used on the GPU and speeds
+    up rendering.
 
-    aggressiveness : float
-        Parameter controlling the growth rate of the threshold at each
-        iteration when lossless is False.
+    *preserve_border* is left ``False`` on purpose: ``BRepMesh_IncrementalMesh``
+    (see :func:`_ocp_read_shape`) triangulates each BREP face independently, so
+    vertices along a shared edge between two faces are not welded into one
+    index. pyfqmr treats every edge used by only one triangle as an open border,
+    so with its default of ``True`` almost every face seam vertex in a STEP
+    derived mesh reads as a protected border and barely gets simplified
+    regardless of the target count, aggressiveness and iterations (confirmed: a
+    real 8.5M triangle housing mesh plateaued around 1.4M triangles no matter
+    how those three were tuned, then hit the target count exactly, in about 8s,
+    once this was set to ``False``). Solid housing and part meshes have no real
+    open borders to protect anyway.
 
-    max_iterations : int
-        Maximal number of iterations
+    :param verts: Vertex positions.
+    :type verts: :class:`~numpy.ndarray`
 
-    verbose : bool
-        control verbosity
+    :param faces: Vertex indices per triangle.
+    :type faces: :class:`~numpy.ndarray`
 
-    lossless : bool
-        Use the lossless simplification method
+    :param target_count: Target number of triangles, not used if *lossless* is
+                         ``True``.
+    :type target_count: int
 
-    threshold_lossless : float
-        Maximal error after which a vertex is not deleted, only for
-        lossless method.
+    :param aggressiveness: Controls the growth rate of the threshold at each
+                           iteration when *lossless* is ``False``.
+    :type aggressiveness: float
 
-    alpha : float
-        Parameter for controlling the threshold growth
+    :param update_rate: Number of iterations between updates; ``1`` if
+                        *lossless* is ``True``.
+    :type update_rate: int
 
-    K : int
-        Parameter for controlling the thresold growth
+    :param max_iterations: Maximum number of iterations.
+    :type max_iterations: int
 
-    preserve_border : bool
-        Flag for preserving vertices on open border. Left False here --
-        BRepMesh_IncrementalMesh (see _ocp_read_shape) triangulates each
-        BREP face independently, so vertices along a shared edge between
-        two faces aren't welded into one index. pyfqmr treats every edge
-        used by only one triangle as an open border, so with the default
-        preserve_border=True almost every face-seam vertex in a STEP-
-        derived mesh reads as a protected border and barely gets
-        simplified regardless of target_count/aggressiveness/iterations
-        (confirmed: a real 8.5M-triangle housing mesh plateaued around
-        1.4M triangles no matter how those three were tuned, then hit
-        target_count exactly, in ~8s, once this was set to False). Solid
-        housing/part meshes have no real open borders to protect anyway.
+    :param lossless: Use the lossless simplification method.
+    :type lossless: bool
+
+    :param threshold_lossless: Error above which a vertex is not deleted, for
+                               the lossless method only.
+    :type threshold_lossless: float
+
+    :param alpha: Parameter controlling the threshold growth.
+    :type alpha: float
+
+    :param K: Parameter controlling the threshold growth.
+    :type K: int
+
+    :param preserve_border: Keep vertices on open borders.
+    :type preserve_border: bool
+
+    :returns: The simplified ``(vertices, faces)``.
+    :rtype: tuple[:class:`~numpy.ndarray`, :class:`~numpy.ndarray`]
     """
 
     mesh_simplifier = pyfqmr.Simplify()
@@ -483,22 +577,46 @@ MODEL_WATCHDOG_TITLE = '3D Model Conversion Watchdog timeout'
 
 class _Cancelled(Exception):
     """
-    Raised inside a conversion the watchdog gave up on, at its next step, so
-    that it stops without saving anything.
+    Raised inside a conversion the watchdog gave up on.
+
+    It is raised at the conversion's next step, so that it stops without saving
+    anything.
     """
 
 
 class _Conversion(threading.Thread):
     """
-    Downloads and converts one model. It runs on a thread of its own, with
-    its own database connection, so that its thread in the pool can give up
-    on it when it takes too long: a thread cannot be stopped from outside, so
-    a conversion that is given up on is left to finish, and ``cancelled``
-    stops it from saving anything once it does.
+    Download and convert one model on a thread of its own.
+
+    It has its own database connection, so that its thread in the pool can give
+    up on it when it takes too long: a thread cannot be stopped from outside, so
+    a conversion that is given up on is left to finish, and ``cancelled`` stops
+    it from saving anything once it does.
+
+    * handler: The :class:`ModelHandler` that started it.
+    * job: The download being converted.
+    * use_loose_tessellation: Whether STEP files get the coarse tessellation.
+    * cancelled: Set when the conversion is given up on.
+    * exception: The unexpected exception that ended it, or ``None``.
     """
 
     def __init__(self, handler: "ModelHandler", job: _pool.Job,
                  use_loose_tessellation: bool, cancelled: threading.Event):
+        """
+        Set up the thread; it is not started.
+
+        :param handler: Handler that opens the connection and owns the manager.
+        :type handler: :class:`ModelHandler`
+
+        :param job: The download to convert.
+        :type job: :class:`~harness_designer.process.pool.Job`
+
+        :param use_loose_tessellation: Whether to use the coarse tessellation.
+        :type use_loose_tessellation: bool
+
+        :param cancelled: Set by the caller to give up on the conversion.
+        :type cancelled: :class:`~threading.Event`
+        """
 
         self.handler = handler
         self.job = job
@@ -510,6 +628,15 @@ class _Conversion(threading.Thread):
         self.daemon = True
 
     def _step(self, step: int) -> None:
+        """
+        Record and report that a step was reached.
+
+        :param step: The step.
+        :type step: int
+
+        :raises _Cancelled: If the conversion has been given up on.
+        """
+
         if self.cancelled.is_set():
             raise _Cancelled()
 
@@ -517,6 +644,15 @@ class _Conversion(threading.Thread):
         self.handler.manager.model_step(self.job, step)
 
     def _error(self, **fields: Any) -> None:
+        """
+        Report that the conversion failed.
+
+        :param fields: Error details added to the job's data.
+        :type fields: Any
+
+        :raises _Cancelled: If the conversion has been given up on.
+        """
+
         if self.cancelled.is_set():
             raise _Cancelled()
 
@@ -527,6 +663,12 @@ class _Conversion(threading.Thread):
         self.handler.manager.model_error(self.job, message, MODEL_ERROR_TITLE)
 
     def run(self) -> None:
+        """
+        Thread body: open a connection, convert, and close it.
+
+        An unexpected exception is kept in ``exception`` for the waiting thread.
+        """
+
         connector = None
 
         try:
@@ -544,6 +686,19 @@ class _Conversion(threading.Thread):
                 connector.close()
 
     def _convert(self, connector: "_db_broker.BaseConnector") -> None:
+        """
+        Download the model, convert it and record the result.
+
+        Steps 1 to 11 are reported along the way. Expected failures are reported
+        through :meth:`_error` and end the conversion. The downloaded source
+        file is removed once the database row has been updated.
+
+        :param connector: This thread's database connection.
+        :type connector: :class:`~harness_designer.process.db_broker.BaseConnector`
+
+        :raises _Cancelled: If the conversion has been given up on.
+        """
+
         message = self.job.data
 
         model_id = message['id']
@@ -714,26 +869,42 @@ class _Conversion(threading.Thread):
 
 class ModelHandler(_pool.Handler):
     """
-    Downloads and converts models. Each job is converted on a thread of its
-    own that the pool's thread waits for, up to the watchdog time.
+    Download and convert models.
+
+    Each job is converted on a thread of its own that the pool's thread waits
+    for, up to the watchdog time.
+
+    * manager: The :class:`~harness_designer.process.manager.ProcessManager`
+               that gets the progress and the errors.
     """
 
     def __init__(self, credentials: dict[str, Any],
                  manager: "_manager.ProcessManager"):
 
         """
+        Store how to open the database and who to report to.
+
         :param credentials: How to open the database, as
                             ``db_broker.connect_to_database`` wants it.
         :type credentials: dict[str, Any]
 
         :param manager: Gets the progress and the errors.
-        :type manager: _manager.ProcessManager
+        :type manager: :class:`~harness_designer.process.manager.ProcessManager`
         """
 
         self._credentials = credentials
         self.manager = manager
 
     def connect(self) -> "_db_broker.BaseConnector":
+        """
+        Open a database connection for a conversion.
+
+        :returns: The connector.
+        :rtype: :class:`~harness_designer.process.db_broker.BaseConnector`
+
+        :raises RuntimeError: If the database type is unknown.
+        """
+
         from . import db_broker
 
         connector = db_broker.connect_to_database(self._credentials)
@@ -744,10 +915,23 @@ class ModelHandler(_pool.Handler):
         return connector
 
     def open(self) -> None:
+        """
+        Set up nothing for a pool thread.
+
+        A conversion opens the connection it uses itself.
+        """
+
         # a conversion opens the connection it uses itself
         return None
 
     def close(self, state: None) -> None:
+        """
+        Release nothing when a pool thread ends.
+
+        :param state: What :meth:`open` returned, always ``None``.
+        :type state: None
+        """
+
         pass
 
     def _convert(self, job: _pool.Job, use_loose_tessellation: bool,
@@ -756,7 +940,19 @@ class ModelHandler(_pool.Handler):
         """
         Convert on a new thread and wait for it.
 
-        :returns: ``False`` when it did not finish in ``timeout`` seconds.
+        When it does not finish in time it is marked cancelled and left to end
+        on its own. An unexpected exception in it is reported with :meth:`fail`.
+
+        :param job: The download to convert.
+        :type job: :class:`~harness_designer.process.pool.Job`
+
+        :param use_loose_tessellation: Whether to use the coarse tessellation.
+        :type use_loose_tessellation: bool
+
+        :param timeout: Longest time to wait, seconds.
+        :type timeout: float
+
+        :returns: ``False`` when it did not finish in *timeout* seconds.
         :rtype: bool
         """
 
@@ -781,6 +977,19 @@ class ModelHandler(_pool.Handler):
         return True
 
     def run(self, state: None, job: _pool.Job) -> None:
+        """
+        Convert one model under the watchdog.
+
+        A timeout on the default tessellation is retried once with the coarse
+        one; a second timeout is reported as the error.
+
+        :param state: Unused, always ``None``.
+        :type state: None
+
+        :param job: The download to convert.
+        :type job: :class:`~harness_designer.process.pool.Job`
+        """
+
         timeout = float(_config.Config.resources.model_watchdog_timeout)
 
         if self._convert(job, job.data['use_loose_tessellation'], timeout):
@@ -809,6 +1018,22 @@ class ModelHandler(_pool.Handler):
         self.manager.model_error(job, message, MODEL_WATCHDOG_TITLE)
 
     def fail(self, job: _pool.Job, err_no: int, err_msg: str, trace: str) -> None:
+        """
+        Report a conversion that ended in an error nothing else handled.
+
+        :param job: The download.
+        :type job: :class:`~harness_designer.process.pool.Job`
+
+        :param err_no: Error number; a retry is allowed only for ``-20000``.
+        :type err_no: int
+
+        :param err_msg: Error message.
+        :type err_msg: str
+
+        :param trace: Formatted traceback.
+        :type trace: str
+        """
+
         message = job.data
 
         message['err_no'] = err_no

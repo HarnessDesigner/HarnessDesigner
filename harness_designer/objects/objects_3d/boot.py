@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a boot and its context menu.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -26,10 +30,14 @@ Config = _config.Config.editor_3d
 
 @capturable()
 class Boot(_base_3d.Base3D):
-    """Represent a boot in :mod:`harness_designer.objects.objects_3d.boot`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a boot placed in the project.
+
+    The boot starts out as a 3 mm sphere in the part's colour with a rubber
+    material; when the part has a 3D model, the model is loaded and replaces the
+    sphere.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
     )
@@ -39,15 +47,16 @@ class Boot(_base_3d.Base3D):
 
     @_check_types.do
     def __init__(self, parent: "_boot.Boot", db_obj: "_pjt_boot.PJTBoot"):
-        """Initialise the :class:`Boot` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_boot.Boot`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_boot.PJTBoot`
         """
+        Build the placeholder sphere and start loading the part's model.
+
+        :param parent: The boot wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.boot.Boot`
+
+        :param db_obj: The boot's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_boot.PJTBoot`
+        """
+
         with parent.mainframe.editor3d.context:
             self._part = db_obj.part
 
@@ -69,6 +78,14 @@ class Boot(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the boot is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_boots`` default
+                  when the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_boots
@@ -78,6 +95,14 @@ class Boot(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -87,33 +112,36 @@ class Boot(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "BootMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this boot.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`BootMenu`
+        """
+
         return BootMenu(self.mainframe.editor3d.editor, self)
 
 
 class BootMenu(QtWidgets.QMenu):
-    """Represent a boot menu in :mod:`harness_designer.objects.objects_3d.boot`.
+    """
+    The right click menu of a boot in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers the rotate and mirror submenus, then Select, Clone, Delete and
+    Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Boot"):
-        """Initialise the :class:`BootMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The boot view the menu was opened on.
+        :type selected: :class:`Boot`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -141,20 +169,32 @@ class BootMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this boot the active selection."""
+        """
+        Make this boot the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this boot as the template."""
+        """
+        Arm clone mode using this boot as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this boot from the project."""
+        """
+        Delete this boot from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this boot's properties in the object editor."""
+        """
+        Open the properties dialog for this boot.
+        """
+
         _menu_ops.show_properties(self.selected)

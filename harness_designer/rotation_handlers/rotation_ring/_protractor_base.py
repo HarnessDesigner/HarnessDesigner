@@ -249,9 +249,17 @@ _tick_prototype_cache: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
 
 @_check_types.do
 def _tick_prototype() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The unit tick prism: ``_TICK_SIDES`` sides, radius 0.5, base at z = 0,
-    tip at z = 1 (the unit cylinder of ``shapes.cylinder``, at a low side
-    count), as (vertices, smooth normals, face normals), float64."""
+    """
+    Return the unit tick prism shared by every ring.
+
+    ``_TICK_SIDES`` sides, radius 0.5, base at z = 0 and tip at z = 1 (the unit
+    cylinder of ``shapes.cylinder`` at a low side count). It is built on first use
+    and cached.
+
+    :returns: ``(vertices, smooth_normals, face_normals)``, each ``(V, 3)``
+              float64.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]
+    """
 
     global _tick_prototype_cache
 
@@ -269,45 +277,24 @@ def _tick_prototype() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 class ProtractorRingBase:
     """
-    Shared washer + ticks + labels for one axis's protractor display.
+    Shared washer, ticks and labels of one axis's protractor ring.
 
-    How it works -- the single tick mesh, the label placement, the pick
-    arrays and what each event costs -- is in this module's docstring; read
-    that first.
+    How it works (the single tick mesh, the label placement, the pick arrays and
+    what each event costs) is in this module's docstring; read that first.
 
-    :param center: World-space center -- shared reference (not copied),
-        same as every other piece of this gizmo.
+    Subclasses implement :meth:`_disc_rotation` and :meth:`_get_label_color`, and
+    at the end of their ``__init__`` call :meth:`reposition_all` and then
+    :meth:`start_camera_tracking`.
 
-    :param inner_radius: Washer/tick-band inner radius (ID).
+    Public attributes:
 
-    :param outer_radius: Washer/tick-band outer radius (OD). Tick marks
-                         hang inward from this edge.
-
-    :param depth: World-space thickness along the ring's normal axis.
-
-    :param material: Material the translucent washer renders with.
-
-    :param label_size: Font size passed to each major tick's :class:`Text`.
-
-    :param camera: The 3D camera the labels turn to face, or ``None`` (the
-                   2D views) for labels that lie in the ring plane.
-
-    :param labels_outward: Which side of this washer has open space for
-                           labels to sit in, clear of the disc's own face
-                           -- ``True`` places them just beyond the OD,
-                           ``False`` just inside the ID. The torus ring sits
-                           exactly at the inner protractor's OD / outer
-                           protractor's ID (see :mod:`~.rotation_ring`'s own
-                           docstring), so :class:`.inner_ring.InnerRing` passes
-                           ``False`` (the object-ward side, at its ID, is the
-                           only side clear of the torus) and
-                           :class:`.outer_ring.OuterRing` passes ``True``
-                           (the outward side, at its OD, is the only side clear
-                           of the torus). It also decides which way the ticks
-                           grow (away from the edge the labels are on).
-
-    :param local_tilt: A fixed rotation composed in front of every label's
-                       rotation (the 2D views' top-down tilt), or ``None``.
+    * axis: ``'x'``, ``'y'`` or ``'z'``.
+    * center: The shared world-space centre point.
+    * inner_radius: Washer and tick band inner radius (ID).
+    * outer_radius: Washer and tick band outer radius (OD).
+    * depth: World-space thickness along the ring's normal.
+    * material: Material of the translucent washer.
+    * is_visible: Whether the ring is drawn and picked.
     """
 
     # Tick length, as a fraction of the band width (outer_radius -
@@ -336,6 +323,50 @@ class ProtractorRingBase:
                  outer_radius: float, depth: float, material: _materials.GLMaterial,
                  label_size: float, context: "_gl_context.GLContext", camera: _camera_base.CameraBase | None = None,
                  labels_outward: bool = True, local_tilt: _angle.Angle | None = None):
+        """
+        Build the washer, ticks and labels in the ring's own frame.
+
+        :param axis: ``'x'``, ``'y'`` or ``'z'``.
+        :type axis: str
+
+        :param center: World-space centre, shared (not copied) with the rest of the
+                       gizmo.
+        :type center: :class:`~harness_designer.geometry.point.Point`
+
+        :param inner_radius: Washer and tick band inner radius (ID).
+        :type inner_radius: float
+
+        :param outer_radius: Washer and tick band outer radius (OD).
+        :type outer_radius: float
+
+        :param depth: World-space thickness along the ring's normal axis.
+        :type depth: float
+
+        :param material: Material the translucent washer renders with.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param label_size: Font size of each major tick's text.
+        :type label_size: float
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+
+        :param camera: The 3D camera the labels turn to face, or ``None`` (the 2D
+                       views) for labels that lie in the ring plane.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase` | None
+
+        :param labels_outward: Which side of the washer the labels sit on: ``True``
+                               just beyond the OD, ``False`` just inside the ID. The
+                               torus sits between the two protractors, so the inner
+                               ring passes ``False`` and the outer ring ``True``. It
+                               also decides which way the ticks grow (towards the
+                               labels' edge).
+        :type labels_outward: bool
+
+        :param local_tilt: Fixed rotation composed in front of every label's rotation
+                           (the 2D views' top-down tilt), or ``None``.
+        :type local_tilt: :class:`~harness_designer.geometry.angle.Angle` | None
+        """
 
         self.axis = axis
         self.center = center
@@ -465,19 +496,27 @@ class ProtractorRingBase:
     @_check_types.do
     def _build_disc_vbo(inner_radius: float, outer_radius: float,
                         depth: float) -> _vbo_handler.NonPooledVBOHandler:
-        """Build a washer mesh baked directly to these exact real-world
-        dimensions -- rendered with scale (1, 1, 1) (see render()), no
-        render-time scaling involved at all. Unlike the fixed-ratio mesh
-        :func:`~harness_designer.shapes.disc_ring.create_vbo` caches and
-        shares globally (which needs a render-time scale to reach
-        whatever final size a caller wants), every protractor ring here
-        needs its own real ID/OD/depth (the inner protractor spans from
-        just outside the object out to the torus ring; the outer spans
-        from the torus ring outward by the same band width -- see
-        :mod:`~.rotation_ring`'s own docstring for the derivation), so
-        this builds a dedicated, non-shared VBO instead (same reasoning
-        as :class:`~.torus_ring.TorusRing`'s own per-instance mesh).
         """
+        Build a washer mesh at exact real-world dimensions.
+
+        It is drawn with scale (1, 1, 1). Unlike the fixed-ratio mesh
+        :func:`~harness_designer.shapes.disc_ring.create_vbo` caches and shares, each
+        protractor ring needs its own ID, OD and depth, so a dedicated, non-shared VBO
+        is built.
+
+        :param inner_radius: Inner radius.
+        :type inner_radius: float
+
+        :param outer_radius: Outer radius.
+        :type outer_radius: float
+
+        :param depth: Thickness.
+        :type depth: float
+
+        :returns: The new buffer, not yet acquired.
+        :rtype: :class:`~harness_designer.gl.vbo.NonPooledVBOHandler`
+        """
+
         vertices, faces = _disc_ring.create(outer_radius, inner_radius, depth)
         packed, count = _utils.compute_normals(vertices, faces)
 
@@ -491,12 +530,16 @@ class ProtractorRingBase:
     @_check_types.do
     def _build_ticks_vbo(self) -> _vbo_handler.NonPooledVBOHandler:
         """
-        Build the ONE mesh that holds all 360 ticks, each already scaled to
-        its length and diameter and carried into the ring's frame (see this
-        module's TICK MESH). Tick ``i`` owns vertices ``[i * V, (i + 1) * V)``
-        (``V`` = :attr:`_ticks_per_vertex`). Built from the arrays
-        :meth:`_recompute_local_geometry` fills, so it is rebuilt whenever
-        the radii change and at no other time. Needs the GL context current.
+        Build the one mesh that holds all 360 ticks.
+
+        Each tick is scaled to its length and diameter and placed in the ring's frame
+        (see this module's TICK MESH). Tick ``i`` owns vertices
+        ``[i * V, (i + 1) * V)``, where ``V`` is :attr:`_ticks_per_vertex` (set here).
+        It is built from the arrays :meth:`_recompute_local_geometry` fills, so it is
+        only rebuilt when the radii change. The GL context must be current.
+
+        :returns: The new buffer, not yet acquired.
+        :rtype: :class:`~harness_designer.gl.vbo.NonPooledVBOHandler`
         """
 
         verts, smooth, face = _tick_prototype()
@@ -515,6 +558,19 @@ class ProtractorRingBase:
         world_verts = np.einsum('nvk,nkj->nvj', verts[None] * scale[:, None, :], frame) + start[:, None, :]
 
         def carried(normals: np.ndarray) -> np.ndarray:
+            """
+            Carry the prototype's normals into each tick's frame.
+
+            The normals are divided by the scale first, as the vertex shader does, then
+            rotated and normalised.
+
+            :param normals: ``(V, 3)`` normals of the prototype prism.
+            :type normals: :class:`numpy.ndarray`
+
+            :returns: ``(360, V, 3)`` unit normals.
+            :rtype: :class:`numpy.ndarray`
+            """
+
             carried_normals = np.einsum('nvk,nkj->nvj', normals[None] / scale[:, None, :], frame)
             carried_normals /= np.linalg.norm(carried_normals, axis=2, keepdims=True)
             return carried_normals
@@ -538,13 +594,23 @@ class ProtractorRingBase:
                   depth: float, context: "_gl_context.GLContext") -> None:
 
         """
-        Update this ring's ID/OD/depth -- called whenever the tracked
-        object's size changes (see
-        :meth:`~.rotation_ring.RotationRing.on_object_scale_changed`).
-        Rebuilds the washer mesh and the tick mesh directly to the new
-        dimensions (no ratio/scale indirection -- see :meth:`_build_disc_vbo`,
-        :meth:`_build_ticks_vbo`) whenever any of them actually differ from
-        the current ones.
+        Change the ring's ID, OD and depth.
+
+        The washer and tick meshes are rebuilt when any of them differ from the
+        current values. The next :meth:`reposition_all` is forced to run either way,
+        because a change of radii moves every label.
+
+        :param inner_radius: New inner radius.
+        :type inner_radius: float
+
+        :param outer_radius: New outer radius.
+        :type outer_radius: float
+
+        :param depth: New thickness.
+        :type depth: float
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
         """
 
         if (
@@ -581,6 +647,13 @@ class ProtractorRingBase:
 
     @_check_types.do
     def delete(self, context: "_gl_context.GLContext") -> None:
+        """
+        Unbind the camera callback and release the ring's GL buffers.
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         # Not strictly required (Point.bind() only ever holds a
         # WeakMethod, so this callback goes inert on its own once this
         # ring is collected) but explicit is cheap and avoids a stale
@@ -602,15 +675,11 @@ class ProtractorRingBase:
     @_check_types.do
     def _recompute_local_geometry(self) -> None:
         """
-        (Re)derive everything that depends only on the radii and the label
-        size, all in the ring's own frame: every tick's length, diameter,
-        start radius and growth direction, the label offsets, and the 360
-        pick boxes.
+        Re-derive everything that depends only on the radii and the label size.
 
-        None of this depends on the ring's world orientation -- a tick's
-        size and its position *within the ring's own plane* are as fixed as
-        the ring's radii are -- so it only runs from ``__init__`` and
-        :meth:`set_radii`, never on an angle change.
+        All of it is in the ring's own frame: each tick's length, diameter, start
+        radius and growth direction, the label offsets, and the 360 pick boxes. It
+        runs from ``__init__`` and :meth:`set_radii` only, never on an angle change.
         """
 
         band_width = self.outer_radius - self.inner_radius
@@ -666,6 +735,13 @@ class ProtractorRingBase:
 
     @_check_types.do
     def _center_array(self) -> np.ndarray:
+        """
+        Return the current centre as an array.
+
+        :returns: ``(x, y, z)`` float64.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return np.array(
             [float(self.center.x), float(self.center.y), float(self.center.z)],
             dtype=np.float64)
@@ -673,17 +749,16 @@ class ProtractorRingBase:
     @_check_types.do
     def reposition_all(self, ring_angle: _angle.Angle) -> None:
         """
-        Make the ring's current orientation (*ring_angle*) and centre the
-        ones it draws and picks with. Only the LABELS depend on either:
-        the washer and the ticks follow through the draw's rotation and the
-        live centre, and the pick boxes are carried by the stored matrix when
-        a pick happens (see this module's docstring). So this stores the
-        ring's quaternion and matrix, then re-places the 36 labels
-        (:meth:`_update_labels`).
+        Adopt the ring's current orientation and centre for drawing and picking.
 
-        Skips everything when *ring_angle* and the centre are identical to
-        the last call's -- see :attr:`_last_ring_angle_quat`'s own comment
-        for why that is common, not rare.
+        Only the labels need re-placing: the washer and ticks follow through the
+        draw's rotation and the live centre, and the pick boxes are carried by the
+        stored matrix when a pick happens. Nothing is done when the orientation and
+        centre are the same as last time, which is common because of the nested
+        Euler order.
+
+        :param ring_angle: The ring's orientation.
+        :type ring_angle: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         new_quat = ring_angle.as_quat_numpy
@@ -721,17 +796,10 @@ class ProtractorRingBase:
     @_check_types.do
     def start_camera_tracking(self) -> None:
         """
-        Bind this ring's own camera-move callback, then immediately aim
-        the labels at the camera -- must be called AFTER this ring's own
-        first :meth:`reposition_all` (see each subclass's own ``__init__``,
-        where both calls happen back to back): the label positions the
-        billboard is computed from only hold their real, ring-relative
-        value once ``reposition_all`` has run.
+        Follow camera movement and aim the labels at the camera.
 
-        No camera at all (the schematic/pegboard views' own protractor
-        -- a locked top-down projection has nothing to billboard toward)
-        leaves every label lying in the ring plane along its tick, as
-        :meth:`_update_labels` places it.
+        Call it after the first :meth:`reposition_all`, which gives the labels their
+        positions. With no camera (the locked top-down 2D views) it does nothing.
         """
 
         if self._camera is None:
@@ -743,15 +811,12 @@ class ProtractorRingBase:
     @_check_types.do
     def _update_labels(self) -> None:
         """
-        Place all 36 labels: each one's rotation (a camera-facing billboard
-        in 3D, along its tick in the 2D views, composed after the ring's
-        ``local_tilt`` if any) and each word mesh's position, from the
-        ring's current transform, centre and camera. Array operations over
-        the 36 rows; nothing per label in Python.
+        Place all 36 labels with array operations.
 
-        Called from :meth:`reposition_all` (orientation or centre changed)
-        and :meth:`_on_camera_moved` (the camera moved: positions did not,
-        but the facing did). See LABELS in this module's docstring.
+        Each label gets its rotation (a camera-facing billboard in 3D, along its tick
+        in the 2D views, composed after ``local_tilt`` if any) and each word mesh its
+        position, from the ring's current transform, centre and camera. See LABELS in
+        this module's docstring.
         """
 
         positions = self._center_array() + self._label_rel
@@ -781,11 +846,13 @@ class ProtractorRingBase:
     @_check_types.do
     def _on_camera_moved(self, *_args) -> None:
         """
-        Bound to ``self._camera.position`` in
-        :meth:`start_camera_tracking` -- must be a real bound method
-        (not a lambda/free function): ``Point.bind()`` stores it as a
-        ``weakref.WeakMethod``, which only works against an actual bound
-        method's own ``__self__``.
+        Re-aim the labels after the camera moved.
+
+        It is bound to the camera position, and has to be a real bound method because
+        ``Point.bind()`` stores it as a ``weakref.WeakMethod``.
+
+        :param _args: Callback arguments; not used.
+        :type _args: tuple
         """
 
         self._update_labels()
@@ -793,17 +860,15 @@ class ProtractorRingBase:
     @_check_types.do
     def render(self, shaders: _shaders.ShaderProgram) -> None:
         """
-        Draw the washer (one call), the ticks (one call, three while one is
-        hovered) and the 36 labels -- see RENDER in this module's
-        docstring. The washer's and ticks' transform is the live centre and
-        the quaternion :meth:`reposition_all` stored.
+        Draw the washer, the ticks and the labels when the ring is visible.
 
-        Depth-mask handling for this handler's whole render is the caller's
-        responsibility (canvas_base.py's _draw_scene renders the handler
-        before the tracked object itself -- see that method's own
-        docstring); every draw here just uses whatever depth-mask state it
-        is called with.
+        The ticks are one draw, or up to three while one is hovered (see RENDER in
+        this module's docstring). Depth-mask state is the caller's responsibility.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
+
         if not self.is_visible:
             return
 
@@ -863,23 +928,46 @@ class ProtractorRingBase:
     @_check_types.do
     def _disc_rotation(self) -> _angle.Angle:
         """
-        Subclasses provide whatever orientation the washer itself
-        should render with -- the inner ring's tracks the object, the
-        outer ring's stays fixed. Passed to :meth:`reposition_all` (which
-        stores what is drawn from it) whenever the object's angle changes;
-        it is not read per frame.
+        Return the orientation the ring is drawn with.
+
+        The inner ring's follows the object and the outer ring's holds its own axis
+        fixed. The result is passed to :meth:`reposition_all`; it is not read per
+        frame.
+
+        :returns: The orientation.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+
+        :raises NotImplementedError: Always; subclasses must override this.
         """
 
         raise NotImplementedError
 
     @_check_types.do
     def _get_label_color(self) -> tuple[float, float, float, float]:
+        """
+        Return the RGBA colour of the degree labels.
+
+        :returns: The colour.
+        :rtype: tuple[float, float, float, float]
+
+        :raises NotImplementedError: Always; subclasses must override this.
+        """
+
         raise NotImplementedError
 
     @staticmethod
     @_check_types.do
     def _set_solid_color(faces_program: "_shader_program.FacesProgram",
                          color: tuple[float, float, float]) -> None:
+        """
+        Set a flat colour (diffuse and emissive) on the faces program.
+
+        :param faces_program: The program to set uniforms on; must be in use.
+        :type faces_program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param color: RGB colour.
+        :type color: tuple[float, float, float]
+        """
 
         faces_program.material_diffuse = [color[0], color[1], color[2], 1.0]
         faces_program.material_emissive = [color[0], color[1], color[2], 1.0]

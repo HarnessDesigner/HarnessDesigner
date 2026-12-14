@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The axis orientation gizmo drawn over the 3D view.
+
+:class:`Overlay` is the movable, resizable widget and :class:`GLOverlay` the
+OpenGL widget inside it that draws the three axes from the camera's direction.
+"""
+
 import numpy as np
 from OpenGL import GL
 from OpenGL import GLU
@@ -22,20 +29,31 @@ _UP_PARALLEL_DOT_THRESHOLD = 0.999
 
 
 class Overlay(QtWidgets.QWidget):
-    """Represent an overlay in :mod:`harness_designer.gl.canvas3d.axis_overlay`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A small box over the 3D view that shows which way the axes point.
+
+    The user can drag it around and resize it by its corners; its size, position
+    and visibility are kept in its config section.
+
+    * canvas3d: The widget it floats over.
+    * config: Its config section.
+    * gl_overlay: The :class:`GLOverlay` that does the drawing.
+    """
+
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, config: _config.ConfigAxisOverlayType):
         """
-        Initialise the :class:`Overlay` instance.
+        Create the gizmo and place it where the config says.
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        A missing size defaults to 150 x 150. With no stored position it is put near
+        the bottom right corner of the parent once the application has started, and
+        stays hidden until then.
 
-        :param config: Value for ``config``.
-        :type config: :class:`_config.Config.editor_3d.axis_overlay`
+        :param parent: Widget to float over.
+        :type parent: PySide6.QtWidgets.QWidget
+
+        :param config: Its settings: ``size``, ``position`` and ``is_visible``.
+        :type config: :class:`~harness_designer.config.Config.editor_3d.axis_overlay`
         """
 
         self.canvas3d = parent
@@ -53,6 +71,10 @@ class Overlay(QtWidgets.QWidget):
 
             @_check_types.do
             def _do() -> None:
+                """
+                Move to the default bottom right position, record it and show the gizmo.
+                """
+
                 psize = parent.size()
                 pw = psize.width()
                 ph = psize.height()
@@ -89,10 +111,10 @@ class Overlay(QtWidgets.QWidget):
     @_check_types.do
     def setVisible(self, flag: bool = True) -> None:
         """
-        Execute the set visible operation.
+        Show or hide the gizmo and store the choice in the config.
 
-        :param flag: Value for ``flag``.
-        :type flag: UNKNOWN
+        :param flag: Whether it is visible.
+        :type flag: bool
         """
 
         self.config.is_visible = flag
@@ -101,14 +123,20 @@ class Overlay(QtWidgets.QWidget):
     @_check_types.do
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         """
-        Execute the resize event operation.
+        Store the new size and resize the inner GL widget to match.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        Both happen one event loop turn later.
+
+        :param event: The resize event.
+        :type event: PySide6.QtGui.QResizeEvent
         """
 
         @_check_types.do
         def _do() -> None:
+            """
+            Save the size to the config and apply it to the GL widget.
+            """
+
             w = self.width()
             h = self.height()
             self.config.size = (w, h)
@@ -120,14 +148,18 @@ class Overlay(QtWidgets.QWidget):
     @_check_types.do
     def moveEvent(self, event: QtGui.QMoveEvent) -> None:
         """
-        Execute the move event operation.
+        Store the new position in the config, one event loop turn later.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The move event.
+        :type event: PySide6.QtGui.QMoveEvent
         """
 
         @_check_types.do
         def _do() -> None:
+            """
+            Save the current position to the config.
+            """
+
             pos = self.pos()
             self.config.position = (pos.x(), pos.y())
 
@@ -137,10 +169,10 @@ class Overlay(QtWidgets.QWidget):
     @_check_types.do
     def set_angle(self, point: _point.Point) -> None:
         """
-        Set the angle.
+        Turn the gizmo to match a new viewing direction.
 
-        :param point: Point value.
-        :type point: :class:`_point.Point`
+        :param point: Direction the main camera looks in, as a vector.
+        :type point: :class:`~harness_designer.geometry.point.Point`
         """
 
         self.gl_overlay.set_angle(point)
@@ -148,10 +180,12 @@ class Overlay(QtWidgets.QWidget):
     @_check_types.do
     def SetSize(self, size: tuple[int, int]) -> None:
         """
-        Execute the set size operation.
+        Resize the gizmo to a square.
 
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
+        The side is the smaller of the two values.
+
+        :param size: ``(width, height)``.
+        :type size: tuple[int, int]
         """
 
         w, h = size
@@ -162,19 +196,24 @@ class Overlay(QtWidgets.QWidget):
 
 class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     """
-    Represent a GL overlay in :mod:`harness_designer.gl.canvas3d.axis_overlay`.
+    The OpenGL widget of the axis gizmo.
+
+    It uses the fixed-function pipeline to draw a sphere with one cylinder per
+    axis (X red, Y green, Z blue), and handles the mouse for moving and resizing
+    the surrounding :class:`Overlay`.
     """
 
     @_check_types.do
     def __init__(self, parent: Overlay, size: tuple[int, int] = (-1, -1)):
         """
-        Initialise the :class:`GLOverlay` instance.
+        Set up the gizmo's own camera and build the axes if a size is known.
 
-        :param parent: Parent object.
+        :param parent: The widget this one fills.
         :type parent: :class:`Overlay`
 
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
+        :param size: ``(width, height)``; the model is only built when both are above
+                     0.
+        :type size: tuple[int, int]
         """
 
         super().__init__(parent)
@@ -202,10 +241,10 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
         """
-        Execute the mouse press event operation.
+        Pass a left or right button press to its handler.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
@@ -216,10 +255,10 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
         """
-        Execute the mouse release event operation.
+        Pass a left or right button release to its handler.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
@@ -230,10 +269,10 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
         """
-        Execute the mouse move event operation.
+        Handle a mouse move.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         self._on_mouse_motion(event)
@@ -241,10 +280,14 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _on_left_down(self, event: QtGui.QMouseEvent) -> None:
         """
-        Handle the left down event.
+        Start a drag: resize from a corner, or move from anywhere else.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        ``grab_location`` is set to 1 (top left), 2 (top right), 3 (bottom left), 4
+        (bottom right) or 5 (move), and the mouse is grabbed. The corners are 10 pixel
+        squares.
+
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         x = event.position().x()
@@ -276,10 +319,10 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _on_left_up(self, event: QtGui.QMouseEvent) -> None:
         """
-        Handle the left up event.
+        End the drag and release the mouse.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         self.releaseMouse()
@@ -288,10 +331,10 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _on_right_up(self, event: QtGui.QMouseEvent) -> None:
         """
-        Handle the right up event.
+        Do nothing; a right button release is ignored.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         pass
@@ -299,10 +342,10 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _on_right_down(self, event: QtGui.QMouseEvent) -> None:
         """
-        Handle the right down event.
+        Do nothing; a right button press is ignored.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         pass
@@ -310,10 +353,14 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _on_mouse_motion(self, event: QtGui.QMouseEvent) -> None:
         """
-        Handle the mouse motion event.
+        Resize or move the gizmo while dragging, else set the cursor.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        A corner drag keeps the box square and rebuilds the axes for the new size. A
+        move drag is kept inside the widget underneath. Without a drag the cursor shows
+        what a press at that spot would do.
+
+        :param event: The mouse event.
+        :type event: PySide6.QtGui.QMouseEvent
         """
 
         size = self.parent_overlay.size()
@@ -461,10 +508,12 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def build_model(self, size: float) -> None:
         """
-        Build the model.
+        Build the sphere and the three axis cylinders for a gizmo size.
 
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
+        The gizmo camera's distance is scaled to match.
+
+        :param size: Side length of the gizmo in pixels.
+        :type size: float
         """
 
         self.distance = size / 14.0
@@ -490,6 +539,19 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
 
         @_check_types.do
         def _unpack(packed: np.ndarray, count: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            """
+            Split a packed mesh array into its three blocks.
+
+            :param packed: Positions, smooth normals and face normals in one array.
+            :type packed: numpy.ndarray
+
+            :param count: Number of vertices.
+            :type count: int
+
+            :returns: Writable views of the positions, smooth normals and face normals.
+            :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]
+            """
+
             # mutable views into the packed array, one block per attribute
             return (packed[:count * 3],
                     packed[count * 3:count * 6],
@@ -528,10 +590,12 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def set_angle(self, point: _point.Point) -> None:
         """
-        Set the angle.
+        Move the gizmo's camera so it looks along a direction, and repaint.
 
-        :param point: Point value.
-        :type point: :class:`_point.Point`
+        A direction of (nearly) zero length keeps the current one.
+
+        :param point: Viewing direction, as a vector.
+        :type point: :class:`~harness_designer.geometry.point.Point`
         """
 
         self._last_angle = point
@@ -561,7 +625,7 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def initializeGL(self) -> None:
         """
-        Execute the initialize GL operation.
+        Set the fixed-function state, light, projection and first view.
         """
 
         w = self.width()
@@ -608,13 +672,13 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def resizeGL(self, width: int, height: int) -> None:
         """
-        Execute the resize GL operation.
+        Record the new size and set the viewport.
 
-        :param width: Value for ``width``.
-        :type width: UNKNOWN
+        :param width: Width in pixels.
+        :type width: int
 
-        :param height: Value for ``height``.
-        :type height: UNKNOWN
+        :param height: Height in pixels.
+        :type height: int
         """
 
         self.size = (width, height)
@@ -623,7 +687,10 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def paintGL(self) -> None:
         """
-        Execute the paint GL operation.
+        Draw the sphere and axes as seen from the current direction.
+
+        An up vector is derived for the look-at, switching to world Z when the view is
+        nearly straight up or down.
         """
 
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)

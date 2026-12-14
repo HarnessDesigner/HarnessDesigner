@@ -1,8 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The full catalog of optional columns for the peg-board wire table.
+"""
+The full catalog of optional columns for the peg-board wire table.
 
-``COLUMN_DEFS`` is a FIXED, STABLE, index-addressed list -- its order must
+``COLUMN_DEFS`` is a FIXED, STABLE, index-addressed list. Its order must
 never change (only append to the end) once shipped, since
 ``PJTPegboardTable.visible_columns`` stores a project's chosen columns as a
 list of ints indexing into this exact list. Reordering or removing an entry
@@ -11,27 +12,34 @@ column.
 
 Each entry is ``(label, info)`` where ``info`` is either:
 
-- ``{'alias': ..., 'sql': ...}`` -- a real column, directly selectable in
-  SQL. ``sql`` is the fully-qualified expression (table alias + column) as
-  used in :meth:`WireTable._build_query`'s JOINs.
-- ``{'alias': ..., 'computed': True}`` -- one of the circuit aggregate
-  columns (resistance, volts, load, voltage drop, weight, length) that
-  ``project_db.pjt_circuit.PJTCircuit`` computes by walking terminals/
-  splices/wire-service-loops in Python, or the cavity name (a wire has an
-  end at each of two terminals, so a JOIN would duplicate the row) -- not
-  something a single JOINed SELECT can express. :meth:`WireTable._build_query` still selects a placeholder
-  value (the row's own ``circuit_id``) at this column's position so row
-  indexing stays aligned with every other column; :meth:`WireTable.
-  _get_cell_text` overrides the displayed text for these specific columns by
-  looking up the real :class:`PJTCircuit` object and reading the real
-  property, ignoring the placeholder.
+* ``{'alias': ..., 'sql': ...}``: A real column, directly selectable in SQL.
+                                  ``sql`` is the fully qualified expression
+                                  (table alias + column) as used in the JOINs
+                                  of :meth:`~harness_designer.ui.pegboard_table.wire_table.WireTable._build_query`.
+                                  Cable and conductor rows may replace it
+                                  with an expression of their own.
+* ``{'alias': ..., 'computed': True}``: A column no single JOINed SELECT can
+                                        express: the circuit aggregates
+                                        (resistance, volts, load, voltage
+                                        drop, weight, length) that
+                                        ``PJTCircuit`` computes by walking
+                                        terminals, splices and wire service
+                                        loops in Python, the cavity name (a
+                                        wire has an end at each of two
+                                        terminals, so a JOIN would duplicate
+                                        the row) and the branch.
+                                        ``_build_query`` selects ``NULL`` at
+                                        the column's position so row indexing
+                                        stays aligned with every other column,
+                                        and ``WireTable._cell_text`` works out
+                                        the displayed text itself.
 
-An entry may also carry ``'transition_only': True`` -- the column only
-exists for a transition's table (the column checklist doesn't offer it for
-any other anchor type). Today that is the branch column, which lists the
+An entry may also carry ``'transition_only': True``: the column only exists
+for a transition's table (the column checklist does not offer it for any
+other anchor type). Today that is the branch column, which lists the
 ``branch_id`` of each of the transition's branches a wire passes through
-(read from ``pjt_wire_paths``, the same source ``PJTTransitionBranch.wires``
-uses).
+(read from ``pjt_wire_paths``, the same source
+``PJTTransitionBranch.wires`` uses).
 """
 
 # Indices into this list are what PJTPegboardTable.visible_columns stores --

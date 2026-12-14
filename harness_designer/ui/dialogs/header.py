@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The header image shown across the top of the application's dialogs.
+"""
+
 import sys
 
 from PySide6 import QtWidgets
@@ -10,24 +14,35 @@ from ... import check_types as _check_types
 
 
 class Header(QtWidgets.QWidget):
-    """Represent a header in :mod:`harness_designer.ui.dialogs.header`.
+    """
+    A dialog header, an image with the dialog's title drawn on it.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Used by :class:`~harness_designer.ui.dialogs.dialog_base.BaseDialog` in place of
+    the native title bar.
+
+    Public attributes:
+
+    * full_header: The uncropped header image.
+    * label: The title text.
+    * bitmap: The label widget that shows the composed image.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, size: tuple[int, int]):
-        """Initialise the :class:`Header` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
         """
+        Crop the header image, draw the title on it and show it.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
+        :param label: Title text.
+        :type label: str
+
+        :param size: Width and height of the dialog. The image is cropped to the width
+                     when it is greater than 0.
+        :type size: tuple[int, int]
+        """
+
         super().__init__(parent)
         self.setMaximumWidth(1920)
         self.setMinimumWidth(200)
@@ -74,13 +89,13 @@ class Header(QtWidgets.QWidget):
 
     @_check_types.do
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
-        """Execute the resize event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: :class:`QtGui.QResizeEvent`
         """
+        Crop the header image to the new size and draw the title again.
+
+        :param event: The resize event.
+        :type event: QtGui.QResizeEvent
+        """
+
         QtWidgets.QWidget.resizeEvent(self, event)
 
         size = self.size()
@@ -95,15 +110,19 @@ class Header(QtWidgets.QWidget):
 
     @_check_types.do
     def _render_bitmap(self, base_pixmap: QtGui.QPixmap) -> QtGui.QPixmap:
-        """Render the bitmap.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param base_pixmap: Value for ``base_pixmap``.
-        :type base_pixmap: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Draw the title onto a copy of the header image.
+
+        The italic font size is chosen so that the title fits in about 273 by 30
+        pixels.
+
+        :param base_pixmap: Image to draw on, left unchanged.
+        :type base_pixmap: QtGui.QPixmap
+
+        :returns: The image with the title.
+        :rtype: QtGui.QPixmap
+        """
+
         # Find the best font size so the label fits in roughly 273x25 px.
         font = QtGui.QFont(self.font())
         font.setItalic(True)

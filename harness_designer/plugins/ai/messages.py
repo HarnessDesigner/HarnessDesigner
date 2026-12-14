@@ -22,17 +22,21 @@ _TOOL_NAME = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
 @dataclass
 class Tool:
-    """A function the AI may ask the application to run.
+    """
+    A function the AI may ask the application to run.
 
-    :ivar name: Letters, digits, ``_`` and ``-``; up to 64 characters.
-    :ivar description: What it does and when to use it, written for the model.
-    :ivar input_schema: JSON Schema of the arguments (``type: object``).
-    :ivar handler: Called with the arguments dict, on the Session's worker thread. Return a string,
-        or anything JSON can hold; raise to report a failure to the model. A tool that has to ask the
-        user something blocks its own thread until the GUI answers (the plugin's ``call_in_gui``).
-    :ivar strict: Ask the provider to guarantee the arguments match the schema (needs a closed
-        schema: ``additionalProperties: false`` and every property in ``required``). A provider that
-        cannot guarantee that ignores it.
+    * name: Letters, digits, ``_`` and ``-``; up to 64 characters.
+    * description: What it does and when to use it, written for the model.
+    * input_schema: JSON Schema of the arguments (``type: object``).
+    * handler: Called with the arguments dict, on the Session's worker thread.
+               Return a string, or anything JSON can hold; raise to report a
+               failure to the model. A tool that has to ask the user something
+               blocks its own thread until the GUI answers (the plugin's
+               ``call_in_gui``).
+    * strict: Ask the provider to guarantee the arguments match the schema
+              (needs a closed schema: ``additionalProperties: false`` and every
+              property in ``required``). A provider that cannot guarantee that
+              ignores it.
     """
 
     name: str
@@ -43,6 +47,13 @@ class Tool:
 
     @_check_types.do
     def __post_init__(self) -> None:
+        """
+        Check the tool's name and input schema.
+
+        :raises ValueError: If the name is not 1-64 letters, digits, ``_`` or
+                            ``-``, or the schema's ``type`` is not ``object``.
+        """
+
         if not _TOOL_NAME.match(self.name):
             raise ValueError(f'tool name {self.name!r} must be 1-64 letters, digits, "_" or "-"')
 
@@ -52,18 +63,21 @@ class Tool:
 
 @dataclass
 class Result:
-    """What a Job's ``on_complete`` receives when the AI is done.
+    """
+    What a Job's ``on_complete`` receives when the AI is done.
 
-    :ivar text: Everything the AI said, as text.
-    :ivar data: The parsed JSON when the Session was created with an ``output_schema``, else ``None``.
-    :ivar model: The model that produced the answer.
-    :ivar input_tokens: Tokens sent, over every request the Job made.
-    :ivar output_tokens: Tokens received, over every request the Job made.
-    :ivar estimated_cost: US dollars at list prices, or ``None`` when the plugin cannot tell (a free tier).
+    * text: Everything the AI said, as text.
+    * data: The parsed JSON when the Session was created with an
+            ``output_schema``, else ``None``.
+    * model: The model that produced the answer.
+    * input_tokens: Tokens sent, over every request the Job made.
+    * output_tokens: Tokens received, over every request the Job made.
+    * estimated_cost: US dollars at list prices, or ``None`` when the plugin
+                      cannot tell (a free tier).
     """
 
     text: str
-    data: object
+    data
     model: str
     input_tokens: int
     output_tokens: int

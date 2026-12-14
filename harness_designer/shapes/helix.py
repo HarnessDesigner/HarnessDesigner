@@ -55,18 +55,22 @@ _current_length: float = 0.0
 
 @_check_types.do
 def create_vbo(min_length: float | int) -> _vbo_handler.PooledVBOHandler:
-    """Return the shared helix stripe VBO, growing it in place (never
-    shrinking) so its mesh covers at least ``min_length`` mm.
+    """
+    Return the shared helix stripe VBO, growing it to cover a length.
 
-    Every :class:`~harness_designer.objects.objects_3d.wire.WireStripe`
-    instance shares this single mesh and shows only the portion of it up to
-    its own wire segment's length -- clipped per-instance in the shader --
-    instead of stretching a fixed-turn-count mesh to fit, which is what
-    used to make the stripe's pitch vary with segment length.
+    The mesh is grown in place (never shrunk) so that it covers at least
+    ``min_length`` mm. Every
+    :class:`~harness_designer.objects.objects_3d.wire.WireStripe` instance shares
+    this single mesh and shows only the portion of it up to its own wire segment's
+    length -- clipped per instance in the shader -- instead of stretching a
+    fixed-turn-count mesh to fit, which is what used to make the stripe's pitch
+    vary with segment length.
 
-    :param min_length: Minimum length (mm) the mesh must cover.
+    :param min_length: Minimum length, in mm, the mesh must cover.
+    :type min_length: float or int
+
     :returns: The shared stripe VBO.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
 
     global _vbo, _current_length
@@ -98,17 +102,26 @@ def create_vbo(min_length: float | int) -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(radius: float, length: float, pitch: float) -> tuple[np.ndarray, np.ndarray]:
-    """Create a mesh for a helical stripe wrapped around a cylinder.
+    """
+    Create a mesh for a helical stripe wrapped around a cylinder.
+
+    The mesh is built by
+    :func:`~harness_designer.ocp_ops.build_helix_stripe_mesh` with a fixed
+    absolute deflection.
 
     :param radius: Radius of the underlying wire or cylinder.
     :type radius: float
+
     :param length: Length of the stripe sweep.
     :type length: float
-    :param pitch: Real-world distance (mm) per full helix turn.
+
+    :param pitch: Real-world distance, in mm, per full helix turn.
     :type pitch: float
+
     :returns: Vertex and face arrays for the stripe mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
+
     # The stripe is a shared mesh grown to cover the longest wire in the
     # project (see create_vbo), so its bounding box is dominated by length,
     # not by the small-radius curvature that actually needs tessellating

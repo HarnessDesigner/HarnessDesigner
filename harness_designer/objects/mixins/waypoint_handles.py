@@ -48,7 +48,15 @@ _PREVIEW_GEOMETRY = False
 
 @contextmanager
 def preview_geometry() -> Iterator[None]:
-    """Build the layout object inside this block WITH geometry: the preview sphere of a waypoint being placed."""
+    """
+    Build layout objects inside this block with geometry.
+
+    Used for the preview sphere of a waypoint being placed.
+
+    :returns: A context manager.
+    :rtype: Iterator[None]
+    """
+
     global _PREVIEW_GEOMETRY
 
     _PREVIEW_GEOMETRY = True
@@ -60,34 +68,73 @@ def preview_geometry() -> Iterator[None]:
 
 
 def wants_preview_geometry() -> bool:
-    """Whether the layout object being built is the preview of a waypoint being placed."""
+    """
+    Whether the layout object being built is a waypoint preview.
+
+    :returns: ``True`` inside a :func:`preview_geometry` block.
+    :rtype: bool
+    """
+
     return _PREVIEW_GEOMETRY
 
 
-def register(layout: object) -> None:
-    """Record *layout* (a layout view object with a position) as the layout at its point."""
+def register(layout) -> None:
+    """
+    Record a layout view object as the layout at its point.
+
+    The registry holds it weakly.
+
+    :param layout: A layout view object with a position.
+    :type layout: 
+    """
+
     _LAYOUTS[layout._position.db_id] = layout  # NOQA
 
 
 def layout_for(point_id: bytes) -> object | None:
-    """The layout view object at the point *point_id*, ``None`` when the waypoint has none (a cable's)."""
+    """
+    The layout view object at a point.
+
+    :param point_id: Row id of the point.
+    :type point_id: bytes
+
+    :returns: The layout view object, or ``None`` when the waypoint has none (a
+              cable's).
+    :rtype:  | None
+    """
+
     return _LAYOUTS.get(point_id)
 
 
 class WaypointOwnerMixin:
-    """For an object with a route (wire, bundle, cable): its waypoints are its drag handles while it is selected. The class using it has
-    ``_waypoint_points`` (the live waypoint Points, kept by ``_bind_waypoints``), ``is_selected``, ``_scale``, ``_curve_chords`` (``TubeMixin``),
-    ``_mouse_ray`` and ``_make_waypoint_drag`` (its view's ``WireTypeMixin``), and calls :meth:`_handle_waypoint_drag` and
-    :meth:`_arm_waypoint_drag` from ``handle_interaction`` and :meth:`_handle_hit` from ``hit_test_step3``."""
+    """
+    Make the waypoints of a routed object its drag handles while selected.
+
+    For a wire, bundle or cable. The class using it has ``_waypoint_points`` (the
+    live waypoint points, kept by ``_bind_waypoints``), ``is_selected``,
+    ``_scale``, ``_curve_chords`` (``TubeMixin``), ``_mouse_ray`` and
+    ``_make_waypoint_drag`` (its view's ``WireTypeMixin``). It calls
+    :meth:`_arm_waypoint_drag` and :meth:`_handle_waypoint_drag` from
+    ``handle_interaction`` and :meth:`_handle_hit` from ``hit_test_step3``.
+    """
 
     # True from the press that armed a waypoint drag until its release
     _waypoint_drag: bool = False
 
     @_check_types.do
     def _handle_centers(self) -> list[np.ndarray]:
-        """Where each waypoint's handle is: the point of the drawn path (rounded corners) nearest the waypoint, since the tube passes
-        inside the corner (a bend of 90 degrees by 0.4 of a diameter, 150 degrees by 2.9) and a handle at the waypoint would float
-        beside it."""
+        """
+        Where each waypoint's handle is.
+
+        It is the point of the drawn path (rounded corners) nearest the waypoint,
+        since the tube passes inside the corner (a bend of 90 degrees by 0.4 of a
+        diameter, 150 degrees by 2.9) and a handle at the waypoint would float beside
+        it.
+
+        :returns: One world position per waypoint.
+        :rtype: list[np.ndarray]
+        """
+
         vertices = [point.as_numpy.astype(np.float64) for point in self._waypoint_points]
         chords = self._curve_chords()
 
@@ -111,8 +158,22 @@ class WaypointOwnerMixin:
 
     @_check_types.do
     def waypoint_under_ray(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> int | None:
-        """The index (in ``_waypoint_points``) of the waypoint whose handle the ray passes through, the nearest along the ray; ``None``
-        when it passes through none."""
+        """
+        The waypoint whose handle a ray passes through.
+
+        When the ray passes through several, the nearest along the ray wins.
+
+        :param ray_origin: Start of the ray.
+        :type ray_origin: np.ndarray
+
+        :param ray_direction: Direction of the ray, unit length.
+        :type ray_direction: np.ndarray
+
+        :returns: Index in ``_waypoint_points``, or ``None`` when the ray passes
+                  through no handle.
+        :rtype: int | None
+        """
+
         if not self._waypoint_points:
             return None
 
@@ -136,8 +197,22 @@ class WaypointOwnerMixin:
         return best
 
     def _handle_hit(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
-        """Whether the ray passes through a waypoint handle of this object while it is selected (``hit_test_step3`` answers this when
-        the ray misses the tube). Per pick, so not wrapped in ``check_types.do``."""
+        """
+        Whether a ray passes through a waypoint handle of this selected object.
+
+        ``hit_test_step3`` answers with this when the ray misses the tube. It runs
+        per pick, so it is not wrapped in ``check_types.do``.
+
+        :param ray_origin: Start of the ray.
+        :type ray_origin: np.ndarray
+
+        :param ray_direction: Direction of the ray, unit length.
+        :type ray_direction: np.ndarray
+
+        :returns: ``True`` on a hit; ``False`` when the object is not selected.
+        :rtype: bool
+        """
+
         if not self.is_selected or not self._waypoint_points:
             return False
 
@@ -145,9 +220,22 @@ class WaypointOwnerMixin:
 
     @_check_types.do
     def _arm_waypoint_drag(self, mouse_pos: "_point.Point") -> bool:
-        """A press at *mouse_pos* on a waypoint handle of this selected object arms that waypoint's drag (the same for a wire, a bundle
-        and a cable) and returns True, the object staying selected. False when the press is on no handle, or on a waypoint that cannot
-        be dragged (a terminal's back point, a guard): the ordinary drag of the object then runs, which leaves those where they are."""
+        """
+        Arm a waypoint's drag for a press on its handle.
+
+        It works the same for a wire, a bundle and a cable, and the object stays
+        selected.
+
+        :param mouse_pos: Where the press is.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``True`` when a drag was armed. ``False`` when the press is on no
+                  handle, or on a waypoint that cannot be dragged (a terminal's back
+                  point, a guard): the ordinary drag of the object then runs, which
+                  leaves those where they are.
+        :rtype: bool
+        """
+
         if not self.is_selected:
             return False
 
@@ -173,8 +261,25 @@ class WaypointOwnerMixin:
     @_check_types.do
     def _handle_waypoint_drag(self, last_pos: "_point.Point", current_pos: "_point.Point",
                               interaction_type: "_interaction.MouseInteraction") -> bool:
-        """Forward one mouse event to the armed waypoint drag; a release ends it and, the object staying selected, never falls through to
-        the default select / deselect."""
+        """
+        Forward one mouse event to the armed waypoint drag.
+
+        A release or a cancel ends the drag and, the object staying selected, never
+        falls through to the default select or deselect.
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param interaction_type: What kind of mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :returns: Whether the event was used.
+        :rtype: bool
+        """
+
         # the drag can already be gone: deselecting the object deletes its armed handler (``BaseVar.set_selected``)
         if self._active_handler is None:
             self._waypoint_drag = False
@@ -201,13 +306,37 @@ class WaypointOwnerMixin:
 
     @_check_types.do
     def _make_waypoint_drag(self, point: "_point.Point") -> object | None:
-        """The drag handler of the waypoint at *point*, ``None`` when it cannot be dragged. Each view supplies it (its ``WireTypeMixin``)."""
+        """
+        The drag handler of one waypoint.
+
+        Each view supplies it (its ``WireTypeMixin``).
+
+        :param point: The waypoint.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The handler, or ``None`` when the waypoint cannot be dragged.
+        :rtype:  | None
+
+        :raises NotImplementedError: The view does not override this.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def closest_waypoint(self, mouse_pos: "_point.Point") -> int | None:
-        """The index (in ``_waypoint_points``) of the waypoint nearest the ray under *mouse_pos* (viewport coordinates), judged at its
-        handle on the drawn path; ``None`` when there are no waypoints or no ray."""
+        """
+        The waypoint nearest the ray under a mouse position.
+
+        Each waypoint is judged at its handle on the drawn path.
+
+        :param mouse_pos: Position in viewport coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Index in ``_waypoint_points``, or ``None`` when there are no
+                  waypoints or no ray.
+        :rtype: int | None
+        """
+
         if not self._waypoint_points:
             return None
 
@@ -231,8 +360,16 @@ class WaypointOwnerMixin:
 
     @_check_types.do
     def delete_closest_waypoint(self, mouse_pos: "_point.Point | None") -> None:
-        """Remove the waypoint nearest *mouse_pos* (the place of the right click that opened the menu); nothing without a position. The
-        wire, bundle or cable keeps the rest of its route."""
+        """
+        Remove the waypoint nearest a mouse position.
+
+        The wire, bundle or cable keeps the rest of its route.
+
+        :param mouse_pos: Where the right click that opened the menu was; nothing is
+                          done without one.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if mouse_pos is None:
             return
 
@@ -243,8 +380,21 @@ class WaypointOwnerMixin:
 
     @_check_types.do
     def _delete_waypoint(self, point: "_point.Point") -> None:
-        """Remove one waypoint of the route: by deleting the layout at it (which takes it out of the route, renumbers the rest and has the
-        owner refresh). A cable, which has no layouts, removes the point from its route itself."""
+        """
+        Remove one waypoint of the route.
+
+        The layout at it is deleted, which takes it out of the route, renumbers the
+        rest and has the owner refresh. A cable, which has no layouts, overrides this
+        and removes the point from its route itself. A waypoint that cannot be
+        dragged (a terminal's or cavity's routing point, one shared with a boot or a
+        transition) is left alone.
+
+        :param point: The waypoint.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :raises RuntimeError: The waypoint has no layout to delete.
+        """
+
         layout = layout_for(point.db_id)
 
         if layout is None:

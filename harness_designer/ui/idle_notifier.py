@@ -22,21 +22,28 @@ from .. import check_types as _check_types
 
 
 class IdleNotifier(QtCore.QObject):
-    """Calls ``callback`` when the queue has been emptied of events.
+    """
+    Calls a callback when the event queue has been emptied of events.
 
-    The callback does one short chunk of work and returns ``True`` if there is
-    more to do; it is then called again as soon as the queue is empty, until it
-    returns ``False``. After that it is not called again until another event
-    has arrived and the queue has emptied again. Must be made on the GUI thread.
+    The callback does one short chunk of work and returns ``True`` if there is more
+    to do; it is then called again as soon as the queue is empty, until it returns
+    ``False``. After that it is not called again until another event has arrived
+    and the queue has emptied again. Must be made on the GUI thread.
     """
 
     @_check_types.do
     def __init__(self, parent: QtCore.QObject, callback: Callable[[], bool]):
         """
+        Watch the application's events and its event dispatcher.
+
         :param parent: Owner; the notifier lives as long as it does.
-        :param callback: Called with no arguments on the GUI thread; returns
-            ``True`` while work remains.
+        :type parent: :class:`~PySide6.QtCore.QObject`
+
+        :param callback: Called with no arguments on the GUI thread; returns ``True``
+                         while work remains.
+        :type callback: Callable[[], bool]
         """
+
         super().__init__(parent)
 
         self._callback = callback
@@ -50,14 +57,35 @@ class IdleNotifier(QtCore.QObject):
 
     @_check_types.do
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        """Note that the queue is populated; the event itself is not touched."""
+        """
+        Note that the queue is populated, then stop filtering.
+
+        The event itself is not touched.
+
+        :param obj: Object the event is for; unused.
+        :type obj: :class:`~PySide6.QtCore.QObject`
+
+        :param event: The event; unused.
+        :type event: :class:`~PySide6.QtCore.QEvent`
+
+        :returns: Always ``False``, so the event is handled normally.
+        :rtype: bool
+        """
+
         self._populated = True
         self._app.removeEventFilter(self)
         return False
 
     @_check_types.do
     def _on_about_to_block(self) -> None:
-        """The queue is empty: run a chunk if one is due."""
+        """
+        The queue is empty: run a chunk if one is due.
+
+        When the callback reports more work the event loop is woken, so another chunk
+        follows once whatever is waiting has been handled; otherwise the event filter
+        is installed again.
+        """
+
         if not self._populated:
             return
 

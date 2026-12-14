@@ -1,6 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Lazy image and cursor loading helpers for :mod:`harness_designer.image`."""
+"""
+Lazy image and cursor loading for :mod:`harness_designer.image`.
+
+:class:`Image` wraps one PNG asset and converts it on demand.
+:class:`ImageLoader` replaces this module in :data:`sys.modules`, so that the
+asset folders and PNG files below it can be reached as attributes and are only
+loaded when they are first used.
+"""
 
 from typing import TYPE_CHECKING, Any, Union as _Union
 
@@ -25,27 +32,34 @@ BASE_PATH = os.path.dirname(__file__)
 
 
 class Image:
-    """Represent a PNG-backed asset that can be converted on demand.
+    """
+    A PNG asset that is converted to whatever form is asked for.
 
-    :param name: Logical asset name.
-    :type name: str
-    :param path: Optional filesystem path to a PNG asset.
-    :type path: str | None
-    :param png_data: Optional in-memory PNG bytes.
-    :type png_data: bytes | None
+    The data comes from a file path or from PNG bytes held in memory. The
+    properties give it as a PIL image, a Qt pixmap or a Qt cursor. The methods that
+    change it (crop, resize, rotate, recolor) and the ``|`` and ``+`` operators all
+    return a new :class:`Image` and leave this one alone.
+
+    Public attributes:
+
+    * name: Logical name of the asset.
     """
 
     @_check_types.do
     def __init__(self, name: str, path: str | None = None, png_data: bytes | None = None):
-        """Initialize an image wrapper.
+        """
+        Store where the image data comes from; nothing is read yet.
 
         :param name: Logical asset name.
         :type name: str
-        :param path: Optional filesystem path to a PNG asset.
+
+        :param path: Path of a PNG file, used when *png_data* is not given.
         :type path: str | None
-        :param png_data: Optional in-memory PNG bytes.
+
+        :param png_data: PNG bytes held in memory.
         :type png_data: bytes | None
         """
+
         self._path = path
         self._png_data = png_data
         self.name = name
@@ -53,12 +67,18 @@ class Image:
     @property
     @_check_types.do
     def png_data(self) -> bytes:
-        """Return the PNG bytes for the image.
-
-        :returns: Cached PNG data or bytes read from :attr:`_path`.
-        :rtype: bytes
-        :raises OSError: Raised when the backing file cannot be read.
         """
+        The image as PNG bytes.
+
+        The bytes held in memory are returned if there are any, otherwise the file is
+        read on every access.
+
+        :returns: The PNG data.
+        :rtype: bytes
+
+        :raises OSError: If the file cannot be read.
+        """
+
         if self._png_data is not None:
             return self._png_data
 
@@ -68,42 +88,50 @@ class Image:
     @property
     @_check_types.do
     def pil(self) -> _Image.Image:
-        """Return the image as a PIL ``RGBA`` image.
-
-        :returns: PIL image decoded from :attr:`png_data`.
-        :rtype: PIL.Image.Image
         """
+        The image as an ``RGBA`` PIL image, decoded on every access.
+
+        :returns: The decoded image.
+        :rtype: :class:`~PIL.Image.Image`
+        """
+
         return utils.bytes_data_2_pil_image(self.png_data)
 
     # Kept for any callers that still use .pil_image (alias)
     @property
     @_check_types.do
     def pil_image(self) -> _Image.Image:
-        """Return the image as a PIL image alias.
-
-        :returns: Same value as :attr:`pil`.
-        :rtype: PIL.Image.Image
         """
+        Alias of :attr:`pil`, kept for callers that still use this name.
+
+        :returns: The decoded image.
+        :rtype: :class:`~PIL.Image.Image`
+        """
+
         return self.pil
 
     @property
     @_check_types.do
     def pixmap(self) -> QtGui.QPixmap:
-        """Return the image as a Qt pixmap.
-
-        :returns: Pixmap created from :attr:`png_data`.
-        :rtype: :class:`PySide6.QtGui.QPixmap`
         """
+        The image as a Qt pixmap.
+
+        :returns: A new pixmap.
+        :rtype: :class:`~PySide6.QtGui.QPixmap`
+        """
+
         return utils.bytes_data_2_qpixmap(self.png_data)
 
     @property
     @_check_types.do
     def disabled_pixmap(self) -> QtGui.QPixmap:
-        """Return a greyscale, lower-opacity pixmap for disabled UI states.
-
-        :returns: Disabled-state pixmap.
-        :rtype: :class:`PySide6.QtGui.QPixmap`
         """
+        A greyscale, half opacity pixmap of the image for disabled controls.
+
+        :returns: A new pixmap.
+        :rtype: :class:`~PySide6.QtGui.QPixmap`
+        """
+
         pil = self.pil.convert('RGBA')
         r, g, b, a = pil.split()
 
@@ -119,66 +147,78 @@ class Image:
     @property
     @_check_types.do
     def cursor(self) -> QtGui.QCursor:
-        """Return the image as a centered Qt cursor.
-
-        :returns: Cursor created from :attr:`pil`.
-        :rtype: :class:`PySide6.QtGui.QCursor`
         """
+        The image as a Qt cursor with its hotspot in the center.
+
+        :returns: A new cursor.
+        :rtype: :class:`~PySide6.QtGui.QCursor`
+        """
+
         return utils.pil_image_2_qcursor(self.pil)
 
     @_check_types.do
     def crop(self, x1: int, y1: int, x2: int, y2: int) -> "Image":
-        """Return a cropped copy of the image.
+        """
+        Cut a rectangle out of the image.
 
-        :param x1: Left crop coordinate.
+        :param x1: Left edge of the rectangle.
         :type x1: int
-        :param y1: Top crop coordinate.
+
+        :param y1: Top edge of the rectangle.
         :type y1: int
-        :param x2: Right crop coordinate.
+
+        :param x2: Right edge of the rectangle.
         :type x2: int
-        :param y2: Bottom crop coordinate.
+
+        :param y2: Bottom edge of the rectangle.
         :type y2: int
-        :returns: New image containing the cropped region.
+
+        :returns: A new image holding the rectangle.
         :rtype: :class:`Image`
         """
+
         pil = self.pil.convert('RGBA')
         pil = pil.crop((x1, y1, x2, y2))
         return Image(self.name, png_data=utils.pil_image_2_png_bytes(pil))
 
     @_check_types.do
     def resize(self, w: int, h: int) -> "Image":
-        """Return a resized copy of the image.
+        """
+        Stretch the image to an exact size.
 
-        :param w: Target width in pixels.
+        :param w: New width in pixels.
         :type w: int
-        :param h: Target height in pixels.
+
+        :param h: New height in pixels.
         :type h: int
-        :returns: New resized image.
+
+        :returns: A new, resized image.
         :rtype: :class:`Image`
         """
+
         pil = utils.resize_pil_image(self.pil, w, h)
         return Image(self.name, png_data=utils.pil_image_2_png_bytes(pil))
 
     @_check_types.do
     def resize_keep_aspect(self, w: int, h: int) -> "Image":
-        """Return a copy scaled to fit within ``(w, h)``, aspect ratio
-        preserved, centered on a transparent ``(w, h)`` canvas.
+        """
+        Scale the image to fit a box without distorting it.
 
-        Unlike :meth:`resize`, which stretches to the exact target size
-        (distorting anything not already ``w:h``), this scales down (or
-        up) uniformly so the whole image fits inside the box without
-        distortion, then pastes it centered both horizontally and
-        vertically -- e.g. a 400x100 image resized to ``(64, 64)``
-        becomes 64x16, centered vertically within a 64x64 transparent
-        canvas.
+        Unlike :meth:`resize`, which stretches to the exact target size, this scales
+        down (or up) uniformly so the whole image fits inside the box, then centers it
+        both ways on a transparent ``(w, h)`` canvas. For example a 400x100 image
+        resized to ``(64, 64)`` becomes 64x16, centered vertically in a 64x64 canvas.
 
-        :param w: Target canvas width in pixels.
+        :param w: Canvas width in pixels.
         :type w: int
-        :param h: Target canvas height in pixels.
+
+        :param h: Canvas height in pixels.
         :type h: int
-        :returns: New image, exactly ``(w, h)`` in size.
+
+        :returns: A new image exactly ``(w, h)`` in size.
         :rtype: :class:`Image`
         """
+
         img = self.pil
         src_w, src_h = img.size
 
@@ -202,31 +242,37 @@ class Image:
 
     @_check_types.do
     def rotate(self, angle: int | float) -> "Image":
-        """Return a rotated copy of the image.
+        """
+        Rotate the image counter-clockwise, growing the canvas to fit.
 
         :param angle: Rotation angle in degrees.
         :type angle: int | float
-        :returns: New rotated image.
+
+        :returns: A new, rotated image.
         :rtype: :class:`Image`
         """
+
         pil = utils.rotate_pil_image(self.pil, angle)
         return Image(self.name, png_data=utils.pil_image_2_png_bytes(pil))
 
     @_check_types.do
     def recolor(self, r: int, g: int, b: int) -> "Image":
-        """Return a copy of the image with RGB channels replaced.
-
-        The alpha channel of each pixel is preserved.
+        """
+        Paint every pixel one color while keeping its alpha.
 
         :param r: Red channel value.
         :type r: int
+
         :param g: Green channel value.
         :type g: int
+
         :param b: Blue channel value.
         :type b: int
-        :returns: Recolored image.
+
+        :returns: A new, recolored image.
         :rtype: :class:`Image`
         """
+
         img = utils.bytes_data_2_pil_image(self.png_data)
 
         arr = np.asarray(img)
@@ -243,17 +289,19 @@ class Image:
 
     @_check_types.do
     def __or__(self, other: "Image") -> "Image":
-        """Combine two images using the current ``|`` composition logic.
+        """
+        Join two images on a new canvas sized to hold them side by side.
 
-        A new transparent canvas is created and both images are pasted using the
-        method's existing offset calculations. The exact intended layout is
-        UNKNOWN beyond the operations implemented here.
+        The canvas is transparent, as wide as both images together and as tall as the
+        taller of the two. The result is named ``'<name>|<other name>'``.
 
-        :param other: Image to combine with this image.
+        :param other: The second image.
         :type other: :class:`Image`
-        :returns: Combined image.
+
+        :returns: A new, combined image.
         :rtype: :class:`Image`
         """
+
         img1 = self.pil
         img2 = other.pil
 
@@ -286,7 +334,20 @@ class Image:
 
     @_check_types.do
     def __add__(self, other: "Image") -> "Image":
-        """Composite other on top of self (centred), both as PIL images."""
+        """
+        Lay another image on top of this one, centered.
+
+        The result has the size of this image, so a larger *other* is clipped. The
+        other image's alpha is used as the paste mask, and the result is named
+        ``'<name>+<other name>'``.
+
+        :param other: The image to put on top.
+        :type other: :class:`Image`
+
+        :returns: A new, combined image.
+        :rtype: :class:`Image`
+        """
+
         img1 = self.pil
         img2 = other.pil
 
@@ -310,22 +371,30 @@ class Image:
 # This is a dynamic loader that acts like a module.
 # Done to save memory by only loading icons/images that are actually used.
 class ImageLoader:
-    """Lazily expose subdirectories and PNG assets as attributes.
+    """
+    Expose a folder's subfolders and PNG files as lazily loaded attributes.
 
-    :param path: Base directory to expose.
-    :type path: str
+    A subfolder becomes another :class:`ImageLoader` and ``<name>.png`` becomes an
+    :class:`Image`, each made on first access and then kept on the loader. This
+    saves memory by loading only the icons and images actually used. The loader of
+    the package folder stands in for the module, so names defined in the module are
+    found through it too. The loader of the ``images`` folder also has
+    ``build_wire(row)`` for wire pictures.
     """
 
     @_check_types.do
     def __init__(self, path: str):
-        """Initialize the lazy image loader.
+        """
+        Set up the loader for one folder.
 
-        When ``path`` matches :data:`BASE_PATH`, the loader replaces the module
-        object in :data:`sys.modules` so package attributes resolve lazily.
+        When *path* is :data:`BASE_PATH` the loader takes over the module's special
+        attributes and replaces the module in :data:`sys.modules`, so attribute access
+        on the package resolves lazily.
 
-        :param path: Base directory to expose.
+        :param path: Folder to expose.
         :type path: str
         """
+
         mod = sys.modules[__name__]
 
         if path == BASE_PATH:
@@ -353,33 +422,49 @@ class ImageLoader:
         self,
         row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", "_wire_images.WireImageRow"]
     ) -> _Union[Image, None]:
-        """The one place a wire picture is asked for (``images.build_wire(row)``).
+        """
+        Get the picture of a wire (``images.build_wire(row)``).
 
-        Pass the database row: a catalog ``Wire``, a project ``PJTWire``, a project ``PJTWireServiceLoop`` or, from a list that does not make row objects, a ``wire_images.WireImageRow``. Which image
-        class draws it (single wire, twisted pair / triple, cable, coax, service loop) is decided from the row in
-        :func:`harness_designer.image.wire_images.build_image`, and those classes cache by how the wire looks, so there
-        is no cache here. ``wire_images`` is imported on the first call, not by this module (its classes subclass
-        :class:`Image`).
+        This is the one place a wire picture is asked for. Which image class draws it
+        (single wire, twisted pair or triple, cable, coax, service loop) is decided
+        from the row by :func:`~harness_designer.image.wire_images.build_image`, and
+        those classes cache by how the wire looks, so there is no cache here.
+        ``wire_images`` is imported on the first call, not by this module, because its
+        classes subclass :class:`Image`.
 
-        :param row: The row to draw.
-        :type row: :class:`Wire` | :class:`PJTWire` | :class:`PJTWireServiceLoop` | :class:`WireImageRow`
+        :param row: The row to draw: a catalog ``Wire``, a project ``PJTWire``, a
+                    project ``PJTWireServiceLoop`` or, from a list that does not make
+                    row objects, a ``WireImageRow``.
+        :type row: :class:`~harness_designer.database.global_db.wire.Wire` |
+                   :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` |
+                   :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoop` |
+                   :class:`~harness_designer.image.wire_images.WireImageRow`
+
         :returns: The image, or ``None`` when the row cannot be drawn.
         :rtype: :class:`Image` | None
         """
+
         from . import wire_images
 
         return wire_images.build_image(row)
 
     @_check_types.do
     def __getattr__(self, item: str) -> Any:
-        """Load a sub-loader or :class:`Image` on first attribute access.
+        """
+        Load a sub-loader or an :class:`Image` the first time it is asked for.
+
+        The loader's own attributes are looked at first, then the original module's,
+        then a subfolder of that name and last ``<item>.png``.
 
         :param item: Attribute name to resolve.
         :type item: str
-        :returns: Existing module attribute, nested :class:`ImageLoader`, or :class:`Image`.
-        :rtype: object
-        :raises AttributeError: Raised when no matching directory or PNG exists.
+
+        :returns: The module attribute, :class:`ImageLoader` or :class:`Image`.
+        :rtype: 
+
+        :raises AttributeError: If there is no such folder or PNG file.
         """
+
         if item in self.__dict__:
             return self.__dict__[item]
 
@@ -410,7 +495,10 @@ __base = ImageLoader(BASE_PATH)
 if TYPE_CHECKING:
 
     class ip:
-        """Type-checking namespace for IP rating images."""
+        """
+        Type checking only namespace for the IP rating images.
+        """
+
         IP1X: Image = ...
         IP2X: Image = ...
         IP3X: Image = ...
@@ -430,7 +518,10 @@ if TYPE_CHECKING:
         IPX9K: Image = ...
 
     class cursors(ImageLoader):
-        """Type-checking namespace for cursor images."""
+        """
+        Type checking only namespace for the cursor images.
+        """
+
         back_angle: Image = ...
         forward_angle: Image = ...
         left_bottom_corner_rotate: Image = ...
@@ -444,7 +535,10 @@ if TYPE_CHECKING:
         up_down: Image = ...
 
     class icons(ImageLoader):
-        """Type-checking namespace for icon assets."""
+        """
+        Type checking only namespace for the icon images.
+        """
+
         align_horizontal_center: Image = ...
         align_left_edge: Image = ...
         align_right_edge: Image = ...
@@ -526,7 +620,10 @@ if TYPE_CHECKING:
         rotate_right: Image = ...
 
     class images(ImageLoader):
-        """Type-checking namespace for general image assets."""
+        """
+        Type checking only namespace for the general images.
+        """
+
         header_600x80: Image = ...
         no_image: Image = ...
         download_0: Image = ...
@@ -544,4 +641,20 @@ if TYPE_CHECKING:
         def build_wire(
             row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", "_wire_images.WireImageRow"]  # NOQA
         ) -> _Union[Image, None]:
+            """
+            Type checking stub of the wire picture builder.
+
+            At run time the loader of the ``images`` folder supplies this as
+            ``ImageLoader.__build_wire``.
+
+            :param row: The row to draw.
+            :type row: :class:`~harness_designer.database.global_db.wire.Wire` |
+                       :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` |
+                       :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoop` |
+                       :class:`~harness_designer.image.wire_images.WireImageRow`
+
+            :returns: The image, or ``None`` when the row cannot be drawn.
+            :rtype: :class:`Image` | None
+            """
+
             pass

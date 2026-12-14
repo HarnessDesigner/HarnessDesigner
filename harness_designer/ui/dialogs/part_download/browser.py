@@ -46,23 +46,60 @@ document.addEventListener('dblclick', function (event) {
 
 
 class _Page(QtWebEngineCore.QWebEnginePage):
+    """
+    Web page that opens new window requests in itself.
+    """
 
     @_check_types.do
     def createWindow(self, window_type: QtWebEngineCore.QWebEnginePage.WebWindowType  # NOQA -- Qt override
                      ) -> QtWebEngineCore.QWebEnginePage:
+        """
+        Return this page for links that want a new window.
+
+        :param window_type: Kind of window that was requested, not used.
+        :type window_type: :class:`~PySide6.QtWebEngineCore.QWebEnginePage.WebWindowType`
+
+        :returns: ``self``.
+        :rtype: :class:`~PySide6.QtWebEngineCore.QWebEnginePage`
+        """
+
         # links that want a new window open in this one
         return self
 
 
 class _View(QtWebEngineWidgets.QWebEngineView):
+    """
+    Web view whose context menu offers to put text or links into fields.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, field_menu: Callable[[QtWidgets.QMenu, str, str], None]):
+        """
+        Create the view.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param field_menu: Called as ``field_menu(menu, selected_text, link)``
+                           to add the field entries to a menu.
+        :type field_menu: collections.abc.Callable[[:class:`~PySide6.QtWidgets.QMenu`, str, str], None]
+        """
+
         super().__init__(parent)
         self._field_menu = field_menu
 
     @_check_types.do
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:  # NOQA -- Qt override
+        """
+        Show the field entries followed by Back, Forward and Copy.
+
+        The link is the clicked link, or else the clicked media address.  "Copy
+        link" is added when a link was clicked.
+
+        :param event: Context menu event from Qt.
+        :type event: :class:`~PySide6.QtGui.QContextMenuEvent`
+        """
+
         request = self.lastContextMenuRequest()
 
         if request is None:
@@ -91,11 +128,36 @@ class _View(QtWebEngineWidgets.QWebEngineView):
 
 
 class PartBrowser(QtWidgets.QWidget):
+    """
+    Web browser shown below the fields of the Add Part dialog.
+
+    It has its own off the record profile, shows PDF files, offers the field
+    menu for selected text and makes a double click select a whole table cell.
+
+    * view: The web view.
+    * address: The address bar.
+
+    Signals:
+
+    * message: Text the user should be told.
+    """
+
     #: something the user should be told
     message = QtCore.Signal(str)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, field_menu: Callable[[QtWidgets.QMenu, str, str], None]):
+        """
+        Build the address bar, profile, page and view.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param field_menu: Called as ``field_menu(menu, selected_text, link)``
+                           to add the field entries to a menu.
+        :type field_menu: collections.abc.Callable[[:class:`~PySide6.QtWidgets.QMenu`, str, str], None]
+        """
+
         super().__init__(parent)
 
         self._field_menu = field_menu
@@ -148,6 +210,22 @@ class PartBrowser(QtWidgets.QWidget):
 
     @_check_types.do
     def _button(self, text: str, tooltip: str, slot: Callable) -> QtWidgets.QPushButton:
+        """
+        Create a button for the address bar.
+
+        :param text: Button caption.
+        :type text: str
+
+        :param tooltip: Button tooltip.
+        :type tooltip: str
+
+        :param slot: Called without arguments when the button is clicked.
+        :type slot: collections.abc.Callable
+
+        :returns: The button.
+        :rtype: :class:`~PySide6.QtWidgets.QPushButton`
+        """
+
         button = QtWidgets.QPushButton(text, self)
         button.setToolTip(tooltip)
         button.setAutoDefault(False)
@@ -156,10 +234,21 @@ class PartBrowser(QtWidgets.QWidget):
 
     @_check_types.do
     def load(self, url: str) -> None:
+        """
+        Load a page.
+
+        :param url: Address, which may be typed the short way without a scheme.
+        :type url: str
+        """
+
         self.view.load(QtCore.QUrl.fromUserInput(url))
 
     @_check_types.do
     def _on_address(self) -> None:
+        """
+        Load what was typed into the address bar.
+        """
+
         text = self.address.text().strip()
 
         if text:
@@ -167,11 +256,25 @@ class PartBrowser(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_url_changed(self, url: QtCore.QUrl) -> None:
+        """
+        Show the new address in the address bar.
+
+        :param url: Address of the page now shown.
+        :type url: :class:`~PySide6.QtCore.QUrl`
+        """
+
         self.address.setText(url.toString())
         self.address.setCursorPosition(0)
 
     @_check_types.do
     def _on_clipboard(self) -> None:
+        """
+        Show the field menu for the text on the clipboard.
+
+        This stands in for the context menu inside the PDF viewer, which has
+        none.
+        """
+
         text = QtWidgets.QApplication.clipboard().text().strip()
 
         if not text:
@@ -184,6 +287,15 @@ class PartBrowser(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_download(self, download: QtWebEngineCore.QWebEngineDownloadRequest) -> None:
+        """
+        Accept PDF downloads and refuse everything else.
+
+        PDF files are saved in a temporary folder that is created on first use.
+
+        :param download: Download requested by the page.
+        :type download: :class:`~PySide6.QtWebEngineCore.QWebEngineDownloadRequest`
+        """
+
         name = download.downloadFileName()
 
         if download.mimeType() != 'application/pdf' and not name.lower().endswith('.pdf'):
@@ -201,6 +313,13 @@ class PartBrowser(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_downloaded(self, download: QtWebEngineCore.QWebEngineDownloadRequest) -> None:
+        """
+        Open a downloaded PDF in the view, or report that it failed.
+
+        :param download: The finished download.
+        :type download: :class:`~PySide6.QtWebEngineCore.QWebEngineDownloadRequest`
+        """
+
         completed = QtWebEngineCore.QWebEngineDownloadRequest.DownloadState.DownloadCompleted
 
         if download.state() != completed:
@@ -213,7 +332,13 @@ class PartBrowser(QtWidgets.QWidget):
 
     @_check_types.do
     def close_browser(self, *_: tuple[Any]) -> None:
-        """Stop loading and delete the files that were opened."""
+        """
+        Stop loading and delete the files that were opened.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         self.view.stop()
 
         if self._folder is not None:

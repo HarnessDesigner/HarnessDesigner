@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The parts database editor dock.
+
+One tab per catalog part type, for editing rows of the global parts database
+directly (not project data). This package re-exports the dock, the panel, the
+table base class and every page class.
+"""
+
 from . import editordb as _editordb
 from . import base as _base
 from . import accessory as _accessory

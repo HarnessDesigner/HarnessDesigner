@@ -112,11 +112,39 @@ _HOVERED = _transition_handler.HOVER_HIGHLIGHT
 
 @_check_types.do
 def _view_transition(t_obj: "_transition_obj.Transition", view: str) -> _Union["_transition_3d.Transition", "_transition_pegboard.Transition"]:
+    """
+    Return a transition's view object for a view.
+
+    :param t_obj: The transition.
+    :type t_obj: :class:`~harness_designer.objects.transition.Transition`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: ``t_obj.obj3d`` for ``'3d'``, otherwise ``t_obj.objpegboard``.
+    :rtype: :class:`~harness_designer.objects.objects_3d.transition.Transition` |
+            :class:`~harness_designer.objects.objects_pegboard.transition.Transition`
+    """
+
     return t_obj.obj3d if view == '3d' else t_obj.objpegboard
 
 
 @_check_types.do
 def _view_bundle(bndl: "_bundle_obj.Bundle", view: str) -> _Union["_bundle_3d.Bundle", "_bundle_pegboard.Bundle"]:
+    """
+    Return a bundle's view object for a view.
+
+    :param bndl: The bundle.
+    :type bndl: :class:`~harness_designer.objects.bundle.Bundle`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: ``bndl.obj3d`` for ``'3d'``, otherwise ``bndl.objpegboard``.
+    :rtype: :class:`~harness_designer.objects.objects_3d.bundle.Bundle` |
+            :class:`~harness_designer.objects.objects_pegboard.bundle.Bundle`
+    """
+
     return bndl.obj3d if view == '3d' else bndl.objpegboard
 
 
@@ -125,17 +153,30 @@ def _view_bundle(bndl: "_bundle_obj.Bundle", view: str) -> _Union["_bundle_3d.Bu
 def _closest_bundle_end(
     start_pos: "_point.Point", stop_pos: "_point.Point", waypoint: "_point.Point",
 ) -> "_point.Point":
-    """Whichever of *start_pos*/*stop_pos* is geometrically nearer
-    *waypoint* -- plain straight-line distance, nothing else (user,
-    2026-10-12: "feed in the end points of the bundle and one of the 2
-    waypoints that make up the section... whichever is the shorter
-    straight line distance, return that bundle end"). Returns the
-    winning Point itself, not a 'start'/'stop' label. View-agnostic by
-    construction: the caller already resolved both positions in
-    whichever view it cares about, and *waypoint* is already real
-    world-space coordinates -- nothing here reads a view, a bundle, or
-    an eligibility list.
     """
+    Return whichever bundle end is nearer a waypoint.
+
+    Plain straight-line distance, nothing else (user, 2026-10-12: "feed in the end
+    points of the bundle and one of the 2 waypoints that make up the section...
+    whichever is the shorter straight line distance, return that bundle end").
+    The winning ``Point`` itself is returned, not a ``'start'``/``'stop'`` label.
+    It is view-agnostic by construction: the caller already resolved both positions
+    in whichever view it cares about and *waypoint* is already world coordinates,
+    so nothing here reads a view, a bundle or an eligibility list.
+
+    :param start_pos: The bundle's start point.
+    :type start_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param stop_pos: The bundle's stop point.
+    :type stop_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param waypoint: The point to measure from.
+    :type waypoint: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: *start_pos* or *stop_pos* (the start on a tie).
+    :rtype: :class:`~harness_designer.geometry.point.Point`
+    """
+
     start_dist_sq = float(np.sum((waypoint.as_numpy - start_pos.as_numpy) ** 2))
     stop_dist_sq = float(np.sum((waypoint.as_numpy - stop_pos.as_numpy) ** 2))
     return start_pos if start_dist_sq <= stop_dist_sq else stop_pos
@@ -143,26 +184,43 @@ def _closest_bundle_end(
 
 @_check_types.do
 def _refresh_committed_wire(wire_obj: "_wire_obj.Wire", view: str) -> None:
-    """Resync *wire_obj*'s own *view* object with the ``pjt_wire_paths``
-    rows a ``wire_routing_handler.RouteWalk.commit()`` call just wrote --
-    without this, the wire's cached waypoint list (and the hidden-segment
-    cache ``_segment_transforms`` reads, see ``handlers.wire_topology.
-    hidden_waypoint_ids``) would keep showing the pre-route geometry
-    until something else happened to call ``refresh_waypoints`` later."""
+    """
+    Resync a wire's view object with a route that was just committed.
+
+    Without this the wire's cached waypoint list (and the hidden-segment cache
+    ``_segment_transforms`` reads, see
+    ``handlers.wire_topology.hidden_waypoint_ids``) would keep showing the geometry
+    from before the route until something else happened to call
+    ``refresh_waypoints``.
+
+    :param wire_obj: The routed wire.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+    """
+
     view_obj = wire_obj.obj3d if view == '3d' else wire_obj.objpegboard
     view_obj.refresh_waypoints()
 
 
 @_check_types.do
 def _refresh_routed_bundle_diameters(walk: "_wire_routing_handler.RouteWalk") -> None:
-    """Recompute and apply the wire-driven diameter of every bundle
-    *walk* just routed the wire through -- without this, a free bundle
-    with no wires yet stays at its catalog minimum diameter forever,
-    even once wires are routed through it, since nothing else triggers
-    ``handlers.bundle_diameter.refresh_diameter`` for a plain drag-and-
-    drop commit (it was previously only called from
-    ``objects.bundle.Bundle.set_sibling``, i.e. transition attach).
     """
+    Update every bundle a walk just routed the wire through.
+
+    Each bundle's wire-driven diameter is recomputed and applied. Without this a
+    free bundle with no wires yet would stay at its catalog minimum diameter even
+    once wires are routed through it, since nothing else triggers
+    ``handlers.bundle_diameter.refresh_diameter`` for a plain drag and drop commit
+    (it was previously only called from ``objects.bundle.Bundle.set_sibling``, that
+    is on transition attach). The bundle's peg board wire table is told that its
+    wires changed too, as it bakes its wire ids in at construction.
+
+    :param walk: The committed walk.
+    :type walk: :class:`~harness_designer.handlers.wire_routing_handler.RouteWalk`
+    """
+
     for bundle_db in walk.touched_bundles:
         _bundle_diameter.refresh_diameter(bundle_db.get_object())
         # The bundle's peg-board wire table bakes its wire ids in at
@@ -178,25 +236,34 @@ def _companion_entry(
     entry: _Union["_wire_routing_handler.EnterBundle", "_wire_routing_handler.EnterBranch"],
     companion_view: str,
 ) -> _Union["_wire_routing_handler.EnterBundle", "_wire_routing_handler.EnterBranch"]:
-    """A fresh entry terminus for *companion_view*, naming the SAME
-    physical bundle free end / transition branch *entry* does.
-
-    ``EnterBranch`` needs no translation -- ``branch`` is the same row
-    in both views, and ``RouteWalk`` resolves its own point from
-    ``view`` internally (``_branch_point_id``). But ``EnterBundle.point``
-    is NOT view-translated by ``RouteWalk``: ``__init__`` takes it as
-    ``self._current_point`` verbatim, however it was built. Reusing the
-    ORIGINAL view's ``EnterBundle`` unchanged therefore silently fed the
-    companion ``RouteWalk`` a point from the WRONG view's table --
-    confirmed live, 2026-10-28: `commit()` raised ``IndexError`` the
-    moment it tried to look that point up in *companion_view*'s own
-    point table. Fixed by building a new ``EnterBundle`` wrapping the
-    same bundle but the companion view's own end point.
-
-    ``Point``'s own singleton-by-``db_id`` contract (``geometry/
-    point.py``) is what makes the ``is`` identity check below reliable
-    regardless of which view *entry* was originally built from.
     """
+    Make the entry terminus of a route for the other view.
+
+    It names the SAME physical bundle free end or transition branch as *entry*.
+
+    ``EnterBranch`` needs no translation: ``branch`` is the same row in both views
+    and ``RouteWalk`` resolves its point from the view itself. ``EnterBundle.point``
+    is NOT view-translated by ``RouteWalk``: its ``__init__`` takes it as
+    ``self._current_point`` verbatim. Reusing the original view's ``EnterBundle``
+    therefore fed the companion ``RouteWalk`` a point from the WRONG view's table
+    (confirmed live, 2026-10-28: ``commit()`` raised ``IndexError`` when it looked
+    that point up in the companion view's point table), so a new ``EnterBundle``
+    wraps the same bundle with the companion view's own end point. ``Point``'s
+    singleton-by-``db_id`` contract is what makes the ``is`` check that tells the
+    ends apart reliable whichever view *entry* was built from.
+
+    :param entry: The terminus of the original route.
+    :type entry: :class:`~harness_designer.handlers.wire_routing_handler.EnterBundle` |
+                 :class:`~harness_designer.handlers.wire_routing_handler.EnterBranch`
+
+    :param companion_view: The other view, ``'3d'`` or ``'pegboard'``.
+    :type companion_view: str
+
+    :returns: *entry* itself for a branch, otherwise a new ``EnterBundle``.
+    :rtype: :class:`~harness_designer.handlers.wire_routing_handler.EnterBundle` |
+            :class:`~harness_designer.handlers.wire_routing_handler.EnterBranch`
+    """
+
     if isinstance(entry, _wire_routing_handler.EnterBranch):
         return entry
 
@@ -218,12 +285,25 @@ def _entry_position(
     entry: _Union["_wire_routing_handler.EnterBundle", "_wire_routing_handler.EnterBranch"],
     view: str,
 ) -> np.ndarray:
-    """*entry*'s own terminus position in *view* -- *entry* must
-    already be valid for *view* (see :func:`_companion_entry`), so this
-    is a real position to feed ``wire_routing_handler.RouteWalk`` as
-    its *grabbed_position* for a view with no actual drag/drop of its
-    own (see :func:`_route_companion_view`), not a guess.
     """
+    Position of an entry terminus in a view.
+
+    *entry* must already be valid for *view* (see :func:`_companion_entry`), so
+    this is a real position to give ``RouteWalk`` as its *grabbed_position* for a
+    view that had no drag of its own (see :func:`_route_companion_view`), not a
+    guess.
+
+    :param entry: The terminus.
+    :type entry: :class:`~harness_designer.handlers.wire_routing_handler.EnterBundle` |
+                 :class:`~harness_designer.handlers.wire_routing_handler.EnterBranch`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The ``(x, y, z)`` position.
+    :rtype: :class:`~numpy.ndarray`
+    """
+
     if isinstance(entry, _wire_routing_handler.EnterBundle):
         return entry.point.as_numpy
 
@@ -238,32 +318,44 @@ def _route_companion_view(
     entry: _Union["_wire_routing_handler.EnterBundle", "_wire_routing_handler.EnterBranch"],
     hops: list, view: str,
 ) -> None:
-    """Mirror a route that was just committed in *view* into
-    *wire_obj*'s OTHER view too (user, 2026-10-28: dropping a wire onto
-    a bundle in either the 3D or the peg-board view must route it
-    through that same bundle in BOTH views). *entry* is the
-    view-agnostic terminus the original drag resolved (wraps a real
-    ``PJTBundle``/``PJTTransitionBranch`` row, shared by both views);
-    *hops* is every ``ContinueBranch`` the user clicked through to get
-    there, in order -- replayed here unchanged, since whether a
-    transition's branch already has a bundle plugged in is a
-    project-wide topology fact, not a per-view one (see
-    ``compute_eligible_targets``'s own docstring). *view* is whichever
-    view the caller already routed and committed; this only handles the
-    other one.
-
-    An ``EndAtSplice`` hop is refused rather than guessed at -- splices
-    are not wired into this feature at all yet (module docstring), so
-    one can never actually appear in *hops* today; this only guards
-    against silently mis-routing if that ever changes.
-
-    Always finishes with ``rope_pull_handler.realize_length_change`` so
-    the peg-board side's length conforms to the 3D side's, regardless
-    of which view the user actually dragged in (user, 2026-10-28:
-    peg-board is adjusted either way, never the other direction -- same
-    rule BUNDLE_PLACEMENT.md section 6 already uses for every other
-    peg-board/3D interaction).
     """
+    Mirror a route just committed in one view into the wire's other view.
+
+    Dropping a wire onto a bundle in either the 3D or the peg board view must route
+    it through that same bundle in BOTH views (user, 2026-10-28). *entry* is the
+    terminus the original drag resolved (it wraps a database row shared by both
+    views). *hops* is every ``ContinueBranch`` the user clicked through, replayed
+    here unchanged, since whether a transition's branch already has a bundle is a
+    project-wide topology fact, not a per-view one (see
+    :func:`compute_eligible_targets`). Only the view other than *view* is handled.
+
+    An ``EndAtSplice`` hop is refused rather than guessed at: splices are not wired
+    into this feature (module docstring), so one can't appear in *hops* today, and
+    this only guards against silently mis-routing if that changes.
+
+    The route finishes with a length reconciliation so that the peg board conforms
+    to the 3D view whichever view the user dragged in (user, 2026-10-28; the same
+    rule BUNDLE_PLACEMENT.md section 6 uses for every other peg board/3D
+    interaction): the bundles first, when any were touched, otherwise the wire.
+
+    Errors are caught and logged, never raised: the primary view's route has
+    already been committed, so a failure here must only leave the other view
+    unrouted.
+
+    :param wire_obj: The routed wire.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+    :param entry: The terminus of the original route.
+    :type entry: :class:`~harness_designer.handlers.wire_routing_handler.EnterBundle` |
+                 :class:`~harness_designer.handlers.wire_routing_handler.EnterBranch`
+
+    :param hops: The hops chosen after the entry, in order.
+    :type hops: list
+
+    :param view: The view that was already routed.
+    :type view: str
+    """
+
     # Logged at ERROR level throughout, deliberately -- a companion-view
     # routing failure must never be invisible the way a plain `warning()`
     # can be (gated behind Config.log_warning, off in some configs/builds;
@@ -314,6 +406,13 @@ def _route_companion_view(
         paths_table = ptables.pjt_wire_paths_table
 
         def _route_summary() -> str:
+            """
+            Short text of the companion view's committed route, for the log.
+
+            :returns: The ``repr`` of a list of ``(short point id, bundle id)`` pairs.
+            :rtype: str
+            """
+
             rows = paths_table.for_wire(wire_db.db_id, companion_view)
             return repr([(r.point_id.hex()[:8], r.bundle_id) for r in rows])
 
@@ -354,22 +453,32 @@ def _route_companion_view(
 def compute_eligible_targets(
     project: "_project.Project", wire_od: float, view: str,
 ) -> tuple[list, list]:
-    """Every bundle free end / transition free branch *wire_od* fits
-    into, for *view* (``'3d'``/``'pegboard'``) -- BUNDLE_PLACEMENT.md
-    section 12's drag-start eligibility scan.
-
-    Freeness/occupancy (``is_bundle_end_free``, ``branch.bundle``) are
-    project-wide topology facts, checked the same way regardless of
-    *view* (see ``handlers.wire_drag_base.wire_end_anchors``'s own
-    docstring on why -- the same convention applies here); only WHICH
-    objects are shown in a given view (``is_in_3dview``/
-    ``is_in_pegboardview``) and which of a transition's two facades
-    (``obj3d``/``objpegboard``) supplies ``.branches`` depend on *view*.
-
-    :returns: ``(eligible_ends, eligible_branches)`` -- a list of
-        ``(bundle_facade, end_position)`` and a list of
-        ``(transition_facade, branch)`` tuples respectively.
     """
+    Find every free bundle end and transition branch a wire fits into.
+
+    This is the drag-start eligibility scan of BUNDLE_PLACEMENT.md section 12.
+
+    Whether something is free or occupied (``is_bundle_end_free``,
+    ``branch.bundle``) is a project-wide topology fact, checked the same way in
+    either view (see ``WireDragMixin.wire_end_anchors``). Only which objects are
+    shown in a view (``is_in_3dview``/``is_in_pegboardview``) and which of a
+    transition's two facades supplies ``.branches`` depend on *view*.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire_od: Outside diameter of the dragged wire in mm.
+    :type wire_od: float
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: ``(eligible_ends, eligible_branches)``: a list of
+              ``(bundle, end_position)`` and a list of ``(transition, branch)``
+              tuples.
+    :rtype: tuple[list, list]
+    """
+
     _wire_routing_handler.check_view(view)
 
     eligible_ends = []
@@ -402,9 +511,22 @@ def compute_eligible_targets(
 
 @_check_types.do
 def highlight_eligible(eligible_ends: list, eligible_branches: list, view: str) -> None:
-    """Apply :data:`_ELIGIBLE` to every target in the precomputed set --
-    called once, the moment a set is computed (drag-start, or a
-    transition newly reached mid-:class:`RouteSession`)."""
+    """
+    Color every eligible target.
+
+    Called the moment a set is computed: at drag start, or when a transition is
+    newly reached in a :class:`RouteSession`.
+
+    :param eligible_ends: ``(bundle, end_position)`` tuples.
+    :type eligible_ends: list
+
+    :param eligible_branches: ``(transition, branch)`` tuples.
+    :type eligible_branches: list
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+    """
+
     for bndl, _end in eligible_ends:
         bndl.identify(_ELIGIBLE)
     for t_obj, branch in eligible_branches:
@@ -413,8 +535,21 @@ def highlight_eligible(eligible_ends: list, eligible_branches: list, view: str) 
 
 @_check_types.do
 def clear_eligible_highlights(eligible_ends: list, eligible_branches: list, view: str) -> None:
-    """Undo :func:`highlight_eligible` for every target in the set --
-    called on teardown (drag/session cancelled or finished)."""
+    """
+    Remove the highlights :func:`highlight_eligible` applied.
+
+    Called on teardown, when a drag or session is cancelled or finished.
+
+    :param eligible_ends: ``(bundle, end_position)`` tuples.
+    :type eligible_ends: list
+
+    :param eligible_branches: ``(transition, branch)`` tuples.
+    :type eligible_branches: list
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+    """
+
     for bndl, _end in eligible_ends:
         bndl.identify(None)
     for t_obj, branch in eligible_branches:
@@ -426,20 +561,39 @@ def find_drop_hit(
     canvas: "_canvas_base.CanvasBase", mouse_pos: "_point.Point",
     eligible_ends: list, eligible_branches: list, view: str, moving: list["_point.Point"],
 ) -> _Union[tuple, None]:
-    """Whatever's under *mouse_pos* right now, restricted to the
-    precomputed eligible sets -- ``None`` if the cursor is over nothing
-    eligible (an ineligible object, empty space, or a non-eligible
-    bundle/branch). Checks bundles (real pickable ``Base3D``/
-    ``BasePegboard`` objects, via ``gl.object_picker.find_object``)
-    before branches (not separately pickable -- a direct ray-sphere test
-    per transition, same as every other branch-pick site in this
-    codebase, e.g. ``add_handlers.editor_3d.transition.Transition.
-    hover``).
-
-    *moving* is the dragged section's own two waypoints (``self.moving``
-    on the drag handler) -- needed to pick the right END when a picked
-    bundle has more than one eligible end (see :func:`_closest_bundle_end`).
     """
+    Find the eligible target under the mouse.
+
+    Bundles are tested before branches. The eligible bundles are ray tested
+    directly rather than through the object picker, because the dragged wire rides
+    under the pointer and would be the nearest pick, hiding the bundle. Branches
+    are not separately pickable either and get a ray-sphere test per transition.
+
+    :param canvas: The canvas being dragged in.
+    :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+
+    :param mouse_pos: Mouse position on screen.
+    :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param eligible_ends: ``(bundle, end_position)`` tuples.
+    :type eligible_ends: list
+
+    :param eligible_branches: ``(transition, branch)`` tuples.
+    :type eligible_branches: list
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :param moving: The dragged section's two points, used to pick the END when a
+                   hit bundle has more than one eligible end (see
+                   :func:`_closest_bundle_end`).
+    :type moving: list[:class:`~harness_designer.geometry.point.Point`]
+
+    :returns: ``('bundle', bundle, end_position)``,
+              ``('branch', transition, branch)`` or ``None``.
+    :rtype: tuple | None
+    """
+
     camera = canvas.camera
 
     origin, direc = _object_picker.build_ray(mouse_pos, camera)
@@ -475,7 +629,22 @@ def find_drop_hit(
 
 @_check_types.do
 def _closest_point_on_path(path: list, origin: "np.ndarray", direc: "np.ndarray") -> "np.ndarray | None":
-    """The point on the polyline *path* (a list of xyz arrays) nearest the ray *origin*/*direc*."""
+    """
+    Find the point on a polyline nearest a ray.
+
+    :param path: The polyline's points as xyz arrays.
+    :type path: list
+
+    :param origin: Ray origin.
+    :type origin: :class:`~numpy.ndarray`
+
+    :param direc: Ray direction, treated as a unit vector.
+    :type direc: :class:`~numpy.ndarray`
+
+    :returns: The point on the path, or ``None`` when no segment has any length.
+    :rtype: :class:`~numpy.ndarray` | None
+    """
+
     origin = np.asarray(origin, dtype=np.float64)
     direc = np.asarray(direc, dtype=np.float64)
     best = None
@@ -507,10 +676,22 @@ def _closest_point_on_path(path: list, origin: "np.ndarray", direc: "np.ndarray"
 
 @_check_types.do
 def same_hit(a: _Union[tuple, None], b: _Union[tuple, None]) -> bool:
-    """Whether *a* and *b* (each a hit tuple or ``None``, see module
-    docstring) name the same target -- identity on the object, not
-    equality, since facades/view objects have no meaningful ``__eq__``.
     """
+    Test whether two hits name the same target.
+
+    Objects are compared by identity, since facades and view objects have no
+    meaningful ``__eq__``.
+
+    :param a: A hit tuple or ``None``.
+    :type a: tuple | None
+
+    :param b: A hit tuple or ``None``.
+    :type b: tuple | None
+
+    :returns: ``True`` when both are ``None`` or name the same target.
+    :rtype: bool
+    """
+
     if a is None or b is None:
         return a is b
 
@@ -519,8 +700,20 @@ def same_hit(a: _Union[tuple, None], b: _Union[tuple, None]) -> bool:
 
 @_check_types.do
 def set_hover_highlight(hit: _Union[tuple, None], material: "_materials.GLMaterial", view: str) -> None:
-    """Apply *material* to *hit* (``_ELIGIBLE`` to un-hover it,
-    ``_HOVERED`` to hover it) -- a no-op for ``None``."""
+    """
+    Recolor a hit target; does nothing for ``None``.
+
+    :param hit: A hit tuple as returned by :func:`find_drop_hit`.
+    :type hit: tuple | None
+
+    :param material: ``_ELIGIBLE`` to un-hover the target, ``_HOVERED`` to hover
+                     it.
+    :type material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+    """
+
     if hit is None:
         return
 
@@ -532,20 +725,28 @@ def set_hover_highlight(hit: _Union[tuple, None], material: "_materials.GLMateri
 
 
 class WireRouteMixin:
-    """Mixed into each view's own concrete ``WireRoute`` drag-handler
-    subclass (``drag_handlers.editor_3d/editor_pegboard.wire_route.
-    WireRoute``), alongside that view's own ordinary ``Wire`` drag
-    handler -- adds the eligibility scan, two-tier highlight, and
-    drop-target tracking on top of the inherited ordinary bend-drag
-    behavior, which is called unchanged (BUNDLE_PLACEMENT.md section 12:
-    "the wire should move as usual"). A concrete subclass must set
-    ``_view`` at class level and call :meth:`_arm_routing` right after
-    arming the ordinary drag, :meth:`_update_hover` on every move (after
-    the ordinary move-delta), and :meth:`_disarm_routing` right before
-    disarming the ordinary drag -- see either concrete subclass for the
-    exact three-line wiring. Same shared-mixin/thin-per-view-glue shape
-    as ``handlers.wire_drag_base.WireDragMixin`` itself; never call
-    ``super()`` here for the same reason that module's docstring gives.
+    """
+    Adds routing into bundles and transitions to a wire drag.
+
+    It is mixed into each view's concrete ``WireRoute`` drag handler
+    (``drag_handlers.editor_3d.wire_route`` and
+    ``drag_handlers.editor_pegboard.wire_route``) alongside that view's ordinary
+    ``Wire`` drag handler, and adds the eligibility scan, the two-tier highlight and
+    drop target tracking on top of the inherited bend drag, which is called
+    unchanged (BUNDLE_PLACEMENT.md section 12: "the wire should move as usual").
+
+    A concrete subclass must set ``_view`` at class level and call
+    :meth:`_arm_routing` right after arming the ordinary drag,
+    :meth:`_update_hover` on every move (after the ordinary move) and
+    :meth:`_disarm_routing` right before disarming the ordinary drag. It is the
+    same shared mixin shape as ``handlers.wire_drag_base.WireDragMixin``; never call
+    ``super()`` here for the reason that module's docstring gives.
+
+    ``canvas``, ``target``, ``snap_point``, ``moving``, ``anchor`` and
+    ``last_pos`` are placeholders for what ``WireDragMixin`` sets on the concrete
+    class, declared so static analysis can resolve them.
+
+    :ivar drop_hit: The eligible target currently hovered, or ``None``.
     """
 
     _view: str | None = None  # '3d' or 'pegboard' -- set by the concrete subclass
@@ -577,23 +778,37 @@ class WireRouteMixin:
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_var.BaseVar":
-        """Established by WireDragMixin -- see that class's own
-        docstring. Declared here only so static analysis can resolve
-        ``self._get_view_object(...)`` inside this mixin's own methods;
-        never actually called through this placeholder at runtime (the
-        concrete subclass's MRO always resolves to WireDragMixin's real
-        per-view override instead).
         """
+        Placeholder for the accessor ``WireDragMixin`` provides.
+
+        Declared only so static analysis can resolve ``self._get_view_object(...)``
+        inside this mixin; the concrete class's method resolution order always picks
+        the real per-view override.
+
+        :param obj: The scene object.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+
+        :returns: The view object.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
+        :raises NotImplementedError: Always, if this placeholder is the one called.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _is_routing_eligible(self) -> bool:
-        """BUNDLE_PLACEMENT.md section 12's entry precondition: the
-        dragged pair must be two of the wire's own REAL waypoints, never
-        the wire's own start or stop -- a single moving point (a true
-        end, or an anchored pair collapsed to one survivor) is never
-        eligible, full stop.
         """
+        Test whether the current drag may route the wire into the skeleton.
+
+        BUNDLE_PLACEMENT.md section 12's entry precondition: the dragged pair must be
+        two of the wire's own REAL waypoints, never its start or stop. A single moving
+        point (a true end, or a pair reduced to one by anchoring) is never eligible.
+
+        :returns: ``True`` when the drag is eligible.
+        :rtype: bool
+        """
+
         if self.snap_point is not None or self.moving is None or len(self.moving) != 2:
             return False
 
@@ -609,12 +824,14 @@ class WireRouteMixin:
 
     @_check_types.do
     def _arm_routing(self) -> None:
-        """Call once, right after the ordinary drag's own ``_arm_drag``.
-        Scans and highlights the eligible set; leaves both lists empty
-        (so :meth:`_update_hover` is a no-op and :meth:`is_finished`
-        -style drop handling never fires) when :meth:`_is_routing_eligible`
-        says no -- the drag then behaves exactly like an ordinary bend.
         """
+        Scan for and highlight the eligible targets.
+
+        Call once, right after the ordinary drag's ``_arm_drag``. Both lists stay empty
+        when :meth:`_is_routing_eligible` says no, so that :meth:`_update_hover` does
+        nothing and the drag behaves like an ordinary bend.
+        """
+
         self._eligible_ends = []
         self._eligible_branches = []
         self.drop_hit = None
@@ -630,8 +847,15 @@ class WireRouteMixin:
 
     @_check_types.do
     def _update_hover(self, mouse_pos: "_point.Point") -> None:
-        """Call on every move, after the ordinary move-delta has already
-        been applied."""
+        """
+        Track which eligible target is under the mouse and highlight it.
+
+        Call on every move, after the ordinary move has been applied.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if not self._eligible_ends and not self._eligible_branches:
             return
 
@@ -648,10 +872,18 @@ class WireRouteMixin:
 
     @_check_types.do
     def _snap_to_hovered_bundle(self, mouse_pos: "_point.Point") -> None:
-        """3D only: while a bundle is the hovered drop target, put the dragged section's grab
-        point on that bundle's centreline (the spot nearest the mouse ray). Every frame the
-        ordinary latched move puts the section back under the pointer first, so moving off the
-        bundle undoes the snap by itself."""
+        """
+        Put the dragged section on the hovered bundle's centreline (3D only).
+
+        While a bundle is the hovered drop target, the section's grab point is moved to
+        the spot on the centreline nearest the mouse ray. Every frame the ordinary
+        latched move puts the section back under the pointer first, so moving off the
+        bundle undoes the snap by itself.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._view != '3d' or self.drop_hit is None or self.drop_hit[0] != 'bundle':
             return
 
@@ -679,9 +911,13 @@ class WireRouteMixin:
 
     @_check_types.do
     def _disarm_routing(self) -> None:
-        """Call right before the ordinary drag's own ``_disarm_drag`` --
-        always safe to call even when :meth:`_arm_routing` found nothing
-        eligible (clearing two empty lists is a no-op)."""
+        """
+        Remove the highlights and forget the eligible targets.
+
+        Call right before the ordinary drag's ``_disarm_drag``. It is safe even when
+        :meth:`_arm_routing` found nothing.
+        """
+
         clear_eligible_highlights(self._eligible_ends or [], self._eligible_branches or [], self._view)
         self._eligible_ends = []
         self._eligible_branches = []
@@ -689,16 +925,18 @@ class WireRouteMixin:
 
 
 class RouteSession:
-    """Click-driven continuation of a ``wire_routing_handler.RouteWalk``
-    that's paused at a transition -- see this module's own docstring.
-    Shaped like ``add_handlers.base.AddHandlerBase`` (same ``canvas``/
-    ``target`` attributes, same ``__call__`` signature, same
-    ``is_finished`` contract) so it can be installed as a Wire view
-    object's own ``_active_handler`` and dispatched the same way an
-    ``add_handlers.editor_3d.wire.Wire`` placement session already is --
-    not a subclass of it, since it isn't constructed via any object's
-    own ``start_add``, but the calling contract is what
-    ``handle_interaction`` actually needs.
+    """
+    Click-driven continuation of a route paused at a transition.
+
+    It is shaped like ``add_handlers.base.AddHandlerBase`` (the same ``canvas`` and
+    ``target`` attributes, ``__call__`` signature and ``is_finished`` contract) so
+    it can be installed as a wire view object's ``_active_handler`` and dispatched
+    the same way an ``add_handlers.editor_3d.wire.Wire`` placement session is. It is
+    not a subclass of it, since it isn't constructed through any object's
+    ``start_add``, and the calling contract is all ``handle_interaction`` needs.
+
+    :ivar canvas: The canvas the session runs in.
+    :ivar target: The wire being routed.
     """
 
     @_check_types.do
@@ -707,6 +945,30 @@ class RouteSession:
         walk: "_wire_routing_handler.RouteWalk", wire_od: float, view: str,
         entry: _Union["_wire_routing_handler.EnterBundle", "_wire_routing_handler.EnterBranch"],
     ):
+        """
+        Start the session and highlight the branches that can be clicked.
+
+        :param canvas: The canvas the session runs in.
+        :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+
+        :param wire_obj: The wire being routed.
+        :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+        :param walk: The unfinished walk, waiting at a transition.
+        :type walk: :class:`~harness_designer.handlers.wire_routing_handler.RouteWalk`
+
+        :param wire_od: Outside diameter of the wire in mm.
+        :type wire_od: float
+
+        :param view: ``'3d'`` or ``'pegboard'``.
+        :type view: str
+
+        :param entry: The terminus the route entered through, replayed for the other
+                      view.
+        :type entry: :class:`~harness_designer.handlers.wire_routing_handler.EnterBundle` |
+                     :class:`~harness_designer.handlers.wire_routing_handler.EnterBranch`
+        """
+
         self.canvas = canvas
         self.target = wire_obj
         self._walk = walk
@@ -721,11 +983,23 @@ class RouteSession:
 
     @_check_types.do
     def _current_transition_view_obj(self) -> _Union["_transition_3d.Transition", "_transition_pegboard.Transition"]:
+        """
+        Return the view object of the transition the walk is waiting at.
+
+        :returns: The transition's view object.
+        :rtype: :class:`~harness_designer.objects.objects_3d.transition.Transition` |
+                :class:`~harness_designer.objects.objects_pegboard.transition.Transition`
+        """
+
         transition_db = self._walk.pending_transition
         return _view_transition(transition_db.get_object(), self._view)
 
     @_check_types.do
     def _highlight_current_transition(self) -> None:
+        """
+        Highlight the free, fitting branches of the current transition.
+        """
+
         view_transition = self._current_transition_view_obj()
         self._eligible_branches = []
 
@@ -742,6 +1016,10 @@ class RouteSession:
 
     @_check_types.do
     def _clear_current_highlights(self) -> None:
+        """
+        Remove the branch highlights of the current transition.
+        """
+
         view_transition = self._current_transition_view_obj()
         for branch in self._eligible_branches:
             view_transition.clear_branch_highlight(branch)
@@ -752,21 +1030,25 @@ class RouteSession:
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the session has ended, by finishing or being cancelled.
+
+        :returns: ``True`` when the session is over.
+        :rtype: bool
+        """
+
         return self._finished
 
     @_check_types.do
     def delete(self) -> None:
-        """Clear whatever highlights the current ``pending_transition``
-        still carries -- called by :meth:`__call__` itself at both a
-        normal finish and an outright cancel, mirroring
-        ``add_handlers.base.AddHandlerBase.delete``'s own "called exactly
-        once, on both a normal finish and a cancel" contract (nothing
-        external calls this for a :class:`RouteSession`, same as for
-        ``add_handlers.editor_3d.wire.Wire`` -- see
-        ``objects.objects_3d.wire.Wire.handle_interaction``'s own
-        dispatch, which never calls ``.delete()`` for either). Guarded so
-        a second call (there shouldn't be one) is a harmless no-op.
         """
+        Clear the highlights the current transition still carries.
+
+        :meth:`__call__` calls it at both a normal finish and a cancel, mirroring
+        ``AddHandlerBase.delete``'s "called exactly once" contract; nothing outside
+        calls it for a session. A second call is a harmless no-op.
+        """
+
         if self._eligible_branches:
             self._clear_current_highlights()
 
@@ -775,26 +1057,46 @@ class RouteSession:
         self, last_pos: "_point.Point", current_pos: "_point.Point", had_motion: bool,
         interaction_type: "_interaction.MouseInteraction", clicked_object: _Union["_objects.ObjectBase", None],
     ) -> bool:
-        """BUNDLE_PLACEMENT.md section 12: "the only left click with no
-        motion that will be accepted as a click on anything is when a
-        branch on the transition is clicked... a right click with no
-        motion will cancel the operation. All other mouse interactions
-        that move the camera are allowed to take place." Two things
-        follow, both fixed 2026-10-10 (previously every MOVE/LEFT_UP/
-        RIGHT_UP was swallowed unconditionally, which silently blocked
-        camera orbit/pan/truck while a session was armed and cancelled
-        the whole route on a right-drag camera release):
-
-        - MOVE only updates the branch hover highlight while no mouse
-          button is actually held -- a camera-move drag (whichever
-          button the user's own config binds to orbit/pan/truck) is
-          declined outright so ``on_mouse_motion``'s own fallback
-          button-delta handling runs instead of being pre-empted here.
-        - LEFT_UP/RIGHT_UP only act when *had_motion* is False, mirroring
-          ``add_handlers.base``'s own "a click-type event with motion was
-          actually a drag release, let it fall through" convention --
-          see e.g. ``add_handlers.editor_3d.wire.Wire.__call__``.
         """
+        Handle a mouse interaction while the session is armed.
+
+        BUNDLE_PLACEMENT.md section 12: "the only left click with no motion that will
+        be accepted as a click on anything is when a branch on the transition is
+        clicked... a right click with no motion will cancel the operation. All other
+        mouse interactions that move the camera are allowed to take place." Two things
+        follow, both fixed 2026-10-10 (before, every MOVE, LEFT_UP and RIGHT_UP was
+        swallowed, which blocked camera orbit/pan/truck while a session was armed and
+        cancelled the route on a right drag camera release):
+
+        * MOVE: updates the branch hover highlight only while no mouse button is held.
+                A camera move drag is declined so ``on_mouse_motion``'s own button
+                delta handling runs.
+        * LEFT_UP / RIGHT_UP: act only when there was no motion, the convention of
+                              ``add_handlers.base`` that a click event with motion is
+                              really a drag release. A left click on a highlighted
+                              branch takes that hop, a right click cancels.
+
+        When the walk finishes it is committed and mirrored into the other view.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: What the mouse did.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse; not used here.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the interaction was consumed.
+        :rtype: bool
+        """
+
         if interaction_type is _interaction.MouseInteraction.MOVE:
             if QtWidgets.QApplication.mouseButtons() != QtCore.Qt.MouseButton.NoButton:
                 return False
@@ -858,15 +1160,36 @@ def begin_route(
     canvas: "_canvas_base.CanvasBase", wire_obj: "_wire_obj.Wire",
     grabbed_position: "np.ndarray", hit: tuple, view: str,
 ) -> _Union["RouteSession", None]:
-    """Call from ``handle_interaction``'s LEFT_UP branch once a
-    :class:`WireRouteMixin` drag's own ``drop_hit`` is non-``None`` at
-    release. Constructs the engine's ``RouteWalk`` from *hit*
-    (``('bundle', bundle, end_position)`` or ``('branch', t_obj, branch)``) and
-    *grabbed_position*; commits immediately and returns ``None`` if the
-    walk already reached a free end (no transition in the way), or
-    returns a :class:`RouteSession` to install as the new
-    ``_active_handler`` otherwise.
     """
+    Start routing when a wire section is dropped on an eligible target.
+
+    Call from ``handle_interaction``'s LEFT_UP branch once a
+    :class:`WireRouteMixin` drag has a ``drop_hit`` at release. When the walk
+    already reaches a free end (no transition in the way) it is committed at once
+    and mirrored into the other view.
+
+    :param canvas: The canvas the drop happened in.
+    :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+
+    :param wire_obj: The dragged wire.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+    :param grabbed_position: World position where the wire was grabbed, used to
+                             find the section the route is spliced into.
+    :type grabbed_position: :class:`~numpy.ndarray`
+
+    :param hit: ``('bundle', bundle, end_position)`` or
+                ``('branch', transition, branch)``.
+    :type hit: tuple
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: A session to install as the new ``_active_handler``, or ``None`` when
+              the route is already complete.
+    :rtype: :class:`RouteSession` | None
+    """
+
     project = wire_obj.mainframe.project
     ptables = project.ptables
     wire_od = wire_obj.db_obj.part.od_mm

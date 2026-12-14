@@ -33,22 +33,35 @@ _TOP = -math.pi / 2.0
 
 @_check_types.do
 def envelope_factor(count: int) -> float:
-    """Return the diameter of the circle that holds *count* equal circles,
-    divided by one circle's diameter, packed as :func:`pack_circles` does.
+    """
+    The diameter of the circle holding equal circles, relative to one of them.
 
-    Exact for one to seven (a ring is ``1 + 1 / sin(pi / count)``; six and
-    seven are a ring around a centre circle, 3.0).
+    The circles are packed as :func:`pack_circles` does. Exact for one to seven (a
+    ring is ``1 + 1 / sin(pi / count)``; six and seven are a ring around a centre
+    circle, 3.0).
 
     :param count: How many equal circles.
     :type count: int
+
     :returns: The factor.
     :rtype: float
     """
+
     return pack_circles(tuple([1.0] * count))[1]
 
 
 @_check_types.do
 def _all_equal(radii: tuple[float, ...]) -> bool:
+    """
+    Whether all the radii are the same, within a small tolerance.
+
+    :param radii: The radii, at least one.
+    :type radii: tuple[float, ...]
+
+    :returns: ``True`` when every radius matches the first.
+    :rtype: bool
+    """
+
     first = radii[0]
     for radius in radii:
         if abs(radius - first) > _EQUAL_TOLERANCE:
@@ -59,6 +72,22 @@ def _all_equal(radii: tuple[float, ...]) -> bool:
 
 @_check_types.do
 def _ring(count: int, ring_radius: float, start_angle: float) -> list[tuple[float, float]]:
+    """
+    Points evenly spaced on a circle about the origin.
+
+    :param count: Number of points.
+    :type count: int
+
+    :param ring_radius: Radius of the circle.
+    :type ring_radius: float
+
+    :param start_angle: Angle of the first point, radians.
+    :type start_angle: float
+
+    :returns: The ``(x, y)`` points.
+    :rtype: list[tuple[float, float]]
+    """
+
     points = []
     for index in range(count):
         angle = start_angle + index * 2.0 * math.pi / count
@@ -69,8 +98,21 @@ def _ring(count: int, ring_radius: float, start_angle: float) -> list[tuple[floa
 
 @_check_types.do
 def _resolve_overlaps(positions: np.ndarray, radii_sum: np.ndarray, passes: int) -> None:
-    """Push overlapping circles apart, in place, until none overlap or
-    *passes* are used."""
+    """
+    Push overlapping circles apart, in place.
+
+    It stops when none overlap or the passes are used up.
+
+    :param positions: ``(N, 2)`` circle centres; modified in place.
+    :type positions: :class:`numpy.ndarray`
+
+    :param radii_sum: ``(N, N)`` minimum allowed distance between each pair.
+    :type radii_sum: :class:`numpy.ndarray`
+
+    :param passes: Most passes to run.
+    :type passes: int
+    """
+
     for _ in range(passes):
         delta = positions[:, None, :] - positions[None, :, :]
         distance = np.sqrt(np.sum(delta * delta, axis=2))
@@ -87,7 +129,22 @@ def _resolve_overlaps(positions: np.ndarray, radii_sum: np.ndarray, passes: int)
 
 @_check_types.do
 def _relax(radii: np.ndarray, seed: int) -> np.ndarray:
-    """Return centres for circles of *radii*, packed toward the origin."""
+    """
+    Pack circles toward the origin by numeric relaxation.
+
+    The circles start on a sunflower spiral, biggest nearest the middle, with a
+    seeded jitter, then are pulled inward and pushed apart repeatedly.
+
+    :param radii: Radius of each circle.
+    :type radii: :class:`numpy.ndarray`
+
+    :param seed: Seed of the jitter.
+    :type seed: int
+
+    :returns: ``(N, 2)`` circle centres in the order of ``radii``.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     count = radii.shape[0]
     rng = np.random.default_rng(seed)
     area = float(np.sum(np.pi * radii * radii))
@@ -116,15 +173,44 @@ def _relax(radii: np.ndarray, seed: int) -> np.ndarray:
 
 @_check_types.do
 def _reach(positions: np.ndarray, radii: np.ndarray, center: np.ndarray) -> float:
+    """
+    The radius about a centre needed to hold every circle.
+
+    :param positions: ``(N, 2)`` circle centres.
+    :type positions: :class:`numpy.ndarray`
+
+    :param radii: Radius of each circle.
+    :type radii: :class:`numpy.ndarray`
+
+    :param center: The point measured from.
+    :type center: :class:`numpy.ndarray`
+
+    :returns: The largest centre distance plus radius.
+    :rtype: float
+    """
+
     offsets = positions - center
     return float(np.max(np.sqrt(np.sum(offsets * offsets, axis=1)) + radii))
 
 
 @_check_types.do
 def _enclosing_center(positions: np.ndarray, radii: np.ndarray) -> np.ndarray:
-    """Return the centre of (very nearly) the smallest circle that holds
-    every circle, found by a shrinking compass search -- the reach is convex,
-    so it settles on the optimum."""
+    """
+    The centre of (very nearly) the smallest circle holding every circle.
+
+    It is found by a shrinking compass search -- the reach is convex, so it settles
+    on the optimum.
+
+    :param positions: ``(N, 2)`` circle centres.
+    :type positions: :class:`numpy.ndarray`
+
+    :param radii: Radius of each circle.
+    :type radii: :class:`numpy.ndarray`
+
+    :returns: The ``(x, y)`` centre.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     center = (positions.min(axis=0) + positions.max(axis=0)) / 2.0
     best = _reach(positions, radii, center)
     step = best * 0.5
@@ -156,11 +242,20 @@ def _enclosing_center(positions: np.ndarray, radii: np.ndarray) -> np.ndarray:
 @lru_cache(maxsize=None)
 @_check_types.do
 def _ring_pack(count: int) -> tuple[tuple[tuple[float, float], ...], float]:
-    """Pack *count* equal UNIT circles as a ring of touching circles around a
-    smaller pack of the rest (itself built this way), taking the ring size
-    that gives the smallest enclosing circle. Exact for 8 and 9 circles, close
-    for the rest; :func:`pack_circles` competes it with a numeric relaxation.
     """
+    Pack equal unit circles as a ring around a smaller pack of the rest.
+
+    The inner pack is built this way itself, and the ring size giving the smallest
+    enclosing circle is taken. Exact for 8 and 9 circles, close for the rest;
+    :func:`pack_circles` competes it with a numeric relaxation. Results are cached.
+
+    :param count: Number of circles of radius 1.
+    :type count: int
+
+    :returns: The circle centres and the enclosing circle's radius.
+    :rtype: tuple[tuple[tuple[float, float], ...], float]
+    """
+
     if count <= 7:
         return pack_circles(tuple([1.0] * count))
 
@@ -189,15 +284,19 @@ def _ring_pack(count: int) -> tuple[tuple[tuple[float, float], ...], float]:
 @lru_cache(maxsize=512)
 @_check_types.do
 def pack_circles(radii: tuple[float, ...]) -> tuple[tuple[tuple[float, float], ...], float]:
-    """Pack circles of the given radii as tightly as possible inside as near
-    a circle as possible.
+    """
+    Pack circles as tightly as possible inside as near a circle as possible.
+
+    Results are cached.
 
     :param radii: The radius of each circle (hashable, so results are cached).
     :type radii: tuple[float, ...]
-    :returns: The centre of each circle (same order as *radii*, relative to
-        the middle of the enclosing circle) and the enclosing circle's radius.
+
+    :returns: The centre of each circle (same order as ``radii``, relative to the
+              middle of the enclosing circle) and the enclosing circle's radius.
     :rtype: tuple[tuple[tuple[float, float], ...], float]
     """
+
     count = len(radii)
 
     if count == 0:

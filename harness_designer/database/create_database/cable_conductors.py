@@ -16,7 +16,7 @@ so a change made to the part is made everywhere the part is used. A shield has n
 columns are where it leaves the cable's trunk at that end; a cable end that is not split has the two together.
 ``start_order`` / ``stop_order`` are the place of the conductor in the fan-out at that end (``idx`` by default).
 
-NEW 2026-11-05, nothing draws a conductor yet.
+NEW 2026-11-05.
 """
 
 from . import cables as _cables

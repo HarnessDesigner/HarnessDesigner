@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The log viewer panel: a tree of log files beside a table of their entries.
+
+The tree lists the archives and log files, broken down by date and hour, which
+are read on background threads when expanded or selected. The file being
+written to is followed live, also across a log rotation.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import threading
@@ -39,13 +47,31 @@ _LEVEL_COLOURS = {
 
 
 class _LogMessageDelegate(QtWidgets.QStyledItemDelegate):
-    """Paint explicit multiline log messages without soft wrapping."""
+    """
+    Paint multiline log messages without soft wrapping.
+    """
 
     _TEXT_HORIZONTAL_PADDING = 6
     _TEXT_VERTICAL_PADDING = 4
 
     @_check_types.do
     def paint(self, painter: QtGui.QPainter, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> None:
+        """
+        Draw a cell, breaking the message only at its own newlines.
+
+        Columns other than the message are painted as usual. Painting a message cell
+        also sets the height of its row.
+
+        :param painter: The painter.
+        :type painter: QtGui.QPainter
+
+        :param option: The item's style options.
+        :type option: QtWidgets.QStyleOptionViewItem
+
+        :param index: The item.
+        :type index: QtCore.QModelIndex
+        """
+
         if index.column() != _MESSAGE_COL:
             super().paint(painter, option, index)
             return
@@ -99,6 +125,21 @@ class _LogMessageDelegate(QtWidgets.QStyledItemDelegate):
 
     @_check_types.do
     def sizeHint(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> QtCore.QSize:
+        """
+        Return the size a cell wants.
+
+        A message is as tall as its number of lines and as wide as its longest one.
+
+        :param option: The item's style options.
+        :type option: QtWidgets.QStyleOptionViewItem
+
+        :param index: The item.
+        :type index: QtCore.QModelIndex
+
+        :returns: The size.
+        :rtype: QtCore.QSize
+        """
+
         size = super().sizeHint(option, index)
         if index.column() != _MESSAGE_COL:
             return size
@@ -132,9 +173,10 @@ class _LogMessageDelegate(QtWidgets.QStyledItemDelegate):
 
 class _LogModel(QtCore.QAbstractTableModel):
     """
-    Represent a log model in :mod:`harness_designer.ui.log_viewer.viewer`.
+    The table model of the log entries, backed by a pandas DataFrame.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The columns are those of ``log_handler.LOG_COLUMNS``, in that order, so a
+    column number is also a DataFrame column position.
     """
 
     # Column order is fixed and matches self._data's column order exactly
@@ -148,12 +190,10 @@ class _LogModel(QtCore.QAbstractTableModel):
     @_check_types.do
     def __init__(self, parent: QtCore.QObject | None = None):
         """
-        Initialise the :class:`_LogModel` instance.
+        Create an empty model.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Qt parent object.
+        :type parent: QtCore.QObject | None
         """
 
         super().__init__(parent)
@@ -162,14 +202,13 @@ class _LogModel(QtCore.QAbstractTableModel):
     @_check_types.do
     def rowCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
         """
-        Execute the row count operation.
+        Return the number of log entries.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent index; not used.
+        :type parent: QtCore.QModelIndex
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: The number of rows.
+        :rtype: int
         """
 
         return len(self._data)
@@ -177,14 +216,13 @@ class _LogModel(QtCore.QAbstractTableModel):
     @_check_types.do
     def columnCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
         """
-        Execute the column count operation.
+        Return the number of columns.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent index; not used.
+        :type parent: QtCore.QModelIndex
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: The number of columns.
+        :rtype: int
         """
 
         return len(self._HEADERS)
@@ -192,18 +230,19 @@ class _LogModel(QtCore.QAbstractTableModel):
     @_check_types.do
     def headerData(self, section: int, orientation: QtCore.Qt.Orientation, role: int = QtCore.Qt.ItemDataRole.DisplayRole) -> str | None:
         """
-        Execute the header data operation.
+        Return the title of a column.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param section: Column number.
+        :type section: int
 
-        :param section: Value for ``section``.
-        :type section: UNKNOWN
-        :param orientation: Value for ``orientation``.
-        :type orientation: UNKNOWN
-        :param role: Value for ``role``.
-        :type role: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :param orientation: Only the horizontal header has titles.
+        :type orientation: QtCore.Qt.Orientation
+
+        :param role: Only ``DisplayRole`` is answered.
+        :type role: int
+
+        :returns: The title, or ``None``.
+        :rtype: str | None
         """
 
         if (
@@ -214,6 +253,19 @@ class _LogModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def data(self, index: QtCore.QModelIndex, role: int = QtCore.Qt.ItemDataRole.DisplayRole) -> str | QtGui.QColor | None:
+        """
+        Return the text of a cell, or the colour its log level gives it.
+
+        :param index: The cell.
+        :type index: QtCore.QModelIndex
+
+        :param role: What is asked for.
+        :type role: int
+
+        :returns: The text, the colour, or ``None``.
+        :rtype: str | QtGui.QColor | None
+        """
+
         row = index.row()
         if not index.isValid() or row >= len(self._data):
             return None
@@ -236,12 +288,12 @@ class _LogModel(QtCore.QAbstractTableModel):
     @_check_types.do
     def set_data(self, df: pd.DataFrame) -> None:
         """
-        Set the data.
+        Replace all entries and reset the model.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The DataFrame is kept, not copied: nothing changes its columns in place.
 
-        :param df: Value for ``df``.
-        :type df: :class:`pd.DataFrame`
+        :param df: The log entries.
+        :type df: pandas.DataFrame
         """
 
         self.beginResetModel()
@@ -260,12 +312,10 @@ class _LogModel(QtCore.QAbstractTableModel):
     @_check_types.do
     def append_data(self, df: pd.DataFrame) -> None:
         """
-        Execute the append data operation.
+        Add entries after the existing ones.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param df: Value for ``df``.
-        :type df: :class:`pd.DataFrame`
+        :param df: The new entries; nothing happens when it is empty.
+        :type df: pandas.DataFrame
         """
 
         if df.empty:
@@ -279,17 +329,20 @@ class _LogModel(QtCore.QAbstractTableModel):
 
 
 class VirtualLogListCtrl(QtWidgets.QTableView):
-    """Replaces wx.ListCtrl (LC_REPORT | LC_VIRTUAL | LC_SINGLE_SEL)."""
+    """
+    The read-only table of log entries.
+
+    Rows are one line high; a row with a multiline message is made taller when it
+    is painted.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None):
         """
-        Initialise the :class:`VirtualLogListCtrl` instance.
+        Create the table with its model, column widths and message delegate.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
         """
 
         super().__init__(parent)
@@ -336,9 +389,7 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
     @_check_types.do
     def Destroy(self) -> None:
         """
-        Execute the destroy operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
+        Mark the table destroyed and schedule it for deletion.
         """
 
         self._is_destroyed = True
@@ -346,6 +397,16 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
 
     @_check_types.do
     def _row_height_for_text(self, text: str) -> int:
+        """
+        The row height needed to show a message.
+
+        :param text: The message.
+        :type text: str
+
+        :returns: Height in pixels for its number of lines, with margins.
+        :rtype: int
+        """
+
         font_metrics = self.fontMetrics()
         lines = str(text).splitlines() or ['']
         line_count = max(1, len(lines))
@@ -354,6 +415,15 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
 
     @_check_types.do
     def _ensure_row_height_for_index(self, index: QtCore.QModelIndex) -> None:
+        """
+        Make the row of a multiline message tall enough.
+
+        Heights are cached by row.
+
+        :param index: A cell of the row, normally the message cell.
+        :type index: QtCore.QModelIndex
+        """
+
         if self._height_update_guard or not index.isValid():
             return
 
@@ -381,15 +451,27 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
 
     @_check_types.do
     def is_at_bottom(self) -> bool:
-        """Whether the view is currently scrolled to its last row."""
+        """
+        Whether the view is scrolled to its last row.
+
+        :returns: ``True`` when at the bottom.
+        :rtype: bool
+        """
+
         scrollbar = self.verticalScrollBar()
         return scrollbar.value() >= scrollbar.maximum()
 
     @_check_types.do
     def AppendData(self, data: pd.DataFrame) -> None:
-        """Append rows to the model, keeping the view scrolled to the
-        bottom if it already was there. Caller must already be on the main
-        thread - LogViewerPanel.new_data() only reaches here via CallAfter."""
+        """
+        Append rows, staying at the bottom if the view was there.
+
+        The caller must already be on the main thread: ``ViewerPanel.new_data`` only
+        reaches here there.
+
+        :param data: The new log entries.
+        :type data: pandas.DataFrame
+        """
 
         if self._is_destroyed:
             return
@@ -404,12 +486,10 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
     @_check_types.do
     def SetData(self, df: pd.DataFrame) -> None:
         """
-        Execute the set data operation.
+        Show a different set of log entries.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param df: Value for ``df``.
-        :type df: :class:`pd.DataFrame`
+        :param df: The entries.
+        :type df: pandas.DataFrame
         """
 
         self._multiline_height_cache.clear()
@@ -419,6 +499,20 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
     @_check_types.do
     def _on_section_resized(self, logical_index: int,
                             _old_size: int, _new_size: int) -> None:
+        """
+        Do nothing when a column is resized.
+
+        Row height depends only on the number of newlines, not on column width.
+
+        :param logical_index: Column number.
+        :type logical_index: int
+
+        :param _old_size: Old width.
+        :type _old_size: int
+
+        :param _new_size: New width.
+        :type _new_size: int
+        """
 
         # Row height depends only on explicit newline count, not column width.
         return
@@ -430,22 +524,30 @@ class VirtualLogListCtrl(QtWidgets.QTableView):
 
 class ViewerPanel(QtWidgets.QSplitter):
     """
-    Represent a log viewer panel in :mod:`harness_designer.ui.log_viewer.viewer`.
+    A tree of log files and archives beside the table of their entries.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The entries of the file being written to are kept in memory and updated by the
+    log handler; other files, dates and hours are read when selected.
+
+    * logger: The logger whose files are shown.
+    * treectrl: The tree.
+    * log_list: The table.
+    * current_data: The entries last displayed.
+    * expanded_items: ``id()`` of the tree items whose children are loaded.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, logger: _Union["_logger.Log", types.ModuleType]):
         """
-        Initialise the :class:`LogViewerPanel` instance.
+        Build the tree and the table and start following the log.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The tree and the current log are loaded once the event loop regains control.
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param logger: Value for ``logger``.
-        :type logger: :class:`_logger.Log`
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+
+        :param logger: The logger, which gives the log handler and records errors.
+        :type logger: :class:`~harness_designer.logger.log_handler.Log` | types.ModuleType
         """
 
         super().__init__(QtCore.Qt.Orientation.Horizontal, parent)
@@ -498,6 +600,10 @@ class ViewerPanel(QtWidgets.QSplitter):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Load the tree and the current log, with a wait cursor.
+            """
+
             QtWidgets.QApplication.setOverrideCursor(
                 QtCore.Qt.CursorShape.WaitCursor)
 
@@ -515,9 +621,7 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def Destroy(self) -> None:
         """
-        Execute the destroy operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
+        Stop accepting log entries and schedule the panel for deletion.
         """
 
         self._is_destroyed = True
@@ -526,29 +630,38 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _clear_active_buffer(self) -> None:
-        """Empty the active-file buffer - called when a new, empty log
-        file starts, so nothing from the rotated-out file lingers in it."""
+        """
+        Empty the active file's buffer.
+
+        Called when a new, empty log file starts, so nothing from the rotated-out file
+        lingers in it.
+        """
+
         self._active_buffer = pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def _extend_active_buffer(self, df: pd.DataFrame) -> None:
-        """Add rows to the active-file buffer.
-
-        Used both for the initial full read of the active file at startup
-        and for individual live entries as they're written - a concat onto
-        the (empty, at startup) buffer handles a thousand-row DataFrame the
-        same way it handles a single-row one, so there's no separate
-        "initial load" code path.
         """
+        Add entries to the active file's buffer.
+
+        Used both for the initial full read of the active file at startup and for
+        individual live entries as they are written: a concat onto the (empty, at
+        startup) buffer handles a thousand-row DataFrame the same way it handles a
+        single-row one, so there is no separate "initial load" code path.
+
+        :param df: The entries.
+        :type df: pandas.DataFrame
+        """
+
         self._active_buffer = pd.concat(
             [self._active_buffer, df], ignore_index=True)
 
     @_check_types.do
     def _load_current_log_initial(self) -> None:
         """
-        Load the current log initial.
+        Read the active log file into the buffer and show it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A failure is logged.
         """
 
         try:
@@ -567,13 +680,19 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def new_data(self, data: pd.DataFrame | RotationEvent) -> None:
         """
-        The log handler's bound callback (see ``LogHandler.bind()``): `data` is a DataFrame for a new entry, or a
-        RotationEvent for a rotation. The log writer thread calls it; ``call_on_main_now`` runs it on the main thread,
-        without making the writer wait.
+        Take an entry or a rotation from the log handler.
 
-        A failure is written once for each run of failures to the real stderr, and NOT logged: this panel is fed by the
-        log, so logging the failure would send it straight back here, and a failure that lasts becomes an endless chain
-        of errors (seen 2026-12-09, when the widgets were already deleted at shutdown).
+        This is the callback bound with ``LogHandler.bind()``. The log writer thread
+        calls it; ``call_on_main_now`` runs it on the main thread, without making the
+        writer wait.
+
+        A failure is written once for each run of failures to the real stderr, and NOT
+        logged: this panel is fed by the log, so logging the failure would send it
+        straight back here, and a failure that lasts becomes an endless chain of errors
+        (seen 2026-12-09, when the widgets were already deleted at shutdown).
+
+        :param data: A DataFrame for a new entry, or a rotation event.
+        :type data: pandas.DataFrame | :class:`~harness_designer.logger.log_handler.RotationEvent`
         """
 
         if self._is_destroyed:
@@ -600,7 +719,13 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _handle_new_row(self, df: pd.DataFrame) -> None:
-        """A single entry was written to the still-open active file."""
+        """
+        Take an entry written to the still-open active file.
+
+        :param df: The entry.
+        :type df: pandas.DataFrame
+        """
+
         self._extend_active_buffer(df)
         if self._viewing_active:
             # AppendData scrolls the new row into view only if the view
@@ -609,15 +734,19 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _handle_rotation(self, event: RotationEvent) -> None:
-        """The active file hit its size limit and rotated to a new one.
-
-        `event.closed_path` is where the old active file's content now
-        lives on its own; if that same rotation also archived it (and
-        other closed files), `event.archive_path` is set and
-        `closed_path` only exists as a member of that archive now -
-        needed either way to keep following it correctly if the user was
-        reading its history rather than watching its tail.
         """
+        React to the active file rotating to a new one at its size limit.
+
+        ``event.closed_path`` is where the old active file's content now lives on its
+        own; if that same rotation also archived it (and other closed files),
+        ``event.archive_path`` is set and ``closed_path`` only exists as a member of
+        that archive now. Either is needed to keep following it correctly if the user
+        was reading its history rather than watching its tail.
+
+        :param event: The rotation.
+        :type event: :class:`~harness_designer.logger.log_handler.RotationEvent`
+        """
+
         # Was the tail of the file that just rotated out what was on
         # screen? Check before clearing anything - AppendData() for the
         # entry that triggered this rotation has already run by this
@@ -653,9 +782,18 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _select_tree_item_for_path(self, path: str) -> bool:
-        """Select the tree item for `path` without triggering the normal
-        tree-selection-changed reload - _handle_rotation() above already
-        decided what the displayed data should be."""
+        """
+        Select the tree item of a log file without reloading the table.
+
+        :meth:`_handle_rotation` has already decided what is displayed.
+
+        :param path: Path of the log file.
+        :type path: str
+
+        :returns: ``True`` if the item was found.
+        :rtype: bool
+        """
+
         for i in range(self.root.childCount()):
             child = self.root.child(i)
             item_data = child.data(0, QtCore.Qt.ItemDataRole.UserRole)
@@ -671,10 +809,23 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _select_archived_file(self, archive_path: str, filename: str) -> bool:
-        """Find the archive's (just-created, so not yet expanded) tree
-        item, load its member list, and select `filename` inside it -
-        same "don't trigger the normal reload" reasoning as
-        _select_tree_item_for_path()."""
+        """
+        Select a file inside an archive without reloading the table.
+
+        The archive's (just created, so not yet expanded) tree item is found, its
+        member list loaded and the file selected, for the same reason as
+        :meth:`_select_tree_item_for_path`.
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the log file in the archive.
+        :type filename: str
+
+        :returns: ``True`` if the file was found.
+        :rtype: bool
+        """
+
         for i in range(self.root.childCount()):
             archive_item = self.root.child(i)
             item_data = archive_item.data(0, QtCore.Qt.ItemDataRole.UserRole)
@@ -706,9 +857,11 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def _on_tree_selection_changed(self) -> None:
         """
-        Handle the tree selection changed event.
+        Show the entries of the selected tree item.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The active file is shown from the buffer in memory, which also avoids reading
+        it while the writer thread is appending to it. Anything else is read on a
+        background thread.
         """
 
         items = self.treectrl.selectedItems()
@@ -752,12 +905,10 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def on_tree_expanding(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Handle the tree expanding event.
+        Load the children of a tree item the first time it is expanded.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :param item: The expanded item.
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         item_id = id(item)
@@ -785,12 +936,10 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def on_tree_collapsed(self, item: QtWidgets.QTreeWidgetItem) -> None:
         """
-        Handle the tree collapsed event.
+        Drop a collapsed item's children, to be loaded again next time.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: :class:`QtWidgets.QTreeWidgetItem`
+        :param item: The collapsed item.
+        :type item: QtWidgets.QTreeWidgetItem
         """
 
         item_id = id(item)
@@ -806,15 +955,15 @@ class ViewerPanel(QtWidgets.QSplitter):
     def _load_dates_for_file(self, file_item: QtWidgets.QTreeWidgetItem,
                              log_path: str, item_id: int) -> None:
         """
-        Load the dates for file.
+        List the dates in a log file under its tree item, in the background.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param file_item: The file's tree item.
+        :type file_item: QtWidgets.QTreeWidgetItem
 
-        :param file_item: Value for ``file_item``.
-        :type file_item: :class:`QtWidgets.QTreeWidgetItem`
-        :param log_path: Value for ``log_path``.
+        :param log_path: Path of the log file.
         :type log_path: str
-        :param item_id: Identifier for the item.
+
+        :param item_id: ``id()`` of the tree item.
         :type item_id: int
         """
 
@@ -824,9 +973,7 @@ class ViewerPanel(QtWidgets.QSplitter):
         @_check_types.do
         def load_dates() -> None:
             """
-            Load the dates.
-
-            UNKNOWN details are inferred from the callable name and signature.
+            Read the dates and hand them to the main thread.
             """
 
             dates = self._get_dates_in_log(log_path)
@@ -838,17 +985,18 @@ class ViewerPanel(QtWidgets.QSplitter):
     def _populate_dates(self, parent_item: QtWidgets.QTreeWidgetItem, log_path: str,
                         dates: list[str], item_id: int) -> None:
         """
-        Execute the populate dates operation.
+        Add the date items under a log file's tree item.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent_item: The file's tree item.
+        :type parent_item: QtWidgets.QTreeWidgetItem
 
-        :param parent_item: Value for ``parent_item``.
-        :type parent_item: :class:`QtWidgets.QTreeWidgetItem`
-        :param log_path: Value for ``log_path``.
+        :param log_path: Path of the log file.
         :type log_path: str
-        :param dates: Value for ``dates``.
+
+        :param dates: Dates as ``YYYY-MM-DD``.
         :type dates: list[str]
-        :param item_id: Identifier for the item.
+
+        :param item_id: ``id()`` of the tree item.
         :type item_id: int
         """
 
@@ -871,17 +1019,18 @@ class ViewerPanel(QtWidgets.QSplitter):
     def _load_hours_for_date(self, date_item: QtWidgets.QTreeWidgetItem, log_path: str,
                              date_str: str, item_id: int) -> None:
         """
-        Load the hours for date.
+        List the hours of one date under its tree item, in the background.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param date_item: The date's tree item.
+        :type date_item: QtWidgets.QTreeWidgetItem
 
-        :param date_item: Value for ``date_item``.
-        :type date_item: :class:`QtWidgets.QTreeWidgetItem`
-        :param log_path: Value for ``log_path``.
+        :param log_path: Path of the log file.
         :type log_path: str
-        :param date_str: Value for ``date_str``.
+
+        :param date_str: The date.
         :type date_str: str
-        :param item_id: Identifier for the item.
+
+        :param item_id: ``id()`` of the tree item.
         :type item_id: int
         """
 
@@ -891,9 +1040,7 @@ class ViewerPanel(QtWidgets.QSplitter):
         @_check_types.do
         def load_hours() -> None:
             """
-            Load the hours.
-
-            UNKNOWN details are inferred from the callable name and signature.
+            Read the hours and hand them to the main thread.
             """
 
             hours = self._get_hours_in_date(log_path, date_str)
@@ -908,9 +1055,31 @@ class ViewerPanel(QtWidgets.QSplitter):
                         hours: list[int], item_id: int, is_archive: bool,
                         archive_path: str | None = None, filename: str | None = None) -> None:
         """
-        Execute the populate hours operation.
+        Add the hour items under a date's tree item.
 
-        UNKNOWN details are inferred from the callable name and surrounding code.
+        :param parent_item: The date's tree item.
+        :type parent_item: QtWidgets.QTreeWidgetItem
+
+        :param log_path: Path of the log file, ``None`` for an archived one.
+        :type log_path: str | None
+
+        :param date_str: The date.
+        :type date_str: str
+
+        :param hours: Hours of the day that have entries.
+        :type hours: list[int]
+
+        :param item_id: ``id()`` of the tree item.
+        :type item_id: int
+
+        :param is_archive: Whether the date is in an archived file.
+        :type is_archive: bool
+
+        :param archive_path: Path of the archive, for an archived file.
+        :type archive_path: str | None
+
+        :param filename: Name of the file in the archive.
+        :type filename: str | None
         """
 
         parent_item.takeChildren()
@@ -937,7 +1106,20 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def _load_archive_files(self, archive_item: QtWidgets.QTreeWidgetItem,
                             archive_path: str, item_id: int) -> None:
-        """Load the archive files."""
+        """
+        List the log files of an archive under its tree item.
+
+        A failure is logged and shown in the tree.
+
+        :param archive_item: The archive's tree item.
+        :type archive_item: QtWidgets.QTreeWidgetItem
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param item_id: ``id()`` of the tree item.
+        :type item_id: int
+        """
 
         archive_item.takeChildren()
         try:
@@ -958,13 +1140,31 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def _load_dates_for_archive_file(self, file_item: QtWidgets.QTreeWidgetItem,
                                      archive_path: str, filename: str, item_id: int) -> None:
-        """Load the dates for archive file."""
+        """
+        List the dates in an archived file under its item, in the background.
+
+        :param file_item: The file's tree item.
+        :type file_item: QtWidgets.QTreeWidgetItem
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the file in the archive.
+        :type filename: str
+
+        :param item_id: ``id()`` of the tree item.
+        :type item_id: int
+        """
 
         file_item.takeChildren()
         QtWidgets.QTreeWidgetItem(file_item, ['Loading dates...'])
 
         @_check_types.do
         def load_dates() -> None:
+            """
+            Read the dates and hand them to the main thread.
+            """
+
             dates = self._get_dates_in_archive(archive_path, filename)
 
             _app.CallAfter(self._populate_archive_dates,
@@ -976,7 +1176,24 @@ class ViewerPanel(QtWidgets.QSplitter):
     def _populate_archive_dates(self, parent_item: QtWidgets.QTreeWidgetItem,
                                 archive_path: str, filename: str,
                                 dates: list[str], item_id: int) -> None:
-        """Execute the populate archive dates operation."""
+        """
+        Add the date items under an archived file's tree item.
+
+        :param parent_item: The file's tree item.
+        :type parent_item: QtWidgets.QTreeWidgetItem
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the file in the archive.
+        :type filename: str
+
+        :param dates: Dates as ``YYYY-MM-DD``.
+        :type dates: list[str]
+
+        :param item_id: ``id()`` of the tree item.
+        :type item_id: int
+        """
 
         parent_item.takeChildren()
         self.expanded_items.add(item_id)
@@ -995,13 +1212,34 @@ class ViewerPanel(QtWidgets.QSplitter):
     def _load_hours_for_archive_date(self, date_item: QtWidgets.QTreeWidgetItem,
                                      archive_path: str, filename: str,
                                      date_str: str, item_id: int) -> None:
-        """Load the hours for archive date."""
+        """
+        List the hours of a date in an archived file, in the background.
+
+        :param date_item: The date's tree item.
+        :type date_item: QtWidgets.QTreeWidgetItem
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the file in the archive.
+        :type filename: str
+
+        :param date_str: The date.
+        :type date_str: str
+
+        :param item_id: ``id()`` of the tree item.
+        :type item_id: int
+        """
 
         date_item.takeChildren()
         QtWidgets.QTreeWidgetItem(date_item, ['Loading hours...'])
 
         @_check_types.do
         def load_hours() -> None:
+            """
+            Read the hours and hand them to the main thread.
+            """
+
             hours = self._get_hours_in_archive_date(archive_path, filename, date_str)
 
             _app.CallAfter(self._populate_hours,
@@ -1017,10 +1255,25 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def _load_log_data(self, log_path: str, date_filter: str | None = None,
                        hour_filter: int | None = None) -> None:
-        """Load the log data."""
+        """
+        Read a log file in the background and show it.
+
+        :param log_path: Path of the log file.
+        :type log_path: str
+
+        :param date_filter: Show only this date.
+        :type date_filter: str | None
+
+        :param hour_filter: Show only this hour of that date; ignored without a date.
+        :type hour_filter: int | None
+        """
 
         @_check_types.do
         def load_data() -> None:
+            """
+            Read and filter the file, then hand it to the main thread.
+            """
+
             df = self._read_log_file(log_path)
             if date_filter and hour_filter is not None:
                 df = self._filter_by_date_and_hour(df, date_filter, hour_filter)
@@ -1035,10 +1288,28 @@ class ViewerPanel(QtWidgets.QSplitter):
     def _load_archive_file(self, archive_path: str, filename: str,
                            date_filter: str | None = None,
                            hour_filter: int | None = None) -> None:
-        """Load the archive file."""
+        """
+        Read an archived log file in the background and show it.
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the file in the archive.
+        :type filename: str
+
+        :param date_filter: Show only this date.
+        :type date_filter: str | None
+
+        :param hour_filter: Show only this hour of that date; ignored without a date.
+        :type hour_filter: int | None
+        """
 
         @_check_types.do
         def load_data() -> None:
+            """
+            Read and filter the file, then hand it to the main thread.
+            """
+
             df = self._read_archive_file(archive_path, filename)
             if date_filter and hour_filter is not None:
                 df = self._filter_by_date_and_hour(df, date_filter, hour_filter)
@@ -1051,7 +1322,12 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _display_log_data(self, df: pd.DataFrame) -> None:
-        """Execute the display log data operation."""
+        """
+        Show entries in the table.
+
+        :param df: The entries.
+        :type df: pandas.DataFrame
+        """
 
         self.current_data = df
         self.log_list.SetData(df)
@@ -1063,7 +1339,15 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _read_log_file(self, log_path: str) -> pd.DataFrame:
-        """Execute the read log file operation."""
+        """
+        Read a log file through the log handler.
+
+        :param log_path: Path of the log file.
+        :type log_path: str
+
+        :returns: The entries; empty if reading fails, which is logged.
+        :rtype: pandas.DataFrame
+        """
 
         try:
             return self.logger.log_handler.read_log(log_path)
@@ -1073,7 +1357,18 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _read_archive_file(self, archive_path: str, filename: str) -> pd.DataFrame:
-        """Execute the read archive file operation."""
+        """
+        Read an archived log file through the log handler.
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the file in the archive.
+        :type filename: str
+
+        :returns: The entries; empty if reading fails, which is logged.
+        :rtype: pandas.DataFrame
+        """
 
         try:
             return self.logger.log_handler.read_archived_log(archive_path, filename)
@@ -1083,6 +1378,16 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _get_dates_in_log(self, log_path: str) -> list[str]:
+        """
+        The dates that have entries in a log file.
+
+        :param log_path: Path of the log file.
+        :type log_path: str
+
+        :returns: Dates as ``YYYY-MM-DD``, newest first.
+        :rtype: list[str]
+        """
+
         df = self._read_log_file(log_path)
         if df.empty:
             return []
@@ -1092,6 +1397,19 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _get_dates_in_archive(self, archive_path: str, filename: str) -> list[str]:
+        """
+        The dates that have entries in an archived log file.
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the file in the archive.
+        :type filename: str
+
+        :returns: Dates as ``YYYY-MM-DD``, newest first.
+        :rtype: list[str]
+        """
+
         df = self._read_archive_file(archive_path, filename)
         if df.empty:
             return []
@@ -1101,6 +1419,19 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def _get_hours_in_date(self, log_path: str, date_str: str) -> list[int]:
+        """
+        The hours of a date that have entries in a log file.
+
+        :param log_path: Path of the log file.
+        :type log_path: str
+
+        :param date_str: The date.
+        :type date_str: str
+
+        :returns: Hours 0 to 23, ascending.
+        :rtype: list[int]
+        """
+
         df = self._read_log_file(log_path)
         if df.empty:
             return []
@@ -1115,6 +1446,21 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def _get_hours_in_archive_date(self, archive_path: str, filename: str,
                                    date_str: str) -> list[int]:
+        """
+        The hours of a date that have entries in an archived log file.
+
+        :param archive_path: Path of the archive.
+        :type archive_path: str
+
+        :param filename: Name of the file in the archive.
+        :type filename: str
+
+        :param date_str: The date.
+        :type date_str: str
+
+        :returns: Hours 0 to 23, ascending.
+        :rtype: list[int]
+        """
 
         df = self._read_archive_file(archive_path, filename)
         if df.empty:
@@ -1130,6 +1476,19 @@ class ViewerPanel(QtWidgets.QSplitter):
     @staticmethod
     @_check_types.do
     def _filter_by_date(df: pd.DataFrame, date_str: str) -> pd.DataFrame:
+        """
+        Keep only the entries of one date.
+
+        :param df: The entries.
+        :type df: pandas.DataFrame
+
+        :param date_str: The date.
+        :type date_str: str
+
+        :returns: The matching entries.
+        :rtype: pandas.DataFrame
+        """
+
         if df.empty:
             return df
 
@@ -1140,6 +1499,21 @@ class ViewerPanel(QtWidgets.QSplitter):
     @_check_types.do
     def _filter_by_date_and_hour(df: pd.DataFrame, date_str: str,
                                  hour: int) -> pd.DataFrame:
+        """
+        Keep only the entries of one hour of one date.
+
+        :param df: The entries.
+        :type df: pandas.DataFrame
+
+        :param date_str: The date.
+        :type date_str: str
+
+        :param hour: Hour of the day, 0 to 23.
+        :type hour: int
+
+        :returns: The matching entries.
+        :rtype: pandas.DataFrame
+        """
 
         if df.empty:
             return df
@@ -1150,6 +1524,12 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def load(self) -> None:
+        """
+        Rebuild the tree with the archives and log files.
+
+        Their contents are loaded only when expanded.
+        """
+
         self.treectrl.clear()
         self.expanded_items.clear()
         self.root = QtWidgets.QTreeWidgetItem(self.treectrl, ['Logs'])
@@ -1179,11 +1559,23 @@ class ViewerPanel(QtWidgets.QSplitter):
 
     @_check_types.do
     def get_archives(self) -> list[str]:
-        """Return archive paths, newest first."""
+        """
+        Return the archive paths, newest first.
+
+        :returns: The paths.
+        :rtype: list[str]
+        """
+
         return list(reversed(self.logger.log_handler.list_archives()))
 
     @_check_types.do
     def get_logfiles(self) -> list[str]:
-        """Return current (non-archived) log file paths, newest first."""
+        """
+        Return the paths of the log files that are not archived, newest first.
+
+        :returns: The paths.
+        :rtype: list[str]
+        """
+
         return list(reversed(self.logger.log_handler.list_logfiles()))
 

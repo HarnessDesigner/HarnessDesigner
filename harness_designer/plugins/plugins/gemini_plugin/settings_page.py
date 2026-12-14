@@ -25,14 +25,39 @@ _KEYS_URL = 'https://aistudio.google.com/apikey'
 
 
 class GeminiSettingsPage(QtWidgets.QWidget):
-    """Edits the key (saved to the system credential store, never to Config), the model, the output limit and the pause.
+    """
+    The Gemini page of the Preferences dialog.
 
-    Nothing is written before OK / Apply (``apply()``). "List models" asks Google which models the key
-    can use, on its own thread; the list is not hard-coded because Google's changes.
+    It edits the key (saved to the system credential store, never to Config),
+    the model, the output limit and the pause between requests. Nothing is
+    written before OK or Apply (:meth:`apply`), except that "Remove saved key"
+    acts at once. "List models" asks Google which models the key can use, on its
+    own thread; the list is not hard-coded because Google's changes.
+
+    * mainframe: The main window.
+    * key_edit: Masked entry for a new key.
+    * show_key: Check box that unmasks the key.
+    * key_status: Label saying whether a key is saved.
+    * clear_button: Removes the saved key.
+    * model_box: Editable model choice.
+    * list_button: "List models".
+    * models_status: Outcome of listing the models.
+    * max_tokens: Longest answer, in tokens.
+    * interval: Pause between requests, seconds.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame"):
+        """
+        Build the page from the saved settings and key state.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent)
         self.mainframe = mainframe
         self._store = _keys.GeminiKeyStore()
@@ -102,7 +127,14 @@ class GeminiSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def apply(self) -> list[str]:
-        """Save the key if one was typed, and the settings. Reports no restart: both apply to the next request."""
+        """
+        Save the key, if one was typed, and the settings.
+
+        A failure is logged and shown in a warning box rather than raised.
+
+        :returns: An empty list: both apply to the next request, so no restart.
+        :rtype: list[str]
+        """
 
         typed = self.key_edit.text().strip()
 
@@ -125,6 +157,10 @@ class GeminiSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def _refresh_key_status(self) -> None:
+        """
+        Show whether a key is saved and enable "Remove saved key" to match.
+        """
+
         try:
             has_key = self._store.has_key()
         except _errors.GeminiError as err:
@@ -140,6 +176,13 @@ class GeminiSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def _toggle_visibility(self, visible: bool) -> None:
+        """
+        Show or mask the typed key.
+
+        :param visible: ``True`` to show it.
+        :type visible: bool
+        """
+
         if visible:
             self.key_edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Normal)
         else:
@@ -147,6 +190,10 @@ class GeminiSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def _clear_key(self) -> None:
+        """
+        Remove the saved key, warning if the credential store fails.
+        """
+
         try:
             self._store.clear_key()
         except _errors.GeminiError as err:
@@ -156,6 +203,12 @@ class GeminiSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def _list_models(self) -> None:
+        """
+        Start asking Google for the models the typed or saved key can use.
+
+        The answer arrives in :meth:`_models_loaded`.
+        """
+
         key = self.key_edit.text().strip()
 
         if not key:
@@ -175,7 +228,15 @@ class GeminiSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def _fetch_models(self, key: str) -> None:
-        """On a worker thread: the models the key can use for ``generateContent``."""
+        """
+        On a worker thread, fetch the models that support ``generateContent``.
+
+        The result, or the problem, is handed to :meth:`_models_loaded` on the
+        GUI thread.
+
+        :param key: API key to ask with.
+        :type key: str
+        """
 
         try:
             client = genai.Client(api_key=key)
@@ -193,6 +254,19 @@ class GeminiSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def _models_loaded(self, names: list[str], problem: str) -> None:
+        """
+        Fill the model box with the fetched models, or show what went wrong.
+
+        The model typed in the box is kept. Nothing happens if the page was
+        closed while Google was answering.
+
+        :param names: Model ids; empty when there was a problem.
+        :type names: list[str]
+
+        :param problem: Description of the failure, or an empty string.
+        :type problem: str
+        """
+
         try:
             self.list_button.setEnabled(True)
 

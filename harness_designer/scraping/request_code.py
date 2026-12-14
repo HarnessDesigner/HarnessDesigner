@@ -32,17 +32,20 @@ _DEFAULT_TIMEOUT_SECONDS = 30
 
 @dataclass
 class RequestSpec:
-    """A captured request.
+    """
+    A captured request.
 
-    :ivar method: ``GET``, ``POST``...
-    :ivar url: Full URL including the query string.
-    :ivar headers: Request headers as the browser sent them.
-    :ivar body: Request body as text, if it had one.
-    :ivar body_kind: ``'multipart'`` when the page sent a ``FormData`` and
-        ``'urlencoded'`` for a ``URLSearchParams`` (in both cases the body
-        text is the fields written urlencoded), otherwise empty.
-    :ivar response_is_json: The response looked like JSON, so the code
-        also calls ``.json()``.
+    Public attributes:
+
+    * method: ``GET``, ``POST``...
+    * url: Full URL including the query string.
+    * headers: Request headers as the browser sent them.
+    * body: Request body as text, if it had one.
+    * body_kind: ``'multipart'`` when the page sent a ``FormData`` and
+                 ``'urlencoded'`` for a ``URLSearchParams`` (in both cases the
+                 body text is the fields written urlencoded), otherwise empty.
+    * response_is_json: The response looked like JSON, so the code also calls
+                        ``.json()``.
     """
 
     method: str
@@ -56,8 +59,27 @@ class RequestSpec:
 @_check_types.do
 def generate_page_load(url: str, *, user_agent: str = '', doc_name: str = 'html',
                        taken: set[str] | None = None) -> _snippets.Snippet:
-    """Code that downloads *url* into the variable *doc_name* -- the line
-    every source-text snippet needs to have run before it."""
+    """
+    Make code that downloads a page into a variable.
+
+    Every source-text snippet needs this line to have run before it.
+
+    :param url: Page to download.
+    :type url: str
+
+    :param user_agent: ``User-Agent`` header to send; none when empty.
+    :type user_agent: str
+
+    :param doc_name: Variable that receives the page text.
+    :type doc_name: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet.
+    :rtype: :class:`~harness_designer.scraping.snippets.Snippet`
+    """
+
     headers: dict[str, str] = {}
     if user_agent:
         headers['User-Agent'] = user_agent
@@ -71,12 +93,25 @@ def generate_page_load(url: str, *, user_agent: str = '', doc_name: str = 'html'
 @_check_types.do
 def generate_request_code(spec: RequestSpec, *, taken: set[str] | None = None,
                           text_name: str | None = None) -> _snippets.Snippet:
-    """``requests`` code that repeats *spec*.
-
-    With *text_name* the code also stores the response text in that
-    variable (``html = response.text``), which is what the source-text
-    snippets expect to find.
     """
+    Make ``requests`` code that repeats a captured request.
+
+    Secret headers are left out and the snippet carries a warning naming them.
+
+    :param spec: The request.
+    :type spec: :class:`RequestSpec`
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :param text_name: Also store the response text in this variable, which is what
+                      the source-text snippets expect to find.
+    :type text_name: str | None
+
+    :returns: The snippet.
+    :rtype: :class:`~harness_designer.scraping.snippets.Snippet`
+    """
+
     names = _snippets.Names(taken)
     response_name = names.new('response')
 
@@ -145,7 +180,19 @@ def generate_request_code(spec: RequestSpec, *, taken: set[str] | None = None,
 
 @_check_types.do
 def _split_headers(headers: dict[str, str]) -> tuple[dict[str, str], set[str]]:
-    """The headers to write into the code, and the secret ones left out."""
+    """
+    Separate the headers worth writing into code from the secret ones.
+
+    Headers that are neither secret, on the keep list nor ``x-`` headers are
+    dropped.
+
+    :param headers: Request headers.
+    :type headers: dict[str, str]
+
+    :returns: The headers to write, and the names of the secret ones left out.
+    :rtype: tuple[dict[str, str], set[str]]
+    """
+
     kept: dict[str, str] = {}
     omitted: set[str] = set()
 
@@ -161,8 +208,25 @@ def _split_headers(headers: dict[str, str]) -> tuple[dict[str, str], set[str]]:
 
 @_check_types.do
 def _body_argument(spec: RequestSpec, names: _snippets.Names, lines: list[str]) -> str:
-    """The keyword argument carrying the request body, appending whatever
-    assignment it needs to *lines*. Empty when there is no body."""
+    """
+    Return the keyword argument carrying the request body.
+
+    Any assignment it needs is appended to *lines*.
+
+    :param spec: The request.
+    :type spec: :class:`RequestSpec`
+
+    :param names: Hands out variable names.
+    :type names: :class:`~harness_designer.scraping.snippets.Names`
+
+    :param lines: Code lines written so far; added to.
+    :type lines: list[str]
+
+    :returns: ``json=``, ``files=`` or ``data=`` argument, or ``''`` when there is
+              no body.
+    :rtype: str
+    """
+
     if not spec.body:
         return ''
 
@@ -205,8 +269,19 @@ def _body_argument(spec: RequestSpec, names: _snippets.Names, lines: list[str]) 
 
 @_check_types.do
 def _format_pairs(pairs: list[tuple[str, str]]) -> str:
-    """A dict when every key is unique, otherwise the list of pairs that
-    ``requests`` also accepts (it keeps repeated keys)."""
+    """
+    Write name/value pairs as a literal for ``requests``.
+
+    A dict when every key is unique, otherwise the list of pairs, which keeps
+    repeated keys.
+
+    :param pairs: The pairs.
+    :type pairs: list[tuple[str, str]]
+
+    :returns: The literal.
+    :rtype: str
+    """
+
     keys = [key for key, _value in pairs]
     if len(set(keys)) == len(keys):
         return _format_value(dict(pairs))
@@ -215,5 +290,15 @@ def _format_pairs(pairs: list[tuple[str, str]]) -> str:
 
 
 @_check_types.do
-def _format_value(value: object) -> str:
+def _format_value(value) -> str:
+    """
+    Write a value as a readable Python literal.
+
+    :param value: The value.
+    :type value: 
+
+    :returns: The literal, keys in their original order.
+    :rtype: str
+    """
+
     return pprint.pformat(value, sort_dicts=False, width=88)

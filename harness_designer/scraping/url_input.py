@@ -13,13 +13,20 @@ _LOCAL_HOST = re.compile(r'^(localhost|\d{1,3}(\.\d{1,3}){3}|\[[0-9A-Fa-f:]+\])(
 
 @_check_types.do
 def normalize_url(text: str) -> str:
-    """The URL for what was typed in the address bar.
-
-    ``example.com/shop`` gets ``https://``; ``localhost:8000`` and bare
-    IP addresses get ``http://``; anything with a scheme is left alone.
-    Returns an empty string when the text cannot be a URL (empty, or
-    containing spaces).
     """
+    The URL for what was typed in the address bar.
+
+    ``example.com/shop`` gets ``https://``; ``localhost:8000`` and bare IP
+    addresses get ``http://``; anything with a scheme is left alone.
+
+    :param text: The address bar text.
+    :type text: str
+
+    :returns: The URL to load, or an empty string when the text cannot be a URL
+              (empty, or containing whitespace).
+    :rtype: str
+    """
+
     text = text.strip()
     if not text or any(char.isspace() for char in text):
         return ''

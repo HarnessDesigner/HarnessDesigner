@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The OpenGL package of the application.
+
+Re-exports the ``EVT_GL_*`` event name constants and the event classes of
+``events.py``, so that callers write ``gl.EVT_GL_OBJECT_SELECTED`` instead of
+reaching into ``gl.events``.
+"""
+
 from . import events as _events
 
 

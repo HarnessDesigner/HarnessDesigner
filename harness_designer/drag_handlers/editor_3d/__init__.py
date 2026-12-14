@@ -47,13 +47,31 @@ _AXIS_LOCK_SETTLE_EVENTS = 2
 
 
 class DragHandler3D(_base.DragHandlerBase):
-    """Shared 3D screen-projection / axis-lock mechanics.
+    """
+    Screen projection and axis lock mechanics shared by the 3D drags.
 
-    See the module docstring for the full rationale.
+    See the module docstring. Public attributes:
+
+    * axis_lock: All zeros until the lock engages, then 1.0 on the locked axis.
+    * move_arrows: The arrows gizmo, ``None`` until the lock engages.
+    * pick_offset: Offset between a dragged point and what unprojecting its screen
+                   position gives, taken on first use.
+    * cursor: Current mouse position, set by a handler that wants the dragged point
+              to stay under the pointer; ``None`` otherwise.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase"):
+        """
+        Start with no axis locked.
+
+        :param canvas: The 3D canvas the drag is happening on.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas_window.CanvasWindow`
+
+        :param target: The object being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas, target)
 
         self.axis_lock = _point.Point(0, 0, 0)
@@ -74,18 +92,28 @@ class DragHandler3D(_base.DragHandlerBase):
 
     @_check_types.do
     def _delta3d(self, anchor: _point.Point, last_pos: _point.Point, delta: _point.Point) -> _point.Point:
-        """Project *anchor* to screen space, add the raw mouse *delta*,
-        unproject back to world space, and return the resulting raw
-        (un-locked) world-space delta this frame implies.
-
-        Shared by :meth:`_axis_locked_delta3d` (adds the axis-lock clamp
-        on top) and any 3D drag handler that needs 3D screen<->world
-        projection but not axis-locking at all -- e.g. a wire marker,
-        whose position is already forced onto its wire's line by the
-        object's own bound callback regardless of which raw direction the
-        delta points in, so there is no ambiguous axis to lock in the
-        first place.
         """
+        The world movement that a screen mouse delta implies for a point.
+
+        The anchor is projected to screen space, the delta added and the result
+        unprojected at the anchor's depth; no axis is locked. It is shared by
+        :meth:`_axis_locked_delta3d`, which adds the lock, and by drags that need the
+        projection only, such as a wire marker, whose position is forced onto its wire
+        by the object itself, so there is no ambiguous axis.
+
+        :param anchor: The point that is projected to the screen.
+        :type anchor: :class:`~harness_designer.geometry.point.Point`
+
+        :param last_pos: Position the returned movement is measured from.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param delta: Mouse movement in screen pixels.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The unlocked world space movement.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         anchor_screen = self.canvas.camera.ProjectPoint(anchor)
         depth = anchor_screen.z
 
@@ -105,15 +133,32 @@ class DragHandler3D(_base.DragHandlerBase):
     @_check_types.do
     def _axis_locked_delta3d(self, anchor: _point.Point, last_pos: _point.Point,
                               delta: _point.Point, aabb: np.ndarray) -> _point.Point | None:
-        """Return :meth:`_delta3d`'s raw world-space delta, locked to
-        whichever axis dominated once the first few events have settled
-        past initial click jitter -- or ``None`` while still settling, in
-        which case the caller must treat this event as a no-op (leave its
-        own anchor/last_pos untouched).
-
-        *aabb* sizes the move-arrows gizmo created the moment the axis
-        locks in.
         """
+        :meth:`_delta3d` locked to the axis that dominated the start of the drag.
+
+        The first events are let pass, because mouse down jitter picks the wrong axis.
+        Then the largest component picks the axis for the rest of the drag and the
+        move arrows are built. With a :attr:`cursor` set, the result is the latched
+        movement of :meth:`_latched_delta3d` instead of the locked screen delta.
+
+        :param anchor: The point that is dragged.
+        :type anchor: :class:`~harness_designer.geometry.point.Point`
+
+        :param last_pos: Position the movement is measured from.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param delta: Mouse movement in screen pixels.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param aabb: Bounding box that sizes the move arrows.
+        :type aabb: :class:`numpy.ndarray`
+
+        :returns: The world space movement, or ``None`` while still settling, in which
+                  case the caller must treat the event as a no-op and leave its anchor
+                  and last position alone.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         self._record_grab(anchor, delta)
 
         delta3d = self._delta3d(anchor, last_pos, delta)
@@ -145,19 +190,24 @@ class DragHandler3D(_base.DragHandlerBase):
 
     @_check_types.do
     def _latched_delta3d(self, anchor: _point.Point) -> _point.Point | None:
-        """With the axis locked, the world delta that puts *anchor* on the
-        locked axis line at the spot closest to the mouse ray -- so the dragged
-        point stays under the pointer as far as one axis allows, instead of
-        drifting away by whatever part of the mouse motion the lock discards.
-
-        The point keeps the place on screen, relative to the pointer, that it had when
-        the drag began (see :meth:`_record_grab`): an object grabbed by its edge stays
-        grabbed by its edge instead of jumping its origin under the pointer.
-
-        ``None`` when the handler gave no :attr:`cursor`, or the axis points
-        along the view ray (nothing to latch to): the caller falls back to the
-        plain locked delta.
         """
+        The movement that keeps a point under the pointer on the locked axis.
+
+        It puts ``anchor`` on the locked axis line at the spot closest to the mouse
+        ray, so the point does not drift away by the part of the mouse motion the lock
+        discards. The point keeps the place on screen, relative to the pointer, that it
+        had when the drag began (see :meth:`_record_grab`): an object grabbed by its
+        edge stays grabbed by its edge instead of jumping its origin under the pointer.
+
+        :param anchor: The dragged point.
+        :type anchor: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The world movement, or ``None`` when there is no :attr:`cursor` or
+                  the axis points along the view ray, so that the caller falls back to
+                  the plain locked delta.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self.cursor is None or self._lock_origin is None:
             return None
 
@@ -175,21 +225,31 @@ class DragHandler3D(_base.DragHandlerBase):
     @_check_types.do
     def _line_latched_distance(self, origin: _point.Point, direction: np.ndarray,
                                delta: _point.Point) -> float | None:
-        """For a drag that is confined to a line (a wire marker on its wire, a service loop
-        slid along its wire): the signed distance, along *direction* from *origin*, to the
-        spot on that line nearest the mouse ray now, the ray being taken through the place
-        the dragged object keeps relative to the pointer (see :meth:`_record_grab`). Moving
-        the object by it puts it under the pointer as far as the line allows; an object
-        that cannot follow (it hit a stop) simply catches up when the pointer comes back,
-        instead of drifting.
+        """
+        How far along a line an object has to move to be under the pointer.
+
+        For a drag confined to a line (a wire marker on its wire, a service loop slid
+        along its wire). The distance is signed, along ``direction`` from ``origin``,
+        to the spot on the line nearest the mouse ray now, the ray being taken through
+        the place the object keeps relative to the pointer (see :meth:`_record_grab`).
+        An object that cannot follow (it hit a stop) simply catches up when the pointer
+        comes back instead of drifting.
 
         :param origin: Where the dragged object is now.
-        :param direction: The line's direction, any length (it is normalised here).
-        :param delta: The screen move of this event.
-        :returns: The distance, or ``None`` when the handler has no :attr:`cursor`, the line
-            has no direction, or it points along the view ray: the caller then moves by the
-            plain screen delta.
+        :type origin: :class:`~harness_designer.geometry.point.Point`
+
+        :param direction: The line's direction, of any length.
+        :type direction: :class:`numpy.ndarray`
+
+        :param delta: The screen movement of this event.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The distance, or ``None`` when there is no :attr:`cursor`, the line
+                  has no direction or it points along the view ray; the caller then
+                  moves by the plain screen delta.
+        :rtype: float | None
         """
+
         if self.cursor is None:
             return None
 
@@ -206,11 +266,20 @@ class DragHandler3D(_base.DragHandlerBase):
 
     @_check_types.do
     def _record_grab(self, anchor: _point.Point, delta: _point.Point) -> None:
-        """Remember, the first time it is called (the drag's first event, before anything
-        has moved), where *anchor* is on screen relative to the mouse then: the cursor of
-        that event less its own move is where the mouse went down. Nothing happens without
-        a :attr:`cursor`.
         """
+        Remember where the dragged point is on screen relative to the pointer.
+
+        Only the first call does anything, on the drag's first event before anything
+        has moved: that event's cursor less its own movement is where the mouse went
+        down. Nothing happens without a :attr:`cursor`.
+
+        :param anchor: The dragged point.
+        :type anchor: :class:`~harness_designer.geometry.point.Point`
+
+        :param delta: The screen movement of this event.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._grab_offset is not None or self.cursor is None:
             return
 
@@ -226,11 +295,23 @@ class DragHandler3D(_base.DragHandlerBase):
 
     @_check_types.do
     def _ray_distance_on_line(self, origin: np.ndarray, direction: np.ndarray) -> float | None:
-        """The distance, along the unit *direction* from *origin*, of the spot on that line
-        nearest the mouse ray now -- the ray through the cursor moved by the grab offset, so
-        it is the ray the dragged point itself should lie on. ``None`` when that ray runs
-        along the line, or there is none.
         """
+        Distance along a line to its spot nearest the mouse ray.
+
+        The ray goes through the cursor moved by the grab offset, so it is the ray the
+        dragged point itself should lie on.
+
+        :param origin: Start of the line, in world space.
+        :type origin: :class:`numpy.ndarray`
+
+        :param direction: Unit direction of the line.
+        :type direction: :class:`numpy.ndarray`
+
+        :returns: The distance from ``origin``, or ``None`` when the ray runs along the
+                  line or there is no ray.
+        :rtype: float | None
+        """
+
         screen = _point.Point(self.cursor.x, self.cursor.y, 0.0)
         if self._grab_offset is not None:
             screen = _point.Point(
@@ -254,6 +335,10 @@ class DragHandler3D(_base.DragHandlerBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the move arrows, if the axis lock built them.
+        """
+
         if self.move_arrows is not None:
             self.move_arrows.delete()
 
@@ -261,11 +346,16 @@ class DragHandler3D(_base.DragHandlerBase):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render the move-arrows gizmo, if the axis lock has engaged
-        and built one yet -- called via ``BaseVar.render_handler()``,
-        not registered as its own scene object (see move_arrows.py's
-        own docstring for why).
         """
+        Draw the move arrows once the axis lock has built them.
+
+        Called through ``BaseVar.render_handler()``; the arrows are not a scene object
+        of their own (see :class:`~harness_designer.drag_handlers.move_arrows.MoveArrows`).
+
+        :param shaders: The shader programs of the frame being drawn.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if self.move_arrows is None:
             return
 

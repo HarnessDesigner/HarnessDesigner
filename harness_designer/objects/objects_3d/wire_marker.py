@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+3D editor view of a wire marker, the labelled sleeve that rides on a wire.
+
+Holds :class:`WireMarker` and its context menu :class:`WireMarkerMenu`.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -35,10 +41,15 @@ Config = _config.Config.editor_3d
 
 @capturable()
 class WireMarker(_base_3d.Base3D):
-    """Represent a wire marker in :mod:`harness_designer.objects.objects_3d.wire_marker`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    3D view object of a wire marker.
+
+    The marker is a short cylinder, slightly larger than the wire, bound to the
+    two Points of the wire stretch it sits on. It rides that stretch at a fixed
+    fraction (``_percent``) of the range left after :attr:`end_buffer` at each
+    end, so it follows the wire when either end of the stretch moves.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_marker_length', severity=2),
@@ -56,14 +67,17 @@ class WireMarker(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_wire_marker.WireMarker",
                  db_obj: "_pjt_wire_marker.PJTWireMarker"):
-        """Initialise the :class:`WireMarker` instance.
+        """
+        Build the marker and bind it to the wire stretch it sits on.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The marker is five wire diameters long. When the stretch is long enough the
+        saved position is snapped into the buffered range.
 
-        :param parent: Parent object.
-        :type parent: :class:`_wire_marker.WireMarker`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_marker.PJTWireMarker`
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.wire_marker.WireMarker`
+
+        :param db_obj: Project database row of the marker.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_marker.PJTWireMarker`
         """
 
         with parent.mainframe.editor3d.context:
@@ -134,6 +148,16 @@ class WireMarker(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the marker is drawn smooth shaded.
+
+        Falls back to the 3D editor's ``smooth_wire_markers`` setting when the row
+        has no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wire_markers
@@ -143,6 +167,13 @@ class WireMarker(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -153,9 +184,13 @@ class WireMarker(_base_3d.Base3D):
     @property
     @_check_types.do
     def end_buffer(self) -> float:
-        """How close (mm) this marker's center can come to either end of the
-        wire segment it sits on: half its own length plus 3 mm.
         """
+        How close the marker's center may come to either end of its stretch.
+
+        :returns: Half the marker's length plus 3 mm, in mm.
+        :rtype: float
+        """
+
         return self._buffer
 
     @staticmethod
@@ -163,16 +198,25 @@ class WireMarker(_base_3d.Base3D):
     def _segment_for_point(
         wire: "_pjt_wire.PJTWire", position: _point.Point
     ) -> tuple[_point.Point, _point.Point]:
-        """Return the (p1, p2) Points bounding whichever sub-segment of
-        *wire*'s current path -- start, through each interior waypoint in
-        idx order, to stop -- *position* sits closest to.
-
-        Mirrors objects_3d.mixins.wire_type.WireTypeMixin._segments'/
-        _point_on_wire's own walk over the same start->waypoints->stop
-        path, needed here as a standalone helper because a WireMarker
-        binds directly to a PJTWire row, not to that wire's own 3D facade
-        object.
         """
+        Find the stretch of a wire's path that is nearest to a position.
+
+        The path runs from the wire's start, through each interior waypoint in order,
+        to its stop. This mirrors the walk done by the 3D
+        ``WireTypeMixin._segments``, and is needed here because a marker binds to the
+        wire's database row, not to its 3D view object.
+
+        :param wire: Wire row whose path is searched.
+        :type wire: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :param position: Position to match.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The two Points that bound the nearest stretch. The first stretch
+                  is returned when all of them have zero length.
+        :rtype: tuple[:class:`~harness_designer.geometry.point.Point`, :class:`~harness_designer.geometry.point.Point`]
+        """
+
         points = [wire.start_position3d]
         for waypoint in wire.waypoints3d:
             points.append(waypoint.point)
@@ -200,13 +244,20 @@ class WireMarker(_base_3d.Base3D):
 
     @_check_types.do
     def _wire_too_short(self, length: float) -> bool:
-        """Return whether ``length`` is too short to fit this marker plus
-        its end buffer on each side, logging an error when it is.
-
-        Callers must bail out (do nothing further) when this is True --
-        :meth:`_percent_for_point`/:meth:`_point_for_percent` assume the
-        wire is long enough and don't guard against it themselves.
         """
+        Check whether a stretch is too short for the marker and its end buffers.
+
+        An error is logged when it is. Callers must then do nothing more, because
+        :meth:`_percent_for_point` and :meth:`_point_for_percent` assume the stretch
+        is long enough and do not check.
+
+        :param length: Length of the stretch in mm.
+        :type length: float
+
+        :returns: True if the stretch is too short.
+        :rtype: bool
+        """
+
         minimum = self._marker_length + 6.0
 
         if length < minimum:
@@ -220,14 +271,24 @@ class WireMarker(_base_3d.Base3D):
 
     @_check_types.do
     def _percent_for_point(self, line: _line.Line, point: _point.Point) -> float:
-        """Return where ``point`` (assumed already on/near ``line``) sits
-        as a percentage of the buffered usable range (0.0 = ``self._buffer``
-        mm past ``line.p1``, 1.0 = ``self._buffer`` mm before ``line.p2``).
-        Clamped, so a point outside the buffered range still yields a
-        valid 0..1 percent instead of one that would push
-        :meth:`_point_for_percent` past the buffer zone. Assumes the
-        caller already checked :meth:`_wire_too_short`.
         """
+        Express a point as a fraction of the buffered range of a stretch.
+
+        0.0 is ``_buffer`` mm past ``line.p1`` and 1.0 is ``_buffer`` mm before
+        ``line.p2``. The result is clamped, so a point outside that range cannot push
+        :meth:`_point_for_percent` into the buffer zone. The caller must already have
+        checked :meth:`_wire_too_short`.
+
+        :param line: Stretch of wire.
+        :type line: :class:`~harness_designer.geometry.line.Line`
+
+        :param point: Point on or near the stretch.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Fraction from 0.0 to 1.0.
+        :rtype: float
+        """
+
         length = line.length()
         usable_length = length - (self._buffer * 2.0)
 
@@ -239,10 +300,22 @@ class WireMarker(_base_3d.Base3D):
 
     @_check_types.do
     def _point_for_percent(self, line: _line.Line, percent: float) -> _point.Point:
-        """Return the point on ``line`` at ``percent`` through the
-        buffered usable range -- see :meth:`_percent_for_point`. Assumes
-        the caller already checked :meth:`_wire_too_short`.
         """
+        Turn a fraction of the buffered range back into a point on the stretch.
+
+        The inverse of :meth:`_percent_for_point`. The caller must already have
+        checked :meth:`_wire_too_short`.
+
+        :param line: Stretch of wire.
+        :type line: :class:`~harness_designer.geometry.line.Line`
+
+        :param percent: Fraction from 0.0 to 1.0.
+        :type percent: float
+
+        :returns: Point on the stretch.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         length = line.length()
         usable_length = length - (self._buffer * 2.0)
         distance = percent * usable_length + self._buffer
@@ -251,17 +324,22 @@ class WireMarker(_base_3d.Base3D):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Update the position.
-
-        Two independent triggers land here (both endpoints bind this same
-        callback in __init__ *and* Base3D binds it to the marker's own
-        position): the marker being dragged directly, or one of the
-        wire's endpoints moving. They're told apart by whose db_id the
-        moved point matches.
-
-        :param position: Position value.
-        :type position: :class:`_point.Point`
         """
+        React to the marker or an end of its stretch being moved.
+
+        Both ends of the stretch and the marker's own position call this, and they are
+        told apart by the moved point's database id.
+
+        When the marker itself moved it is snapped back onto the stretch (keeping the
+        end buffer) and its fraction is stored. Storing a fraction instead of a
+        distance means the other branch never has to clamp. When an end moved, the
+        position is worked out again from that fraction and the marker is turned to
+        the new direction. Nothing changes if the stretch is too short.
+
+        :param position: The Point that moved.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         line = _line.Line(self._p2, self._p1)
 
         if self._wire_too_short(line.length()):
@@ -309,20 +387,21 @@ class WireMarker(_base_3d.Base3D):
 
     @_check_types.do
     def rebind_wire(self, wire_db_obj: "_pjt_wire.PJTWire") -> None:
-        """Reattach this marker to a different :class:`PJTWire` row.
-
-        Needed when the wire this marker sits on gets split by a new
-        wire layout point (see ``handlers.wire_layout_handler
-        ._split_wire_at_point``): that doesn't just move the wire's
-        endpoints, it deletes the original ``pjt_wires`` row outright
-        and creates two brand new ones, so this marker's ``wire_id`` and
-        its ``_update_position`` bindings (still pointing at the old
-        row's endpoints) would otherwise be silently orphaned. The
-        caller is responsible for picking the correct new wire (the
-        marker's own position doesn't move, so which half it now
-        belongs to is a geometry question, not something this method
-        can answer on its own) and persisting ``db_obj.wire_id``.
         """
+        Reattach the marker to another wire row.
+
+        Needed when the wire under the marker is split by a new layout point (see
+        ``handlers.wire_layout_handler._split_wire_at_point``): that deletes the
+        original wire row and creates two new ones, so the bindings on the old end
+        points would be orphaned. The marker's position does not move; its fraction
+        and angle are worked out again against the new, shorter stretch.
+
+        The caller must pick the correct new wire and store ``db_obj.wire_id``.
+
+        :param wire_db_obj: Wire row the marker now rides on.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
         self._p1.unbind(self._update_position)
         self._p2.unbind(self._update_position)
 
@@ -358,13 +437,13 @@ class WireMarker(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "WireMarkerMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this marker.
+
+        :returns: New menu for this marker.
+        :rtype: :class:`WireMarkerMenu`
+        """
+
         return WireMarkerMenu(self.mainframe.editor3d.editor, self)
 
     @_check_types.do
@@ -372,15 +451,36 @@ class WireMarker(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Along-the-wire drag -- overrides Base3D's generic single-
-        position drag so the specific WireMarker handler (a rotated,
-        wire-aligned arrow gizmo instead of the default axis-aligned one;
-        see drag_handlers.editor_3d.wire_marker's own docstring) gets
-        armed instead of the generic one. The actual along-the-wire
-        constraint is enforced by this object's own _update_position, not
-        the handler -- it applies a plain unlocked delta and the position
-        callback re-projects it back onto the wire.
         """
+        Arm and drive the drag of the marker along its wire.
+
+        Replaces the base class drag so that the wire marker drag handler, with an
+        arrow gizmo aligned to the wire, is used instead of the generic one (see
+        :mod:`harness_designer.drag_handlers.editor_3d.wire_marker`). The handler
+        applies a plain delta; :meth:`_update_position` is what holds the marker on
+        the wire. A drag is only armed by a left press on the already selected
+        marker.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: True if the event was consumed. A release without motion returns
+                  False so that the normal select toggle still happens.
+        :rtype: bool
+        """
+
         if self._active_handler is not None:
             if interaction_type is _interaction.MouseInteraction.MOVE:
                 self._active_handler(current_pos - last_pos, current_pos)
@@ -411,22 +511,24 @@ class WireMarker(_base_3d.Base3D):
 
 
 class WireMarkerMenu(QtWidgets.QMenu):
-    """Represent a wire marker menu in :mod:`harness_designer.objects.objects_3d.wire_marker`.
+    """
+    Context menu of a wire marker in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Set Label, Select, Clone, Delete and Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "WireMarker"):
-        """Initialise the :class:`WireMarkerMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions.
+
+        :param canvas: 3D editor canvas the menu is shown on.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: Marker view the menu acts on.
+        :type selected: :class:`WireMarker`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -452,9 +554,16 @@ class WireMarkerMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_set_label(self) -> None:
-        """Edit the marker label."""
+        """
+        Ask for a new marker label on the next event loop tick.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Show the label dialog and store the label if it was changed.
+            """
+
             mainframe = self.selected.mainframe
             current = self.selected.db_obj.label or ''
 
@@ -471,20 +580,32 @@ class WireMarkerMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this wire marker the active selection."""
+        """
+        Make this wire marker the active selection.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this wire marker as the template."""
+        """
+        Arm clone mode using this wire marker as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this wire marker from the project."""
+        """
+        Delete this wire marker from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this wire marker's properties in the object editor."""
+        """
+        Show this wire marker's properties in the object editor.
+        """
+
         _menu_ops.show_properties(self.selected)

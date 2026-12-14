@@ -1,10 +1,15 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Polished, mirror-finish metal material.
+"""
+
 from . import material as _material
 
 
 class PolishedMaterial(_material.GLMaterial):
-    """Polished/mirror-finish metal.
+    """
+    Polished/mirror-finish metal.
 
     The dimmest fill and the tightest, brightest, most strongly
     color-tinted highlight of any material here -- most of what's seen
@@ -12,6 +17,7 @@ class PolishedMaterial(_material.GLMaterial):
     flat underlying color, matching how a real mirror-like finish
     looks.
     """
+
     _ambient_weight = 0.15
     _diffuse_weight = 0.30
     _specular_weight = 0.65

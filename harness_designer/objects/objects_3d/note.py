@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a note and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union, Any
 
 from PySide6 import QtWidgets
@@ -29,10 +33,19 @@ Config = _config.Config.editor_3d
 
 
 class Note(_base_3d.Base3D):
-    """Represent a note in :mod:`harness_designer.objects.objects_3d.note`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a note: a text label placed in the scene.
+
+    The only visible content is the :class:`~harness_designer.shapes.text.Text`
+    label the view owns, held in ``_vbo`` (narrower than the base class's vertex
+    buffer type; there is never a real mesh). A note belongs to exactly one view,
+    so for a note that was not placed in the 3D editor this is an inert
+    placeholder with no geometry.
+
+    Unless its angle is locked, a note keeps turning to face the camera. The text,
+    size, style and alignment are columns shared by every view.
+    """
+
     parent: "_note.Note" = None
     db_obj: "_pjt_note.PJTNote" = None
 
@@ -43,15 +56,19 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def __init__(self, parent: "_note.Note", db_obj: "_pjt_note.PJTNote"):
-        """Initialise the :class:`Note` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_note.Note`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_note.PJTNote`
         """
+        Build the note's label, or an inert placeholder.
+
+        A placeholder is built when the row has no ``position3d_id``, and the label is
+        rebuilt whenever the text, size, alignment or style columns change.
+
+        :param parent: The note wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.note.Note`
+
+        :param db_obj: The note's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_note.PJTNote`
+        """
+
         self.db_obj = db_obj
 
         with parent.mainframe.editor3d.context:
@@ -107,13 +124,14 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def _delete(self) -> None:
-        """Release this note's own arena row, if it's still holding one,
-        before the base teardown runs -- ``_CameraTrackingArena.update``
-        would otherwise only notice this note is gone the next time the
-        camera moves (it prunes dead owners lazily -- see its own
-        docstring), which is harmless but leaves the row held longer
-        than it needs to be.
         """
+        Release the label's camera tracking row, then do the base teardown.
+
+        ``_CameraTrackingArena.update`` would only notice that the note is gone the
+        next time the camera moves (it prunes dead owners lazily, see its own
+        docstring), which is harmless but holds the row longer than needed.
+        """
+
         if self._vbo is not None and self._vbo._tracking_angle is not None:  # NOQA
             self._vbo.disable_camera_tracking(self)
 
@@ -121,6 +139,16 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def _on_label_changed(self, *_: tuple[Any], **__: dict[str, Any]) -> None:
+        """
+        Rebuild the label after one of its database columns changed.
+
+        :param _: Positional arguments of the database callback, which are ignored.
+        :type _: tuple[Any]
+
+        :param __: Keyword arguments of the database callback, which are ignored.
+        :type __: dict[str, Any]
+        """
+
         with self.editor3d.context:
             self._rebuild()
 
@@ -129,6 +157,14 @@ class Note(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the note is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_notes`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_notes
@@ -138,6 +174,14 @@ class Note(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -147,25 +191,25 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def _build_label(self) -> _text.Text:
-        """Build this note's own text label, from this note's live
-        db_obj fields.
-
-        One real behavior change from the old ``create()``/
-        ``create_vbo()`` API: every glyph is pre-extruded at a fixed
-        1.0 world unit (see ``shapes/text.py``'s ``build_chars()``),
-        not the old ``depth=0.25`` -- notes now render thicker than
-        they used to. A real per-instance depth knob would need a
-        change to ``shapes/text.py`` itself, out of scope here.
-
-        ``h_align`` is passed straight through to ``Text`` itself --
-        it handles per-line LEFT/CENTER/RIGHT alignment natively
-        (relevant only once ``notes`` has more than one line; a single
-        line always renders the same regardless). ``center_anchor=True``
-        so this note's own stored position (what a drag actually moves)
-        is the label's own center, not its bottom-left corner -- the
-        anchor a mouse dragging it around actually expects to be
-        holding, regardless of how many lines/how long the text is.
         """
+        Build the text label from the row's current values.
+
+        One behaviour change from the old ``create()`` / ``create_vbo()`` API: every
+        glyph is pre-extruded at a fixed 1.0 world unit (see ``build_chars()`` in
+        ``shapes/text.py``), not the old ``depth=0.25``, so notes render thicker than
+        they used to. A real per-instance depth setting would need a change to
+        ``shapes/text.py`` itself.
+
+        ``h_align`` is passed straight through to ``Text``, which aligns each line
+        left, centre or right on its own (it only shows when the note has more than
+        one line). ``center_anchor=True`` makes the note's stored position (what a
+        drag actually moves) the centre of the label, not its bottom left corner, which
+        is what a mouse dragging it expects to be holding, however long the text is.
+
+        :returns: A new label.
+        :rtype: :class:`~harness_designer.shapes.text.Text`
+        """
+
         return _text.Text(
             self.db_obj.notes, self.db_obj.size,
             _ocp_ops.FontStyle(self.db_obj.style),
@@ -175,45 +219,51 @@ class Note(_base_3d.Base3D):
     @property
     @_check_types.do
     def is_angle_locked(self) -> bool:
-        """Whether this note's ``angle3d`` is user-locked rather than
-        continuously re-facing the camera -- see :meth:`lock_angle`/
-        :meth:`unlock_angle`.
         """
+        Whether the note's angle is locked by the user.
+
+        An unlocked note keeps re-facing the camera; see :meth:`lock_angle` and
+        :meth:`unlock_angle`.
+
+        :returns: The row's ``angle3d_lock`` value.
+        :rtype: bool
+        """
+
         return self.db_obj.angle3d_lock
 
     @_check_types.do
     def refresh_canvas_registration(self) -> None:
-        """Re-capture this note's own (just-changed-identity)
-        ``_obb``/``_aabb`` into the 3D canvas's own culling data.
-
-        Duck-typed hook called by ``shapes.text.Text.
-        enable_camera_tracking``/``disable_camera_tracking`` (and
-        ``_CameraTrackingArena``'s own growth fixup) right after either
-        reassigns this note's ``_obb``/``_aabb`` to a new array --
-        ``gl.canvas_base.canvas_base.CanvasBase.add_object`` captures a
-        live reference to whichever array those attributes point to
-        exactly once, when the note is first added to the scene, and
-        never re-reads them again, so any later identity change needs
-        this to keep the canvas's own culling data from silently going
-        stale. ``remove_object``/``add_object`` are each an O(N) linear
-        scan over the canvas's full object list, and neither one
-        triggers a repaint of its own -- acceptable cost precisely
-        because this only ever runs at the rare, user-triggered lock/
-        unlock toggle points (or an occasional arena growth), never on
-        the frequent camera-move-driven update.
         """
+        Register the note with the 3D canvas again after its boxes were replaced.
+
+        This is a duck-typed hook, called by ``shapes.text.Text``'s
+        ``enable_camera_tracking`` / ``disable_camera_tracking`` (and the growth fixup
+        of ``_CameraTrackingArena``) right after one of them assigns a new array to the
+        note's ``_obb`` / ``_aabb``. ``CanvasBase.add_object`` captures a live
+        reference to whichever array those attributes point to exactly once, when the
+        note is added to the scene, and never reads them again, so any later change of
+        identity needs this or the canvas's culling data goes stale.
+
+        ``remove_object`` and ``add_object`` are each a linear scan over the canvas's
+        object list and neither triggers a repaint. That cost is acceptable because
+        this only runs at the rare, user triggered lock / unlock points (or an
+        occasional arena growth), never on the frequent camera move update.
+        """
+
         self.editor3d.editor.remove_object(self.parent)
         self.editor3d.editor.add_object(self.parent)
 
     @_check_types.do
     def _start_camera_tracking(self) -> None:
-        """Begin (or resume) continuously re-facing the camera -- called
-        once from :meth:`__init__` for a note that starts out unlocked,
-        again from :meth:`unlock_angle`, and again from :meth:`_rebuild`
-        for a note whose label just got rebuilt while already tracking.
-        A no-op for a placeholder note (no real ``_vbo``/geometry at
-        all -- see :meth:`__init__`'s own early return).
         """
+        Begin, or resume, turning the note to face the camera.
+
+        Called by the note wrapper's ``__init__`` for a note that starts out unlocked
+        (not from this class's own ``__init__``, where the wrapper has no ``obj3d``
+        yet), by :meth:`unlock_angle`, and by :meth:`_rebuild` for a label rebuilt
+        while it was tracking. Does nothing for a placeholder note.
+        """
+
         if self._vbo is None:
             return
 
@@ -221,17 +271,19 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def lock_angle(self) -> None:
-        """Freeze this note's current camera-facing angle as its new
-        real, persisted ``angle3d``, and stop tracking the camera.
-
-        Called both from the Angle-lock property-panel checkbox (via
-        the facade's own :meth:`~objects.note.Note.lock_angle`) and from
-        this note's own rotation-rings session coming up (see
-        ``rotation_handlers.rotation_rings.RotationRings.__init__``,
-        duck-typed off exactly this method plus :attr:`is_angle_locked`/
-        :meth:`unlock_angle` -- that class has no business knowing Note
-        exists).
         """
+        Keep the note at its current camera facing angle.
+
+        The angle being tracked is saved as the row's ``angle3d``, tracking stops and
+        the lock is set.
+
+        Called from the Angle lock checkbox in the property panel (through the
+        wrapper's own :meth:`~harness_designer.objects.note.Note.lock_angle`) and when
+        a rotation ring session comes up for the note. ``RotationRings`` is duck-typed
+        on this method plus :attr:`is_angle_locked` and :meth:`unlock_angle`, so it
+        does not need to know that notes exist.
+        """
+
         if self._vbo is not None and self._vbo._tracking_angle is not None:  # NOQA
             tracked = self._vbo._tracking_angle  # NOQA
             angle = self.db_obj.angle3d
@@ -245,25 +297,27 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def unlock_angle(self) -> None:
-        """Clear the lock and resume tracking the camera -- see
-        :meth:`lock_angle`'s own docstring for who calls this.
         """
+        Clear the angle lock and resume facing the camera.
+
+        See :meth:`lock_angle` for who calls this.
+        """
+
         self.db_obj.angle3d_lock = False
         self._start_camera_tracking()
 
     @_check_types.do
     def _rebuild(self) -> None:
-        """Rebuild this note's label from its current db_obj fields and
-        re-derive its OBB/AABB -- called by every ``set_*`` method below.
-
-        A camera-tracking note's old ``_vbo`` is releasing its own arena
-        row here (see ``shapes.text.Text.disable_camera_tracking``) and
-        the freshly built one is claiming a new one (immediately reused
-        -- the free-list hands back exactly the row just released, since
-        nothing else runs in between) rather than trying to carry the
-        old row's registration over: its own local OBB/AABB are keyed to
-        the old label's glyph layout, which is exactly what's changing.
         """
+        Rebuild the label from the row and work out its OBB and AABB again.
+
+        A label that is tracking the camera gives up its arena row first and the new
+        label claims one (the free list hands back the row just released, since
+        nothing else runs in between) rather than carrying the old registration over:
+        the row's local OBB and AABB are keyed to the old glyph layout, which is
+        exactly what is changing.
+        """
+
         was_tracking = self._vbo is not None and self._vbo._tracking_angle is not None  # NOQA
         if was_tracking:
             self._vbo.disable_camera_tracking(self)
@@ -277,37 +331,76 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def set_size(self, size: int) -> None:
-        """Set this note's (shared) font size -- rebuild/refresh happens
-        via the bound callback from __init__, for every view, not just
-        this one.
         """
+        Set the note's font size, which is shared by every view.
+
+        The labels are rebuilt through the callbacks bound in each view's
+        ``__init__``, not just this one.
+
+        :param size: New font size.
+        :type size: int
+        """
+
         self.db_obj.size = size
 
     @_check_types.do
     def set_style(self, style: int) -> None:
-        """Set this note's (shared) font style -- see :meth:`set_size`."""
+        """
+        Set the note's font style, which is shared by every view.
+
+        See :meth:`set_size`.
+
+        :param style: Value of an :class:`~harness_designer.ocp_ops.FontStyle` member.
+        :type style: int
+        """
+
         self.db_obj.style = style
 
     @_check_types.do
     def set_alignment(self, alignment: int) -> None:
-        """Set this note's (shared) horizontal alignment -- see
-        :meth:`set_size`."""
+        """
+        Set the note's horizontal alignment, which is shared by every view.
+
+        See :meth:`set_size`.
+
+        :param alignment: Value of a :class:`~harness_designer.ocp_ops.TextAlign`
+                          member.
+        :type alignment: int
+        """
+
         self.db_obj.h_align = alignment
 
     @_check_types.do
     def set_text(self, text: str) -> None:
-        """Set this note's (shared) text -- see :meth:`set_size`."""
+        """
+        Set the note's text, which is shared by every view.
+
+        See :meth:`set_size`.
+
+        :param text: New text; it may hold more than one line.
+        :type text: str
+        """
+
         self.db_obj.notes = text
 
     @classmethod
     @_check_types.do
     def start_add(cls, mainframe: "_ui.MainFrame") -> _Union["_note.Note", None]:
-        """Gather the note's text/formatting via the modal dialog (always
-        shown -- unlike a part-search pick, there's no preselected-value
-        shortcut), build the real facade at a placeholder position, and
-        arm its single-click placement session -- see
-        add_handlers.editor_3d.note.Note.
         """
+        Ask for the text and formatting of a new note and arm its placement.
+
+        The dialog is always shown (unlike a part search there is no preselected value
+        to use). The note is created in the 3D view only, at a placeholder position,
+        shown in the preview material, and a single click places it (see
+        ``add_handlers.editor_3d.note.Note``).
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :returns: The new note wrapper object.
+        :rtype: :class:`~harness_designer.objects.note.Note` | None
+        """
+
         from ...ui.dialogs import add_note as _add_note
         from ...gl import materials as _materials_local
         from ... import color as _color
@@ -350,18 +443,40 @@ class Note(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
-
-        Locking this note when its rotation rings come up (so it isn't
-        dragged from a stale/still-camera-following angle) and undoing
-        that lock again if the session closes without the angle ever
-        actually changing both happen generically, in
-        ``RotationRings.__init__``/``delete`` -- duck-typed off the
-        facade's own ``is_angle_locked``/``lock_angle``/``unlock_angle``
-        (see ``objects.note.Note``), not anything specific to this
-        class. Nothing extra needed here.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        Locking the note when its rotation rings come up (so it is not turned from a
+        still camera following angle), and undoing that lock if the rings close without
+        the angle having changed, both happen generically in
+        ``RotationRings.__init__`` and ``delete``, through the wrapper's
+        ``is_angle_locked``, ``lock_angle`` and ``unlock_angle``. Nothing extra is
+        needed here.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import note as _add_note_handler  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_note_handler.Note):
@@ -384,33 +499,36 @@ class Note(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "NoteMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this note.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`NoteMenu`
+        """
+
         return NoteMenu(self.mainframe.editor3d.editor, self)
 
 
 class NoteMenu(QtWidgets.QMenu):
-    """Represent a note menu in :mod:`harness_designer.objects.objects_3d.note`.
+    """
+    The right click menu of a note in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers the rotate and mirror submenus, then Set Text, Clone, Delete and
+    Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Note"):
-        """Initialise the :class:`NoteMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The note view the menu was opened on.
+        :type selected: :class:`Note`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -439,9 +557,18 @@ class NoteMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_set_text(self) -> None:
-        """Edit the note text."""
+        """
+        Ask for new note text and store it.
+
+        The input dialog is opened after the menu has closed.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Show the text input dialog and apply a changed, non-empty answer.
+            """
+
             mainframe = self.selected.mainframe
             current = self.selected.db_obj.notes
 
@@ -457,15 +584,24 @@ class NoteMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this note as the template."""
+        """
+        Arm clone mode using this note as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this note from the project."""
+        """
+        Delete this note from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this note's properties in the object editor."""
+        """
+        Open the properties dialog for this note.
+        """
+
         _menu_ops.show_properties(self.selected)

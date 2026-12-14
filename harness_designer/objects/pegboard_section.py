@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a concentric section widget on the peg board.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import ObjectBase as _ObjectBase
@@ -18,14 +22,26 @@ if TYPE_CHECKING:
 
 
 class PegboardSection(_ObjectBase):
-    """Facade for a concentric section widget -- owns the per-view wrapper
-    instances (``objpegboard`` is the only one with any real presence;
-    ``obj3d`` and ``objschematic`` are permanently inert), the same shape as
-    ``pegboard_table.PegboardTable`` and every other facade in this package.
-
-    One per ``pjt_pegboard_sections`` row, i.e. one per concentric: a bundle
-    and a transition branch that share a concentric share this widget.
     """
+    Wrapper of a concentric section widget.
+
+    It owns the per view wrapper instances (``objpegboard`` is the only one
+    with any real presence; ``obj3d`` and ``objschematic`` are permanently
+    inert), the same shape as ``pegboard_table.PegboardTable`` and every other
+    wrapper in this package.
+
+    There is one per ``pjt_pegboard_sections`` row, that is, one per
+    concentric: a bundle and a transition branch that share a concentric share
+    this widget.
+
+    Public attributes:
+
+    * obj3d: Inert 3D view.
+    * objpegboard: The peg board widget.
+    * objschematic: Inert schematic view.
+    * db_obj: The widget's project database row.
+    """
+
     objschematic: _section_schematic.Section = None
     obj3d: _section_3d.Section = None
     objpegboard: _section_pegboard.Section = None
@@ -34,13 +50,16 @@ class PegboardSection(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame",
                  db_obj: "_pjt_pegboard_section.PJTPegboardSection"):
-        """Initialise the :class:`PegboardSection` instance.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_pegboard_section.PJTPegboardSection`
         """
+        Build the views of a section widget and put it on the canvases.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The widget's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_pegboard_section.PJTPegboardSection`
+        """
+
         db_obj.set_object(self)
         db_obj.add_object(self)
 
@@ -56,21 +75,32 @@ class PegboardSection(_ObjectBase):
     @_check_types.do
     def show(cls, mainframe: "_mainframe.MainFrame", concentric: "_pjt_concentric.PJTConcentric",
              anchor: _point.Point, obstacles: list) -> "PegboardSection":
-        """Show *concentric*'s section widget: create its ``pjt_pegboard_
-        sections`` row at the nearest free spot to *anchor* if it has none, or
-        un-hide the row (the user closed it) where it already is, and build the
-        live facade if this session has not yet. Safe to call when it is
-        already showing.
+        """
+        Show a concentric's section widget, creating what is missing.
 
-        :param mainframe: Main application frame.
+        A concentric with no ``pjt_pegboard_sections`` row gets one at the nearest
+        free spot to *anchor*; a row the user closed is un-hidden where it already
+        is. The live object is built if this session has not built it yet. Safe to
+        call when the widget is already showing.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
         :param concentric: The concentric whose widget to show.
+        :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+
         :param anchor: Where to search outward from (world X / Z), usually the
-            bundle's or the transition's own peg-board position.
-        :param obstacles: ``(min_x, min_z, max_x, max_z)`` footprints to keep
-            clear of (``table_placement.obstacle_rects_from_objects``).
-        :returns: The live facade.
+                       bundle's or the transition's own peg board position.
+        :type anchor: :class:`~harness_designer.geometry.point.Point`
+
+        :param obstacles: ``(min_x, min_z, max_x, max_z)`` footprints to keep clear
+                          of (``table_placement.obstacle_rects_from_objects``).
+        :type obstacles: list
+
+        :returns: The live widget object.
         :rtype: :class:`PegboardSection`
         """
+
         from ..database.project_db import pjt_pegboard_section as _pjt_pegboard_section  # NOQA -- avoid a cycle at import time
 
         row = concentric.pegboard_section
@@ -97,10 +127,13 @@ class PegboardSection(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this widget and its row (the position point goes with it).
-        The owning concentric's own ``delete()`` is responsible for calling
-        this, not the other way around, so this only tears down this object's
-        own state and its DB row.
         """
+        Delete this widget and its row (the position point goes with it).
+
+        The owning concentric's own ``delete()`` is responsible for calling this,
+        not the other way around, so this only tears down this object's own state
+        and its database row.
+        """
+
         super().delete()
         self.db_obj.delete()

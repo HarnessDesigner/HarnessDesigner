@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The wires page of the parts database editor.
+
+Wires have no stored photos, so their pictures are generated from the values the
+list's own query returns.
+"""
+
 from typing import TYPE_CHECKING
 
 
@@ -17,6 +24,17 @@ if TYPE_CHECKING:
 
 
 class WiresPage(_base.EditorList):
+    """
+    The table of wires in the parts database.
+
+    A :class:`~harness_designer.ui.editor_db.base.EditorList` over the ``wires``
+    table. Besides the columns, its query returns what the picture of a wire needs:
+    the ids behind the colour and core columns, and the cable's conductors (one
+    text per conductor, ``idx,color,stripe,core`` as hex ids, joined with ``;``).
+    The list never makes a ``Wire`` row per line, which would also read that wire's
+    conductors.
+    """
+
     _has_image = False
     _has_model_3d = False
 
@@ -62,13 +80,16 @@ class WiresPage(_base.EditorList):
 
     @_check_types.do
     def _image_row(self, row: tuple) -> "_wire_images.WireImageRow":
-        """Return what the picture of the wire in ``row`` (a row of the paged query) is drawn from.
+        """
+        Return what the picture of the wire in a row is drawn from.
 
         :param row: A row from :meth:`get_row`.
         :type row: tuple
-        :returns: The values :func:`images.build_wire` needs, without a ``Wire`` row.
-        :rtype: :class:`WireImageRow`
+
+        :returns: The values ``images.build_wire`` needs, without a ``Wire`` row.
+        :rtype: :class:`~harness_designer.image.wire_images.WireImageRow`
         """
+
         columns = getattr(self, '_image_columns', None)
 
         if columns is None:
@@ -89,27 +110,29 @@ class WiresPage(_base.EditorList):
 
     @_check_types.do
     def _get_icon(self, row_id: int) -> QtGui.QIcon | None:
-        """Return the wire-insulation swatch icon for *row_id*.
-
-        Wires have no real stored photo (``_has_image`` is False), so this
-        overrides the base class's ``images_table`` lookup with a swatch
-        generated on demand by :func:`images.build_wire` -- same
-        ``bitmap_indexes`` cache, keyed by ``db_id``, that every other
-        part type's real image already uses (see
-        :meth:`EditorList._get_icon`), so it's invalidated the same way on
-        filter/search changes and a row never scrolled into view never
-        pays for image generation.
-
-        A single conductor, a twisted pair or triple, a jacketed and / or
-        shielded cable and a coax cable each get their own picture; a wire
-        that cannot be drawn (no conductor rows, ribbon, a missing colour)
-        falls back to the ordinary "no image" placeholder.
-
-        :param row_id: Identifier for the row.
-        :type row_id: int
-        :returns: Return value.
-        :rtype: :class:`PySide6.QtGui.QIcon`
         """
+        Return the generated picture of the wire in a row.
+
+        Wires have no real stored photo (``_has_image`` is False), so this overrides
+        the base class's ``images_table`` lookup with a picture generated on demand. It
+        uses the same ``bitmap_indexes`` cache, keyed by ``db_id``, that every other
+        part type's real image already uses (see
+        :meth:`~harness_designer.ui.editor_db.base.EditorList._get_icon`), so it is
+        invalidated the same way on filter and search changes, and a row never scrolled
+        into view never pays for image generation.
+
+        A single conductor, a twisted pair or triple, a jacketed and / or shielded
+        cable and a coax cable each get their own picture; a wire that cannot be drawn
+        (no conductor rows, ribbon, a missing colour) falls back to the ordinary "no
+        image" placeholder.
+
+        :param row_id: Row index in the view.
+        :type row_id: int
+
+        :returns: The icon, or ``None`` when the row cannot be read.
+        :rtype: QtGui.QIcon | None
+        """
+
         if row_id < 0:
             return None
 

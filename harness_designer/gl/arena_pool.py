@@ -35,21 +35,31 @@ _UIDS = itertools.count(1)
 
 @dataclass
 class ArenaAllocation:
+    """
+    Where one model sits in an arena.
+
+    * start: First slot.
+    * count: Number of slots.
+    """
+
     start: int
     count: int
 
 
 @dataclass
 class ArenaOp:
-    """One step of a plan.
+    """
+    One step of a plan.
 
     ``kind`` is one of:
 
     * ``'create'``: build an arena (``uid``, ``tier``, ``capacity``).
-    * ``'slide'``: compact the arena ``uid`` in place (its models move down so the free space is one block).
+    * ``'slide'``: compact the arena ``uid`` in place (its models move down so the
+      free space is one block).
     * ``'move'``: move model ``key`` from the arena ``src`` into the arena ``uid``.
     * ``'lock'``: lock the arena ``uid`` (it takes no more models).
-    * ``'trim'``: compact the arena ``uid`` and cut its capacity down to what is used.
+    * ``'trim'``: compact the arena ``uid`` and cut its capacity down to what is
+      used.
     * ``'delete'``: destroy the (empty) arena ``uid``.
     """
 
@@ -62,10 +72,34 @@ class ArenaOp:
 
 
 class ArenaMap:
-    """The free list of one arena: where each model sits and which ranges are free. No GL."""
+    """
+    The free list of one arena: where each model sits and which ranges are free.
+
+    No GL is involved.
+
+    * capacity_vertices: Number of slots.
+    * tier: ``TIER_SHORT`` or ``TIER_LONG``.
+    * uid: Identifier of the arena.
+    * locked: A locked arena accepts no new models (see the module docstring).
+    * allocations: :class:`ArenaAllocation` by model key.
+    * free_ranges: Sorted ``(start, count)`` runs of free slots.
+    """
 
     @_check_types.do
     def __init__(self, capacity_vertices: int, tier: int = TIER_SHORT, uid: int = 0):
+        """
+        Create an empty arena.
+
+        :param capacity_vertices: Number of slots.
+        :type capacity_vertices: int
+
+        :param tier: ``TIER_SHORT`` or ``TIER_LONG``.
+        :type tier: int
+
+        :param uid: Identifier of the arena; ``0`` takes a new one.
+        :type uid: int
+        """
+
         self.capacity_vertices = int(capacity_vertices)
         self.tier = tier
 
@@ -82,10 +116,32 @@ class ArenaMap:
 
     @_check_types.do
     def get_allocation(self, key: str) -> ArenaAllocation | None:
+        """
+        Look a model up.
+
+        :param key: Key of the model.
+        :type key: str
+
+        :returns: Its allocation, or ``None`` when it is not in this arena.
+        :rtype: :class:`ArenaAllocation` | None
+        """
+
         return self.allocations.get(key)
 
     @_check_types.do
     def can_fit(self, vertex_count: int) -> bool:
+        """
+        Tell whether one free range is big enough for a model.
+
+        The lock flag is not looked at.
+
+        :param vertex_count: Number of slots needed.
+        :type vertex_count: int
+
+        :returns: ``True`` when it fits; ``False`` for a count of zero or less.
+        :rtype: bool
+        """
+
         needed = int(vertex_count)
         if needed <= 0:
             return False
@@ -94,6 +150,25 @@ class ArenaMap:
 
     @_check_types.do
     def allocate(self, key: str, vertex_count: int) -> ArenaAllocation:
+        """
+        Give a model a range, taken from the first free range that fits.
+
+        A model that is already here keeps its allocation, whatever count is asked for.
+
+        :param key: Key of the model.
+        :type key: str
+
+        :param vertex_count: Number of slots needed.
+        :type vertex_count: int
+
+        :returns: The allocation.
+        :rtype: :class:`ArenaAllocation`
+
+        :raises ValueError: ``vertex_count`` is not greater than zero.
+
+        :raises RuntimeError: No free range is large enough.
+        """
+
         if key in self.allocations:
             return self.allocations[key]
 
@@ -123,6 +198,15 @@ class ArenaMap:
 
     @_check_types.do
     def free(self, key: str) -> None:
+        """
+        Give a model's range back and merge it with its neighbours.
+
+        An unknown key is ignored.
+
+        :param key: Key of the model.
+        :type key: str
+        """
+
         alloc = self.allocations.pop(key, None)
         if alloc is None:
             return
@@ -147,6 +231,14 @@ class ArenaMap:
     @property
     @_check_types.do
     def fragmentation(self) -> float:
+        """
+        How scattered the free space is.
+
+        :returns: ``0.0`` when it is one block (or there is none), towards ``1.0`` the
+                  smaller the largest block is compared with the total.
+        :rtype: float
+        """
+
         free_total = self.free_vertices
         if free_total <= 0:
             return 0.0
@@ -156,16 +248,37 @@ class ArenaMap:
     @property
     @_check_types.do
     def free_vertices(self) -> int:
+        """
+        Number of free slots.
+
+        :returns: The total over all free ranges.
+        :rtype: int
+        """
+
         return sum(count for _, count in self.free_ranges)
 
     @property
     @_check_types.do
     def used_vertices(self) -> int:
+        """
+        Number of allocated slots.
+
+        :returns: The total over all allocations.
+        :rtype: int
+        """
+
         return sum(alloc.count for alloc in self.allocations.values())
 
     @property
     @_check_types.do
     def largest_free_range(self) -> int:
+        """
+        Size of the biggest free range.
+
+        :returns: The slot count, ``0`` when nothing is free.
+        :rtype: int
+        """
+
         if not self.free_ranges:
             return 0
 
@@ -173,6 +286,23 @@ class ArenaMap:
 
     @_check_types.do
     def should_compact(self, threshold: float, min_free_vertices: int, needed_vertices: int = 0) -> bool:
+        """
+        Tell whether the arena is fragmented enough to be worth compacting.
+
+        :param threshold: Fragmentation from which on it is.
+        :type threshold: float
+
+        :param min_free_vertices: Free slots there have to be at least.
+        :type min_free_vertices: int
+
+        :param needed_vertices: Size about to be allocated; when a free range already
+                                holds it the answer is ``False``. ``0`` for none.
+        :type needed_vertices: int
+
+        :returns: ``True`` when it should be compacted.
+        :rtype: bool
+        """
+
         needed = int(needed_vertices)
 
         if 0 < needed <= self.largest_free_range:
@@ -183,11 +313,16 @@ class ArenaMap:
 
     @_check_types.do
     def slide(self) -> list[tuple[str, int, int, int]]:
-        """Pack every model down to the start of the arena, in the order they sit now.
-
-        :returns: ``(key, old start, new start, count)`` for every model, in old-start order. The free space becomes one
-            block at the end.
         """
+        Pack every model down to the start of the arena, in the order they sit now.
+
+        The free space becomes one block at the end. Only the bookkeeping changes.
+
+        :returns: ``(key, old start, new start, count)`` for every model, in old-start
+                  order.
+        :rtype: list[tuple[str, int, int, int]]
+        """
+
         moves: list[tuple[str, int, int, int]] = []
         cursor = 0
 
@@ -205,7 +340,13 @@ class ArenaMap:
 
     @_check_types.do
     def clone(self) -> "ArenaMap":
-        """A copy of the bookkeeping (same ``uid``) for the planner to try things on."""
+        """
+        Copy the bookkeeping, with the same ``uid``, for the planner to try things on.
+
+        :returns: The copy.
+        :rtype: :class:`ArenaMap`
+        """
+
         copy = ArenaMap(self.capacity_vertices, self.tier, self.uid)
         copy.locked = self.locked
         copy.allocations = {key: ArenaAllocation(alloc.start, alloc.count) for key, alloc in self.allocations.items()}
@@ -214,11 +355,35 @@ class ArenaMap:
 
 
 class _Planner:
-    """Works on copies of the arenas and writes down every step it takes."""
+    """
+    Works on copies of the arenas and writes down every step it takes.
+    """
 
     @_check_types.do
     def __init__(self, arenas: list[ArenaMap], desired: dict[str, int], long_capacity: int, short_capacity: int,
                  threshold: float, min_free_vertices: int):
+        """
+        Copy the arenas and keep the settings of the plan.
+
+        :param arenas: Every arena as it is now.
+        :type arenas: list[:class:`ArenaMap`]
+
+        :param desired: The tier each model should be in, by key.
+        :type desired: dict[str, int]
+
+        :param long_capacity: Capacity of a new long arena.
+        :type long_capacity: int
+
+        :param short_capacity: Capacity of a new short arena.
+        :type short_capacity: int
+
+        :param threshold: Fragmentation at which an arena is slid.
+        :type threshold: float
+
+        :param min_free_vertices: Free slots an arena needs before it is slid.
+        :type min_free_vertices: int
+        """
+
         self.sim: list[ArenaMap] = [arena.clone() for arena in arenas]
         self.ops: list[ArenaOp] = []
         self.desired = desired
@@ -229,6 +394,13 @@ class _Planner:
 
     @_check_types.do
     def _open_long(self) -> ArenaMap | None:
+        """
+        Find the newest unlocked long-tier arena.
+
+        :returns: The arena, or ``None``.
+        :rtype: :class:`ArenaMap` | None
+        """
+
         found = None
 
         for arena in self.sim:
@@ -242,6 +414,19 @@ class _Planner:
 
     @_check_types.do
     def _create(self, tier: int, capacity: int) -> ArenaMap:
+        """
+        Add an arena and write down the ``create`` step.
+
+        :param tier: Tier of the arena.
+        :type tier: int
+
+        :param capacity: Number of slots.
+        :type capacity: int
+
+        :returns: The new arena.
+        :rtype: :class:`ArenaMap`
+        """
+
         arena = ArenaMap(capacity, tier)
         self.sim.append(arena)
         self.ops.append(ArenaOp('create', arena.uid, tier=tier, capacity=capacity))
@@ -249,11 +434,30 @@ class _Planner:
 
     @_check_types.do
     def _delete(self, arena: ArenaMap) -> None:
+        """
+        Drop an arena and write down the ``delete`` step.
+
+        :param arena: Arena to drop.
+        :type arena: :class:`ArenaMap`
+        """
+
         self.ops.append(ArenaOp('delete', arena.uid))
         self.sim.remove(arena)
 
     @_check_types.do
     def _make_room(self, arena: ArenaMap, count: int) -> None:
+        """
+        Slide an arena down when no single free range holds a model.
+
+        The caller has already made sure that the total free space is enough.
+
+        :param arena: Arena the model is going into.
+        :type arena: :class:`ArenaMap`
+
+        :param count: Slots the model needs.
+        :type count: int
+        """
+
         # there is enough free space in total, but not in one block: slide the arena down so there is
         if arena.largest_free_range < count:
             self.ops.append(ArenaOp('slide', arena.uid))
@@ -261,6 +465,19 @@ class _Planner:
 
     @_check_types.do
     def _move(self, key: str, source: ArenaMap, target: ArenaMap) -> None:
+        """
+        Move a model between arenas and write down the ``move`` step.
+
+        :param key: Key of the model.
+        :type key: str
+
+        :param source: Arena it is in.
+        :type source: :class:`ArenaMap`
+
+        :param target: Arena it goes to.
+        :type target: :class:`ArenaMap`
+        """
+
         count = source.allocations[key].count
 
         self._make_room(target, count)
@@ -271,7 +488,24 @@ class _Planner:
 
     @_check_types.do
     def _pick(self, tier: int, count: int, exclude_uid: int) -> ArenaMap | None:
-        """The arena of ``tier`` that takes ``count`` vertices and is left with the least free space."""
+        """
+        Pick the arena of a tier that takes a model and is left with the least free space.
+
+        Locked arenas are skipped; a tie goes to the lower ``uid``.
+
+        :param tier: Tier wanted.
+        :type tier: int
+
+        :param count: Slots the model needs.
+        :type count: int
+
+        :param exclude_uid: Arena that must not be chosen.
+        :type exclude_uid: int
+
+        :returns: The arena, or ``None`` when no arena has room.
+        :rtype: :class:`ArenaMap` | None
+        """
+
         best = None
         best_left = 0
 
@@ -291,6 +525,22 @@ class _Planner:
 
     @_check_types.do
     def _place(self, key: str, source: ArenaMap, tier: int) -> None:
+        """
+        Move a model into an arena of a tier, creating one when none has room.
+
+        For the long tier a missed fit locks the open long arena before the new one is
+        made.
+
+        :param key: Key of the model.
+        :type key: str
+
+        :param source: Arena it is in.
+        :type source: :class:`ArenaMap`
+
+        :param tier: Tier to move it to.
+        :type tier: int
+        """
+
         count = source.allocations[key].count
         target = self._pick(tier, count, source.uid)
 
@@ -313,6 +563,22 @@ class _Planner:
 
     @_check_types.do
     def _drain_one(self, source: ArenaMap, arenas: list[ArenaMap]) -> bool:
+        """
+        Empty an arena into the others of its tier and delete it, if everything fits.
+
+        Models are placed largest first, each into the arena that is left with the least
+        free space. Nothing is moved unless every model finds a place.
+
+        :param source: Arena to empty.
+        :type source: :class:`ArenaMap`
+
+        :param arenas: The arenas of the tier.
+        :type arenas: list[:class:`ArenaMap`]
+
+        :returns: ``True`` when the arena was deleted.
+        :rtype: bool
+        """
+
         if not source.allocations:
             self._delete(source)
             return True
@@ -352,6 +618,13 @@ class _Planner:
 
     @_check_types.do
     def _drain(self, tier: int) -> None:
+        """
+        Drain the arenas of a tier, least used first, until none can be.
+
+        :param tier: Tier to work on.
+        :type tier: int
+        """
+
         while True:
             arenas = [arena for arena in self.sim if arena.tier == tier]
             arenas.sort(key=lambda arena: (arena.used_vertices, arena.uid))
@@ -367,6 +640,10 @@ class _Planner:
 
     @_check_types.do
     def _finish(self) -> None:
+        """
+        Trim the locked long arenas and slide the other fragmented ones.
+        """
+
         for arena in list(self.sim):
             if arena.tier == TIER_LONG and arena.locked:
                 used = arena.used_vertices
@@ -383,6 +660,16 @@ class _Planner:
 
     @_check_types.do
     def run(self) -> list[ArenaOp]:
+        """
+        Work out the whole plan.
+
+        Models in the wrong tier are moved first, largest first, then both tiers are
+        drained and the remaining arenas trimmed or slid.
+
+        :returns: The steps, in the order to run them.
+        :rtype: list[:class:`ArenaOp`]
+        """
+
         moves: list[tuple[int, str, int, int]] = []
 
         for arena in self.sim:
@@ -407,14 +694,32 @@ class _Planner:
 @_check_types.do
 def plan(arenas: list[ArenaMap], desired: dict[str, int], long_capacity: int, short_capacity: int, threshold: float,
          min_free_vertices: int) -> list[ArenaOp]:
-    """The steps that repack the models into the fewest arenas, and trim the long arenas that are full.
+    """
+    Work out the steps that repack the models into the fewest arenas, and trim the
+    long arenas that are full.
 
     :param arenas: Every arena as it is now. Not changed.
-    :param desired: The tier each model should be in (``TIER_SHORT`` / ``TIER_LONG``), by key.
-    :param long_capacity: Capacity of a new long arena, in vertices (more if one model needs more).
+    :type arenas: list[:class:`ArenaMap`]
+
+    :param desired: The tier each model should be in (``TIER_SHORT`` /
+                    ``TIER_LONG``), by key.
+    :type desired: dict[str, int]
+
+    :param long_capacity: Capacity of a new long arena, in vertices (more if one
+                          model needs more).
+    :type long_capacity: int
+
     :param short_capacity: Capacity of a new short arena, in vertices.
+    :type short_capacity: int
+
     :param threshold: Fragmentation at which an arena is slid.
+    :type threshold: float
+
     :param min_free_vertices: Free vertices an arena needs before it is slid.
+    :type min_free_vertices: int
+
     :returns: The steps, in the order to run them. Empty when there is nothing to do.
+    :rtype: list[:class:`ArenaOp`]
     """
+
     return _Planner(arenas, desired, long_capacity, short_capacity, threshold, min_free_vertices).run()

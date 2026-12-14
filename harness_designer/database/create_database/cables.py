@@ -31,7 +31,7 @@ only, or at none when it is just a protective jacket): 0 = neither end, 1 = the 
 ``PJTCablesTable.insert`` picks a dark colour no other cable has, and ``PJTCable.bg_color`` picks one for a cable that has none).
 Added 2026-11-11 (``update_fields`` adds it to an existing project).
 
-NEW 2026-11-05, nothing draws a cable yet.
+NEW 2026-11-05.
 """
 
 # transition_branches first: transitions and transition_branches import each other, and that only works when

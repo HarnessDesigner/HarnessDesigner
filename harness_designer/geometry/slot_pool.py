@@ -40,24 +40,35 @@ class PoolMember:
         """
         Replace every view this object holds with a private copy.
 
-        :raises NotImplementedError: A subclass did not implement it.
+        :raises NotImplementedError: The subclass did not implement it.
         """
 
         raise NotImplementedError
 
 
 class SlotField:
-    """One array of a pool: its name, the shape of one slot and the slot's neutral value."""
+    """
+    One array of a pool: its name, the shape of one slot and the slot's neutral
+    value.
+
+    * name: Name the array is asked for by.
+    * shape: Shape of a single slot.
+    * neutral: float32 value of an unused slot.
+    """
 
     __slots__ = ('name', 'shape', 'neutral')
 
     @_check_types.do
     def __init__(self, name: str, shape: tuple[int, ...], neutral: np.ndarray):
         """
+        Describe one array of a pool.
+
         :param name: Name the array is asked for by.
         :type name: str
+
         :param shape: Shape of a single slot, ``()`` for a scalar.
         :type shape: tuple[int, ...]
+
         :param neutral: Value of an unused slot (broadcast to ``shape``).
         :type neutral: :class:`numpy.ndarray`
         """
@@ -68,17 +79,29 @@ class SlotField:
 
 
 class SlotBlock:
-    """A contiguous run of slots in one chunk. Handed out by :meth:`SlotPool.allocate`."""
+    """
+    A contiguous run of slots in one chunk, handed out by
+    :meth:`SlotPool.allocate`.
+
+    * chunk: Index of the chunk the block is in.
+    * start: First slot of the block, counted from the start of the chunk.
+    * count: Number of slots.
+    * released: ``True`` once :meth:`SlotPool.release` has taken the block back.
+    """
 
     __slots__ = ('chunk', 'start', 'count', 'released')
 
     @_check_types.do
     def __init__(self, chunk: int, start: int, count: int):
         """
+        Record where a block lies.
+
         :param chunk: Index of the chunk the block is in.
         :type chunk: int
+
         :param start: First slot of the block, counted from the start of the chunk.
         :type start: int
+
         :param count: Number of slots.
         :type count: int
         """
@@ -90,11 +113,29 @@ class SlotBlock:
 
 
 class _Chunk:
-    """One fixed-size set of arrays, its free list and the weak references of its members."""
+    """
+    One fixed-size set of arrays, its free list and the weak references of its
+    members.
+
+    * capacity: Number of slots.
+    * arrays: The arrays by field name, each with ``capacity`` rows.
+    * free: Sorted, non-adjacent ``(start, length)`` runs of free slots.
+    * refs: Per slot, a weak reference to the object built over it, or ``None``.
+    """
 
     __slots__ = ('capacity', 'arrays', 'free', 'refs')
 
     def __init__(self, capacity: int, fields: tuple[SlotField, ...]):
+        """
+        Allocate the arrays at full size and fill them with the neutral values.
+
+        :param capacity: Number of slots.
+        :type capacity: int
+
+        :param fields: The arrays to create.
+        :type fields: tuple[:class:`SlotField`, ...]
+        """
+
         self.capacity = capacity
         self.arrays: dict[str, np.ndarray] = {}
 
@@ -110,15 +151,20 @@ class _Chunk:
 
 class SlotPool:
     """
-    Chunked slot storage with contiguous blocks, best-fit allocation and
-    merging of freed blocks. See the module docstring for the design.
+    Chunked slot storage with contiguous blocks, best-fit allocation and merging of
+    freed blocks.
+
+    See the module docstring for the design.
     """
 
     @_check_types.do
     def __init__(self, chunk_slots: int, fields: tuple[SlotField, ...]):
         """
+        Create an empty pool; chunks are made as blocks are asked for.
+
         :param chunk_slots: Slots in a normal chunk.
         :type chunk_slots: int
+
         :param fields: The arrays of this pool; they share one slot index.
         :type fields: tuple[:class:`SlotField`, ...]
         """
@@ -135,20 +181,35 @@ class SlotPool:
     @property
     @_check_types.do
     def chunk_count(self) -> int:
-        """Return the number of chunks."""
+        """
+        Number of chunks the pool has.
+
+        :returns: The chunk count.
+        :rtype: int
+        """
 
         return len(self._chunks)
 
     @property
     @_check_types.do
     def chunk_slots(self) -> int:
-        """Return the slot count of a normal chunk."""
+        """
+        Slot count of a normal chunk.
+
+        :returns: The slots per normal chunk.
+        :rtype: int
+        """
 
         return self._chunk_slots
 
     @_check_types.do
     def free_slots(self) -> int:
-        """Return how many slots are free across every chunk."""
+        """
+        Count the free slots across every chunk.
+
+        :returns: The number of free slots.
+        :rtype: int
+        """
 
         with self._lock:
             total = 0
@@ -163,9 +224,9 @@ class SlotPool:
         """
         Drop every chunk, back to the empty state.
 
-        Storage is dropped, not wiped: a member that still holds a view keeps
-        its own (now unowned) array alive, so it can never write into a row a
-        new block owns. Every block handed out before is meaningless after this.
+        Storage is dropped, not wiped: a member that still holds a view keeps its own
+        (now unowned) array alive, so it can never write into a row a new block owns.
+        Every block handed out before is meaningless afterwards.
         """
 
         with self._lock:
@@ -174,14 +235,18 @@ class SlotPool:
     @_check_types.do
     def allocate(self, count: int) -> SlotBlock:
         """
-        Claim ``count`` contiguous slots: the smallest free block that fits,
-        searched over every chunk (a chunk's unused tail counts as a free
-        block); a new chunk when none does.
+        Claim contiguous slots.
+
+        The smallest free run that fits is used, searched over every chunk (a chunk's
+        unused tail counts as a free run). When none fits a new chunk is made, larger
+        than a normal one if the request needs it.
 
         :param count: Number of slots, at least 1.
         :type count: int
+
         :returns: The block.
         :rtype: :class:`SlotBlock`
+
         :raises ValueError: ``count`` is less than 1.
         """
 
@@ -222,12 +287,14 @@ class SlotPool:
     @_check_types.do
     def release(self, block: SlotBlock) -> None:
         """
-        Give a block back. Every live member in it first takes a private copy of
-        its data, the rows are reset to their neutral values and the block
-        is merged with any free neighbour.
+        Give a block back.
+
+        Every live member in it first takes a private copy of its data, the rows are
+        reset to their neutral values and the run is merged with any free neighbour.
 
         :param block: A block from :meth:`allocate`.
         :type block: :class:`SlotBlock`
+
         :raises ValueError: The block was already released.
         """
 
@@ -276,13 +343,15 @@ class SlotPool:
     @_check_types.do
     def array(self, block: SlotBlock, name: str) -> np.ndarray:
         """
-        The slice of one array that covers a block: a view, not a copy.
+        Return the slice of one array that covers a block, as a view.
 
         :param block: A live block.
         :type block: :class:`SlotBlock`
+
         :param name: A field name.
         :type name: str
-        :returns: ``(block.count,) + slot shape`` view.
+
+        :returns: A view of shape ``(block.count,) + slot shape``.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -291,15 +360,18 @@ class SlotPool:
     @_check_types.do
     def row(self, block: SlotBlock, name: str, offset: int) -> np.ndarray:
         """
-        One slot's row of one array: a view of ``block.start + offset``.
+        Return one slot's row of one array, at ``block.start + offset``.
 
         :param block: A live block.
         :type block: :class:`SlotBlock`
+
         :param name: A field name.
         :type name: str
+
         :param offset: Slot number inside the block.
         :type offset: int
-        :returns: The row, contiguous.
+
+        :returns: The row; a contiguous view for a field whose slots are arrays.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -308,15 +380,19 @@ class SlotPool:
     @_check_types.do
     def register(self, block: SlotBlock, offset: int, member: PoolMember) -> None:
         """
-        Remember (weakly) the object built over a slot, so :meth:`release` can
-        take it out of the pool and :meth:`members` can reach it.
+        Remember, weakly, the object built over a slot.
+
+        This lets :meth:`release` take it out of the pool and :meth:`members` reach it.
 
         :param block: A live block.
         :type block: :class:`SlotBlock`
+
         :param offset: Slot number inside the block.
         :type offset: int
+
         :param member: The object built over the slot's rows.
         :type member: :class:`PoolMember`
+
         :raises ValueError: A different live object is already registered on the slot.
         """
 
@@ -335,12 +411,14 @@ class SlotPool:
     @_check_types.do
     def evict(self, block: SlotBlock, offset: int) -> None:
         """
-        Take the object built over one slot out of the pool (it gets a private
-        copy of its data) and forget it. Used when the row that owned the slot
-        is replaced, so the old object can never write into the new owner's data.
+        Take the object built over one slot out of the pool and forget it.
+
+        The object gets a private copy of its data. Used when the row that owned the slot
+        is replaced, so that the old object can never write into the new owner's data.
 
         :param block: A live block.
         :type block: :class:`SlotBlock`
+
         :param offset: Slot number inside the block.
         :type offset: int
         """
@@ -361,12 +439,13 @@ class SlotPool:
     @_check_types.do
     def members(self, block: SlotBlock) -> list[PoolMember | None]:
         """
-        The live object of every slot of a block, in slot order (``None`` where
-        nothing was built or the object is gone).
+        Return the live object of every slot of a block, in slot order.
 
         :param block: A live block.
         :type block: :class:`SlotBlock`
-        :returns: One entry per slot.
+
+        :returns: One entry per slot, ``None`` where nothing was built or the object is
+                  gone.
         :rtype: list[:class:`PoolMember` | None]
         """
 

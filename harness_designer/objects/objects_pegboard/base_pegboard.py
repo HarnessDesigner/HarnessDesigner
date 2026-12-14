@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Base class of the peg board editor's view objects.
+
+Holds :class:`BasePegboard` and :func:`notify_table_wires_changed`. The base
+class covers positioning, visibility, drag and rotation handling, the model
+load hook and the life of an anchor's floating wire table and concentric
+section widgets.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union, Any
 
 from ...geometry import point as _point
@@ -42,27 +51,25 @@ Config = _config.Config.editor_pegboard
 
 @_check_types.do
 def notify_table_wires_changed(anchor_db_obj: _Union["_pjt_housing.PJTHousing", "_pjt_transition.PJTTransition", "_pjt_bundle.PJTBundle"]) -> None:
-    """Tell *anchor_db_obj*'s own peg-board wire table (if it currently
-    has a live one) that its wire membership just changed, so its
-    ``WireTable`` requeries instead of showing a stale row set.
-
-    Call this from wherever a wire's connection to an anchor is
-    actually established/removed -- ``objects.terminal.Terminal.
-    add_wire`` (housing, via the seated terminal's own cavity),
-    ``add_handlers.editor_3d.bundle``'s ``pjt_concentric_wires_table.
-    insert`` call site (bundle), and ``handlers.transition_handler``'s
-    (transition -- ``PJTTransition.wires`` is the union of its
-    branches' own; a branch has no table of its own). NOT
-    from a general "any wire changed anywhere" broadcast -- only the
-    call site that just changed membership actually knows which
-    anchor(s) were affected.
-
-    No-op if *anchor_db_obj* has no table row yet,
-    or has a row but no live view built for it this session (its table
-    has never actually been shown).
-
-    :param anchor_db_obj: The anchor row whose wires just changed.
     """
+    Refresh an anchor's peg board wire table after its wires changed.
+
+    Call this where a wire's connection to an anchor is actually made or removed:
+    ``objects.terminal.Terminal.add_wire`` (a housing, through the seated
+    terminal's cavity), the ``pjt_concentric_wires_table.insert`` call site in
+    ``add_handlers.editor_3d.bundle`` (a bundle) and
+    ``handlers.transition_handler`` (a transition; ``PJTTransition.wires`` is the
+    union of its branches' wires, and a branch has no table of its own). It is
+    not a broadcast for any wire change, because only the call site that changed
+    membership knows which anchors were affected.
+
+    Does nothing when the anchor has no table row, or has a row but no live view
+    this session.
+
+    :param anchor_db_obj: Anchor row whose wires just changed.
+    :type anchor_db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing` | :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition` | :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+    """
+
     point_id = anchor_db_obj.table_position_peg_id_raw
     if point_id is None:
         return
@@ -81,41 +88,37 @@ def notify_table_wires_changed(anchor_db_obj: _Union["_pjt_housing.PJTHousing", 
 @capturable()
 class BasePegboard(_objectsvar.BaseVar):
     """
-    Base class for Peg Board Editor representations of objects.
+    Base class for the peg board editor's view of an object.
 
-    Every :class:`~harness_designer.objects.object_base.ObjectBase`
-    subclass gets its own dedicated peg-board wrapper class (this one, or a
-    subclass of it) -- never a single shared generic placeholder used
-    across unrelated types, even for object types that have no rendering
-    presence on the board. A dedicated concrete class per type keeps type
-    hints precise (and lets Cython type each attribute exactly) the same
-    way ``objschematic``/``obj3d`` already do.
+    Every :class:`~harness_designer.objects.object_base.ObjectBase` subclass gets
+    its own dedicated peg board class (this one or a subclass), never one shared
+    placeholder used across unrelated types, even for types with nothing to draw.
+    A concrete class per type keeps type hints precise (and lets Cython type each
+    attribute exactly), as ``objschematic`` and ``obj3d`` do.
 
-    Mirrors ``objects.objects_3d.base_3d.Base3D``'s API and internals as
-    closely as possible (same ``position``/``angle``/``scale``/``material``/
-    ``vbo`` surface, same ``_update_position``/``_update_angle``/
-    ``_update_scale``/``_compute_obb``/``_compute_aabb``/``set_selected``
-    shape, same ``_set_model`` async-model-load hook) -- there is
-    deliberately no separate "richer" subclass for the 4 anchor types that
-    render (housing, splice, transition, bare terminal): this class handles
-    both the "real anchor" case (``vbo``/``angle``/``position``/``scale``/
-    ``material`` all provided) and the "no rendering presence" case (all of
-    those left ``None``) via one constructor. Most object types (notes,
-    cavities, covers, seals, locks, wire sub-features, etc.) construct this
-    base directly with everything left at its ``None`` default and add
-    nothing else.
+    The API and internals follow
+    :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` closely: the
+    same ``position``, ``angle``, ``scale``, ``material`` and ``vbo`` members, the
+    same ``_update_position``, ``_update_angle``, ``_update_scale``,
+    ``_compute_obb``, ``_compute_aabb`` and ``set_selected`` shape, and the same
+    ``_set_model`` hook for a model that loads later. There is no richer subclass
+    for the types that are drawn: one constructor handles both a drawn object
+    (``vbo``, ``angle``, ``position``, ``scale`` and ``material`` given) and one
+    with no rendering presence (all left None).
 
-    Position/rotation are real, independent, DB-backed values -- not split
-    apart into separate x/z floats or a separately-recombined quaternion --
-    read straight from ``db_obj.position_pegboard``/``db_obj.angle_pegboard``
-    (see ``database.project_db.mixins.position_pegboard.
-    PositionPegboardMixin``/``mixins.angle_pegboard.AnglePegboardMixin``,
-    which mirror ``position3d``/``angle3d`` exactly: a shared
-    ``pjt_points_pegboard`` table + FK column, and
-    redundant quat/Euler TEXT columns, respectively). Every mutation writes
-    to the database immediately via the mixin's own bound callback -- same
-    "no batching, no deferred commit" discipline ``position3d``/``angle3d``
-    already use for live 3D dragging.
+    Position and rotation are real, independent, database backed values, read from
+    ``db_obj.position_pegboard`` and ``db_obj.angle_pegboard`` (the
+    ``PositionPegboardMixin`` and ``AnglePegboardMixin`` of the database layer,
+    which mirror ``position3d`` and ``angle3d``: a shared ``pjt_points_pegboard``
+    table with a foreign key column, and redundant quaternion and Euler text
+    columns). Every change is written to the database at once through the mixin's
+    bound callback, with no batching or deferred commit, as for live 3D dragging.
+
+    Public attributes:
+
+    * pegboard: The peg board editor.
+    * point3d_id: Id of the peg board point that identifies this object as an
+                  anchor (despite the name), or None.
     """
 
     __dump_schema__ = (
@@ -146,38 +149,42 @@ class BasePegboard(_objectsvar.BaseVar):
         material: _materials.GLMaterial | None = None
     ):
         """
-        Initialise the :class:`BasePegboard` instance.
+        Set up the peg board view and build its table view if it owns a table row.
 
-        :param parent: Parent object.
-        :type parent: _ObjectBase
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_project_db.PJTEntryBase`
-        :param vbo: The mesh VBO to render with -- a placeholder box/
-            cylinder (matching the housing/splice/terminal subclasses'
-            own ``objects.objects_3d`` counterparts' placeholder-shape
-            choice) until an anchor type's model finishes its (possibly
-            async) load and :meth:`_set_model` swaps in the real one.
-            ``None`` only for object types with no peg-board rendering
-            presence at all (every do-nothing ``objects_pegboard`` stub, and a
-            seated :class:`~harness_designer.objects.objects_pegboard.terminal.Terminal`)
-            -- passing ``None`` here also leaves ``position``/``angle``/
-            ``scale``/``material`` entirely unset, regardless of what's
-            passed for them, so real anchor types must never do this.
-        :type vbo: :class:`_vbo.VBOHandlerBase` | None
-        :param angle: Live, bindable peg-board rotation (``db_obj.angle_pegboard``).
-        :type angle: :class:`_angle.Angle` | None
-        :param position: Live, bindable peg-board position (``db_obj.position_pegboard``).
-        :type position: :class:`_point.Point` | None
-        :param scale: A freshly-built scale, never borrowed from ``obj3d``
-            (another view's own live, mutable instance) -- either read
-            straight from the database (``db_obj.scale3d``, when that
-            mixin is present) or computed fresh from the catalog part's
-            own dimensions, matching how ``objects_3d`` builds its own.
-        :type scale: :class:`_point.Point` | None
-        :param material: A freshly-built material, never borrowed from
-            ``obj3d`` -- rebuilt from the catalog part's own color, same
-            construction ``objects_3d`` uses for its own material.
-        :type material: :class:`_materials.GLMaterial` | None
+        Every anchor type creates its table row when it is inserted. A row that has
+        no live view yet (a new row, or a project just loaded) gets one here, so the
+        table appears without "Show Table". The row's ``is_visible_pegboard`` is left
+        alone: a table the user closed still gets a view, which draws nothing until
+        it is shown again.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param db_obj: Database row behind the object.
+        :type db_obj: :class:`~harness_designer.database.global_db.bases.EntryBase` | :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase` | None
+
+        :param vbo: Mesh to render with: a placeholder shape until a model has loaded
+                    and :meth:`_set_model` swaps in the real one. None only for
+                    objects with no peg board presence. Passing None also leaves
+                    position, angle, scale and material unset whatever is passed for
+                    them, so a drawn type must never do that.
+        :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase` | :class:`~harness_designer.shapes.text.Text` | None
+
+        :param angle: Live, bindable peg board rotation (``db_obj.angle_pegboard``).
+        :type angle: :class:`~harness_designer.geometry.angle.Angle` | None
+
+        :param position: Live, bindable peg board position
+                         (``db_obj.position_pegboard``).
+        :type position: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param scale: A freshly built scale, never borrowed from ``obj3d`` (another
+                      view's live, mutable instance): read from ``db_obj.scale3d``
+                      where there is one, else computed from the catalog part.
+        :type scale: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param material: A freshly built material from the catalog part's color,
+                         never borrowed from ``obj3d``.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial` | None
         """
 
         self.pegboard: "_editor_pegboard.EditorPegboard" = parent.mainframe.editor_pegboard
@@ -217,32 +224,36 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def drag(self, delta: _point.Point) -> None:
-        """Same as :meth:`BaseVar.drag`, but locked to the X/Z board
-        plane -- this view's camera is permanently locked top-down
-        looking straight down world Y, so Y movement is never meaningful
-        here regardless of object type.
         """
+        Drag the object, locked to the X/Z board plane.
+
+        The view's camera looks straight down world Y, so Y movement is never
+        meaningful here.
+
+        :param delta: Movement; its Y component is ignored.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super().drag(_point.Point(delta.x, 0.0, delta.z))
 
     @_check_types.do
     def touching_budgets(self) -> list:
-        """Return the length budget(s) for every wire/bundle segment
-        directly attached to this anchor's own peg-board point.
-
-        Default implementation for a real anchor (housing/terminal/
-        transition -- anything with a real, DB-backed :attr:`point3d_id`
-        that's a genuine start/stop endpoint for wires/bundles, not a
-        waypoint along one -- ``wire_layout.WireLayout``/
-        ``bundle_layout.BundleLayout`` override this instead with their
-        own interior-waypoint version, see their own docstrings).
-
-        Scans every wire and bundle in the project for one whose start or
-        stop point matches this anchor's own :attr:`point3d_id` -- there
-        is no reverse index from a point to the wires/bundles that
-        reference it. Cheap enough to only ever call once per drag-arm
-        (never per mouse-move) -- same cost/call-frequency discipline the
-        pre-migration graph-based version used.
         """
+        Get the length budgets of wire and bundle edges that end at this anchor.
+
+        This is the version for a real anchor (housing, terminal, transition), whose
+        point is a start or stop of wires and bundles. The wire and bundle layout
+        classes override it for interior waypoints.
+
+        Every wire and bundle in the project is scanned, because there is no reverse
+        index from a point to what references it. It is cheap enough to call once
+        when a drag is armed, never per mouse move.
+
+        :returns: ``(neighbor_x, neighbor_z, max_length_mm)`` tuples, empty when
+                  :attr:`point3d_id` is None.
+        :rtype: list[tuple[float, float, float]]
+        """
+
         if self.point3d_id is None:
             return []
 
@@ -259,15 +270,16 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def _table_row(self) -> _Union["_pjt_pegboard_table.PJTPegboardTable", None]:
-        """This anchor's own ``pjt_pegboard_tables`` row, or ``None``.
-
-        Only meaningful for anchor types mixing in ``mixins.
-        table_position_peg.TablePositionPegMixin`` (housing/bundle/
-        transition/splice) -- every other peg-board object type returns
-        ``None`` here, decided by its own ``is_*`` flags rather than a
-        ``getattr`` probe. Used by both :meth:`has_visible_table` and
-        :meth:`show_table`.
         """
+        Get this anchor's ``pjt_pegboard_tables`` row.
+
+        Only housings, bundles, transitions and splices can have one, which is
+        decided by the wrapper's ``is_*`` flags.
+
+        :returns: The row, or None.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTable` | None
+        """
+
         if not (self.parent.is_housing or self.parent.is_bundle
                 or self.parent.is_transition or self.parent.is_splice):
             return None
@@ -280,13 +292,16 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def _ensure_table_object(self, table_row: "_pjt_pegboard_table.PJTPegboardTable") -> None:
-        """Build the live ``objects.pegboard_table.PegboardTable`` facade
-        for *table_row* if this session hasn't already (``get_object()``
-        stays ``None`` until one is constructed -- see
-        ``pjt_pegboard_table.PJTPegboardTable.set_object``, called from
-        that facade's own ``__init__``). A no-op if one already exists.
-        Never touches ``is_visible_pegboard`` either way -- see callers.
         """
+        Build the live table view for a row unless there already is one.
+
+        The table is made of widgets, so it is built on the main thread, also while a
+        project loads on its own thread. ``is_visible_pegboard`` is not touched.
+
+        :param table_row: The table's database row.
+        :type table_row: :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTable`
+        """
+
         if table_row.get_object() is not None:
             return
 
@@ -297,32 +312,28 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def has_visible_table(self) -> bool:
-        """Whether this anchor's own peg-board table currently exists
-        and is shown -- used to disable the "Show Table" context-menu
-        action while it already is (see ``objects_pegboard.housing``/
-        ``bundle``/``transition``'s own context menus).
         """
+        Tell whether this anchor's wire table exists and is shown.
+
+        Used to disable the "Show Table" context menu action.
+
+        :returns: True if the table is shown.
+        :rtype: bool
+        """
+
         table_row = self._table_row()
         return table_row is not None and bool(table_row.is_visible_pegboard)
 
     @_check_types.do
     def show_table(self) -> None:
-        """Show this anchor's own peg-board table.
-
-        In the normal case (a row already exists -- every anchor
-        type's own DB-layer ``insert()`` creates one eagerly now, see
-        e.g. ``pjt_housing.PJTHousingsTable.insert``) this just flips
-        ``is_visible_pegboard`` back to ``True`` and, if this session
-        has never actually constructed a live view for it yet (e.g. a
-        project freshly loaded from disk), builds one now.
-
-        Falls back to creating the row here for a legacy anchor that
-        predates that DB-layer wiring -- unlike that eager, naive-
-        placeholder creation, THIS path has real live view/AABB data
-        available (``self.pegboard.camera.objects_in_view``), so it
-        runs the actual nearest-free-spot search
-        (``table_placement.find_free_position``).
         """
+        Show this anchor's wire table, creating it if it has none.
+
+        Normally the row already exists and is only made visible again, with a live
+        view built if this session has none. An older anchor without a row gets one
+        here, at the nearest free spot among the objects in view.
+        """
+
         from ...database.project_db import pjt_pegboard_table as _pjt_pegboard_table
 
         table_row = self._table_row()
@@ -349,9 +360,18 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def concentric_section_visible(self, concentric: _Union["_pjt_concentric.PJTConcentric", None]) -> bool:
-        """Whether *concentric*'s section widget exists and is shown -- used to
-        disable the "Show Concentric Section" context-menu action while it is.
-        ``None`` (no concentric yet) is not shown."""
+        """
+        Tell whether a concentric's section widget exists and is shown.
+
+        Used to disable the "Show Concentric Section" context menu action.
+
+        :param concentric: The concentric, or None when there is none yet.
+        :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric` | None
+
+        :returns: True if the widget is shown. False for None.
+        :rtype: bool
+        """
+
         if concentric is None:
             return False
 
@@ -360,14 +380,22 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def show_concentric_section(self, concentric: "_pjt_concentric.PJTConcentric", anchor: _point.Point) -> None:
-        """Show *concentric*'s section widget -- creating its row at the
-        nearest free spot to *anchor* the first time, re-showing it after the
-        user closed it (see ``objects.pegboard_section.PegboardSection.show``)
-        -- the way :meth:`show_table` does for a wire table.
-
-        The caller picks *anchor* (a bundle has no single position of its own:
-        its midpoint) and the concentric (``handlers.concentric_handler``).
         """
+        Show a concentric's section widget.
+
+        The first time, its row is made at the free spot nearest *anchor*; after the
+        user closed it, it is shown again (see
+        ``objects.pegboard_section.PegboardSection.show``).
+
+        :param concentric: Concentric to show, picked by the caller (see
+                           ``handlers.concentric_handler``).
+        :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+
+        :param anchor: Point to place the widget near, picked by the caller because a
+                       bundle has no single position of its own (its midpoint).
+        :type anchor: :class:`~harness_designer.geometry.point.Point`
+        """
+
         from ...objects import pegboard_section as _pegboard_section_obj  # NOQA -- avoid a cycle at import time
 
         obstacles = _table_placement.obstacle_rects_from_objects(
@@ -381,18 +409,36 @@ class BasePegboard(_objectsvar.BaseVar):
     @property
     @_check_types.do
     def editor(self) -> "_editor_pegboard.EditorPegboard":
+        """
+        The peg board editor this view belongs to.
+
+        :returns: The editor.
+        :rtype: :class:`~harness_designer.ui.editor_pegboard.EditorPegboard`
+        """
+
         return self.pegboard
 
     @_check_types.do
     def __is_visible_callback(self, *_: tuple[Any], **__: dict[str, Any]) -> None:
+        """
+        Refresh the cached visibility after the database row changed.
+
+        :param _: Positional callback arguments, not used.
+        :type _: tuple
+
+        :param __: Keyword callback arguments, not used.
+        :type __: dict
+        """
+
         self._is_visible = self.db_obj.is_visible_pegboard  # NOQA
 
     @property
     @_check_types.do
     def is_visible(self) -> bool:
         """
-        Get object visibility
+        Whether the object is visible on the peg board.
 
+        :returns: The cached visibility.
         :rtype: bool
         """
 
@@ -402,10 +448,14 @@ class BasePegboard(_objectsvar.BaseVar):
     @_check_types.do
     def is_visible(self, value: bool) -> None:
         """
-        Set object visibility.
+        Show or hide the object and store that in the database row.
 
+        A row without a peg board visibility column only changes this object.
+
+        :param value: True to show the object.
         :type value: bool
         """
+
         self._is_visible = value
 
         try:
@@ -415,25 +465,49 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def set_visible_cache(self, value: bool) -> None:
-        """Set object visibility on this peg-board object only, without
-        writing the database row (the ``is_visible`` setter does write it).
+        """
+        Set visibility on this object only, without writing the database row.
 
-        Used while a drag hides or restores a waypoint layout, so no
-        database write happens per frame.
+        Used while a drag hides or restores a waypoint layout, so that nothing is
+        written to the database each frame. The :attr:`is_visible` setter does write
+        the row.
 
         :param value: Visibility to apply.
+        :type value: bool
         """
+
         self._is_visible = value
 
 
     @property
     @_check_types.do
     def _selected_color(self) -> _color.Color:
+        """
+        Color of a selected object, from the peg board editor settings.
+
+        :returns: A new color built from the setting.
+        :rtype: :class:`~harness_designer.color.Color`
+        """
+
         return _color.Color(*Config.selected_color)
 
     @_debug.logfunc
     @_check_types.do
     def _set_model(self, model: "_model3d.Model3D") -> None:
+        """
+        Swap the placeholder VBO for the part's real model.
+
+        The pooled VBO of the model is reused when it exists. Otherwise the mesh is
+        loaded from the model's data file, placed with the model's own angle and
+        position, and pooled. It is acquired only on a thread without a GL context of
+        its own, since a vertex array belongs to the context that made it. The scale
+        is taken from ``db_obj.scale3d`` where there is one, and the bounding boxes
+        are recomputed.
+
+        :param model: Catalog 3D model of the part.
+        :type model: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         with self.pegboard.context:
             uuid = model.uuid
 
@@ -491,44 +565,38 @@ class BasePegboard(_objectsvar.BaseVar):
     @property
     @_check_types.do
     def obj(self) -> "_ObjectBase":
-        """Return the owning :class:`ObjectBase` wrapper (back-reference).
-
-        Same object as :attr:`parent` -- named ``obj`` to match the
-        rendering/hit-testing code in ``gl.canvas_pegboard`` (e.g.
-        ``anchor.obj.is_selected``).
-
-        :returns: Property value.
-        :rtype: _ObjectBase
         """
+        The wrapper object that owns this view.
+
+        The same as :attr:`parent`, named to match the rendering and hit testing code
+        in ``gl.canvas_pegboard`` (for example ``anchor.obj.is_selected``).
+
+        :returns: The wrapper object.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         return self.parent
 
     @_check_types.do
     def _delete_table_overlay(self) -> None:
-        """Tear down this anchor's own peg-board data-table overlay -- its
-        live VIEW object (``objects.pegboard_table.PegboardTable``: GL
-        texture, hidden off-screen ``QMdiArea``, its registration with
-        the peg-board editor) AND its ``pjt_pegboard_tables`` ROW.
-
-        Called from :meth:`_delete`, which ``ObjectBase.delete()`` runs
-        on every delete path -- a user delete from any editor, and also
-        cancelling a housing placement, where the add handler calls
-        ``ObjectBase.delete()`` directly and never goes through this
-        view's own ``delete()``. Every anchor builds its table view in
-        ``__init__`` (see the end of that method), even for a placement
-        preview, so every one of those paths has a table to clean up.
-
-        Only anchor types mixing in ``TablePositionPegMixin`` have a
-        ``table_position_peg_id_raw`` attribute at all -- every other
-        peg-board object type (wires, splices, terminals, notes, ...)
-        gets ``None`` back from :meth:`_table_row` and is skipped, so
-        this is done here once rather than duplicated in each of that
-        mixin's concrete anchor types' own peg-board view class.
-
-        The row is deleted here rather than left to the anchor DB row's
-        own ``delete()`` (``TablePositionPegMixin.delete_table_overlay``)
-        because that runs last in a long cascade, after this view is
-        already gone.
         """
+        Delete this anchor's wire table: its live view and its database row.
+
+        Called from :meth:`_delete`, which ``ObjectBase.delete()`` runs on every
+        delete path: a user delete from any editor, and also cancelling a housing
+        placement, where the add handler calls ``ObjectBase.delete()`` directly and
+        never goes through this view's ``delete()``. Every anchor builds its table
+        view in :meth:`__init__`, even for a placement preview, so each of those
+        paths has a table to clean up.
+
+        Types without a table get None from :meth:`_table_row` and are skipped, so
+        this is done here once instead of in each anchor class.
+
+        The row is deleted here rather than by the anchor row's own ``delete()``
+        (``TablePositionPegMixin.delete_table_overlay``), which runs last in a long
+        cascade, after this view is gone.
+        """
+
         table_row = self._table_row()
         if table_row is None:
             return
@@ -542,6 +610,10 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def _delete(self) -> None:
+        """
+        Tear down the table overlay, any armed handler and the bounds slots.
+        """
+
         self._delete_table_overlay()
 
         if self._active_handler is not None:
@@ -558,16 +630,32 @@ class BasePegboard(_objectsvar.BaseVar):
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Generic locked-X/Z drag arming/dispatch, plus rotation-gizmo
-        arming/dispatch (see rotation_handlers.rotation_rings.
-        RotationRings) -- applies to any peg-board anchor that doesn't
-        need bespoke drag behavior (see drag_handlers.editor_pegboard.
-        generic.Generic's own docstring for the full list). Wire/Bundle
-        override this outright with their own segment-drag arm/forward
-        logic instead of this generic one -- and get no rotation support
-        at all as a result, same reasoning as objects_3d.base_3d.
-        Base3D's own version of this docstring.
         """
+        Arm and drive the drag or rotation of a selected object.
+
+        A right press on the selected object arms the rotation ring and a left press
+        arms the drag. ``Wire`` and ``Bundle`` override this with their own segment
+        drag logic and get no rotation support.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         from ...rotation_handlers import rotation_rings as _rotation_rings  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _rotation_rings.RotationRings):
@@ -619,8 +707,16 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def _create_drag_handler(self) -> "_drag_base.DragHandlerBase":
-        """The drag handler :meth:`handle_interaction` arms when a press on this already-selected object is a drag (and the one a
-        waypoint handle arms, ``objects/mixins/waypoint_handles.py``): the plain locked-X/Z drag of the object's position."""
+        """
+        Create the drag handler for a press on this selected object.
+
+        This is also the handler a waypoint handle arms (see
+        :mod:`harness_designer.objects.mixins.waypoint_handles`).
+
+        :returns: The plain drag of the object's position, locked to X/Z.
+        :rtype: :class:`~harness_designer.drag_handlers.base.DragHandlerBase`
+        """
+
         from ...drag_handlers.editor_pegboard import generic as _drag_generic  # NOQA -- avoid a cycle at import time
 
         return _drag_generic.Generic(self.pegboard.editor, self.parent)
@@ -631,23 +727,33 @@ class BasePegboard(_objectsvar.BaseVar):
         interaction_type: _interaction.MouseInteraction,
         clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forward one mouse event to the already-armed rotation gizmo --
-        see objects_3d.base_3d.Base3D._handle_rotation_interaction (same
-        shape, this view's own single Y-axis ring instead of 3 axes, and
-        the same "only consume what actually hit the gizmo" rule, plus
-        the same RIGHT_UP-not-RIGHT_DOWN, motion-gated toggle-off, so the
-        camera's own mouse controls still work while the ring/protractor
-        are on screen).
-
-        Simpler than Base3D's own LEFT_DOWN branch: this view's gizmo has
-        no torus and comes up with its one axis already active (see
-        rotation_handlers.editor_pegboard.generic's own module
-        docstring), so there is no "pick a torus to activate" state and
-        no sibling axis to switch to -- a miss on both protractor bands
-        is a click-off: the gizmo closes on the LEFT_UP if nothing moved
-        in between (see :attr:`_rotation_click_missed`), so a left-drag
-        on open space still pans the camera with the gizmo left up.
         """
+        Pass one mouse event to the armed rotation ring.
+
+        The same shape as ``Base3D._handle_rotation_interaction``, with a single Y
+        axis ring: only events that hit the gizmo are consumed, and it is closed by a
+        right release (not a press) without motion, so the camera controls keep
+        working while it is shown. This gizmo has no torus and its one axis is always
+        active, so a left click that misses both protractor bands is a click off: the
+        ring closes on the release if nothing moved, and a left drag on open space
+        still pans the camera with the ring left up.
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         rings = self._active_handler
         camera = self.pegboard.editor.camera
 
@@ -707,20 +813,18 @@ class BasePegboard(_objectsvar.BaseVar):
 
     @_check_types.do
     def render_handler(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render whatever's currently armed on :attr:`_active_handler`
-        (a drag or rotation handler) -- e.g. the rotation-rings
-        protractor (this view has no move-arrows axis-lock gizmo of its
-        own, same reasoning as the schematic view -- a locked top-down
-        2D drag has no ambiguous axis to lock at all).
-
-        Called directly by ``canvas_base.py``'s own selected-object
-        rendering, not an automatic ``render()`` tail call, and the
-        handler itself is deliberately never registered as its own scene
-        object via ``mainframe.add_object`` -- see
-        ``objects_3d.base_3d.Base3D.render_handler``'s own docstring
-        (same shape, this view's own single Y-axis ring instead of 3
-        axes) for the full reasoning.
         """
+        Draw the armed drag or rotation handler, if there is one.
+
+        Called by the canvas's selected object rendering, not as a tail call of
+        ``render()``, and the handler is not registered as a scene object of its own
+        (see ``Base3D.render_handler`` for why). Nothing is drawn for an object
+        without geometry.
+
+        :param shaders: Shader program to draw with.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if self._active_handler is None:
             return
 

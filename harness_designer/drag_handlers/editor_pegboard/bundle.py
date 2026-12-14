@@ -1,47 +1,31 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Segment drag for a bundle in the Peg Board Editor.
+"""
+Segment drag for a bundle in the Peg Board Editor.
 
-Waypoints and bundle ends are already covered by :mod:`~.generic` (a
-waypoint is a real ``bundle_layout.BundleLayout`` object; an end is
-always attached to a real anchor -- there is no genuinely free-floating
-bundle endpoint with nothing to drag). What's left here is clicking the
-rendered strand itself, between two consecutive chain nodes, not close
-to either: both bounding nodes move together, rigidly, by the same
-world-space delta ("if a wire or bundle section is clicked and dragged
-between 2 waypoints then that section should move", confirmed
-2026-08-16).
+Waypoints and bundle ends are covered by :mod:`~.generic` (a waypoint is a real
+``bundle_layout.BundleLayout`` object; an end is always attached to a real
+anchor, there is no free floating bundle end). What is left is clicking the
+drawn strand itself between two chain nodes, close to neither: both bounding
+nodes move together by the same world delta ("if a wire or bundle section is
+clicked and dragged between 2 waypoints then that section should move",
+confirmed 2026-08-16).
 
-The dragged segment's own length never changes -- both its endpoints
-move by the identical delta, so the distance between them stays
-constant. Only each bounding node's *other* (non-shared) touching edge,
-if it has one, needs clamping -- but NOT independently the way
-:mod:`~.__init__`'s single-edge clamp does for a lone-point drag:
-clamping each of the two points to a different effective distance would
-stretch the segment between them. Instead the most restrictive scale
-factor across both points' own budgets is found first (see
-:meth:`Bundle._max_scale_within_budget`), then applied identically to
-both, so the segment truly moves as one rigid unit. A point that is
-itself an outermost bundle end has no "other" edge at all (nothing lies
-past it), so that side of the drag is unconstrained.
+The dragged segment keeps its length, since both its points move by the same
+delta. With rope pull on, the two points are resolved as one rigid unit by
+``rope_pull_handler.resolve_rigid_move``. With it off, only each bounding node's
+other touching edge, if it has one, is limited, and not independently the way a
+single point clamp would, which would stretch the segment between them: the most
+restrictive scale factor over both points' budgets is found first
+(:meth:`Bundle._max_scale_within_budget`) and applied to both. A point that is an
+outermost bundle end has no other edge, so that side is unconstrained.
 
-Kept as this class's own self-contained copy, deliberately NOT reusing
-:mod:`~.wire`'s own ``Wire`` (mirrors were previously identical, since a
-``PJTBundle`` row exposes the same ``start_position_pegboard_id``/
-``stop_position_pegboard_id``/``waypoints_pegboard``/``length_mm`` shape
-a ``PJTWire`` does) -- ``wire.py`` was rebuilt on
-:class:`~harness_designer.handlers.wire_drag_base.WireDragBase` (the
-shared 3D/peg-board endpoint-and-segment drag with live snap-probing),
-which assumes ``target.db_obj.part`` is a real wire catalog part
-(``SnapProbeSet``'s own AWG/crimp-range compat checks need a wire's own
-conductor fields, which ``PJTBundle.part`` -- a ``BundleCover``, not a
-wire part -- doesn't have the shape of); a bundle also never has a
-genuinely free/unattached true end the way a wire's placeholder end can
-be, so it never needed that endpoint-and-snap case to begin with, only
-this budget-clamped rigid-segment one. Rather than teach the shared
-base to skip snap-probing for a chain type with no compatible part at
-all, this keeps the bundle's own, already-proven segment-only
-implementation self-contained.
+This is kept as its own self contained copy, deliberately not reusing
+:mod:`~.wire`. That one is built on
+:class:`~harness_designer.handlers.wire_drag_base.WireDragMixin`, which assumes
+``target.db_obj.part`` is a real wire part (the snap probes' AWG and crimp range
+checks need a wire's conductor fields, which a bundle's part, a ``BundleCover``,
+does not have), and a bundle never has a free end that could snap anyway.
 """
 
 from typing import TYPE_CHECKING
@@ -65,17 +49,18 @@ if TYPE_CHECKING:
 
 
 class SegmentDragPlan:
-    """What a click on a bundle's rendered strand should drag --
-    computed once at drag-start by :func:`plan_segment_drag`.
+    """
+    What a click on a bundle's drawn strand drags.
 
-    :ivar points: The two live, mutable :class:`~geometry.point.Point`
-        instances bounding the clicked segment -- moved together by the
-        same delta every frame.
-    :ivar outer_budgets: One entry per point in :attr:`points`, in the
-        same order -- ``(neighbor_x, neighbor_z, max_length_mm)`` for
-        that point's *other* touching edge (excluding the dragged
-        segment itself), or ``None`` if that point is an outermost
-        bundle end with nothing further to clamp against.
+    Worked out once, when the drag starts, by :func:`plan_segment_drag`. Public
+    attributes:
+
+    * points: The two live points bounding the clicked segment; they move by the
+              same delta every frame.
+    * outer_budgets: One entry per point, in the same order:
+                     ``(neighbour x, neighbour z, max length in mm)`` of the point's
+                     other edge, or ``None`` for an outermost bundle end.
+    * point_ids: Row ids of the two points.
     """
 
     __slots__ = ('points', 'outer_budgets', 'point_ids')
@@ -85,6 +70,20 @@ class SegmentDragPlan:
                  outer_budgets: tuple[tuple[float, float, float] | None,
                                        tuple[float, float, float] | None],
                  point_ids: tuple[bytes, bytes] | None = None):
+        """
+        Store the plan.
+
+        :param points: The two points bounding the clicked segment.
+        :type points: tuple[:class:`~harness_designer.geometry.point.Point`, :class:`~harness_designer.geometry.point.Point`]
+
+        :param outer_budgets: The other edge budget of each point, see the class
+                              docstring.
+        :type outer_budgets: tuple[tuple[float, float, float] | None, tuple[float, float, float] | None]
+
+        :param point_ids: Row ids of the two points.
+        :type point_ids: tuple[bytes, bytes] | None
+        """
+
         self.points = points
         self.point_ids = point_ids
         self.outer_budgets = outer_budgets
@@ -92,10 +91,23 @@ class SegmentDragPlan:
 
 @_check_types.do
 def _closest_segment_index(positions: list[tuple[float, float]], click_x: float, click_z: float) -> int:
-    """Return the index ``i`` such that the segment between
-    ``positions[i]`` and ``positions[i + 1]`` is nearest
-    ``(click_x, click_z)``.
     """
+    Find the segment of a path that is nearest a click.
+
+    :param positions: ``(x, z)`` of every node of the path, in order.
+    :type positions: list[tuple[float, float]]
+
+    :param click_x: World X of the click.
+    :type click_x: float
+
+    :param click_z: World Z of the click.
+    :type click_z: float
+
+    :returns: Index ``i`` of the segment from ``positions[i]`` to
+              ``positions[i + 1]``.
+    :rtype: int
+    """
+
     best_dist = math.inf
     best_index = 0
 
@@ -124,17 +136,25 @@ def _closest_segment_index(positions: list[tuple[float, float]], click_x: float,
 @_check_types.do
 def plan_segment_drag(project: "_project.Project", chain_db_obj: "_pjt_bundle.PJTBundle",
                        click_pos: _point.Point) -> SegmentDragPlan | None:
-    """Work out what a click on *chain_db_obj*'s rendered strand at
-    *click_pos* should drag.
-
-    :param project: The currently open project.
-    :param chain_db_obj: A :class:`PJTBundle` row, exposing
-        ``start_position_pegboard_id``/``stop_position_pegboard_id``/
-        ``waypoints_pegboard``/``length_mm``.
-    :param click_pos: World-space (X/Z) click position.
-    :returns: The resolved plan, or ``None`` if the chain has fewer than
-        two nodes (degenerate).
     """
+    Work out what a click on a bundle's drawn strand drags.
+
+    The bundle's length is split over its segments in proportion to their drawn
+    lengths to get the budgets.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param chain_db_obj: The bundle row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :param click_pos: World space click position (X and Z are used).
+    :type click_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: The plan, or ``None`` for a chain with fewer than two nodes.
+    :rtype: :class:`SegmentDragPlan` | None
+    """
+
     ids = [chain_db_obj.start_position_pegboard_id]
     ids += [wp.db_id for wp in chain_db_obj.waypoints_pegboard]
     ids.append(chain_db_obj.stop_position_pegboard_id)
@@ -184,11 +204,31 @@ def plan_segment_drag(project: "_project.Project", chain_db_obj: "_pjt_bundle.PJ
 
 
 class Bundle(_editor_pegboard.DragHandlerPegboard):
-    """Segment drag for a bundle -- see the module docstring."""
+    """
+    Drag of one segment of a bundle on the peg board.
+
+    See the module docstring.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase",
                  mouse_pos: _point.Point):
+        """
+        Plan the segment drag and open a write gesture.
+
+        The base class constructor is skipped: it caches the budgets of one dragged
+        point, but this drag moves two and the bundle has no position of its own.
+
+        :param canvas: The peg board canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+
+        :param target: The bundle being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param mouse_pos: Where the mouse went down, in screen space.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # Bypass DragHandlerPegboard's own __init__ -- it caches
         # target.objpegboard.touching_budgets(), meaningful for a
         # single-point drag, but a segment drag moves TWO points and the
@@ -238,6 +278,12 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Close the write gesture, then reconcile for real if rope pull moved anything.
+
+        The reconcile of the release frame is the one that gives bends their layouts.
+        """
+
         try:
             super().delete()
         finally:
@@ -256,21 +302,40 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
     @_check_types.do
     def _max_scale_within_budget(px: float, pz: float, dx: float, dz: float,
                                  nx: float, nz: float, max_length_mm: float) -> float:
-        """Return the largest ``t`` in ``[0, 1]`` such that the point
-        currently at ``(px, pz)``, moved by ``t * (dx, dz)``, stays
-        within *max_length_mm* of ``(nx, nz)``.
-
-        Assumes ``(px, pz)`` already satisfies the budget at ``t=0`` --
-        true by induction, since every previous frame already enforced
-        it. Solves ``|((px,pz) - (nx,nz)) + t*(dx,dz)| = max_length_mm``
-        for the smallest positive root (where the point would first
-        cross the boundary), rather than radially clamping the final
-        position the way :meth:`~.DragHandlerPegboard._clamp_to_edge`
-        does for a single-point drag -- clamping each of this drag's two
-        points to a *different* effective distance would silently
-        stretch the segment between them, which must stay rigid (see the
-        module docstring).
         """
+        The largest part of a move that keeps a point within its length budget.
+
+        It solves ``|(point - neighbour) + t * (dx, dz)| = max_length_mm`` for the
+        larger root instead of clamping the final position radially, because clamping the
+        two points of the drag to different distances would stretch the segment between
+        them. The point is assumed to be within the budget before the move, which every
+        earlier frame ensured.
+
+        :param px: World X of the point.
+        :type px: float
+
+        :param pz: World Z of the point.
+        :type pz: float
+
+        :param dx: Wanted movement in X.
+        :type dx: float
+
+        :param dz: Wanted movement in Z.
+        :type dz: float
+
+        :param nx: World X of the neighbour.
+        :type nx: float
+
+        :param nz: World Z of the neighbour.
+        :type nz: float
+
+        :param max_length_mm: The most the distance to the neighbour may be.
+        :type max_length_mm: float
+
+        :returns: ``t`` between 0 and 1.
+        :rtype: float
+        """
+
         ox = px - nx
         oz = pz - nz
 
@@ -308,6 +373,16 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- delta unused, locked ortho camera gives an absolute world position directly
+        """
+        Move the dragged segment toward the mouse, as far as the lengths allow.
+
+        :param delta: Not used; the locked camera gives an absolute world position from ``mouse_pos``.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: Current cursor position, in screen space.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         world_pos = self.canvas.camera.screen_to_world(mouse_pos)
         target_x, target_z = float(world_pos.x), float(world_pos.z)
 

@@ -28,27 +28,65 @@ from .. import check_types as _check_types
 
 
 class PluginLoadError(Exception):
-    """A plugin could not be loaded; the message is fit to show the user."""
+    """
+    A plugin could not be loaded.
+
+    The message is fit to show the user.
+    """
 
 
 class PluginRegistered(Exception):
-    """Raised by the first ``RegisterPlugin(...)`` call of a plugin to stop its module being read any further."""
+    """
+    Stop a plugin module from being read any further.
+
+    Raised by the first ``RegisterPlugin(...)`` call of a plugin, the one made
+    during discovery, so that nothing below that call runs.
+    """
 
 
 class PluginContainer:
-    """One plugin: its registration data and every ``Plugin`` class it defines.
+    """
+    One plugin: its registration data and every ``Plugin`` class it defines.
 
-    ``registration`` is set by discovery. ``classes`` / ``instances`` / ``module``
-    are filled by activation (``active`` is then ``True``). ``error`` is the
-    reason the last discovery or activation failed, otherwise ``None``.
+    ``registration`` is set by discovery. ``classes``, ``instances`` and
+    ``module`` are filled by activation, after which ``active`` is ``True``.
 
-    ``folder`` is the plugin's folder name (it only names the module); the plugin's identity is
-    :attr:`plugin_id`, the GUID in its ``RegisterPlugin`` call. A plugin whose registration could not be read has no
-    GUID, so its ``plugin_id`` is its folder name until it registers.
+    ``folder`` is the plugin's folder name and only names the module; the
+    plugin's identity is :attr:`plugin_id`, the GUID in its ``RegisterPlugin``
+    call. A plugin whose registration could not be read has no GUID, so its
+    ``plugin_id`` is its folder name until it registers.
+
+    * folder: Name of the plugin's folder.
+    * module_name: Dotted name the plugin module is imported as.
+    * base_dir: The plugin's folder on disk.
+    * trusted: ``True`` for a plugin that ships with the application.
+    * registration: The plugin's ``RegisterPlugin`` instance, ``None`` until it
+                    has registered.
+    * classes: The ``Plugin`` subclasses the plugin defined.
+    * instances: One instance of each of those classes, made at activation.
+    * module: The imported plugin module, ``None`` until activation.
+    * error: Reason the last discovery or activation failed, otherwise ``None``.
+    * active: Whether the plugin has been activated.
     """
 
     @_check_types.do
     def __init__(self, *, folder: str, module_name: str, base_dir: str, trusted: bool):
+        """
+        Create the container for a plugin that has not been read yet.
+
+        :param folder: Name of the plugin's folder.
+        :type folder: str
+
+        :param module_name: Dotted name the plugin module is imported as.
+        :type module_name: str
+
+        :param base_dir: The plugin's folder on disk.
+        :type base_dir: str
+
+        :param trusted: Whether the plugin ships with the application.
+        :type trusted: bool
+        """
+
         self.folder = folder
         self.module_name = module_name
         self.base_dir = base_dir
@@ -62,7 +100,13 @@ class PluginContainer:
 
     @property
     def plugin_id(self) -> str:
-        """The plugin's GUID (canonical text), or its folder name while it has not registered."""
+        """
+        The plugin's identity.
+
+        :returns: The GUID as canonical text, or the folder name while the
+                  plugin has not registered.
+        :rtype: str
+        """
 
         if self.registration is None:
             return self.folder
@@ -71,14 +115,27 @@ class PluginContainer:
 
     @property
     def ok(self) -> bool:
+        """
+        Whether the plugin registered and has no recorded error.
+
+        :returns: ``True`` when the plugin is usable.
+        :rtype: bool
+        """
+
         return self.error is None and self.registration is not None
 
     @property
     def plugin_type(self) -> int:
-        """The ``PLUGIN_TYPE_*`` bits the plugin declared in ``RegisterPlugin`` (``0`` if it has not registered).
+        """
+        The categories the plugin declared in ``RegisterPlugin``.
 
-        Known from discovery on, so the list of plugins can be sorted by it. Activation checks that the
-        plugin's classes use exactly these categories.
+        They are known from discovery on, so the list of plugins can be sorted
+        by them. Activation checks that the plugin's classes use exactly these
+        categories.
+
+        :returns: ORed ``PLUGIN_TYPE_*`` bits, ``0`` if the plugin has not
+                  registered.
+        :rtype: int
         """
 
         if self.registration is None:
@@ -88,7 +145,13 @@ class PluginContainer:
 
     @property
     def classes_plugin_type(self) -> int:
-        """The OR of the categories of the classes the plugin defined (``0`` until it is activated)."""
+        """
+        The categories of the classes the plugin defined.
+
+        :returns: ORed ``PLUGIN_TYPE_*`` bits of every class in ``classes``,
+                  ``0`` until the plugin is activated.
+        :rtype: int
+        """
 
         bits = 0
 
@@ -99,12 +162,29 @@ class PluginContainer:
 
     @_check_types.do
     def classes_of(self, category: type) -> list[type]:
-        """The container's classes that are a ``category`` (e.g. ``AIPlugin``)."""
+        """
+        Return the container's classes that belong to a category.
+
+        :param category: Class to filter by, such as ``AIPlugin``.
+        :type category: type
+
+        :returns: The classes that are subclasses of *category*.
+        :rtype: list[type]
+        """
 
         return [cls for cls in self.classes if issubclass(cls, category)]
 
 
 class _LoadContext:
+    """
+    State of the plugin module that is being read right now.
+
+    * container: The :class:`PluginContainer` of the plugin being read.
+    * discovering: ``True`` for a discovery read, ``False`` for activation.
+    * progress: Callback for status lines while libraries install, or ``None``.
+    * registered: Activation only; set once the plugin's ``RegisterPlugin`` call
+                  went through.
+    """
 
     def __init__(
         self,
@@ -112,6 +192,21 @@ class _LoadContext:
         discovering: bool,
         progress: Callable[[str], None] | None
     ):
+        """
+        Record what is being read and how.
+
+        :param container: Container of the plugin being read.
+        :type container: :class:`PluginContainer`
+
+        :param discovering: ``True`` for a discovery read, ``False`` for
+                            activation.
+        :type discovering: bool
+
+        :param progress: Called with a status line while libraries are
+                         installed.
+        :type progress: Callable[[str], None] | None
+        """
+
         self.container = container
         self.discovering = discovering
         self.progress = progress
@@ -134,7 +229,27 @@ def loading(
     discovering: bool,
     progress: Callable[[str], None] | None = None
 ):
-    """Open the load context for ``container`` while its plugin module is read; yields the context."""
+    """
+    Open the load context while a plugin module is read.
+
+    There is a single module-level context slot, guarded by a lock, so only one
+    plugin is read at a time. The slot is cleared when the block ends, even if
+    it raised.
+
+    This is a context manager.
+
+    :param container: Container of the plugin being read.
+    :type container: :class:`PluginContainer`
+
+    :param discovering: ``True`` for a discovery read, ``False`` for activation.
+    :type discovering: bool
+
+    :param progress: Called with a status line while libraries are installed.
+    :type progress: Callable[[str], None] | None
+
+    :returns: A context manager that yields the :class:`_LoadContext`.
+    :rtype: Iterator[_LoadContext]
+    """
 
     global _context
 
@@ -148,14 +263,32 @@ def loading(
 
 
 def current_context() -> _LoadContext | None:
-    """The open load context, or ``None`` when no plugin is being read."""
+    """
+    Return the open load context.
+
+    :returns: The context, or ``None`` when no plugin is being read.
+    :rtype: :class:`_LoadContext` | None
+    """
 
     return _context
 
 
 @_check_types.do
 def class_defined(cls: type) -> None:
-    """Called by ``Plugin.__init_subclass__`` for every subclass; adds the plugin's own to its container."""
+    """
+    Add a plugin's own class to its container.
+
+    Called by ``Plugin.__init_subclass__`` for every subclass. It does nothing
+    outside a load context, for classes whose name starts with ``_``, and for
+    classes that do not come from the plugin's module or its submodules, such as
+    ones the plugin merely imports.
+
+    :param cls: The class that was just defined.
+    :type cls: type
+
+    :raises RuntimeError: If the class is defined before ``RegisterPlugin()``
+                          was called.
+    """
 
     context = _context
 
@@ -181,23 +314,50 @@ def class_defined(cls: type) -> None:
 
 @_check_types.do
 def add_to_registry(container: PluginContainer) -> None:
-    """List a discovered plugin (one whose ``RegisterPlugin`` data was read) so the application can offer it."""
+    """
+    List a discovered plugin so the application can offer it.
+
+    A discovered plugin is one whose ``RegisterPlugin`` data was read. It is
+    stored under its plugin id.
+
+    :param container: Container of the discovered plugin.
+    :type container: :class:`PluginContainer`
+    """
 
     _registry[container.plugin_id] = container
 
 
 @_check_types.do
 def get_container(plugin_id: str) -> PluginContainer | None:
+    """
+    Return the listed plugin with a given id.
+
+    :param plugin_id: The plugin's id.
+    :type plugin_id: str
+
+    :returns: Its container, or ``None`` when no listed plugin has that id.
+    :rtype: :class:`PluginContainer` | None
+    """
+
     return _registry.get(plugin_id)
 
 
 @_check_types.do
 def get_containers(plugin_type: int = 0, *, active: bool | None = None) -> list[PluginContainer]:
-    """Every listed plugin.
+    """
+    Return the listed plugins, optionally filtered.
 
-    :param plugin_type: Only plugins that declared at least one of these categories (any ``PLUGIN_TYPE_*``
-        bits ORed); ``0`` means all.
-    :param active: ``True`` / ``False`` keeps only activated / not activated plugins; ``None`` keeps both.
+    :param plugin_type: Only plugins that declared at least one of these
+                        categories (any ``PLUGIN_TYPE_*`` bits ORed); ``0``
+                        means all.
+    :type plugin_type: int
+
+    :param active: ``True`` or ``False`` keeps only activated or not activated
+                   plugins; ``None`` keeps both.
+    :type active: bool | None
+
+    :returns: The matching containers.
+    :rtype: list[PluginContainer]
     """
 
     found = []

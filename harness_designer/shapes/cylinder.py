@@ -28,11 +28,16 @@ _vbo: _vbo_handler.PooledVBOHandler = None
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached cylinder VBO.
-
-    :returns: Cached VBO data for a default cylinder mesh.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
     """
+    Create or return the cached cylinder VBO.
+
+    The cached cylinder has radius 0.5 and length 1, is based at the origin and
+    runs along +Z, so it is scaled by ``(diameter, diameter, length)``.
+
+    :returns: Cached VBO for the unit cylinder mesh.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
     global _vbo
 
     if _vbo is None:
@@ -54,24 +59,30 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(radius: float, length: float, resolution: int | None = None, split: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertices and faces for a cylindrical side wall.
+    """
+    Create vertices and faces for a cylindrical side wall.
 
-    The current implementation generates only the curved surface; end caps are
-    not added.
+    Only the curved surface is generated; end caps are not added. The mesh is
+    base-anchored: it runs from ``z = 0`` to ``z = length``.
 
     :param radius: Cylinder radius.
     :type radius: float
+
     :param length: Cylinder length along the Z axis.
     :type length: float
+
     :param resolution: Number of samples around each ring. If ``None``, a value
-        derived from ``radius`` is used.
+                       derived from ``radius`` is used.
     :type resolution: int or None
-    :param split: Number of axial subdivisions. If ``None``, a value derived
-        from ``length`` is used.
+
+    :param split: Number of axial subdivisions. If ``None``, a value derived from
+                  ``length`` is used.
     :type split: int or None
+
     :returns: Vertex and triangle index arrays for the cylindrical mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
+
     if resolution is None:
         resolution = int(max(15.0, _utils.remap(radius, 0.0, 2.0, 0.0, 20.0)))
 

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a boot, currently a placeholder with nothing to draw.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_pegboard as _base_pegboard
@@ -13,23 +17,27 @@ if TYPE_CHECKING:
 
 
 class Boot(_base_pegboard.BasePegboard):
-    """Represent a boot in :mod:`harness_designer.objects.objects_pegboard.boot`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Peg board view of a boot.
+
+    It has no rendering presence yet: ``PJTBoot`` has no peg board position,
+    angle or visibility columns, so the database has to gain them first (see the
+    note in :meth:`__init__`).
+    """
+
     _parent: "_boot.Boot" = None
     db_obj: "_pjt_boot.PJTBoot"
 
     @_check_types.do
     def __init__(self, parent: "_boot.Boot", db_obj: "_pjt_boot.PJTBoot"):
-        """Initialise the :class:`Boot` instance.
+        """
+        Build the placeholder view with no VBO, position or material.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.boot.Boot`
 
-        :param parent: Parent object.
-        :type parent: :class:`_boot.Boot`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_boot.PJTBoot`
+        :param db_obj: Project database row of the boot.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_boot.PJTBoot`
         """
 
         # TODO: A boot will need a real peg-board presence (it's the
@@ -50,4 +58,11 @@ class Boot(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing.
+
+        :param shaders: Shader program, not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass

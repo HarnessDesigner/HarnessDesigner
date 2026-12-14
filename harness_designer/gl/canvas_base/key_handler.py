@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Keyboard handling for a canvas.
+
+Turns held keys into repeated camera movements (rotate, pan/tilt,
+truck/pedestal, walk, zoom and dolly) and view resets, according to the key
+bindings in the canvas's input configuration, and emits the canvas key signals.
+"""
+
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -75,16 +83,21 @@ KEY_MULTIPLES = {
 @_check_types.do
 def _process_key_event(keycode: int, *keys: int) -> int | None:
     """
-    Execute the process key event operation.
+    Match a pressed key against a set of bound keys.
 
-    :param keycode: Value for ``keycode``.
+    A bound key also matches its equivalents listed in ``KEY_MULTIPLES`` (Return
+    and the number pad Enter match each other). A printable ASCII key that is not
+    listed there matches both as bound and as upper case.
+
+    :param keycode: Key code of the key that was pressed or released.
     :type keycode: int
 
-    :param keys: Lookup keys.
-    :type keys: UNKNOWN
+    :param keys: Bound key codes to match against. ``None`` entries (unbound) are
+                 skipped.
+    :type keys: int
 
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
+    :returns: The bound key code that matched, or ``None`` if none did.
+    :rtype: int | None
     """
 
     for expected_keycode in keys:
@@ -103,14 +116,23 @@ def _process_key_event(keycode: int, *keys: int) -> int | None:
 
 
 class KeyHandler:
+    """
+    Keyboard input of one canvas.
+
+    A background thread repeats the movement of every held key and ramps up its
+    speed factor the longer it is held.
+
+    * canvas: the canvas the keys act on.
+    * config: the canvas's input configuration, holding the key bindings.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_base.CanvasBase"):
         """
-        Initialise the :class:`KeyHandler` instance.
+        Set up the held key tracking and start the repeat thread.
 
-        :param canvas: Canvas instance.
-        :type canvas: :class:`_canvas_base.CanvasBase`
+        :param canvas: Canvas whose keyboard input is handled.
+        :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
         """
 
         self.canvas = canvas
@@ -126,10 +148,10 @@ class KeyHandler:
     @_check_types.do
     def clear_keys(self) -> None:
         """
-        Drop every currently-tracked held key immediately.
+        Drop every currently tracked held key immediately.
 
-        Called when the canvas loses keyboard focus -- see
-        ``canvas3d/canvas.py``'s ``CanvasEventFilter``.
+        Called when the canvas loses keyboard focus, see
+        ``canvas_base.canvas_base.CanvasEventFilter``.
         """
 
         with self._key_queue_lock:
@@ -138,10 +160,18 @@ class KeyHandler:
     @_check_types.do
     def handle_event(self, event: QtGui.QKeyEvent) -> bool:
         """
-        Handle the event.
+        Handle a key press or release from the canvas's event filter.
 
-        :param event: Event object.
-        :type event: UNKNOWN
+        Auto repeat events are ignored. ``Ctrl+Shift+D`` dumps the objects the canvas
+        drew in its last frame as a diagnostic; it is handled before the held key
+        tracking because there is nothing to hold or repeat.
+
+        :param event: Qt key event.
+        :type event: :class:`~PySide6.QtGui.QKeyEvent`
+
+        :returns: ``True`` only for the ``Ctrl+Shift+D`` diagnostic key press,
+                  otherwise ``False``.
+        :rtype: bool
         """
 
         t = event.type()
@@ -173,10 +203,14 @@ class KeyHandler:
 
     @_check_types.do
     def _key_loop(self) -> None:
-        """Execute the key loop operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Repeat the movement of every held key at 50 Hz.
+
+        Runs on the background thread. Each tick posts every held movement to the main
+        thread with its current speed factor, then raises the factor until it reaches
+        the configured maximum.
+        """
+
         while not self._key_event.is_set():
             with self._key_queue_lock:
                 temp_queue = [[func, items['keys'], items['factor']]
@@ -208,13 +242,15 @@ class KeyHandler:
     @_debug.logfunc
     @_check_types.do
     def on_key_up(self, evt: QtGui.QKeyEvent) -> None:
-        """Handle the key up event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Emit the key up signal and stop the movement the key was driving.
+
+        Nothing is stopped if a listener stops the propagation of the event.
+
+        :param evt: Qt key event.
+        :type evt: :class:`~PySide6.QtGui.QKeyEvent`
+        """
+
         keycode = evt.key()
 
         if not self._send_event(_events.EVT_GL_KEY_UP, evt):
@@ -222,15 +258,18 @@ class KeyHandler:
 
         @_check_types.do
         def remove_from_queue(func: Callable[[], None], k: int) -> None:
-            """Remove the from queue.
-
-            UNKNOWN details are inferred from the callable name and signature.
-
-            :param func: Value for ``func``.
-            :type func: UNKNOWN
-            :param k: Value for ``k``.
-            :type k: UNKNOWN
             """
+            Remove one key from a held movement.
+
+            The movement itself is dropped once no key is left holding it.
+
+            :param func: Method that performs the movement.
+            :type func: :class:`~collections.abc.Callable`
+
+            :param k: Bound key code that was released.
+            :type k: int
+            """
+
             with self._key_queue_lock:
                 if func in self._running_keycodes:
                     items = self._running_keycodes.pop(func)
@@ -288,15 +327,19 @@ class KeyHandler:
     @_check_types.do
     def _send_event(self, event_type: str, qt_evt: QtGui.QKeyEvent) -> bool:
         """
-        Execute the send event operation.
+        Build a canvas key event from a Qt key event and emit it.
 
-        :param event_type: Value for ``event_type``.
-        :type event_type: UNKNOWN
+        Qt key events carry no position, so the current cursor position mapped to the
+        canvas is used. The event is emitted on ``gl_key_down`` or ``gl_key_up``.
 
-        :param qt_evt: Value for ``qt_evt``.
-        :type qt_evt: UNKNOWN
+        :param event_type: Canvas event type, ``EVT_GL_KEY_DOWN`` or
+                           ``EVT_GL_KEY_UP``.
+        :type event_type: str
 
-        :returns: Return value. UNKNOWN details.
+        :param qt_evt: Qt key event to copy from.
+        :type qt_evt: :class:`~PySide6.QtGui.QKeyEvent`
+
+        :returns: ``False`` if a listener stopped the propagation of the event.
         :rtype: bool
         """
 
@@ -346,13 +389,17 @@ class KeyHandler:
     @_debug.logfunc
     @_check_types.do
     def on_key_down(self, evt: QtGui.QKeyEvent) -> None:
-        """Handle the key down event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Emit the key down signal and act on the bound key.
+
+        A movement key is added to the held movements, which the repeat thread then
+        performs. The reset key resets the camera at once. Nothing is done if a
+        listener stops the propagation of the event.
+
+        :param evt: Qt key event.
+        :type evt: :class:`~PySide6.QtGui.QKeyEvent`
+        """
+
         keycode = evt.key()
 
         if not self._send_event(_events.EVT_GL_KEY_DOWN, evt):
@@ -360,6 +407,19 @@ class KeyHandler:
 
         @_check_types.do
         def add_to_queue(func: Callable[[], None], k: int) -> None:
+            """
+            Add one key to a held movement.
+
+            A movement that was not already held starts at the configured starting speed
+            factor.
+
+            :param func: Method that performs the movement.
+            :type func: :class:`~collections.abc.Callable`
+
+            :param k: Bound key code that was pressed.
+            :type k: int
+            """
+
             with self._key_queue_lock:
                 if func not in self._running_keycodes:
                     self._running_keycodes[func] = dict(
@@ -419,13 +479,13 @@ class KeyHandler:
     @_check_types.do
     def _process_rotate_key(self, factor: float, *keys) -> None:
         """
-        Execute the process rotate key operation.
+        Rotate the view for the held rotate keys.
 
-        :param factor: Value for ``factor``.
-        :type factor: UNKNOWN
+        :param factor: Speed factor of the held movement.
+        :type factor: float
 
-        :param keys: Lookup keys.
-        :type keys: UNKNOWN
+        :param keys: Bound key codes currently held for this movement.
+        :type keys: int
         """
 
         dx = 0.0
@@ -447,13 +507,13 @@ class KeyHandler:
     @_check_types.do
     def _process_pan_tilt_key(self, factor: float, *keys) -> None:
         """
-        Execute the process pan tilt key operation.
+        Pan and tilt the view for the held pan/tilt keys.
 
-        :param factor: Value for ``factor``.
-        :type factor: UNKNOWN
+        :param factor: Speed factor of the held movement.
+        :type factor: float
 
-        :param keys: Lookup keys.
-        :type keys: UNKNOWN
+        :param keys: Bound key codes currently held for this movement.
+        :type keys: int
         """
 
         dx = 0.0
@@ -475,13 +535,13 @@ class KeyHandler:
     @_check_types.do
     def _process_truck_pedestal_key(self, factor: float, *keys) -> None:
         """
-        Execute the process truck pedestal key operation.
+        Truck and pedestal the view for the held truck/pedestal keys.
 
-        :param factor: Value for ``factor``.
-        :type factor: UNKNOWN
+        :param factor: Speed factor of the held movement.
+        :type factor: float
 
-        :param keys: Lookup keys.
-        :type keys: UNKNOWN
+        :param keys: Bound key codes currently held for this movement.
+        :type keys: int
         """
 
         dx = 0.0
@@ -503,13 +563,13 @@ class KeyHandler:
     @_check_types.do
     def _process_walk_key(self, factor: float, *keys) -> None:
         """
-        Execute the process walk key operation.
+        Walk the view forward, backward or sideways for the held walk keys.
 
-        :param factor: Value for ``factor``.
-        :type factor: UNKNOWN
+        :param factor: Speed factor of the held movement.
+        :type factor: float
 
-        :param keys: Lookup keys.
-        :type keys: UNKNOWN
+        :param keys: Bound key codes currently held for this movement.
+        :type keys: int
         """
 
         dx = 0.0
@@ -531,13 +591,13 @@ class KeyHandler:
     @_check_types.do
     def _process_zoom_key(self, factor: float, *keys) -> None:
         """
-        Execute the process zoom key operation.
+        Zoom the view for the held zoom keys.
 
-        :param factor: Value for ``factor``.
-        :type factor: UNKNOWN
+        :param factor: Speed factor of the held movement.
+        :type factor: float
 
-        :param keys: Lookup keys.
-        :type keys: UNKNOWN
+        :param keys: Bound key codes currently held for this movement.
+        :type keys: int
         """
 
         delta = 0.0
@@ -554,13 +614,13 @@ class KeyHandler:
     @_check_types.do
     def _process_dolly_key(self, factor: float, *keys) -> None:
         """
-        Execute the process dolly key operation.
+        Dolly the view for the held dolly keys.
 
-        :param factor: Value for ``factor``.
-        :type factor: UNKNOWN
+        :param factor: Speed factor of the held movement.
+        :type factor: float
 
-        :param keys: Lookup keys.
-        :type keys: UNKNOWN
+        :param keys: Bound key codes currently held for this movement.
+        :type keys: int
         """
 
         delta = 0.0
@@ -577,7 +637,10 @@ class KeyHandler:
     @_check_types.do
     def _process_reset_key(self, *_) -> None:
         """
-        Execute the process reset key operation.
+        Reset the camera to its default view.
+
+        :param _: The reset key code, which is not used.
+        :type _: int
         """
 
         self.canvas.camera.Reset()

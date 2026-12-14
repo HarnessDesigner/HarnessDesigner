@@ -1,18 +1,19 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""What the scraper assistant says to Claude, and how it reads the answer.
+"""
+What the scraper assistant says to Claude, and how it reads the answer.
 
-No Qt and no API calls in here: this module decides what goes into a
-request and what comes out of a reply, so all of it is testable. The panel
-(``ui/editor_script/assistant_panel.py``) does the talking through
-``harness_designer.claude``.
+No Qt and no API calls in here: this module decides what goes into a request
+and what comes out of a reply, so all of it is testable. The panel
+(``ui/editor_script/assistant_panel.py``) does the talking through the
+``claude_ai`` plugin (``plugins/plugins/claude_ai``).
 
-The rule for everything that is sent: **the user sees exactly what is going
-to be sent, and nothing is silently cut.** Each piece has a size budget; a
-piece that goes over is clipped with a visible marker and listed in the
-report, and a script too long to send whole is refused rather than clipped
-(a clipped script that Claude then "improves" and the user replaces would
-lose the end of their work).
+The rule for everything that is sent: **the user sees exactly what is going to
+be sent, and nothing is silently cut.** Each piece has a size budget; a piece
+that goes over is clipped with a visible marker and listed in the report, and a
+script too long to send whole is refused rather than clipped (a clipped script
+that Claude then "improves" and the user replaces would lose the end of their
+work).
 """
 
 from dataclasses import dataclass, field
@@ -83,7 +84,15 @@ _ORDER = ('script', 'script_selection', 'page_url', 'source_selection', 'request
 
 @dataclass(frozen=True)
 class CodeBlock:
-    """A fenced code block from a reply."""
+    """
+    A fenced code block from a reply.
+
+    Public attributes:
+
+    * language: The language named on the opening fence, lower case, possibly
+                empty.
+    * code: The text inside the fence.
+    """
 
     language: str
     code: str
@@ -91,18 +100,28 @@ class CodeBlock:
     @property
     @_check_types.do
     def is_python(self) -> bool:
+        """
+        Whether the block is Python; a block with no language counts as Python.
+
+        :returns: ``True`` for Python.
+        :rtype: bool
+        """
+
         return self.language in ('python', 'py', 'python3', '')
 
 
 @dataclass(frozen=True)
 class ItemInfo:
-    """One piece of context the user may choose to send.
+    """
+    One piece of context the user may choose to send.
 
-    :ivar id: Stable key (``script``, ``source_selection``, ...).
-    :ivar title: Label for the checkbox.
-    :ivar available: There is something to send.
-    :ivar default: Checked when it first becomes available.
-    :ivar note: Why it is unavailable, or a size warning.
+    Public attributes:
+
+    * id: Stable key (``script``, ``source_selection``, ...).
+    * title: Label for the checkbox.
+    * available: There is something to send.
+    * default: Checked when it first becomes available.
+    * note: Why it is unavailable, or a size warning.
     """
 
     id: str
@@ -114,7 +133,16 @@ class ItemInfo:
 
 @dataclass(frozen=True)
 class SectionReport:
-    """What one included piece contributed to the message."""
+    """
+    What one included piece contributed to the message.
+
+    Public attributes:
+
+    * id: The piece's stable key.
+    * title: Short name of the piece.
+    * chars: Characters put into the message.
+    * clipped_chars: Characters left out.
+    """
 
     id: str
     title: str
@@ -124,7 +152,15 @@ class SectionReport:
 
 @dataclass
 class AssembledMessage:
-    """The user turn that will be sent, and the numbers about it."""
+    """
+    The user turn that will be sent, and the numbers about it.
+
+    Public attributes:
+
+    * text: The message text.
+    * reports: One :class:`SectionReport` per included piece.
+    * problems: Reasons the message may not be sent.
+    """
 
     text: str
     reports: list[SectionReport] = field(default_factory=list)
@@ -133,79 +169,186 @@ class AssembledMessage:
     @property
     @_check_types.do
     def chars(self) -> int:
+        """
+        The length of the message.
+
+        :returns: Characters.
+        :rtype: int
+        """
+
         return len(self.text)
 
     @property
     @_check_types.do
     def estimated_tokens(self) -> int:
+        """
+        A rough token count of the message.
+
+        :returns: Estimated tokens.
+        :rtype: int
+        """
+
         return estimate_tokens(len(self.text))
 
     @property
     @_check_types.do
     def ok(self) -> bool:
-        """Whether it may be sent."""
+        """
+        Whether the message may be sent.
+
+        :returns: ``True`` when there are no problems.
+        :rtype: bool
+        """
+
         return not self.problems
 
 
 class AssistantContext:
-    """What the assistant can learn about the page the user is working on.
-    The inspector implements this. ``page_source`` and ``selected_request``
-    are also called from the tools' worker thread, so they may only read
-    plain Python state; ``page_url`` and ``source_selection`` are called on
-    the GUI thread only and may look at widgets."""
+    """
+    What the assistant can learn about the page the user is working on.
+
+    The inspector implements this. :meth:`page_source` and
+    :meth:`selected_request` are also called from the tools' worker thread, so they
+    may only read plain Python state; :meth:`page_url` and
+    :meth:`source_selection` are called on the GUI thread only and may look at
+    widgets.
+    """
 
     @_check_types.do
     def page_url(self) -> str:
-        """The URL open in the browser, or ``''``."""
+        """
+        Return the URL open in the browser.
+
+        :returns: The URL, or ``''``.
+        :rtype: str
+
+        :raises NotImplementedError: Always; subclasses must override this.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def page_source(self) -> str | None:
-        """The HTML source being shown, or ``None``."""
+        """
+        Return the HTML source being shown.
+
+        :returns: The source, or ``None``.
+        :rtype: str | None
+
+        :raises NotImplementedError: Always; subclasses must override this.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def source_selection(self) -> tuple[str, int, int] | None:
-        """(document, start, end) of the text selected in the source view,
-        offsets into that document; ``None`` if nothing is selected."""
+        """
+        Return the text selected in the source view.
+
+        :returns: ``(document, start, end)``, the offsets being into that document, or
+                  ``None`` when nothing is selected.
+        :rtype: tuple[str, int, int] | None
+
+        :raises NotImplementedError: Always; subclasses must override this.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def selected_request(self) -> _capture_model.CapturedRequest | None:
-        """The network request picked in the inspector, or ``None``."""
+        """
+        Return the network request picked in the inspector.
+
+        :returns: The request, or ``None``.
+        :rtype: :class:`~harness_designer.scraping.capture_model.CapturedRequest` | None
+
+        :raises NotImplementedError: Always; subclasses must override this.
+        """
+
         raise NotImplementedError
 
 
 class EmptyContext(AssistantContext):
-    """No page, no selection: what the assistant sees with no browser open."""
+    """
+    The context seen with no browser open: no page and no selection.
+    """
 
     @_check_types.do
     def page_url(self) -> str:
+        """
+        Return no URL.
+
+        :returns: ``''``.
+        :rtype: str
+        """
+
         return ''
 
     @_check_types.do
     def page_source(self) -> str | None:
+        """
+        Return no source.
+
+        :returns: ``None``.
+        :rtype: str | None
+        """
+
         return None
 
     @_check_types.do
     def source_selection(self) -> tuple[str, int, int] | None:
+        """
+        Return no selection.
+
+        :returns: ``None``.
+        :rtype: tuple[str, int, int] | None
+        """
+
         return None
 
     @_check_types.do
     def selected_request(self) -> _capture_model.CapturedRequest | None:
+        """
+        Return no request.
+
+        :returns: ``None``.
+        :rtype: :class:`~harness_designer.scraping.capture_model.CapturedRequest` | None
+        """
+
         return None
 
 
 @_check_types.do
 def estimate_tokens(chars: int) -> int:
-    """A rough token count for *chars* characters of code / markup."""
+    """
+    Give a rough token count for code or markup.
+
+    :param chars: Number of characters.
+    :type chars: int
+
+    :returns: *chars* divided by :data:`CHARS_PER_TOKEN`, rounded up.
+    :rtype: int
+    """
+
     return -(-chars // CHARS_PER_TOKEN)
 
 
 @_check_types.do
 def clip(text: str, limit: int) -> tuple[str, int]:
-    """*text* cut to *limit* characters with a visible marker, and how many
-    characters were left out (0 when it fit)."""
+    """
+    Cut text to a length, leaving a visible marker.
+
+    :param text: Text to cut.
+    :type text: str
+
+    :param limit: Longest text kept (the marker is added after it).
+    :type limit: int
+
+    :returns: ``(text, omitted)``, where *omitted* is the number of characters left
+              out (0 when it fitted).
+    :rtype: tuple[str, int]
+    """
+
     if len(text) <= limit:
         return text, 0
 
@@ -215,8 +358,29 @@ def clip(text: str, limit: int) -> tuple[str, int]:
 
 @_check_types.do
 def excerpt_around(document: str, start: int, end: int, context: int) -> str:
-    """The selected text with *context* characters either side, the
-    selection marked ``<<<SELECTED`` ... ``SELECTED>>>``."""
+    """
+    Return selected text with its surroundings, the selection marked.
+
+    The selection is put between ``<<<SELECTED`` and ``SELECTED>>>`` and is itself
+    clipped to :data:`MAX_SOURCE_SELECTION_CHARS`. ``[...]`` marks a side that was
+    cut off.
+
+    :param document: The whole document.
+    :type document: str
+
+    :param start: Offset where the selection starts.
+    :type start: int
+
+    :param end: Offset just past the selection.
+    :type end: int
+
+    :param context: Characters to keep on either side.
+    :type context: int
+
+    :returns: The excerpt.
+    :rtype: str
+    """
+
     left = max(0, start - context)
     right = min(len(document), end + context)
 
@@ -232,18 +396,62 @@ def excerpt_around(document: str, start: int, end: int, context: int) -> str:
 
 
 @_check_types.do
-def json_digest(value: object, *, max_depth: int = 6, max_items: int = 2, max_keys: int = 40,
+def json_digest(value, *, max_depth: int = 6, max_items: int = 2, max_keys: int = 40,
                 max_string: int = 80) -> str:
-    """A short JSON outline of *value* for Claude: lists are cut to their
-    first few items (with a note of how many were left out), objects keep
-    their first keys, long strings are shortened, deep nesting is folded.
-    Cheap to send and still shows the shape of the data."""
+    """
+    Make a short JSON outline of a value for Claude.
+
+    Lists are cut to their first few items (with a note of how many were left
+    out), objects keep their first keys, long strings are shortened and deep
+    nesting is folded. It is cheap to send and still shows the shape of the data.
+
+    :param value: A JSON-compatible value.
+    :type value: 
+
+    :param max_depth: Levels of nesting shown before folding.
+    :type max_depth: int
+
+    :param max_items: List items shown.
+    :type max_items: int
+
+    :param max_keys: Object keys shown.
+    :type max_keys: int
+
+    :param max_string: Longest string shown in full.
+    :type max_string: int
+
+    :returns: Indented JSON text.
+    :rtype: str
+    """
+
     reduced = _reduce(value, max_depth, max_items, max_keys, max_string)
     return json.dumps(reduced, indent=2, ensure_ascii=False)
 
 
 @_check_types.do
-def _reduce(value: object, depth: int, max_items: int, max_keys: int, max_string: int) -> object:
+def _reduce(value, depth: int, max_items: int, max_keys: int, max_string: int) -> object:
+    """
+    Cut a JSON value down for :func:`json_digest`, recursively.
+
+    :param value: The value to reduce.
+    :type value: 
+
+    :param depth: Levels of nesting still to be shown.
+    :type depth: int
+
+    :param max_items: List items shown.
+    :type max_items: int
+
+    :param max_keys: Object keys shown.
+    :type max_keys: int
+
+    :param max_string: Longest string shown in full.
+    :type max_string: int
+
+    :returns: The reduced value.
+    :rtype: 
+    """
+
     if isinstance(value, str):
         if len(value) > max_string:
             return value[:max_string] + f'... ({len(value) - max_string} more characters)'
@@ -279,7 +487,16 @@ def _reduce(value: object, depth: int, max_items: int, max_keys: int, max_string
 
 @_check_types.do
 def extract_code_blocks(reply: str) -> list[CodeBlock]:
-    """Every fenced code block in *reply*, in order."""
+    """
+    Find every fenced code block in a reply.
+
+    :param reply: The reply text.
+    :type reply: str
+
+    :returns: The blocks in order.
+    :rtype: list[:class:`CodeBlock`]
+    """
+
     blocks: list[CodeBlock] = []
     for found in _FENCE.finditer(reply):
         blocks.append(CodeBlock(found.group(1).lower(), found.group(2).rstrip('\n')))
@@ -292,8 +509,18 @@ _FENCE = re.compile(r'^```[ \t]*([\w+.-]*)[^\n]*\n(.*?)^```[ \t]*$', re.S | re.M
 
 @_check_types.do
 def proposed_script(blocks: list[CodeBlock]) -> CodeBlock | None:
-    """The block most likely to be the complete script: the last Python
-    block (replies end with it)."""
+    """
+    Pick the block most likely to be the complete script.
+
+    That is the last Python block, since replies end with it.
+
+    :param blocks: Code blocks of a reply.
+    :type blocks: list[:class:`CodeBlock`]
+
+    :returns: The block, or ``None`` when there is no Python block.
+    :rtype: :class:`CodeBlock` | None
+    """
+
     python = [block for block in blocks if block.is_python]
     if not python:
         return None
@@ -303,14 +530,41 @@ def proposed_script(blocks: list[CodeBlock]) -> CodeBlock | None:
 
 @_check_types.do
 def unified_diff(old: str, new: str) -> list[str]:
-    """Lines of a unified diff from *old* to *new* (empty if identical)."""
+    """
+    Make a unified diff between two scripts.
+
+    :param old: The user's script.
+    :type old: str
+
+    :param new: The proposed script.
+    :type new: str
+
+    :returns: The diff lines; empty when the scripts are identical.
+    :rtype: list[str]
+    """
+
     return list(difflib.unified_diff(
         old.splitlines(), new.splitlines(), 'your script', 'proposed script', lineterm=''))
 
 
 @_check_types.do
 def list_items(context: AssistantContext, script: str, script_selection: str) -> list[ItemInfo]:
-    """What can be sent right now, in the order it will appear."""
+    """
+    List what can be sent right now, in the order it will appear.
+
+    :param context: The page the user is working on.
+    :type context: :class:`AssistantContext`
+
+    :param script: The script in the editor.
+    :type script: str
+
+    :param script_selection: The text selected in the editor.
+    :type script_selection: str
+
+    :returns: One entry per possible piece, available or not.
+    :rtype: list[:class:`ItemInfo`]
+    """
+
     items: list[ItemInfo] = []
 
     if not script.strip():
@@ -361,11 +615,36 @@ def list_items(context: AssistantContext, script: str, script_selection: str) ->
 @_check_types.do
 def assemble(task: str, mode: str, enabled: set[str], context: AssistantContext, script: str,
              script_selection: str) -> AssembledMessage:
-    """The user turn for *task*: the chosen pieces of context, then the task.
-
-    Pieces that are switched on but not available are left out (and are
-    not an error: the panel shows why they are unavailable).
     """
+    Build the user turn: the chosen pieces of context, then the task.
+
+    Pieces that are switched on but not available are left out, which is not an
+    error (the panel shows why they are unavailable). An empty task or a message
+    over :data:`MAX_TOTAL_CHARS` is recorded in ``problems``.
+
+    :param task: What the user asked for.
+    :type task: str
+
+    :param mode: :data:`MODE_EDIT` to ask for an edit; anything else makes it a
+                 question.
+    :type mode: str
+
+    :param enabled: Ids of the pieces the user switched on.
+    :type enabled: set[str]
+
+    :param context: The page the user is working on.
+    :type context: :class:`AssistantContext`
+
+    :param script: The script in the editor.
+    :type script: str
+
+    :param script_selection: The text selected in the editor.
+    :type script_selection: str
+
+    :returns: The message and its numbers.
+    :rtype: :class:`AssembledMessage`
+    """
+
     available = {item.id for item in list_items(context, script, script_selection) if item.available}
     parts: list[str] = []
     reports: list[SectionReport] = []
@@ -407,7 +686,25 @@ _TAGS = {
 
 @_check_types.do
 def _section(item_id: str, context: AssistantContext, script: str, script_selection: str) -> tuple[str, str, int]:
-    """(title, body, characters clipped) for one piece of context."""
+    """
+    Produce one piece of context.
+
+    :param item_id: The piece's stable key.
+    :type item_id: str
+
+    :param context: The page the user is working on.
+    :type context: :class:`AssistantContext`
+
+    :param script: The script in the editor.
+    :type script: str
+
+    :param script_selection: The text selected in the editor.
+    :type script_selection: str
+
+    :returns: ``(title, body, clipped)``, *clipped* being the characters left out.
+    :rtype: tuple[str, str, int]
+    """
+
     if item_id == 'script':
         return 'script', script, 0
 
@@ -432,9 +729,19 @@ def _section(item_id: str, context: AssistantContext, script: str, script_select
 
 @_check_types.do
 def request_summary(request: _capture_model.CapturedRequest) -> str:
-    """A captured request as text for Claude: the call, then the response.
-    Secret request headers are named but their values are not sent; JSON
-    responses are digested, other text is clipped."""
+    """
+    Describe a captured request as text for Claude: the call, then the response.
+
+    Secret request headers are named but their values are not sent; a JSON
+    response is digested and other text is clipped.
+
+    :param request: The captured request.
+    :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+
+    :returns: The text.
+    :rtype: str
+    """
+
     lines = [f'{request.method} {request.url}', f'status: {request.status or "failed"}']
     if request.error:
         lines.append(f'error: {request.error}')

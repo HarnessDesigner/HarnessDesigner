@@ -28,6 +28,10 @@ from .. import check_types as _check_types
 
 
 class LUID(ctypes.Structure):
+    """
+    Windows ``LUID`` structure, a locally unique identifier.
+    """
+
     _fields_ = [
         ('LowPart', wintypes.DWORD),
         ('HighPart', wintypes.LONG),
@@ -35,6 +39,10 @@ class LUID(ctypes.Structure):
 
 
 class DXGI_ADAPTER_DESC(ctypes.Structure):
+    """
+    ``DXGI_ADAPTER_DESC`` structure filled by ``IDXGIAdapter::GetDesc``.
+    """
+
     _fields_ = [
         ('Description', ctypes.c_wchar * 128),
         ('VendorId', ctypes.c_uint32),
@@ -49,6 +57,10 @@ class DXGI_ADAPTER_DESC(ctypes.Structure):
 
 
 class DXGI_ADAPTER_DESC1(ctypes.Structure):
+    """
+    ``DXGI_ADAPTER_DESC1`` structure filled by ``IDXGIAdapter1::GetDesc1``.
+    """
+
     _fields_ = [
         ('Description', ctypes.c_wchar * 128),
         ('VendorId', ctypes.c_uint32),
@@ -64,6 +76,10 @@ class DXGI_ADAPTER_DESC1(ctypes.Structure):
 
 
 class DXGI_ADAPTER_DESC2(ctypes.Structure):
+    """
+    ``DXGI_ADAPTER_DESC2`` structure filled by ``IDXGIAdapter2::GetDesc2``.
+    """
+
     _fields_ = [
         ('Description', ctypes.c_wchar * 128),
         ('VendorId', ctypes.c_uint32),
@@ -81,6 +97,12 @@ class DXGI_ADAPTER_DESC2(ctypes.Structure):
 
 
 class DXGI_QUERY_VIDEO_MEMORY_INFO(ctypes.Structure):
+    """
+    ``DXGI_QUERY_VIDEO_MEMORY_INFO`` structure of an adapter's memory figures.
+
+    Filled by ``IDXGIAdapter3::QueryVideoMemoryInfo``.
+    """
+
     _fields_ = [
         ('Budget', ctypes.c_uint64),
         ('CurrentUsage', ctypes.c_uint64),
@@ -94,6 +116,10 @@ DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL = 1
 
 
 class IDXGIObject(IUnknown):
+    """
+    COM declaration of the ``IDXGIObject`` interface, base of the DXGI objects.
+    """
+
     _iid_ = GUID('{AEC22FB8-76F3-4639-9BE0-28EB43A67A2E}')
     _methods_ = [
         COMMETHOD([], HRESULT, 'SetPrivateData',
@@ -114,6 +140,10 @@ class IDXGIObject(IUnknown):
 
 
 class IDXGIAdapter(IDXGIObject):
+    """
+    COM declaration of the ``IDXGIAdapter`` interface (a display adapter).
+    """
+
     _iid_ = GUID('{2411E7E1-12AC-4CCF-BD14-9798E8534DC0}')
     _methods_ = [
         COMMETHOD([], HRESULT, 'EnumOutputs',
@@ -128,6 +158,10 @@ class IDXGIAdapter(IDXGIObject):
 
 
 class IDXGIAdapter1(IDXGIAdapter):
+    """
+    COM declaration of the ``IDXGIAdapter1`` interface.
+    """
+
     _iid_ = GUID('{29038F61-3839-4626-91FD-086879011A05}')
     _methods_ = [
         COMMETHOD([], HRESULT, 'GetDesc1',
@@ -136,6 +170,10 @@ class IDXGIAdapter1(IDXGIAdapter):
 
 
 class IDXGIAdapter2(IDXGIAdapter1):
+    """
+    COM declaration of the ``IDXGIAdapter2`` interface.
+    """
+
     _iid_ = GUID('{0AA1AE0A-FA0E-4B84-8644-E05FF8E5ACB5}')
     _methods_ = [
         COMMETHOD([], HRESULT, 'GetDesc2',
@@ -144,6 +182,12 @@ class IDXGIAdapter2(IDXGIAdapter1):
 
 
 class IDXGIAdapter3(IDXGIAdapter2):
+    """
+    COM declaration of the ``IDXGIAdapter3`` interface.
+
+    Adds ``QueryVideoMemoryInfo``, the call this module exists for.
+    """
+
     _iid_ = GUID('{645967A4-1392-4310-A798-8053CE3E93FD}')
     _methods_ = [
         COMMETHOD([], HRESULT, 'RegisterHardwareContentProtectionTeardownStatusEvent',
@@ -168,6 +212,10 @@ class IDXGIAdapter3(IDXGIAdapter2):
 
 
 class IDXGIFactory(IDXGIObject):
+    """
+    COM declaration of the ``IDXGIFactory`` interface.
+    """
+
     _iid_ = GUID('{7B7166EC-21C7-44AE-B21A-C9AE321AE369}')
     _methods_ = [
         COMMETHOD([], HRESULT, 'EnumAdapters',
@@ -189,6 +237,10 @@ class IDXGIFactory(IDXGIObject):
 
 
 class IDXGIFactory1(IDXGIFactory):
+    """
+    COM declaration of the ``IDXGIFactory1`` interface, used to find adapters.
+    """
+
     _iid_ = GUID('{770AAE78-F26F-4DBA-A829-253C83D1B387}')
     _methods_ = [
         COMMETHOD([], HRESULT, 'EnumAdapters1',
@@ -205,23 +257,30 @@ _dxgi_dll.CreateDXGIFactory1.argtypes = [ctypes.POINTER(GUID), ctypes.POINTER(ct
 
 @_check_types.do
 def query_current_usage(adapter_index: int = 0) -> int:
-    """Current (dedicated/local) VRAM usage, in bytes, attributed to *this
-    process* on one adapter -- confirmed live: reads 0 with no GL/D3D
-    context yet created in the calling process, and jumps by (very close
-    to) the exact size of a VBO immediately after allocating one. Not an
-    adapter-wide total across every process -- same scope as Task
-    Manager's per-process GPU memory column, and conveniently the same
-    scope as Linux's ``drm-total-memory`` (see :mod:`.os_vram_usage`).
+    """
+    Get the dedicated VRAM this process is using on one adapter.
+
+    This was confirmed live: it reads 0 with no GL/D3D context yet created in the
+    calling process, and jumps by (very close to) the exact size of a VBO
+    immediately after allocating one. It is not an adapter-wide total across every
+    process -- the same scope as Task Manager's per-process GPU memory column, and
+    conveniently the same scope as Linux's ``drm-total-memory`` (see
+    :mod:`~harness_designer.gpu.os_vram_usage`).
 
     :param adapter_index: DXGI enumeration order (0 is typically, but not
-        guaranteed to be, the primary adapter).
+                          guaranteed to be, the primary adapter).
+    :type adapter_index: int
+
     :returns: Bytes currently in use by this process.
     :rtype: int
-    :raises OSError: If any DXGI call fails (factory creation, enumeration,
-        the ``IDXGIAdapter3`` interface not being supported, or the query
-        itself) -- callers (:mod:`.os_vram_usage`) treat any exception here
-        as "nothing available", not a hard failure.
+
+    :raises OSError: If any DXGI call fails (factory creation, enumeration, the
+                     ``IDXGIAdapter3`` interface not being supported, or the
+                     query itself) -- callers
+                     (:mod:`~harness_designer.gpu.os_vram_usage`) treat any
+                     exception here as "nothing available", not a hard failure.
     """
+
     factory_ptr = ctypes.c_void_p()
     hr = _dxgi_dll.CreateDXGIFactory1(ctypes.byref(IDXGIFactory1._iid_), ctypes.byref(factory_ptr))
     if hr < 0:

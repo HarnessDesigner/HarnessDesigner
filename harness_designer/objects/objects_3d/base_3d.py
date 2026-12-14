@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Base class of the 3D editor's object views.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 import numpy as np
@@ -46,10 +50,21 @@ _debug_config = _config.Config.debug.rendering3d
 
 
 class Base3D(_objectsvar.BaseVar):
-    """Represent a base 3D in :mod:`harness_designer.objects.objects_3d.base_3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Behaviour common to every object view in the 3D editor.
+
+    On top of the shared view state it handles the model's vertex buffer,
+    dragging and the rotation gizmo, visibility, and the overlays drawn for the
+    selected object.
+
+    Public attributes:
+
+    * editor3d: The 3D editor.
+    * parent: The scene object this view belongs to.
+    * mainframe: Main application window.
+    * db_obj: The object's project database row.
+    """
+
     db_obj: "_project_db.PJTEntryBase"
 
     # Floor lock keeps a freely-placed object (a Housing dragged into the
@@ -83,6 +98,38 @@ class Base3D(_objectsvar.BaseVar):
                  vbo: _vbo.VBOHandlerBase | _text.Text | None, angle: _angle.Angle | None,
                  position: _point.Point | None, scale: _point.Point | None,
                  material: _materials.GLMaterial | None):
+        """
+        Set up the view of a scene object in the 3D editor.
+
+        The editor and its bounding box managers are set before the base class is
+        built, which needs them. When *position*, *angle* and *scale* are all given,
+        the view follows changes to them; an inert placeholder passes ``None``.
+
+        :param parent: The scene object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param db_obj: The object's database row. When it has ``is_visible3d``, the
+                       view follows it, otherwise the view starts hidden.
+        :type db_obj: :class:`~harness_designer.database.global_db.bases.EntryBase`
+                      | :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase`
+                      | None
+
+        :param vbo: What is drawn.
+        :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase`
+                   | :class:`~harness_designer.shapes.text.Text` | None
+
+        :param angle: Orientation of the object.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle` | None
+
+        :param position: Position of the object.
+        :type position: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param scale: Scale of the object.
+        :type scale: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param material: Material the object is drawn with when not selected.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial` | None
+        """
 
         self.editor3d: "_editor_3d.Editor3D" = parent.mainframe.editor3d
         self._aabb_manager: "_aabb.AABB" = parent.mainframe.bounds_manager.editor_3d.aabb
@@ -138,21 +185,64 @@ class Base3D(_objectsvar.BaseVar):
     @property
     @_check_types.do
     def _selected_color(self) -> _color.Color:
+        """
+        The configured selection colour of the 3D editor.
+
+        :returns: The colour.
+        :rtype: :class:`~harness_designer.color.Color`
+        """
+
         return _color.Color(*Config.selected_color)
 
     @property
     @_check_types.do
     def editor(self) -> _Union["_editor_3d.Editor3D", "_part_orientation.PartOrientationDialog", "_housing_editor.HousingEditorDialog", "_transition_editor.TransitionEditorDialog"]:
+        """
+        The editor this view is drawn in.
+
+        :returns: The 3D editor. The other types are the dialog editors that the
+                  annotation allows for.
+        :rtype: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3D`
+                | :class:`~harness_designer.ui.dialogs.part_orientation.PartOrientationDialog`
+                | :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog`
+                | :class:`~harness_designer.ui.dialogs.transition_editor.dialog.TransitionEditorDialog`
+        """
+
         return self.editor3d
 
     @_check_types.do
     def _is_visible_callback(self, *_: tuple[Any], **__: dict[str, Any]) -> None:
+        """
+        Follow a change of the row's ``is_visible3d`` value and redraw.
+
+        Both kinds of arguments are ignored.
+
+        :param _: Positional arguments of the database callback.
+        :type _: tuple
+
+        :param __: Keyword arguments of the database callback.
+        :type __: dict
+        """
+
         self._is_visible = self.db_obj.is_visible3d  # NOQA
         self.mainframe.editor3d.Refresh()
 
     @_debug.logfunc
     @_check_types.do
     def _set_model(self, model: "_model3d.Model3D") -> None:
+        """
+        Give the object the vertex buffer of its part's 3D model.
+
+        The buffer is built from the model file the first time the model is used and
+        shared after that. The object counts as one user of it (and stops being one
+        of the buffer it had before). The part's stored size is corrected if the
+        model's differs, the object's ``scale3d`` is taken over when the row has one,
+        and the bounding boxes are recomputed.
+
+        :param model: The 3D model.
+        :type model: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         with self.parent.mainframe.editor3d.context:
             uuid = model.uuid
 
@@ -240,12 +330,15 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Update the position.
+        """
+        Follow a change of the object's position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        It only does what
+        :meth:`~harness_designer.objects.objectsvar.base_var.BaseVar._update_position`
+        does; subclasses extend it.
 
-        :param position: Position value.
-        :type position: :class:`_point.Point`
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
         """
 
         super()._update_position(position)
@@ -275,13 +368,17 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Update the angle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Follow a change of the object's angle.
+
+        It only does what
+        :meth:`~harness_designer.objects.objectsvar.base_var.BaseVar._update_angle`
+        does; subclasses extend it.
+
+        :param angle: The new angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         super()._update_angle(angle)
 
         # Floor-lock commented out (2026-09-06) -- see __init__'s own
@@ -301,12 +398,15 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """Update the scale.
+        """
+        Follow a change of the object's scale.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        It only does what
+        :meth:`~harness_designer.objects.objectsvar.base_var.BaseVar._update_scale`
+        does; subclasses extend it.
 
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
+        :param scale: The new scale.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
         """
 
         super()._update_scale(scale)
@@ -328,19 +428,27 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def delete(self) -> None:
-        """Execute the delete operation.
-
-        Row deletion and canvas de-registration are handled once, centrally,
-        by :meth:`ObjectBase.delete`. Subclasses override this as their hook
-        for view-local teardown (see :meth:`objects_3d.housing.Housing.delete`).
         """
+        Delete the whole object this view belongs to.
+
+        Row deletion and canvas de-registration are handled once, centrally, by
+        :meth:`~harness_designer.objects.object_base.ObjectBase.delete`. Subclasses
+        override :meth:`_delete` for view local teardown.
+        """
+
         self.parent.delete()
 
     @_check_types.do
     def _delete(self) -> None:
         """
-        Any object specific taredown should occur in this function
+        Tear down this view.
+
+        Any armed handler is deleted, the object stops being a user of its model's
+        buffer (with fewer than two users left the model goes back to a short term
+        arena at idle time), its bounding box slots are released and the editor is
+        redrawn. Subclasses add their own teardown by overriding this.
         """
+
         if self._active_handler is not None:
             self._active_handler.delete()
             self._active_handler = None
@@ -357,19 +465,39 @@ class Base3D(_objectsvar.BaseVar):
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Generic single-position drag arming/dispatch, plus rotation-
-        gizmo arming/dispatch (see rotation_handlers.rotation_rings.
-        RotationRings) -- applies to any 3D object type that doesn't need
-        bespoke drag behavior (see drag_handlers.editor_3d.generic.
-        Generic's own docstring for the full list). Object types whose
-        drag isn't a plain translation (Wire, Bundle, WireMarker) override
-        this outright with their own drag arm/forward logic instead of
-        this generic one -- and get no rotation support at all as a
-        result, which is correct: none of the three has an independently
-        user-set orientation (a wire/bundle's shape comes from its path,
-        a marker's from the wire it rides), so there's nothing meaningful
-        for a rotation gizmo to adjust.
         """
+        Handle a mouse event aimed at this object: dragging and rotating it.
+
+        A press on the already selected object arms the drag of
+        :meth:`_create_drag_handler`, a right press arms the rotation gizmo
+        (``rotation_handlers.rotation_rings.RotationRings``), and later events are
+        forwarded to whichever is armed.
+
+        It applies to any 3D object type that needs no drag behaviour of its own.
+        Types whose drag is not a plain translation (wire, bundle, wire marker)
+        override this outright and get no rotation support, which is correct: none of
+        them has a user set orientation (a wire's or bundle's shape comes from its
+        path, a marker's from the wire it rides on).
+
+        :param last_pos: Mouse position of the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved between the press and this event.
+        :type had_motion: bool
+
+        :param interaction_type: What kind of mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: The object under the mouse.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: Whether the event was used.
+        :rtype: bool
+        """
+
         from ...rotation_handlers import rotation_rings as _rotation_rings
 
         if isinstance(self._active_handler, _rotation_rings.RotationRings):
@@ -416,12 +544,17 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def _create_drag_handler(self) -> "_drag_base.DragHandlerBase":
-        """The drag handler :meth:`handle_interaction` arms when a press on
-        this already-selected object is a drag. The plain single-position
-        drag by default; an object whose drag is not a plain translation
-        overrides this (a wire service loop locked to its wire slides along
-        it instead -- see ``WireServiceLoop._create_drag_handler``).
         """
+        The drag handler armed when a press on the selected object is a drag.
+
+        The plain single position drag by default. An object whose drag is not a
+        plain translation overrides this (a wire service loop locked to its wire
+        slides along it instead, see ``WireServiceLoop._create_drag_handler``).
+
+        :returns: The handler.
+        :rtype: :class:`~harness_designer.drag_handlers.base.DragHandlerBase`
+        """
+
         from ...drag_handlers.editor_3d import generic as _drag_generic  # NOQA -- avoid a cycle at import time (drag_handlers.editor_3d -> move_arrows -> this module)
 
         return _drag_generic.Generic(self.editor3d.editor, self.parent)
@@ -431,35 +564,43 @@ class Base3D(_objectsvar.BaseVar):
         self, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forward one mouse event to the already-armed rotation gizmo
-        (:attr:`_active_handler`, a RotationRings) -- see that class's
-        own docstring for the full torus-pick -> protractor-activate ->
-        inner-drag/outer-snap flow this drives.
-
-        A plain right-click (no motion between RIGHT_DOWN and RIGHT_UP)
-        toggles the gizmo off, decided on RIGHT_UP rather than RIGHT_DOWN
-        so a right-drag (the default binding for truck/pedestal-ing the
-        camera) is never mistaken for the toggle-off click -- RIGHT_DOWN
-        itself always leaves the event unconsumed, letting the camera's
-        own right-button-drag handling arm normally; if that drag never
-        materializes, RIGHT_UP still closes the gizmo. Clicking somewhere
-        that hits neither a torus ring nor (while an axis is active) the
-        inner/outer protractor closes the gizmo too, but leaves the event
-        unconsumed so normal selection handling still runs for that click.
-        That close waits for the LEFT_UP and only happens if there was no
-        motion in between (see :attr:`_rotation_click_missed`), whether
-        or not an axis is active, so a left-drag on open space still
-        pans/tilts the camera with the rings/protractor left up.
-
-        Every branch below only ever consumes (returns True for) an event
-        that actually did something to the gizmo -- everything else
-        (a plain hover, a miss on the protractor, a drag on a button not
-        bound to a ring) returns False so the camera's own mouse controls
-        (e.g. the default pan/tilt-on-left-drag, truck/pedestal-on-right-
-        drag bindings) still work while the rings/protractor are on
-        screen, letting the camera be repositioned without having to
-        close the gizmo first.
         """
+        Forward one mouse event to the armed rotation gizmo.
+
+        See ``rotation_handlers.rotation_rings.RotationRings`` for the flow this
+        drives: torus pick, protractor activation, then inner drag or outer snap.
+
+        A plain right click (no motion between ``RIGHT_DOWN`` and ``RIGHT_UP``)
+        toggles the gizmo off. That is decided on ``RIGHT_UP`` so that a right drag
+        (by default the camera's truck and pedestal control) is never mistaken for
+        it: ``RIGHT_DOWN`` always leaves the event unused, and if no drag follows,
+        ``RIGHT_UP`` still closes the gizmo.
+
+        A left click that hits neither a torus ring nor, while an axis is active, the
+        inner or outer protractor closes the gizmo too, but leaves the event unused so
+        that normal selection still runs. That close waits for ``LEFT_UP`` and only
+        happens if there was no motion in between, so a left drag on open space still
+        pans or tilts the camera with the gizmo left up.
+
+        Only events that did something to the gizmo are used, so the camera's mouse
+        controls keep working while it is on screen.
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved between the press and this event.
+        :type had_motion: bool
+
+        :param interaction_type: What kind of mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: The object under the mouse. Not used.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: Whether the event was used.
+        :rtype: bool
+        """
+
         rings = self._active_handler
         camera = self.editor3d.editor.camera
 
@@ -556,25 +697,25 @@ class Base3D(_objectsvar.BaseVar):
     @property
     @_check_types.do
     def is_visible(self) -> bool:
-        """Return the is visible.
+        """
+        Whether the object is shown in the 3D editor.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``True`` when shown.
         :rtype: bool
         """
+
         return self._is_visible
 
     @is_visible.setter
     @_check_types.do
     def is_visible(self, value: bool) -> None:
-        """Set the is visible.
+        """
+        Show or hide the object, storing the value in its row when it can.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: ``True`` to show the object.
         :type value: bool
         """
+
         self._is_visible = value
         try:
             self.db_obj.is_visible3d = value
@@ -586,33 +727,26 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def render_selected_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Debug/selection overlays for the currently-selected object --
-        AABB/OBB wireframe-ish boxes (each gated by its own debug toggle)
-        plus a floor projection of the OBB's footprint (always on, not a
-        debug setting) -- every check lives *inside* the respective
-        ``render_*`` method below rather than here, so any other caller
-        (see ``objects_3d/wire.py``'s own ``render_selected_overlay``
-        override, which draws the identical overlays per segment plus for
-        each waypoint layout marker along a bent path) gets the same
-        gating for free without needing to duplicate the checks.
-
-        Called directly by ``canvas_base.py::_render_selected_overlay``
-        once per frame, as the last thing drawn (see that method's own
-        docstring, and ``objectsvar/base_var.py::render_selected_overlay``'s,
-        for why this isn't an automatic ``render()`` tail call) -- the
-        explicit ``is_selected`` guard below is this method's own
-        responsibility now rather than the caller's.
-
-        The 3 methods below take only *shaders* -- they read
-        ``self._vbo``/``self._position``/``self._angle``/``self._scale``
-        directly, the same way ``_render_geometry`` already does. A caller
-        that wants these overlays for something other than this object's
-        own current transform (a Wire/Bundle waypoint marker, not the
-        wire/bundle itself) temporarily swaps those 4 attributes first --
-        the same swap-call-restore idiom ``Wire.render()``'s own per-segment
-        loop already uses -- rather than these methods taking extra
-        parameters for a shape/transform that isn't ``self``'s own.
         """
+        Draw the overlays of the selected object.
+
+        These are the AABB and OBB boxes (each behind its own debug setting) and the
+        floor projection of the OBB's footprint. It does nothing unless the object is
+        selected, visible and has something to draw. The checks for each overlay live
+        inside its own ``render_*`` method, so other callers (the waypoint markers of
+        ``objects_3d/wire.py``) get the same gating.
+
+        Called directly by ``canvas_base.py::_render_selected_overlay`` once per
+        frame, as the last thing drawn, rather than at the end of ``render()``.
+
+        The overlay methods take only *shaders* and read ``_vbo``, ``_position``,
+        ``_angle`` and ``_scale``. A caller that wants them for another transform
+        swaps those four attributes, calls, and restores them.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not self.is_selected:
             return
 
@@ -631,26 +765,24 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def render_handler(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render whatever's currently armed on :attr:`_active_handler`
-        (a drag or rotation handler) -- e.g. the move-arrows axis-lock
-        gizmo, or the rotation-rings protractor.
-
-        Called directly by ``canvas_base.py``'s own selected-object
-        rendering, at the same point (and under the same depth/blend
-        handling) as ``render_selected_overlay`` above -- NOT an
-        automatic ``render()`` tail call, and the handler itself is
-        deliberately never registered as its own scene object via
-        ``mainframe.add_object`` (see ``drag_handlers/move_arrows.py``'s
-        and ``rotation_handlers/rotation_rings.py``'s own docstrings).
-        Rendering it mixed into the ordinary per-object pipeline instead
-        of alongside the selected object's own special handling is what
-        broke both the object's and the gizmo's own depth compositing in
-        the first place.
-
-        Same 4-attribute guard as ``render_selected_overlay`` -- an
-        armed handler that's tracking this object's own now-gone
-        transform has nothing valid to render relative to.
         """
+        Draw whatever is armed as the active drag or rotation handler.
+
+        For example the move arrows axis lock gizmo or the rotation protractor. Called
+        directly by ``canvas_base.py``'s selected object rendering, at the same point
+        and under the same depth and blend handling as
+        :meth:`render_selected_overlay`. The handler is deliberately never registered
+        as a scene object of its own: drawing it in the ordinary per object pipeline
+        broke the depth compositing of both the object and the gizmo.
+
+        Nothing is drawn without a handler, or when the object has no transform left
+        for it to be relative to. Every kind of handler has the same
+        ``render(shaders)`` entry point, and one with nothing to draw does nothing.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if self._active_handler is None:
             return
 
@@ -674,49 +806,28 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def _render_overlay_group(self, shaders: "_shaders.ShaderProgram") -> None:
-        """DO NOT remove the ``GL.glDepthMask(GL.GL_FALSE)`` below or draw
-        the AABB/OBB/floor-projection calls outside of it -- this method
-        and ``canvas_base.py::_render_selected_overlay`` (which controls
-        WHEN this whole group runs, relative to the floor) are a matched
-        pair; changing either one without the other reintroduces one of
-        two bugs this pairing exists to prevent: with a depth write here
-        but the group still running after the floor (current call order),
-        nothing is broken by writing depth per se, but it's also entirely
-        pointless -- there's nothing left downstream in the frame for it
-        to protect, so it only adds a way for the AABB/OBB to needlessly
-        occlude each other again (see below); with depth writes removed
-        from here AND the group moved back to running before the floor
-        (undoing the canvas_base.py change), the floor punches straight
-        through the boxes again, exactly as before that fix.
-
-        Draw the AABB box, OBB box, and floor projection as one group
-        with depth writes disabled, so none of the 3 can hide another of
-        the 3 behind it via the depth test -- the AABB always encloses
-        the OBB (same object, AABB is just the OBB's own axis-aligned
-        bound), so with both debug toggles on and normal depth writes,
-        drawing the AABB first would leave its nearer front face's depth
-        in the buffer and the OBB drawn right after would fail the depth
-        test against it everywhere the two overlap, making the OBB
-        disappear entirely rather than show through the AABB's own
-        translucent fill.
-
-        Depth TESTING stays on (each of the 3 is still correctly hidden
-        behind any genuine geometry actually in front of it), only
-        writing is off. This used to also need a second, color-masked
-        pass to write depth anyway, for the floor's sake -- see
-        ``canvas_base.py::_render_selected_overlay``'s own docstring for
-        why that's no longer necessary now that the overlay is the very
-        last thing drawn each frame, after the floor, instead of before
-        it: with nothing left to draw afterward, there's nothing left
-        that needs this group's depth written for it to respect.
-
-        Called both from ``render_selected_overlay`` itself (this
-        object's own current transform) and from ``Wire``/``Bundle``'s
-        own ``_render_waypoint_layouts`` (each waypoint's temporarily
-        swapped-in sphere transform) -- either way it just draws whatever
-        ``render_aabb_overlay``/``render_obb_overlay``/
-        ``render_floor_projection`` would currently produce for ``self``.
         """
+        Draw the AABB, OBB and floor projection with depth writes off.
+
+        Do not remove the ``GL.glDepthMask(GL.GL_FALSE)`` or draw any of the three
+        outside it. With depth writes on, the three hide each other: the AABB always
+        encloses the OBB, so the AABB's near face would make the OBB, drawn next,
+        fail the depth test and disappear instead of showing through the translucent
+        fill. Depth testing stays on, so each is still hidden behind real geometry in
+        front of it.
+
+        This method and ``canvas_base.py::_render_selected_overlay`` (which controls
+        when the group runs) are a matched pair: the group has to be drawn last,
+        after the floor. Without depth writes, running it before the floor would let
+        the floor punch through the boxes.
+
+        Also called by the wire and bundle waypoint overlays with each waypoint's
+        transform swapped in.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         GL.glDepthMask(GL.GL_FALSE)
         try:
             self.render_aabb_overlay(shaders)
@@ -727,19 +838,19 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def render_aabb_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw a translucent AABB box for this object's current
-        ``self._vbo``/``self._position``/``self._angle``/``self._scale``
-        -- no-op unless ``_debug_config.draw_aabb`` is set.
-
-        Computed fresh every call (re-fit to a true world-space
-        axis-aligned box from all 8 rotated/scaled/translated local
-        corners) rather than read back from the cached ``self.aabb``
-        property -- that only refreshes via the Point/Angle callback
-        system (``_update_position``/``_update_angle``/``_update_scale``),
-        which a per-segment position swap (Wire/Bundle's own ``render()``
-        loop, a bare reassignment rather than a bound-Point mutation) never
-        triggers, so the cached value would otherwise go stale mid-loop.
         """
+        Draw a translucent AABB box for the current transform.
+
+        It does nothing unless the ``draw_aabb`` debug setting is on. The box is
+        computed fresh on every call from the eight transformed local corners rather
+        than read from the cached ``aabb``, which is only refreshed by the point and
+        angle callbacks. A per segment position swap (the wire and bundle render
+        loops) triggers none, so the cached value would be stale.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not _debug_config.draw_aabb:
             return
 
@@ -774,10 +885,15 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def render_obb_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw a translucent OBB box for this object's current
-        ``self._vbo``/``self._position``/``self._angle``/``self._scale``
-        -- no-op unless ``_debug_config.draw_obb`` is set.
         """
+        Draw a translucent OBB box for the current transform.
+
+        It does nothing unless the ``draw_obb`` debug setting is on.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not _debug_config.draw_obb:
             return
 
@@ -813,13 +929,23 @@ class Base3D(_objectsvar.BaseVar):
     @staticmethod
     @_check_types.do
     def _debug_box_corners(position: _point.Point, angle: _angle.Angle, scale: _point.Point) -> np.ndarray:
-        """Return the box's 8 world-space corners.
-
-        *scale* is the box's full (not half) size along each local axis,
-        matching what ``_render_debug_box``'s own caller already passes to
-        ``box_vbo.render`` -- ``shapes/box.py``'s unit box spans -0.5..0.5
-        locally, so half of *scale* is the local corner offset.
         """
+        The eight world space corners of a box.
+
+        :param position: Centre of the box.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Orientation of the box.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param scale: Full (not half) size of the box along each local axis, as given
+                      to the unit box of ``shapes/box.py``, which spans -0.5 to 0.5.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The corners, shape ``(8, 3)``.
+        :rtype: np.ndarray
+        """
+
         half = scale.as_numpy / 2.0
         local_corners = np.array([
             [sx * half[0], sy * half[1], sz * half[2]]
@@ -832,6 +958,26 @@ class Base3D(_objectsvar.BaseVar):
     def _render_debug_box(self, shaders: "_shaders.ShaderProgram", position: _point.Point,
                           angle: _angle.Angle, scale: _point.Point,
                           color: tuple[float, float, float, float]) -> None:
+        """
+        Draw a translucent box with its edges.
+
+        The depth mask is left as the caller has it.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+
+        :param position: Centre of the box.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Orientation of the box.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param scale: Full size of the box along each local axis.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param color: RGBA colour of the fill.
+        :type color: tuple[float, float, float, float]
+        """
 
         material = _materials.Generic(_color.Color(*color))
         box_vbo = _box.create_vbo()
@@ -869,18 +1015,30 @@ class Base3D(_objectsvar.BaseVar):
     def _render_debug_box_edges(self, shaders: "_shaders.ShaderProgram", position: _point.Point,
                                 angle: _angle.Angle, scale: _point.Point,
                                 color: tuple[float, float, float, float]) -> None:
-        """Trace the box's real 12 edges (plus a sphere at each of its 8
-        corners) on top of the translucent fill -- a thin cylinder run
-        corner-to-corner along each edge, using the box's own known
-        corner points directly, with a matching sphere at each corner to
-        cleanly join the cylinders where 3 edges meet rather than leaving
-        a gap or a hard-edged cylinder cap showing. Both render with
-        ``smooth=True`` -- rounded cylinders/spheres read cleanly at this
-        thinness, unlike a triangulated wireframe-box mesh, which would
-        need flat shading and would draw each face's diagonal along with
-        its edges (2 triangles per face, no way to suppress just the
-        diagonal).
         """
+        Draw the twelve edges and eight corners of a debug box.
+
+        Each edge is a thin cylinder run from corner to corner, with a sphere at each
+        corner to join the three cylinders that meet there cleanly. A wireframe mesh
+        is not used because it would show each face's diagonal too.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+
+        :param position: Centre of the box.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Orientation of the box.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param scale: Full size of the box along each local axis.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param color: RGBA colour of the box's fill, which the edge colour is derived
+                      from.
+        :type color: tuple[float, float, float, float]
+        """
+
         edge_color = self._debug_box_edge_color(color)
         edge_material = _materials.Generic(_color.Color(*edge_color))
         diameter = _debug_config.box_edge_diameter
@@ -917,13 +1075,20 @@ class Base3D(_objectsvar.BaseVar):
     @staticmethod
     @_check_types.do
     def _debug_box_edge_color(color: tuple[float, float, float, float]) -> list[float]:
-        """Derive a more-opaque, lighter-or-darker edge color from *color*
-        (a debug box's own translucent fill) -- lighten a dark fill,
-        darken a light one, so the edges read clearly against the fill
-        either way, using the same perceived-luminance formula
-        BaseVar.render()'s own debug edges pass already uses to pick
-        light-vs-dark.
         """
+        Derive an edge colour from a debug box's fill colour.
+
+        A dark fill is lightened and a light one darkened (by perceived luminance),
+        and the colour is made more opaque, so the edges read clearly against the
+        fill.
+
+        :param color: RGBA colour of the fill.
+        :type color: tuple[float, float, float, float]
+
+        :returns: RGBA colour of the edges.
+        :rtype: list[float]
+        """
+
         r, g, b, a = color
         luminance = 0.299 * r + 0.587 * g + 0.114 * b
 
@@ -941,24 +1106,22 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def render_floor_projection(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw an outline of the OBB's footprint (for this object's
-        current ``self._vbo``/``self._position``/``self._angle``/
-        ``self._scale``) flattened onto the floor.
-
-        Unlike the AABB/OBB boxes, this is not a debug toggle -- it always
-        renders for the selected object (3D view only; nothing calls this
-        from the schematic/pegboard object hierarchies).
-
-        The OBB's own bottom-face corners (local Y = ``local_min[1]``) are
-        transformed into world space here (carrying the real rotation/tilt
-        with them), so flattening just their Y to floor height gives the
-        true footprint as seen from directly above -- not merely an
-        axis-aligned footprint. Rather than 4 separate draw calls (one thin
-        box per edge), this uses the cached unit
-        ``shapes/square_outline.py`` frame mesh -- one draw call, scaled
-        non-uniformly to (footprint length, floor thickness, footprint
-        width) and rotated to the footprint's own heading.
         """
+        Outline the footprint of the selected object's OBB on the floor.
+
+        This is not a debug setting. It does nothing for a hidden object or one with
+        ``_floor_projection_enabled`` off (wires, bundles and cables outline their
+        drawn path instead).
+
+        The bottom corners of the OBB are moved to world space, keeping the real
+        rotation and tilt, and flattened to floor height, which gives the true
+        footprint seen from above rather than an axis aligned one. The cached unit
+        frame mesh of ``shapes/square_outline.py`` draws it in one call.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not self._floor_projection_enabled or not self.is_visible:
             return
 

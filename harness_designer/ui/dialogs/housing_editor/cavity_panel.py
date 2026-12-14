@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Per-cavity property tabs of the housing editor dialog.
+
+:class:`CavityPanel` holds one :class:`CavityTab` per cavity of the housing,
+and each of those holds a :class:`CavityGeneral` page and a size page.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtCore
@@ -21,9 +28,33 @@ if TYPE_CHECKING:
 
 
 class CavityGeneral(QtWidgets.QWidget):
+    """
+    "General" page of a cavity tab.
+
+    Edits the cavity name, the "Is Round" flag, the compatible terminal sizes
+    and the compatible terminals.
+
+    * cavity3d: The :class:`~.cavity_obj.Cavity3D` being edited.
+    * is_round_ctrl: Checkbox for the round flag.
+    * terminal_size_ctrl: Editable list of terminal blade sizes.
+    * compat_terminal_ctrl: Editable list of compatible terminal part numbers.
+    """
 
     @_check_types.do
     def __init__(self, parent: "CavityTab", cavity3d: _cavity_obj.Cavity3D):
+        """
+        Build the page and fill it from the cavity.
+
+        The blade size of every compatible terminal is shown in the size list,
+        even if the cavity does not record it.
+
+        :param parent: Cavity tab that owns this page.
+        :type parent: :class:`CavityTab`
+
+        :param cavity3d: Cavity being edited.
+        :type cavity3d: :class:`~harness_designer.ui.dialogs.housing_editor.cavity_obj.Cavity3D`
+        """
+
         self._cavity_tab = parent
         self.cavity3d = cavity3d
         super().__init__(parent)
@@ -99,6 +130,13 @@ class CavityGeneral(QtWidgets.QWidget):
 
     @_check_types.do
     def on_name_ok(self) -> None:
+        """
+        Rename the cavity from the name field.
+
+        Writes the name to the cavity and updates the tab caption.  A blank name
+        is ignored.
+        """
+
         new_name = self._name_field.text().strip()
         if not new_name:
             return
@@ -113,6 +151,19 @@ class CavityGeneral(QtWidgets.QWidget):
 
     @_check_types.do
     def on_terminal_added(self, _: int, part_number: str) -> None:
+        """
+        React to a part number being added to the compatible terminal list.
+
+        If the part number is one of the cavity's compatible terminals and it
+        has a blade size, that size is added to the size list.
+
+        :param _: Row of the new item, not used.
+        :type _: int
+
+        :param part_number: Part number that was added.
+        :type part_number: str
+        """
+
         self.cavity3d.compat_terminals = self.compat_terminal_ctrl.GetValue()
 
         for terminal in self.cavity3d.compat_terminals:
@@ -127,6 +178,24 @@ class CavityGeneral(QtWidgets.QWidget):
 
     @_check_types.do
     def on_terminal_edited(self, _: int, old_value: str, new_value: str) -> None:
+        """
+        React to a part number being changed in the compatible terminal list.
+
+        The blade size of the old terminal is dropped from the size list if no
+        other compatible terminal uses it, the blade size of the new terminal is
+        added, and the size list is rebuilt.  Nothing happens if the two values
+        are equal.
+
+        :param _: Row of the edited item, not used.
+        :type _: int
+
+        :param old_value: Part number before the edit.
+        :type old_value: str
+
+        :param new_value: Part number after the edit.
+        :type new_value: str
+        """
+
         if old_value == new_value:
             return
 
@@ -167,6 +236,19 @@ class CavityGeneral(QtWidgets.QWidget):
 
     @_check_types.do
     def on_terminal_deleted(self, _: int, part_number: str) -> None:
+        """
+        React to a part number being removed from the compatible terminal list.
+
+        Meant to drop the removed terminal's blade size from the size list when
+        no other compatible terminal uses it.
+
+        :param _: Row of the removed item, not used.
+        :type _: int
+
+        :param part_number: Part number that was removed.
+        :type part_number: str
+        """
+
         compat_terminals = self.cavity3d.compat_terminals
 
         blade_size = 0.0
@@ -199,10 +281,34 @@ class CavityGeneral(QtWidgets.QWidget):
 
     @_check_types.do
     def on_size_added(self, _: int, __: float) -> None:
+        """
+        Save the terminal size list after a size was added.
+
+        :param _: Row of the new item, not used.
+        :type _: int
+
+        :param __: Added size, not used.
+        :type __: float
+        """
+
         self.cavity3d.terminal_sizes = self.terminal_size_ctrl.GetValue()
 
     @_check_types.do
     def on_size_edited(self, _: int, old_value: float, new_value: float) -> None:
+        """
+        Save the terminal size list after a size was changed.
+
+        :param _: Row of the edited item, not used.
+        :type _: int
+
+        :param old_value: One of the two sizes reported for the edit, only
+                          compared to skip edits that change nothing.
+        :type old_value: float
+
+        :param new_value: The other size reported for the edit.
+        :type new_value: float
+        """
+
         if old_value == new_value:
             return
 
@@ -210,18 +316,54 @@ class CavityGeneral(QtWidgets.QWidget):
 
     @_check_types.do
     def on_size_deleted(self, _: int, __: float) -> None:
+        """
+        Save the terminal size list after a size was removed.
+
+        :param _: Row of the removed item, not used.
+        :type _: int
+
+        :param __: Removed size, not used.
+        :type __: float
+        """
+
         self.cavity3d.terminal_sizes = self.terminal_size_ctrl.GetValue()
 
     @_check_types.do
     def on_is_round(self) -> None:
+        """
+        Save the "Is Round" checkbox state to the cavity.
+        """
+
         value = self.is_round_ctrl.GetValue()
         self.cavity3d.is_round = value
 
 
 class CavityTab(QtWidgets.QTabWidget):
+    """
+    Tab widget holding the property pages of one cavity.
+
+    * cavity: The dialog's own :class:`~.cavity_obj.Cavity` scene object.
+    * size: The cavity's scale point, as width, height and length.
+    * size_ctrl: The three-float size editor.
+    * general_ctrl: The :class:`CavityGeneral` page.
+    * wire_surf_si: Index of the wire side surface in the surface picker, set
+      when the cavity is committed from analysis and ``-1`` for cavities loaded
+      from the database.
+    * term_surf_si: The same for the terminal side surface.
+    """
 
     @_check_types.do
     def __init__(self, parent: "CavityPanel", cavity: "_cavity.Cavity"):
+        """
+        Create the cavity scene object and the property pages.
+
+        :param parent: Owning cavity panel.
+        :type parent: :class:`CavityPanel`
+
+        :param cavity: Cavity database entry.
+        :type cavity: :class:`~harness_designer.database.global_db.cavity.Cavity`
+        """
+
         super().__init__(parent)
 
         self._panel = parent   # direct reference to the owning CavityPanel
@@ -248,6 +390,17 @@ class CavityTab(QtWidgets.QTabWidget):
 
     @_check_types.do
     def on_size_x(self, value: float) -> None:
+        """
+        Apply a new cavity width from the size editor.
+
+        A round cavity gets the same value as its height.  The control's
+        callback is unbound from the scale point meanwhile so it does not react
+        to its own edit.
+
+        :param value: New width.
+        :type value: float
+        """
+
         self.size.unbind(self.size_ctrl.on_position_or_angle)
         self.size.x = value
         self.cavity.obj3d.width = value
@@ -262,6 +415,15 @@ class CavityTab(QtWidgets.QTabWidget):
 
     @_check_types.do
     def on_size_y(self, value: float) -> None:
+        """
+        Apply a new cavity height from the size editor.
+
+        A round cavity gets the same value as its width.
+
+        :param value: New height.
+        :type value: float
+        """
+
         self.size.unbind(self.size_ctrl.on_position_or_angle)
         self.size.y = value
         self.cavity.obj3d.height = value
@@ -276,6 +438,13 @@ class CavityTab(QtWidgets.QTabWidget):
 
     @_check_types.do
     def on_size_z(self, value: float) -> None:
+        """
+        Apply a new cavity length from the size editor.
+
+        :param value: New length.
+        :type value: float
+        """
+
         self.size.unbind(self.size_ctrl.on_position_or_angle)
         self.size.z = value
         self.cavity.obj3d.length = value
@@ -283,39 +452,101 @@ class CavityTab(QtWidgets.QTabWidget):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Set the selection state of the cavity.
+
+        :param flag: ``True`` to select, ``False`` to deselect.
+        :type flag: bool
+        """
+
         self.cavity.obj3d.set_selected(flag)
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether the cavity is selected.
+
+        :returns: The selection state of the 3D cavity.
+        :rtype: bool
+        """
+
         return self.cavity.obj3d.is_selected
 
     @property
     @_check_types.do
     def name(self) -> str:
+        """
+        Name of the cavity.
+
+        :returns: The cavity name.
+        :rtype: str
+        """
+
         return self.cavity.obj3d.name
 
     @name.setter
     @_check_types.do
     def name(self, value: str) -> None:
+        """
+        Set the name of the cavity.
+
+        :param value: New name.
+        :type value: str
+        """
+
         self.cavity.obj3d.name = value
 
     @property
     @_check_types.do
     def index(self) -> int:
+        """
+        Zero based position of the cavity within the housing.
+
+        :returns: The cavity index.
+        :rtype: int
+        """
+
         return self.cavity.obj3d.idx
 
     @index.setter
     @_check_types.do
     def index(self, value: int) -> None:
+        """
+        Set the zero based position of the cavity.
+
+        :param value: New index.
+        :type value: int
+        """
+
         self.cavity.obj3d.idx = value
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the cavity behind this tab.
+        """
+
         self.cavity.delete()
 
 
 class CavityPanel(_editable_tab_ctrl.EditableTabCtrl):
+    """
+    Editable tab control with one tab per cavity of the housing.
+
+    Tabs can be renamed, deleted and dragged into a new order, and new ones are
+    created from the database or from surface analysis results.
+
+    * cavities: The :class:`CavityTab` objects in tab order.
+    * housing: The dialog's :class:`~.housing_obj.Housing3D`.
+    * dialog: The owning housing editor dialog.
+
+    Signals:
+
+    * cavitySelected: Emits ``(wire_surf_si, term_surf_si)`` when the active
+      cavity changes.  Both are ``-1`` for cavities loaded from the database
+      rather than analyzed in the current session.
+    """
 
     rename_tab_label = 'Rename Cavity'
     add_tab_label = None
@@ -333,6 +564,22 @@ class CavityPanel(_editable_tab_ctrl.EditableTabCtrl):
     def __init__(self, dialog: "_housing_editor.HousingEditorDialog",
                  panel: QtWidgets.QTabWidget,
                  housing: "_housing_obj.Housing3D"):
+        """
+        Set up the tab control and add a tab for every cavity of the housing.
+
+        A housing whose pin count is zero has it counted up as cavities are
+        added.
+
+        :param dialog: Owning housing editor dialog.
+        :type dialog: :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog`
+
+        :param panel: Tab widget used as the parent of this control.
+        :type panel: :class:`~PySide6.QtWidgets.QTabWidget`
+
+        :param housing: Housing being edited.
+        :type housing: :class:`~harness_designer.ui.dialogs.housing_editor.housing_obj.Housing3D`
+        """
+
         super().__init__(panel)
 
         self.__hold_change = False
@@ -359,10 +606,33 @@ class CavityPanel(_editable_tab_ctrl.EditableTabCtrl):
 
     @_check_types.do
     def set_cavity(self, cavity: _cavity_obj.Cavity3D | None) -> None:
+        """
+        Accept a cavity selection change and do nothing.
+
+        :class:`~.cavity_obj.Cavity3D` calls this when it is selected or
+        deselected.
+
+        :param cavity: Selected cavity, or ``None``.
+        :type cavity: :class:`~harness_designer.ui.dialogs.housing_editor.cavity_obj.Cavity3D` | None
+        """
+
         pass
 
     @_check_types.do
     def on_cavity_remove(self, idx: int, _: str, cavity: CavityTab) -> None:
+        """
+        Delete a cavity and its tab, then renumber the remaining cavities.
+
+        :param idx: Index of the tab being deleted.
+        :type idx: int
+
+        :param _: Caption of the tab, not used.
+        :type _: str
+
+        :param cavity: The tab being deleted.
+        :type cavity: :class:`CavityTab`
+        """
+
         self.cavities.pop(idx)
         self.removeTab(idx)
 
@@ -380,13 +650,40 @@ class CavityPanel(_editable_tab_ctrl.EditableTabCtrl):
     @_check_types.do
     def on_cavity_name_change(self, _: int, old_name: str,  # NOQA
                               new_name: str, cavity: CavityTab) -> None:
+        """
+        Store the new name of a renamed tab.
+
+        The name field on the tab's General page is kept in step.
+
+        :param _: Index of the tab, not used.
+        :type _: int
+
+        :param old_name: Name before the rename, not used.
+        :type old_name: str
+
+        :param new_name: Name after the rename.
+        :type new_name: str
+
+        :param cavity: The renamed tab.
+        :type cavity: :class:`CavityTab`
+        """
+
         cavity.name = new_name
         # Keep the name field in the General tab in sync.
         cavity.general_ctrl._name_field.setText(new_name)  # NOQA
 
     @_check_types.do
     def on_cavity_moved(self, from_idx: int, to_idx: int) -> None:
-        """Update the cavities list and DB indices after a tab drag."""
+        """
+        Update the cavity list and database indexes after a tab drag.
+
+        :param from_idx: Tab index the cavity was dragged from.
+        :type from_idx: int
+
+        :param to_idx: Tab index the cavity was dropped at.
+        :type to_idx: int
+        """
+
         cavity = self.cavities.pop(from_idx)
         self.cavities.insert(to_idx, cavity)
         for i, c in enumerate(self.cavities):
@@ -394,6 +691,13 @@ class CavityPanel(_editable_tab_ctrl.EditableTabCtrl):
 
     @_check_types.do
     def _on_current_changed(self, index: int) -> None:
+        """
+        Emit :attr:`cavitySelected` for the newly active tab.
+
+        :param index: Active tab index, ``-1`` when there is none.
+        :type index: int
+        """
+
         if 0 <= index < len(self.cavities):
             ct = self.cavities[index]
             self.cavitySelected.emit(ct.wire_surf_si, ct.term_surf_si)
@@ -402,10 +706,23 @@ class CavityPanel(_editable_tab_ctrl.EditableTabCtrl):
 
     @_check_types.do
     def on_add_cavity(self, idx: int, cavity: _Union["_cavity.Cavity", None] = None) -> CavityTab | None:
-        """Add a cavity tab.  ``idx`` is 0-based (matches db ``cavity.idx``).
-        Returns the new :class:`CavityTab`, or ``None`` if the pin-count limit
-        was reached.
         """
+        Add a cavity tab, inserting the database row if there is none yet.
+
+        A cavity without a name is named after its one based position.  A newly
+        inserted cavity also becomes the selected one.
+
+        :param idx: Zero based cavity index, matching the database
+                    ``cavity.idx``.
+        :type idx: int
+
+        :param cavity: Existing database entry, or ``None`` to insert a new one.
+        :type cavity: :class:`~harness_designer.database.global_db.cavity.Cavity` | None
+
+        :returns: The new tab, or ``None`` if the pin count limit was reached.
+        :rtype: CavityTab | None
+        """
+
         db_idx = idx       # keep 0-based for DB storage
         idx += 1           # 1-based for display label and pin-count comparison
 
@@ -461,9 +778,22 @@ class CavityPanel(_editable_tab_ctrl.EditableTabCtrl):
 
     @_check_types.do
     def commit_cavity(self, idx: int, item: _analysis_panel.AnalysisItem) -> None:
-        """Commit one analysis result to the DB and create its tab.
-        ``idx`` is 0-based (the next free index after existing cavities).
         """
+        Commit one analysis result to the database and create its tab.
+
+        Sets the cavity geometry from the result, flags synthetic markers for
+        the sides that have no surface of their own to click, and records the
+        surface indexes and name.  Nothing is done if the pin count limit is
+        reached.
+
+        :param idx: Zero based cavity index, the next free one after the
+                    existing cavities.
+        :type idx: int
+
+        :param item: Analysis result to commit.
+        :type item: :class:`~harness_designer.ui.dialogs.housing_editor.analysis_panel.AnalysisItem`
+        """
+
         cavity_tab = self.on_add_cavity(idx)
         if cavity_tab is None:
             return

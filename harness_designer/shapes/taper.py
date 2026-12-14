@@ -1,10 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Taper (cone frustum) mesh generation helpers.
+"""
+Taper (cone frustum) mesh generation helpers.
 
-The taper is the short 45 degree step a shield wire makes in the schematic from the full wire size down to the thickness of the dashed shield
-ring (user, 2026-11-12): a hollow frustum, base-anchored along +Z like :mod:`~harness_designer.shapes.cylinder`, built at unit size (base
-diameter 1, length 1) and scaled by ``(D, D, length)``. Its far end is :data:`END_RATIO` of the base.
+The taper is the short 45 degree step a shield wire makes in the schematic from
+the full wire size down to the thickness of the dashed shield ring (user,
+2026-11-12): a hollow frustum, base-anchored along +Z like
+:mod:`~harness_designer.shapes.cylinder`, built at unit size (base diameter 1,
+length 1) and scaled by ``(D, D, length)``. Its far end is :data:`END_RATIO` of
+the base.
 """
 
 import math
@@ -23,13 +27,33 @@ _vbo: _vbo_handler.PooledVBOHandler = None
 
 @_check_types.do
 def length(diameter: float) -> float:
-    """The length of a 45 degree taper from *diameter* down to ``diameter * END_RATIO``: the radius changes by as much as the length."""
+    """
+    The length of a 45 degree taper from a diameter down to its narrow end.
+
+    The narrow end is ``diameter * END_RATIO`` across; at 45 degrees the radius
+    changes by as much as the length.
+
+    :param diameter: Diameter of the wide end.
+    :type diameter: float
+
+    :returns: Length of the taper, in the same units as ``diameter``.
+    :rtype: float
+    """
+
     return diameter * (1.0 - END_RATIO) / 2.0
 
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached taper VBO (base diameter 1 at Z = 0, ``END_RATIO`` at Z = 1)."""
+    """
+    Create or return the cached taper VBO.
+
+    The unit mesh has diameter 1 at ``z = 0`` and ``END_RATIO`` at ``z = 1``.
+
+    :returns: Cached VBO for the unit taper mesh.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
     global _vbo
 
     if _vbo is None:
@@ -51,14 +75,28 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(radius: float, end_radius: float, height: float, resolution: int = 360) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertices and faces for the side wall of a frustum, from *radius* at Z = 0 to *end_radius* at Z = *height* (no end caps).
+    """
+    Create vertices and faces for the side wall of a frustum.
+
+    The wall runs from ``radius`` at ``z = 0`` to ``end_radius`` at
+    ``z = height``; there are no end caps.
 
     :param radius: Radius of the base.
+    :type radius: float
+
     :param end_radius: Radius of the far end.
+    :type end_radius: float
+
     :param height: Length along +Z.
+    :type height: float
+
     :param resolution: Number of samples around each ring.
+    :type resolution: int
+
     :returns: Vertex and triangle index arrays.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
+
     count = resolution * 2 + 2
     vertices = np.zeros((count, 3), dtype=np.float32)
 

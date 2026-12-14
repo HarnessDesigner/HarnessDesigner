@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a part's 3D model file.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -10,23 +14,26 @@ from ... import check_types as _check_types
 
 
 class Model3DProperty(QtWidgets.QWidget):
-    """Represent a model 3dproperty in :mod:`harness_designer.ui.prop_ctrls.model3d_prop`.
+    """
+    Captioned path field for choosing a 3D model file.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the path changes.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`Model3DProperty` instance.
+        """
+        Build the caption and path field.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: `str`
+        :param label: Caption shown beside the control.
+        :type label: str
         """
 
         super().__init__(parent)
@@ -49,10 +56,12 @@ class Model3DProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetFileTypes(self, file_types: dict[str, str]) -> None:
         """
-        Execute the set file types operation.
+        Store the model file types.
 
-        :param file_types: Value for ``file_types``.
-        :type file_types: `dict[str, str]`
+        The control does not read them itself.
+
+        :param file_types: MIME type to file extension mapping.
+        :type file_types: dict[str, str]
         """
 
         self._file_types = file_types
@@ -60,10 +69,10 @@ class Model3DProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_path_changed(self, path: str) -> None:
         """
-        Handle the path changed event.
+        Store a new path and report it.
 
-        :param path: Filesystem path.
-        :type path: `str`
+        :param path: Model file path or URL.
+        :type path: str
         """
 
         if path == self._value:
@@ -80,20 +89,21 @@ class Model3DProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> str:
         """
-        Execute the get value operation.
+        Return the current path.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: `str`
+        :returns: The path.
+        :rtype: str
         """
+
         return self._value
 
     @_check_types.do
     def SetValue(self, value: str) -> None:
         """
-        Execute the set value operation.
+        Show a path without emitting ``propertyChanged``.
 
-        :param value: Value to store or process.
-        :type value: `str`
+        :param value: Model file path or URL.
+        :type value: str
         """
 
         self._value = value
@@ -101,9 +111,25 @@ class Model3DProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

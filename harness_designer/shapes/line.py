@@ -22,28 +22,41 @@ if TYPE_CHECKING:
 
 
 class Line:
-    """Represent a drawable 2D line segment for the editor.
+    """
+    A drawable 2D line segment for the editor.
 
-    The line listens for endpoint updates and rebuilds its pixmap whenever its
-    geometry or colors change.
+    The line binds to both endpoints and redraws its artist when they change.
+    Changing its width or a colour drops the cached pixmap.
+
+    Public attributes:
+
+    * artist: The object returned by the editor's ``add_line``, or ``None`` until
+              :meth:`add_to_plot` is called.
     """
 
     @_check_types.do
     def __init__(self, p1: _point.Point, p2: _point.Point, width: _decimal,
                  color: _color.Color, stripe_color: _color.Color | None):
-        """Initialize the drawable line.
+        """
+        Store the line's geometry and colours and bind to its endpoints.
 
         :param p1: Start point of the line.
-        :type p1: :class:`harness_designer.geometry.point.Point`
+        :type p1: :class:`~harness_designer.geometry.point.Point`
+
         :param p2: End point of the line.
-        :type p2: :class:`harness_designer.geometry.point.Point`
+        :type p2: :class:`~harness_designer.geometry.point.Point`
+
         :param width: Drawn line width.
-        :type width: :class:`harness_designer.geometry.decimal.Decimal`
-        :param color: Primary wire color.
-        :type color: :class:`harness_designer.color.Color`
-        :param stripe_color: Optional stripe color drawn across the wire.
-        :type stripe_color: :class:`harness_designer.color.Color` or None
+        :type width: :class:`~harness_designer.geometry.decimal.Decimal`
+
+        :param color: Primary wire colour.
+        :type color: :class:`~harness_designer.color.Color`
+
+        :param stripe_color: Colour of the stripes drawn across the wire, or ``None``
+                             for none.
+        :type stripe_color: :class:`~harness_designer.color.Color` or None
         """
+
         self._p1 = p1
         self._p2 = p2
         self._width = width
@@ -58,23 +71,25 @@ class Line:
     @property
     @_check_types.do
     def width(self) -> _decimal:
-        """Return the current line width.
+        """
+        The line width.
 
         :returns: Width in editor units.
-        :rtype: :class:`harness_designer.geometry.decimal.Decimal`
+        :rtype: :class:`~harness_designer.geometry.decimal.Decimal`
         """
+
         return self._width
 
     @width.setter
     @_check_types.do
     def width(self, value: _decimal) -> None:
-        """Set the line width and refresh the artist.
+        """
+        Set the line width and refresh the artist.
 
         :param value: Replacement line width.
-        :type value: :class:`harness_designer.geometry.decimal.Decimal`
-        :returns: ``None``
-        :rtype: None
+        :type value: :class:`~harness_designer.geometry.decimal.Decimal`
         """
+
         self._width = value
         self._pixmap = None
         self._update_artist()
@@ -82,23 +97,25 @@ class Line:
     @property
     @_check_types.do
     def color(self) -> _color.Color:
-        """Return the primary line color.
-
-        :returns: RGBA color tuple-like value.
-        :rtype: :class:`harness_designer.color.Color`
         """
+        The primary line colour.
+
+        :returns: The RGBA colour.
+        :rtype: :class:`~harness_designer.color.Color`
+        """
+
         return self._color
 
     @color.setter
     @_check_types.do
     def color(self, value: _color.Color) -> None:
-        """Set the primary line color.
-
-        :param value: Replacement wire color.
-        :type value: :class:`harness_designer.color.Color`
-        :returns: ``None``
-        :rtype: None
         """
+        Set the primary line colour and refresh the artist.
+
+        :param value: Replacement wire colour.
+        :type value: :class:`~harness_designer.color.Color`
+        """
+
         self._color = value
         self._pixmap = None
         self._update_artist()
@@ -106,23 +123,25 @@ class Line:
     @property
     @_check_types.do
     def stripe_color(self) -> _color.Color:
-        """Return the optional stripe color.
-
-        :returns: Stripe color or ``None`` when stripes are disabled.
-        :rtype: :class:`harness_designer.color.Color` or None
         """
+        The stripe colour.
+
+        :returns: Stripe colour, or ``None`` when stripes are disabled.
+        :rtype: :class:`~harness_designer.color.Color` or None
+        """
+
         return self._stripe_color
 
     @stripe_color.setter
     @_check_types.do
     def stripe_color(self, value: _color.Color) -> None:
-        """Set the optional stripe color.
-
-        :param value: Replacement stripe color.
-        :type value: :class:`harness_designer.color.Color`
-        :returns: ``None``
-        :rtype: None
         """
+        Set the stripe colour and refresh the artist.
+
+        :param value: Replacement stripe colour.
+        :type value: :class:`~harness_designer.color.Color`
+        """
+
         self._stripe_color = value
         self._pixmap = None
         self._update_artist()
@@ -130,23 +149,25 @@ class Line:
     @property
     @_check_types.do
     def p1(self) -> _point.Point:
-        """Return the start point.
-
-        :returns: Current line start point.
-        :rtype: :class:`harness_designer.geometry.point.Point`
         """
+        The start point of the line.
+
+        :returns: Current start point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @p1.setter
     @_check_types.do
     def p1(self, value: _point.Point) -> None:
-        """Replace the start point and refresh callbacks.
+        """
+        Replace the start point, move the change callback and refresh the artist.
 
         :param value: New start point.
-        :type value: :class:`harness_designer.geometry.point.Point`
-        :returns: ``None``
-        :rtype: None
+        :type value: :class:`~harness_designer.geometry.point.Point`
         """
+
         self._p1.unbind(self._update_artist)
         value.bind(self._update_artist)
         self._p1 = value
@@ -157,23 +178,25 @@ class Line:
     @property
     @_check_types.do
     def p2(self) -> _point.Point:
-        """Return the end point.
-
-        :returns: Current line end point.
-        :rtype: :class:`harness_designer.geometry.point.Point`
         """
+        The end point of the line.
+
+        :returns: Current end point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
     @p2.setter
     @_check_types.do
     def p2(self, value: _point.Point) -> None:
-        """Replace the end point and refresh callbacks.
+        """
+        Replace the end point, move the change callback and refresh the artist.
 
         :param value: New end point.
-        :type value: :class:`harness_designer.geometry.point.Point`
-        :returns: ``None``
-        :rtype: None
+        :type value: :class:`~harness_designer.geometry.point.Point`
         """
+
         self._p2.unbind(self._update_artist)
         value.bind(self._update_artist)
         self._p2 = value
@@ -184,25 +207,31 @@ class Line:
     @staticmethod
     @_check_types.do
     def _make_qcolor(c: _color.Color) -> QtGui.QColor:
-        """Convert an internal color value into :class:`QtGui.QColor`.
+        """
+        Convert a colour with 0.0 - 1.0 channels into a Qt colour.
 
-        :param c: RGBA color tuple-like value.
-        :type c: :class:`harness_designer.color.Color`
-        :returns: QtCore.Qt color instance for painting.
+        :param c: RGBA colour that unpacks into four channels.
+        :type c: :class:`~harness_designer.color.Color`
+
+        :returns: Colour for painting.
         :rtype: :class:`~PySide6.QtGui.QColor`
         """
+
         r, g, b, a = c
         return QtGui.QColor(int(r * 255), int(g * 255), int(b * 255), int(a * 255))
 
     @_check_types.do
     def _get_pixmap(self) -> "QtGui.QPixmap":
-        """Build or return the cached pixmap for the line.
+        """
+        Return the cached pixmap for the line, painting it first if needed.
 
-        The pixmap includes the base line and any stripe markings.
+        The pixmap holds the base line and, when a stripe colour is set, short angled
+        stripe strokes spaced along it.
 
-        :returns: Cached pixmap for the current line state.
+        :returns: Pixmap for the current line state.
         :rtype: :class:`~PySide6.QtGui.QPixmap`
         """
+
         if self._pixmap is None:
             p2 = self._p2 - self._p1
             p2 = p2.as_int[:-1]
@@ -272,22 +301,25 @@ class Line:
     @property
     @_check_types.do
     def is_added(self) -> bool:
-        """Return whether the line currently has an attached artist.
+        """
+        Whether the line has an artist, i.e. has been added to a plot.
 
-        :returns: ``True`` when the line has been added to a plot.
+        :returns: ``True`` once :meth:`add_to_plot` has been called.
         :rtype: bool
         """
+
         return self.artist is not None
 
     @_check_types.do
     def _update_artist(self, p: _point.Point | None = None) -> None:
-        """Refresh the backing artist if one exists.
-
-        :param p: Updated point supplied by a bound point callback, if any.
-        :type p: :class:`harness_designer.geometry.point.Point` or None
-        :returns: ``None``
-        :rtype: None
         """
+        Push the current pixmap to the artist, if there is one.
+
+        :param p: Point that changed, passed by the point's change callback. When
+                  given, the cached pixmap is repainted.
+        :type p: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
         if not self.is_added:
             return
 
@@ -299,13 +331,14 @@ class Line:
 
     @_check_types.do
     def add_to_plot(self, axes: "Editor2D") -> None:
-        """Add the line to an editor plot.
-
-        :param axes: Editor surface that can create an artist for this line.
-        :type axes: :class:`Editor2D`
-        :returns: ``None``
-        :rtype: None
         """
+        Add the line to an editor plot.
+
+        :param axes: Editor surface whose ``add_line`` creates an artist for this
+                     line.
+        :type axes: :class:`Editor2D`
+        """
+
         self.artist = axes.add_line(self)
         self._update_artist()
 

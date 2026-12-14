@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The dock widget and the base class shared by the editor docks.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -16,13 +20,27 @@ _DefaultFeatures = (QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable |
 
 
 class DockWidget(QtWidgets.QDockWidget):
+    """
+    A ``QDockWidget`` with ``Raise`` and ``Show`` convenience methods.
+    """
 
     @_check_types.do
     def Raise(self) -> None:
+        """
+        Bring the dock in front of the docks it is tabbed or stacked with.
+        """
+
         self.raise_()
 
     @_check_types.do
     def Show(self, flag: bool = True) -> None:
+        """
+        Show and raise the dock, or hide it.
+
+        :param flag: ``True`` to show and raise, ``False`` to hide.
+        :type flag: bool
+        """
+
         if flag:
             self.show()
             self.raise_()
@@ -32,6 +50,17 @@ class DockWidget(QtWidgets.QDockWidget):
 
 
 class DockBase:
+    """
+    Base class of the editor dock wrappers.
+
+    A subclass sets ``_ui_obj`` to its panel widget before calling
+    ``super().__init__()``; this class then wraps the panel in a dock and adds it
+    to the main window.
+
+    Public attributes:
+
+    * mainframe: The main window the dock belongs to.
+    """
 
     _ui_obj = None
 
@@ -39,6 +68,24 @@ class DockBase:
     def __init__(self, mainframe: "_mainframe.MainFrame", title: str,
                  name: str, area: QtCore.Qt.DockWidgetArea = None,
                  features: QtWidgets.QDockWidget.DockWidgetFeature = _DefaultFeatures):
+        """
+        Create the dock, show it and add it to the main window.
+
+        :param mainframe: Main window that receives the dock.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param title: Title shown on the dock.
+        :type title: str
+
+        :param name: Qt object name of the dock.
+        :type name: str
+
+        :param area: Dock area to add it to; ``None`` means the right side.
+        :type area: :class:`~PySide6.QtCore.Qt.DockWidgetArea`
+
+        :param features: Dock features; by default closable, floatable and movable.
+        :type features: :class:`~PySide6.QtWidgets.QDockWidget.DockWidgetFeature`
+        """
 
         self.mainframe = mainframe
 
@@ -59,7 +106,10 @@ class DockBase:
     @_check_types.do
     def dock(self) -> DockWidget:
         """
-        Returns the underlying QT dock object
+        The underlying Qt dock widget.
+
+        :returns: The dock.
+        :rtype: :class:`DockWidget`
         """
 
         return self._dock
@@ -67,8 +117,9 @@ class DockBase:
     @_check_types.do
     def IsShown(self) -> bool:
         """
-        Execute the is shown operation.
+        Whether the dock is visible.
 
+        :returns: ``True`` when the dock widget is visible.
         :rtype: bool
         """
 
@@ -77,10 +128,11 @@ class DockBase:
     @_check_types.do
     def Show(self, show: bool = True) -> None:
         """
-        Show or hide the 3D editor's dock (does not close it — see the
-        ``DockWidgetClosable`` feature stripped in ``__init__``).
+        Show and raise the dock, or hide it.
 
-        :param show: Value for ``show``.
+        Hiding does not close or destroy the dock.
+
+        :param show: ``True`` to show and raise, ``False`` to hide.
         :type show: bool
         """
 
@@ -93,7 +145,11 @@ class DockBase:
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
         """
-        Execute the refresh operation.
+        Call ``Refresh`` on the panel widget.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
         """
 
         self._ui_obj.Refresh()
@@ -101,7 +157,7 @@ class DockBase:
     @_check_types.do
     def Destroy(self) -> None:
         """
-        Execute the destroy operation.
+        Schedule the panel widget for deletion.
         """
 
         self._ui_obj.deleteLater()

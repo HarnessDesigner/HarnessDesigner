@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a bundle layout (a waypoint of a bundle).
+"""
+
 from typing import TYPE_CHECKING
 
 from . import ObjectBase as _ObjectBase
@@ -15,10 +19,17 @@ if TYPE_CHECKING:
 
 
 class BundleLayout(_ObjectBase):
-    """Represent a bundle layout in :mod:`harness_designer.objects.bundle_layout`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A bundle's waypoint and its editor views.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view object.
+    * db_obj: The layout's project database row.
+    """
+
     objschematic: _bundle_layout_schematic.BundleLayout = None
     obj3d: _bundle_layout_3d.BundleLayout = None
     objpegboard: _bundle_layout_pegboard.BundleLayout = None
@@ -27,15 +38,20 @@ class BundleLayout(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_bundle_layout.PJTBundleLayout", project_load: bool = False):
-        """Initialise the :class:`BundleLayout` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_bundle_layout.PJTBundleLayout`
         """
+        Build the views of a bundle layout and put it on the canvases.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The layout's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayout`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
+        """
+
         db_obj.set_object(self)
         db_obj.add_object(self)
 
@@ -49,6 +65,12 @@ class BundleLayout(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the layout's views, its registry entry and its database row.
+
+        The bundles on either side of the layout are not reconnected.
+        """
+
         # TODO: handle deleting a layout
         #       if the layout has 2 bundles attached to it that means the
         #       deletion of the layout was started by the user and the bundle

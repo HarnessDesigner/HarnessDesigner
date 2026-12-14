@@ -1,5 +1,18 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a transition, its branches and their context menus.
+
+A transition's body is the sum of its branches' own tube, bulb cylinder and
+bulb cap spheres; there is no separate body shape. Where it succeeds, the bulb
+pieces of a catalog part are united into one shared mesh (see
+TRANSITION_DESIGN.md). The objects are:
+
+* :class:`Branch`: One branch's geometry and identity.
+* :class:`_Body`: All branches of one transition, standing in as its vbo.
+* :class:`Transition`: The view itself, which owns all per branch interaction.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -110,12 +123,21 @@ _FAILED_BODY_IDS: set[str] = set()
 
 @_check_types.do
 def _branch_direction(angle: "_angle.Angle") -> np.ndarray:
-    """A branch's own trunk direction, in local space: local +X rotated by
-    the branch's own 3-axis euler angle -- the 3-axis generalization of
-    the pre-migration convention (trunk direction was
-    ``(cos(angle), sin(angle), 0)`` for a single Z-axis angle). See
-    TRANSITION_DESIGN.md section 3/4.
     """
+    Work out a branch's trunk direction in local space.
+
+    This is local +X rotated by the branch's own three axis euler angle, the three
+    axis form of the earlier convention (the trunk direction was
+    ``(cos(angle), sin(angle), 0)`` for a single Z axis angle). See
+    TRANSITION_DESIGN.md sections 3 and 4.
+
+    :param angle: The branch's catalog angle.
+    :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+    :returns: Unit direction vector.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     direction = np.array([1.0, 0.0, 0.0], dtype=np.float32) @ angle
     direction = np.asarray(direction, dtype=np.float32)
     norm = float(np.linalg.norm(direction))
@@ -126,62 +148,54 @@ def _branch_direction(angle: "_angle.Angle") -> np.ndarray:
 
 
 class Branch:
-    """One branch's own body geometry AND its real identity -- trunk
-    cylinder, plus (if it has a bulb) a bulb cylinder and one or two cap
-    spheres, plus everything needed to interact with THIS branch
-    specifically (diameter fit-checking, sphere hit-testing, persisting
-    its own tip position) -- the sole "branch" object in this module.
+    """
+    One branch's body geometry and its identity.
 
-    Not a ``Base3D`` subclass, and never registered with the canvas as
-    its own pickable/renderable object (2026-09-28, replacing an earlier
-    design that had a separate small pickable tip-marker sphere,
-    confusingly ALSO called ``Branch`` -- see this module's own git
-    history) -- per the user's own steer: the amount of real interaction
-    a single branch ever needs (lighting up while dragging a wire/bundle
-    end near it, if it fits) is small enough that ``Transition`` below
-    should own all of it directly (see its own ``hit_test_branch``/
-    ``highlight_branch``/``branch_fits``), rather than each branch being
-    its own independently-picked scene object. Ported directly from the
-    retired OCC ``_build_model`` (see this module's own git history) --
-    every branch of a transition contributes exactly this geometry;
-    there is no separate "transition body" shape.
+    The geometry is a trunk cylinder plus, when the branch has a bulb, a bulb
+    cylinder and one or two cap spheres. The object also does everything needed to
+    interact with this branch: diameter fit checking, sphere hit testing and
+    persisting its tip position. It is the only "branch" object in this module.
+
+    It is not a ``Base3D`` subclass and is never registered with the canvas as
+    something to pick or draw on its own: a single branch needs so little
+    interaction (lighting up while a wire or bundle end is dragged near it, if it
+    fits) that :class:`Transition` owns all of it (see
+    :meth:`Transition.hit_test_branch`, :meth:`Transition.highlight_branch` and
+    :meth:`Transition.branch_fits`). Every branch of a transition contributes
+    exactly this geometry, ported from the retired OCC ``_build_model``.
+
+    The render attributes are a cache that :meth:`render` only reads:
+    ``branch_start``, ``branch_angle``, ``branch_scale``, ``tip_point``,
+    ``bulb_start``, ``bulb_angle``, ``bulb_end``, ``bulb_start_sphere``,
+    ``bulb_scale`` and ``bulb_sphere_scale``.
     """
 
     @_check_types.do
     def __init__(self, catalog_branch: "_g_transition_branch.TransitionBranch",
                  db_obj: _Union["_pjt_transition_branch.PJTTransitionBranch", None] = None):
-        """Store this branch's own identity, PERMANENT catalog-defined
-        shape data, AND its own render-ready cache, computed immediately
-        -- all of it comes from this branch's own catalog row alone
-        (offset/direction/bulb geometry never change without a brand new
-        ``Branch`` being built), never from the owning TRANSITION's own
-        position/angle (the ``pjt_transitions`` row), so there's no
-        reason to defer any of it, exactly like the reference sketch this
-        class is based on.
-
-        *db_obj* is this branch's own PLACED row (``PJTTransitionBranch``)
-        -- ``None`` only for the transition editor dialog's own live
-        preview (``ui/dialogs/transition_editor/preview.py``), which
-        previews a catalog part directly, never a placed transition. Its
-        own ``diameter`` seeds this branch's starting diameter (falling
-        back to the catalog's own ``min_dia`` the first time, same as a
-        fresh placement always starts at); :meth:`set_diameter` and
-        :meth:`write_tip_to_db` write back through it directly -- there
-        is no separate tip-marker object standing between this one and
-        the database any more.
-
-        The one thing that genuinely can't be known yet here is the
-        owning TRANSITION's own world position/angle -- that's seeded to
-        identity (world origin, no rotation) so the computation below
-        runs once immediately and leaves every attribute holding this
-        branch's real LOCAL placement, and :meth:`update_position`/
-        :meth:`update_angle` (called by the owning ``_Body`` once right
-        after construction with the transition's REAL stored
-        position3d/angle3d, and again any time it actually changes)
-        re-run that exact same computation to rotate/translate these
-        values into world space. ``render()`` reads only this cache -- it
-        does no computation of its own at all.
         """
+        Store the branch's identity and catalog shape and build its render cache.
+
+        The shape comes from the catalog row alone (offset, direction and bulb never
+        change without a new ``Branch``), so all of it is computed at once.
+
+        The owning transition's position and angle are not known yet, so they are
+        taken as the origin with no rotation; the cache then holds the branch's local
+        placement until :meth:`update_position` and :meth:`update_angle` (called by
+        ``_Body`` with the transition's stored values, and again whenever they change)
+        move it into world space.
+
+        :param catalog_branch: The branch's catalog row.
+        :type catalog_branch: :class:`~harness_designer.database.global_db.transition_branch.TransitionBranch`
+
+        :param db_obj: The branch's placed row, ``None`` only for the transition
+                       editor's preview, which shows a catalog part directly. Its
+                       diameter is the starting diameter (the catalog ``min_dia`` when
+                       it has none), and :meth:`set_diameter` and
+                       :meth:`write_tip_to_db` write back through it.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch` | None
+        """
+
         self.idx = catalog_branch.idx
         self.catalog_branch = catalog_branch
         self.db_obj = db_obj
@@ -265,26 +279,41 @@ class Branch:
     @property
     @_check_types.do
     def min_diameter(self) -> float:
-        """This branch's own catalog-defined minimum diameter."""
+        """
+        The catalog minimum diameter of the branch.
+
+        :returns: Diameter in mm.
+        :rtype: float
+        """
+
         return self.catalog_branch.min_dia
 
     @property
     @_check_types.do
     def max_diameter(self) -> float:
-        """This branch's own catalog-defined maximum diameter."""
+        """
+        The catalog maximum diameter of the branch.
+
+        :returns: Diameter in mm.
+        :rtype: float
+        """
+
         return self.catalog_branch.max_dia
 
     @_check_types.do
     def set_diameter(self, diameter: float) -> None:
-        """Change this branch's own tube diameter -- persists to
-        ``db_obj.diameter`` (a no-op for a preview branch with no
-        ``db_obj``) and recomputes every diameter-dependent render
-        attribute via :meth:`update_diameter`. Distinct from that method
-        itself, which is also called once at construction time to SEED
-        the cache from whatever diameter is already stored -- that
-        seeding must never write back to the database, since it isn't a
-        change, just reading what's already there.
         """
+        Change the branch's tube diameter and store it.
+
+        The value is written to ``db_obj.diameter`` (not for a preview branch) and the
+        render attributes are recomputed. :meth:`update_diameter` differs in that it
+        never writes: construction uses it to seed the cache from what is already
+        stored.
+
+        :param diameter: Tube diameter in mm.
+        :type diameter: float
+        """
+
         if self.db_obj is not None:
             self.db_obj.diameter = diameter
 
@@ -292,14 +321,17 @@ class Branch:
 
     @_check_types.do
     def update_diameter(self, diameter: float) -> None:
-        """(Re)compute this branch's own diameter-dependent cached scales
-        -- call once right after construction, and again any time this
-        branch's own tube diameter changes (e.g. once the number of wires
-        actually routed through it is known). Position/orientation are
-        untouched, but branch_scale (which depends on the current
-        diameter) is one of the things _refresh_world() recomputes, so
-        this calls it too -- see that method.
         """
+        Recompute the scales that depend on the diameter.
+
+        Called once at construction and again whenever the tube diameter changes (for
+        example once the number of wires through the branch is known). The placement
+        is recomputed too, since ``branch_scale`` depends on the diameter.
+
+        :param diameter: Tube diameter in mm.
+        :type diameter: float
+        """
+
         self.diameter = diameter
 
         if self.bulb_length:
@@ -313,15 +345,16 @@ class Branch:
 
     @_check_types.do
     def use_body_model(self, value: bool) -> None:
-        """Tell this branch whether the owning _Body's shared, part-
-        number-cached "body" VBO already covers its own bulb
-        pieces -- called by _Body._build_body_model() once right after a
-        successful (or failed/skipped) build, same as update_diameter()/
-        update_position()/update_angle() re-run _refresh_world() so every
-        cached render attribute reflects it immediately. Meaningless (and
-        never set True) for a branch with no bulb of its own -- there's
-        nothing for the body VBO to have covered.
         """
+        Say whether the shared body mesh already covers this branch's bulb.
+
+        Called by ``_Body._build_body_model``. The cache is recomputed when the value
+        changes. It is never set for a branch with no bulb.
+
+        :param value: ``True`` when the body mesh draws this branch's bulb.
+        :type value: bool
+        """
+
         if value == self._use_body_model:
             return
 
@@ -330,45 +363,49 @@ class Branch:
 
     @_check_types.do
     def update_position(self, position: "_point.Point") -> None:
-        """Re-run this branch's own LOCAL-to-WORLD placement computation
-        for a new owning-TRANSITION *position* (its ``pjt_transitions``
-        row's own ``position3d``, never this branch's own local shape) --
-        call once right after construction (alongside :meth:`update_angle`)
-        to move this branch from local to its real placed position, and
-        again any time the transition itself actually moves.
         """
+        Place the branch for a new transition position.
+
+        :param position: The owning transition's ``position3d``, not anything of the
+                         branch's own shape.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._position = position
         self._refresh_world()
 
     @_check_types.do
     def update_angle(self, angle: "_angle.Angle") -> None:
-        """Same as :meth:`update_position`, for the owning TRANSITION's own
-        ``angle3d``."""
+        """
+        Place the branch for a new transition angle.
+
+        See :meth:`update_position`.
+
+        :param angle: The owning transition's ``angle3d``.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self._angle = angle
         self._refresh_world()
 
     @_check_types.do
     def _refresh_world(self) -> None:
-        """Recompute every position/orientation render attribute fresh
-        from this branch's own permanent LOCAL data plus the current
-        ``self._position``/``self._angle`` -- the owning TRANSITION's own
-        stored position/angle, identity until :meth:`update_position`/
-        :meth:`update_angle` are first called with its real values (see
-        ``__init__``, which calls this once against that identity seed so
-        every attribute below starts out holding this branch's real LOCAL
-        placement).
-
-        Always rebuilt fresh from local data, never incrementally
-        composed: a piece's own orientation is obtained by rotating its
-        LOCAL DIRECTION VECTOR by the current angle and rebuilding a fresh
-        ``Angle`` via ``Angle.from_direction()`` -- never by adding/
-        composing two ``Angle`` objects (``Angle.__add__`` only does
-        naive per-axis euler addition, not a real rotation composition,
-        and would be wrong here -- see ``geometry/angle/angle.py``). This
-        is the same pattern ``objects_3d/base_3d.py``'s debug OBB-edge
-        overlay already uses, and was verified empirically against the
-        real ``Angle`` class earlier in this same session.
         """
+        Recompute every position and orientation used for drawing.
+
+        Always rebuilt from the branch's local data and the transition's current
+        position and angle, never composed step by step: a piece's orientation is
+        found by rotating its local DIRECTION VECTOR by the current angle and building
+        a new ``Angle`` with ``Angle.from_direction``, never by adding two ``Angle``
+        objects (``Angle.__add__`` only adds the euler values per axis, which is not a
+        rotation composition; see ``geometry/angle/angle.py``). This is the same
+        pattern as the debug OBB edge overlay in ``objects_3d/base_3d.py`` and was
+        checked against the real ``Angle`` class.
+
+        When the body mesh covers the bulb, the trunk is trimmed to start where the
+        bulb ends. ``tip_point`` is always the untrimmed world tip.
+        """
+
         position = self._position
         angle = self._angle
 
@@ -464,9 +501,19 @@ class Branch:
 
     @_check_types.do
     def render(self, program: "_shader_program.FacesProgram", smooth: bool | None) -> None:
-        """Pure cache read -- draws whatever :meth:`update_diameter`/
-        :meth:`update_position`/:meth:`update_angle`/:meth:`use_body_model`
-        last computed. No transform or scale math happens here at all."""
+        """
+        Draw the branch from the cached values.
+
+        No transform or scale maths happens here. The bulb pieces are skipped when the
+        body mesh already draws them.
+
+        :param program: The faces shader program.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param smooth: Whether to use smooth shading.
+        :type smooth: bool | None
+        """
+
         cyl = _cylinder.create_vbo()
         cyl.render(program, self.branch_start, self.branch_angle, self.branch_scale, smooth)
 
@@ -486,21 +533,21 @@ class Branch:
 
     @_check_types.do
     def write_tip_to_db(self, force: bool = False) -> None:
-        """Persist this branch's own real WORLD tip point (``tip_point``,
-        current as of the last :meth:`update_position`/:meth:`update_angle`
-        call) into ``db_obj.position3d`` -- a no-op for a preview branch
-        with no ``db_obj``. Only actually writes when that stored point
-        is still at the origin (a never-yet-placed/never-yet-moved
-        branch) unless *force* is set -- the same guard the old tip-
-        marker-based design had in ``_Body.rebuild()``, so a branch
-        already snapped to a bundle end (its own position3d row shared
-        with that bundle's endpoint) doesn't get silently reset back to
-        its own catalog-default tip position by an unrelated rebuild
-        (e.g. a diameter edit). ``Transition`` calls this with
-        ``force=True`` for every real move/rotate, since in that case
-        the branch's own position genuinely must track the transition
-        moving as one rigid body, snapped or not.
         """
+        Store the branch's world tip point in ``db_obj.position3d``.
+
+        Does nothing for a preview branch. Without ``force`` it writes only while the
+        stored point is still at the origin (a branch never placed or moved), so a
+        branch already snapped to a bundle end (sharing its position row with the
+        bundle's end point) isn't silently put back by an unrelated rebuild such as a
+        diameter edit. ``Transition`` passes ``force`` for every real move or rotation,
+        since the branch then has to move with the transition as one rigid body,
+        snapped or not.
+
+        :param force: Write even when the stored point is not at the origin.
+        :type force: bool
+        """
+
         if self.db_obj is None or self.tip_point is None:
             return
 
@@ -513,18 +560,21 @@ class Branch:
 
     @_check_types.do
     def hit_test_sphere(self, point: "_point.Point") -> bool:
-        """Whether world-space *point* falls within a sphere centered on
-        this branch's own real end position (``tip_point``), radius this
-        branch's own current diameter / 2 -- the whole of this branch's
-        own hit-test area (user's own spec, 2026-09-28). Replaces the
-        earlier distance-to-outer-segment ``hit_test_outer`` (never
-        actually wired to any caller) with something simpler that
-        matches exactly how a wire/bundle end approaching a branch's own
-        mouth should be judged "close enough to snap." ``Transition``
-        below orchestrates the actual pick across every one of its own
-        branches (see its own ``hit_test_branch``); this only answers for
-        ONE branch.
         """
+        Test whether a point is inside the branch's hit sphere.
+
+        The sphere is centred on ``tip_point`` with the current radius of the tube, and
+        is the whole of the branch's hit area (user, 2026-09-28): it matches how a wire
+        or bundle end approaching a branch's mouth should count as close enough to
+        snap. :meth:`Transition.hit_test_branch` picks among the branches.
+
+        :param point: World space point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``True`` when the point is inside the sphere.
+        :rtype: bool
+        """
+
         if self.tip_point is None:
             return False
 
@@ -534,15 +584,18 @@ class Branch:
 
     @_check_types.do
     def bulb_spec(self) -> _ocp_ops.TransitionBulb | None:
-        """This branch's own bulb (a cylinder plus its one or two cap
-        sphere(s)) described in LOCAL (catalog) space -- or ``None`` if this
-        branch has no bulb at all. Same two cases, same geometry as the bulb
-        block in ``_refresh_world``; used ONLY by the owning ``_Body`` to
-        build the whole transition's shared, part-number-cached "body" mesh
-        (see TRANSITION_DESIGN.md and ``_Body._build_body_model``). Never
-        used for per-instance rendering -- that stays on the cheap
-        pooled-primitive path in :meth:`render`.
         """
+        Describe the branch's bulb in local (catalog) space.
+
+        The bulb is a cylinder and its one or two cap spheres. This is used only by
+        ``_Body`` to build the shared body mesh of the whole transition (see
+        ``_Body._build_body_model`` and TRANSITION_DESIGN.md), never for drawing one
+        placed branch.
+
+        :returns: The bulb, or ``None`` when the branch has none.
+        :rtype: :class:`~harness_designer.ocp_ops.TransitionBulb` | None
+        """
+
         branch = self.catalog_branch
 
         bulb_len = branch.bulb_length
@@ -571,23 +624,21 @@ class Branch:
 
 
 class _Body:
-    """A transition's whole body -- every branch's own ``Branch`` plus
-    (whenever ``_build_body_model`` below succeeds) one shared, part-
-    number-cached mesh covering every branch's own bulb pieces
-    -- standing in directly as the owning ``Transition``'s own
-    ``self._vbo`` (the same "compound handler" pattern ``shapes/text.py``'s
-    ``Text`` already establishes for a multi-word string: ``BaseVar``'s
-    existing AABB/OBB computation and 3-stage ray-mesh hit test need no
-    ``Transition``-specific override at all, since they already only ever
-    talk to ``self._vbo`` generically).
+    """
+    All the branches of one transition, standing in as its vertex buffer.
 
-    No separate hub sphere any more (removed 2026-09-28, user decision) --
-    it existed only to paper over the gap a bare flat-capped cylinder
-    left at the shared vertex when nothing else rounded it off; now that
-    branches' own bulb pieces are unioned together, that
-    gap-filling job belongs in the union itself if it's still needed
-    (e.g. widening the bulb cylinders, or a sphere added into ``body`` in
-    ``_build_body_model``), not a separate always-drawn piece here.
+    It holds each :class:`Branch` and, when the union succeeds, one mesh of every
+    bulb piece, shared by catalog part number. It implements enough of the vbo
+    handler interface to be the transition's ``_vbo`` (the same compound handler
+    pattern ``shapes/text.py``'s ``Text`` uses for a string of several words), so
+    the existing AABB / OBB computation and ray to mesh hit test need no override.
+
+    There is no separate hub sphere (removed 2026-09-28, user decision): it only
+    papered over the gap a flat capped cylinder left at the shared vertex. If a gap
+    shows there, filling it belongs in the union in :meth:`_build_body_model`.
+
+    ``is_dirty`` is always false: whoever calls :meth:`rebuild` already knows the
+    geometry changed and recomputes the boxes itself.
     """
 
     #: Never separately dirty -- whoever calls rebuild() (Transition.build())
@@ -598,6 +649,17 @@ class _Body:
 
     @_check_types.do
     def __init__(self, part: "_g_transition.Transition", branch_db_objs: list):
+        """
+        Build the branches and the body mesh.
+
+        :param part: The catalog transition.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+
+        :param branch_db_objs: Placed branch rows indexed by catalog ``idx``,
+                               ``None`` where there is none.
+        :type branch_db_objs: list
+        """
+
         self.branches: list[Branch] = []
         self._mesh: tuple[np.ndarray, int] | None = None
         self.local_aabb = np.zeros((2, 3), dtype=np.float32)
@@ -616,16 +678,22 @@ class _Body:
 
     @_check_types.do
     def rebuild(self, part: "_g_transition.Transition", branch_db_objs: list) -> None:
-        """(Re)build every branch's local geometry from *part*'s current
-        branch definitions -- *branch_db_objs* is a plain list (indexed by
-        catalog ``idx``) of this transition's own real placed
-        ``PJTTransitionBranch`` rows (``None`` for a preview transition
-        with no placed rows at all -- see ``Branch.__init__``'s own
-        docstring). Tip persistence is NOT done here -- see
-        :meth:`write_tips_to_db`, called separately (by ``Transition``)
-        once :meth:`apply_transform` has run, since it needs the WORLD
-        tip point, not the local one this method alone produces.
         """
+        Build every branch's local geometry again from the catalog definitions.
+
+        Tip points are not stored here: that needs the world tip, so
+        :meth:`write_tips_to_db` is called separately once :meth:`apply_transform` has
+        run.
+
+        :param part: The catalog transition.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+
+        :param branch_db_objs: Placed ``PJTTransitionBranch`` rows indexed by catalog
+                               ``idx``, ``None`` entries for a preview with no placed
+                               rows.
+        :type branch_db_objs: list
+        """
+
         self.branches = []
         self._mesh = None
 
@@ -643,47 +711,47 @@ class _Body:
 
     @_check_types.do
     def write_tips_to_db(self, force: bool = False) -> None:
-        """Persist every branch's own real WORLD tip point into its own
-        ``db_obj.position3d`` -- see ``Branch.write_tip_to_db`` for the
-        per-branch guard/reasoning. Call once ``apply_transform`` has run
-        with the transition's REAL position/angle.
         """
+        Store every branch's world tip point in its row.
+
+        Called once :meth:`apply_transform` has run with the transition's real position
+        and angle; see :meth:`Branch.write_tip_to_db`.
+
+        :param force: Write even when a stored point is not at the origin.
+        :type force: bool
+        """
+
         for branch in self.branches:
             branch.write_tip_to_db(force=force)
 
     @_check_types.do
     def _build_body_model(self, part: "_g_transition.Transition") -> None:
-        """Build (or, most of the time, just look up) this catalog PART's
-        shared "body" mesh -- the union of every one of its own branches'
-        bulb pieces -- and tell each branch whether the result covers its
-        own bulb (see ``Branch.use_body_model``).
-
-        Pooled by *part*'s own ``part_number`` (with a literal
-        ``':transition'`` suffix as the VBO id) rather than per placed
-        instance: bulb geometry only ever comes from catalog-fixed
-        ``max_dia``/``bulb_length``/``offset``/``bulb_offset`` data, never
-        a branch's own (per-instance, wire-count-driven) ``diameter``, so
-        it is bit-for-bit identical for every placed instance of this
-        same catalog part -- see TRANSITION_DESIGN.md.
-
-        Falls back to every branch drawing its own bulb primitives
-        unchanged (the always-safe pre-existing path) when: no branch has
-        a bulb at all (nothing to build); this exact part number already
-        failed once this session (``_FAILED_BODY_IDS``, never re-tried --
-        catalog geometry can't start succeeding mid-session); or uniting/
-        meshing the bulbs raises (below). Bulbs that don't reach each
-        other are not a failure: they come out as separate pieces of the
-        one body mesh.
-
-        Deliberately does NOT check the united solid's validity or that it
-        came out as one solid (user decision, 2026-09-28) -- both rejected
-        real parts that render perfectly fine. Neither means anything about
-        whether the TRIANGULATED MESH looks right: OCC's own
-        solid-validity/trim semantics only matter for further CAD
-        operations, never for what an opaque, depth-tested render actually
-        shows -- the same reasoning TRANSITION_DESIGN.md section 4 already
-        used to justify no boolean ops at all for the trunk/hub.
         """
+        Build, or look up, the part's shared body mesh of bulb pieces.
+
+        Each branch is told whether the result covers its bulb (see
+        :meth:`Branch.use_body_model`).
+
+        The mesh is pooled under the part number plus ``':transition'``, not per placed
+        instance: bulb geometry only comes from the catalog's ``max_dia``,
+        ``bulb_length``, ``offset`` and ``bulb_offset``, never a placed branch's
+        diameter, so it is identical for every instance (see TRANSITION_DESIGN.md).
+
+        Each branch draws its own bulb primitives instead when no branch has a bulb,
+        when this part number already failed once this session
+        (``_FAILED_BODY_IDS``, never retried) or when uniting or meshing raises. Bulbs
+        that don't reach each other are not a failure: they come out as separate pieces
+        of the one mesh.
+
+        The united solid is deliberately not checked for validity or for being a single
+        solid (user decision, 2026-09-28): both checks rejected real parts that render
+        fine, since they matter for further CAD operations, not for what an opaque,
+        depth tested render shows.
+
+        :param part: The catalog transition.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         self._body_vbo = None
 
         bulb_branches = [b for b in self.branches if b.bulb_length]
@@ -732,19 +800,30 @@ class _Body:
 
     @_check_types.do
     def refresh_mesh(self) -> None:
-        """Drop the cached local mesh and re-derive the local bounds from it
-        -- call after a branch's own diameter changes.
         """
+        Drop the cached local mesh and work out the local bounds again.
+
+        Called after a branch's diameter changes.
+        """
+
         self._mesh = None
         self._compute_local_bounds()
 
     @_check_types.do
     def apply_transform(self, position: "_point.Point", angle: "_angle.Angle") -> None:
-        """Recompute every branch's WORLD-space render attributes -- call
-        once whenever the owning transition's own position/angle actually
-        changes (construction, ``build()``, ``_update_position``/
-        ``_update_angle``); never from inside ``render()`` itself.
         """
+        Place every branch for the transition's position and angle.
+
+        Called when those change (construction, :meth:`Transition.build`, a move or a
+        rotation), never from drawing.
+
+        :param position: The transition's position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: The transition's angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         for branch in self.branches:
             branch.update_position(position)
             branch.update_angle(angle)
@@ -753,21 +832,45 @@ class _Body:
 
     @_check_types.do
     def render_angle(self, angle: "_angle.Angle") -> "_angle.Angle":
+        """
+        Give the angle to draw with, which is the angle itself.
+
+        :param angle: The object's angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :returns: The same angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         return angle
 
     @_check_types.do
     def acquire(self) -> None:
-        """No-op -- every actual draw goes through the globally pooled
-        cylinder/sphere VBOs, which manage their own acquisition lazily."""
+        """
+        Do nothing; the pooled primitive buffers acquire themselves as needed.
+        """
 
     @_check_types.do
     def release(self) -> None:
-        """No-op -- releasing here would tear down VBOs every other
-        transition (and everything else using cylinder/sphere) shares."""
+        """
+        Do nothing.
+
+        Releasing here would tear down the cylinder and sphere buffers that every other
+        user of them shares.
+        """
 
     @property
     @_check_types.do
     def ctx(self):
+        """
+        The current OpenGL context.
+
+        :returns: Qt's current context.
+        :rtype: :class:`PySide6.QtGui.QOpenGLContext`
+
+        :raises RuntimeError: No context is current.
+        """
+
         ctx = QtGui.QOpenGLContext.currentContext()
         if ctx is None:
             raise RuntimeError('context has not been acquired')
@@ -776,18 +879,33 @@ class _Body:
 
     @_check_types.do
     def local_mesh(self) -> tuple[np.ndarray, np.ndarray]:
-        """A flattened local-space ``(vertices, faces)`` mesh combining
-        every branch/hub's own real-size geometry -- used ONLY for
-        ``vertices``/``local_aabb``/``local_obb`` below (AABB/OBB/
-        hit-testing), never for the actual per-frame visual draw (that's
-        ``render()``, one call per real piece through the pooled VBOs).
         """
+        Build one local space mesh of every branch's geometry at real size.
+
+        Used only for :attr:`vertices` and the local AABB and OBB (bounds and hit
+        testing), never for the per frame drawing, which :meth:`render` does piece by
+        piece from the pooled buffers.
+
+        :returns: ``(vertices, faces)``, empty arrays when there are no branches.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+        """
+
         all_vertices = []
         all_faces = []
         offset = 0
 
         @_check_types.do
         def _add(verts: np.ndarray, faces: np.ndarray) -> None:
+            """
+            Append one piece to the mesh, offsetting its face indices.
+
+            :param verts: The piece's vertices.
+            :type verts: :class:`numpy.ndarray`
+
+            :param faces: The piece's triangle indices.
+            :type faces: :class:`numpy.ndarray`
+            """
+
             nonlocal offset
             all_vertices.append(verts.astype(np.float32))
             all_faces.append(faces + offset)
@@ -831,6 +949,13 @@ class _Body:
 
     @_check_types.do
     def _build_mesh(self) -> tuple[np.ndarray, int]:
+        """
+        The packed local mesh, built on first use and then cached.
+
+        :returns: ``(packed, count)``: the vertex and normal data and the vertex count.
+        :rtype: tuple[:class:`numpy.ndarray`, int]
+        """
+
         if self._mesh is None:
             vertices, faces = self.local_mesh()
             packed, count = _utils.compute_normals(vertices, faces)
@@ -841,21 +966,48 @@ class _Body:
     @property
     @_check_types.do
     def vertices(self) -> np.ndarray:
+        """
+        The vertex positions of the local mesh.
+
+        :returns: The positions part of the packed data.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         packed, count = self._build_mesh()
         return packed[:count * 3]
 
     @property
     @_check_types.do
     def vertex_count(self) -> int:
+        """
+        The number of vertices of the local mesh.
+
+        :returns: Vertex count.
+        :rtype: int
+        """
+
         return self._build_mesh()[1]
 
     @property
     @_check_types.do
     def faces(self) -> None:
+        """
+        There is no index list; the mesh is a plain triangle soup.
+
+        :returns: ``None``.
+        :rtype: None
+        """
+
         return None
 
     @_check_types.do
     def _compute_local_bounds(self) -> None:
+        """
+        Set ``local_aabb`` and ``local_obb`` from the local mesh.
+
+        Both are zero when the mesh is empty.
+        """
+
         if self.vertex_count == 0:
             self.local_aabb = np.zeros((2, 3), dtype=np.float32)
             self.local_obb = np.zeros((8, 3), dtype=np.float32)
@@ -870,26 +1022,42 @@ class _Body:
                angle: "_angle.Angle", scale: "_point.Point", smooth: bool | None = True,
                material: _materials.GLMaterial | None = None,
                branch_materials: dict | None = None) -> None:
-        """Draw every branch at its already-computed WORLD position (see
-        ``apply_transform`` -- *position*/*angle*/*scale* are used for
-        exactly one thing here: the shared body VBO below, a single
-        LOCAL-space mesh with no per-instance world cache of its own,
-        unlike any branch. A transition never has a real per-axis scale
-        of its own (see ``objects_pegboard/transition.py``), so *scale*
-        is always ``Point(1, 1, 1)`` in practice.
-
-        *branch_materials* (``dict[int, GLMaterial]``, keyed by branch
-        ``idx``) overrides the material for specific branches -- e.g.
-        every branch lit up green/orange by diameter fit while dragging
-        a wire/bundle end near this transition (see ``Transition.
-        highlight_branch``/``branch_fits``). Any branch idx not in the
-        dict draws in *material*, the caller's own default -- which
-        (like *material* itself) has already been bound by
-        ``BaseVar.render()`` before calling this, exactly as it does
-        before any plain VBO's own ``render()``, so this method only
-        ever calls ``.set(shaders)`` again when swapping to/from an
-        override.
         """
+        Draw the body mesh and then every branch.
+
+        Branches are drawn at the world placement :meth:`apply_transform` computed.
+        ``position``, ``angle`` and ``scale`` are used only for the shared body mesh,
+        which is in local space and has no per instance cache. A transition has no per
+        axis scale of its own, so ``scale`` is ``Point(1, 1, 1)`` in practice.
+
+        The caller (``BaseVar.render``) has already bound ``material``, so it is only
+        set again when switching to or from an override. The body mesh can cover
+        several branches' bulbs, so it is always drawn in ``material``.
+
+        :param shaders: The faces shader program.
+        :type shaders: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param position: The transition's position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: The transition's angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param scale: The transition's scale.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param smooth: Whether to use smooth shading.
+        :type smooth: bool | None
+
+        :param material: The default material.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial` | None
+
+        :param branch_materials: Material overrides keyed by branch ``idx``, used to
+                                 light branches up by diameter fit while a wire or
+                                 bundle end is dragged near.
+        :type branch_materials: dict | None
+        """
+
         overrides = branch_materials or {}
         current_override = None
 
@@ -917,10 +1085,14 @@ class _Body:
 
 @capturable()
 class Transition(_base_3d.Base3D):
-    """Represent a transition in :mod:`harness_designer.objects.objects_3d.transition`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a transition.
+
+    Its ``_vbo`` is a :class:`_Body`. All per branch interaction (fit checking, hit
+    testing, highlighting) is done here, since the branches are not scene objects
+    of their own.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('branch_count', severity=2),
@@ -933,14 +1105,14 @@ class Transition(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_transition.Transition",
                  db_obj: "_pjt_transition.PJTTransition"):
-        """Initialise the :class:`Transition` instance.
+        """
+        Build the branches from the part and place them.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: The transition wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.transition.Transition`
 
-        :param parent: Parent object.
-        :type parent: :class:`_transition.Transition`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_transition.PJTTransition`
+        :param db_obj: The transition's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
         """
 
         self._part = db_obj.part
@@ -999,22 +1171,29 @@ class Transition(_base_3d.Base3D):
     @dump_property(severity=2)
     @_check_types.do
     def branches(self) -> list:
-        """Every one of this transition's own ``Branch`` objects, ordered
-        by catalog ``idx``. Public (unlike ``_body``) since this is the
-        one piece of ``_Body`` external code is actually meant to reach
-        through -- diameter fit-checking, hit-testing, per-branch
-        highlighting (see :meth:`branch_fits`/:meth:`hit_test_branch`/
-        :meth:`highlight_branch` below).
         """
+        The transition's branches, ordered by catalog ``idx``.
+
+        Public, unlike ``_body``, since this is the one part of :class:`_Body` outside
+        code is meant to use.
+
+        :returns: The :class:`Branch` objects.
+        :rtype: list[:class:`Branch`]
+        """
+
         return self._body.branches
 
     @_check_types.do
     def _render_geometry(self, program: "_shader_program.FacesProgram") -> None:
-        """Same as ``BaseVar._render_geometry`` (position/angle/scale/
-        smooth handed straight to the VBO's own ``render()``), plus this
-        transition's own current per-branch highlight overrides -- the
-        one thing that override exists for.
         """
+        Draw the body, passing on the per branch highlight overrides.
+
+        Otherwise the same as ``BaseVar._render_geometry``.
+
+        :param program: The faces shader program.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+        """
+
         if self._vbo is None:
             return
 
@@ -1026,28 +1205,42 @@ class Transition(_base_3d.Base3D):
 
     @_check_types.do
     def branch_fits(self, branch: "Branch", diameter: float) -> bool:
-        """Whether *diameter* (a wire's OD, or a bundle's own diameter)
-        fits within *branch*'s own catalog min/max -- the one compatibility
-        rule every "does this branch light up" interaction (dragging a
-        wire, dropping a transition onto a bundle end, dragging a
-        bundle's own end) shares.
         """
+        Test whether a diameter is within a branch's catalog range.
+
+        This is the one compatibility rule shared by every "does this branch light up"
+        interaction (dragging a wire, dropping a transition on a bundle end, dragging
+        a bundle end).
+
+        :param branch: Branch to test.
+        :type branch: :class:`Branch`
+
+        :param diameter: A wire's outside diameter or a bundle's diameter, mm.
+        :type diameter: float
+
+        :returns: ``True`` when it fits.
+        :rtype: bool
+        """
+
         return branch.min_diameter <= diameter <= branch.max_diameter
 
     @_check_types.do
     def hit_test_branch(self, point: "_point.Point") -> _Union["Branch", None]:
-        """The closest of this transition's own branches whose sphere hit
-        area (see ``Branch.hit_test_sphere``) contains *point*, or
-        ``None``. *point* is a real world-space point the caller already
-        has in hand -- a dragged wire/bundle end's own current position
-        (``handlers.transition_handler._find_free_bundle_end`` already
-        does the equivalent distance check for bundle-end snapping, the
-        same pattern). For a bare mouse position with no such point
-        (screen-space hover, where depth is unknown), use
-        :meth:`hit_test_branch_ray` instead -- a fixed-depth point (e.g.
-        a camera focal-plane point) would not reliably line up with
-        what's actually under the cursor in 3D.
         """
+        Find the nearest branch whose hit sphere contains a point.
+
+        ``point`` is a world point the caller already has, such as the current position
+        of a dragged wire or bundle end. For a bare mouse position, where the depth is
+        unknown, use :meth:`hit_test_branch_ray`, since a point at a fixed depth would
+        not reliably line up with what is under the cursor.
+
+        :param point: World space point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The branch, or ``None``.
+        :rtype: :class:`Branch` | None
+        """
+
         best = None
         best_dist_sq = None
 
@@ -1063,17 +1256,23 @@ class Transition(_base_3d.Base3D):
 
     @_check_types.do
     def hit_test_branch_ray(self, origin: np.ndarray, direc: np.ndarray) -> _Union["Branch", None]:
-        """The closest of this transition's own branches whose sphere hit
-        area (``Branch.hit_test_sphere``'s own tip_point/diameter) is
-        actually intersected by the world-space ray (*origin*, *direc*,
-        *direc* a unit vector) -- real ray-sphere intersection (not the
-        coarse bounds-pool pass ``gl.object_picker.find_object`` uses),
-        for screen-space mouse hover where the query point's depth isn't
-        otherwise known. Callers get *origin*/*direc* from
-        ``gl.object_picker.build_ray(mouse_pos, camera)`` -- the same
-        ray-construction helper the generic canvas picker itself uses,
-        reused here directly rather than duplicated.
         """
+        Find the nearest branch whose hit sphere a ray passes through.
+
+        A real ray against sphere test, not the coarse bounds pool pass of
+        ``gl.object_picker.find_object``, for mouse hover. Callers get the ray from
+        ``gl.object_picker.build_ray``, the same helper the canvas picker uses.
+
+        :param origin: Ray origin in world space.
+        :type origin: :class:`numpy.ndarray`
+
+        :param direc: Unit direction of the ray.
+        :type direc: :class:`numpy.ndarray`
+
+        :returns: The branch hit first along the ray, or ``None``.
+        :rtype: :class:`Branch` | None
+        """
+
         best = None
         best_t = None
 
@@ -1105,34 +1304,50 @@ class Transition(_base_3d.Base3D):
 
     @_check_types.do
     def highlight_branch(self, branch: "Branch", material: "_materials.GLMaterial") -> None:
-        """Override *branch*'s own render color to *material* until
-        :meth:`clear_branch_highlight`/:meth:`clear_branch_highlights`
-        says otherwise. Takes effect on the very next ``render()`` --
-        callers still need to trigger a repaint themselves (e.g.
-        ``self.editor3d.Refresh()``), same as any other highlight change
-        in this app.
         """
+        Draw a branch in another material until the highlight is cleared.
+
+        It takes effect on the next render; the caller has to trigger the repaint.
+
+        :param branch: Branch to highlight.
+        :type branch: :class:`Branch`
+
+        :param material: Material to draw it with.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial`
+        """
+
         self._branch_materials[branch.idx] = material
 
     @_check_types.do
     def clear_branch_highlight(self, branch: "Branch") -> None:
-        """Undo :meth:`highlight_branch` for one specific *branch* --
-        every other branch's own override (if any) is untouched."""
+        """
+        Remove one branch's highlight, leaving the others.
+
+        :param branch: Branch to clear.
+        :type branch: :class:`Branch`
+        """
+
         self._branch_materials.pop(branch.idx, None)
 
     @_check_types.do
     def clear_branch_highlights(self) -> None:
-        """Undo :meth:`highlight_branch` for every branch of this
-        transition at once."""
+        """
+        Remove the highlight of every branch.
+        """
+
         self._branch_materials.clear()
 
     @_check_types.do
     def refresh_branch_diameter(self, branch_db_obj: "_pjt_transition_branch.PJTTransitionBranch") -> None:
-        """Resize this view's own branch for *branch_db_obj* to the diameter
-        stored in that row, along with this object's own aabb/obb.
+        """
+        Resize a branch to the diameter stored in its row.
+
+        The view's AABB and OBB are recomputed with it.
 
         :param branch_db_obj: The branch row whose diameter changed.
+        :type branch_db_obj: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
         """
+
         for branch in self._body.branches:
             if branch.db_obj is branch_db_obj:
                 branch.update_diameter(branch_db_obj.diameter)
@@ -1148,15 +1363,26 @@ class Transition(_base_3d.Base3D):
         no_fit_material: "_materials.GLMaterial",
         exclude: _Union["Branch", None] = None
     ) -> None:
-        """Highlight every one of this transition's own branches at once,
-        green/orange (or whatever *fit_material*/*no_fit_material* are)
-        by whether *diameter* fits (see :meth:`branch_fits`) -- the
-        "light up every compatible branch while dragging a wire/bundle
-        end nearby" interaction. *exclude* (if given) is left alone
-        entirely, neither highlighted nor cleared -- for a wire/bundle
-        end already attached to one branch of this same transition,
-        which should keep whatever state it already has.
         """
+        Highlight every branch by whether a diameter fits it.
+
+        This is the "light up every compatible branch" interaction while a wire or
+        bundle end is dragged nearby (see :meth:`branch_fits`).
+
+        :param diameter: A wire's outside diameter or a bundle's diameter, mm.
+        :type diameter: float
+
+        :param fit_material: Material for branches the diameter fits.
+        :type fit_material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param no_fit_material: Material for branches it does not fit.
+        :type no_fit_material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param exclude: A branch to leave as it is, neither highlighted nor cleared,
+                        for a wire or bundle end already attached to it.
+        :type exclude: :class:`Branch` | None
+        """
+
         for branch in self._body.branches:
             if branch is exclude:
                 continue
@@ -1167,6 +1393,14 @@ class Transition(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the transition is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_transitions`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         # getattr, not direct attribute access -- a PreviewTransition
         # subclass (ui/dialogs/transition_editor/preview.py) sets db_obj
         # to a catalog Transition, which has no `smooth` column/property
@@ -1180,6 +1414,14 @@ class Transition(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -1189,16 +1431,14 @@ class Transition(_base_3d.Base3D):
 
     @_check_types.do
     def build(self) -> None:
-        """(Re)build every branch's own geometry from this transition's
-        current catalog/DB data (e.g. after a branch's diameter changes)
-        and re-derive this object's WORLD aabb/obb from it -- no branch
-        position bookkeeping needed here any more (unlike the old,
-        separate tip-marker design): each ``Branch`` computes its own
-        WORLD tip directly via ``_Body.apply_transform``, and
-        ``write_tips_to_db`` persists it, forced, since a rebuild always
-        means this transition's branches need their real placement
-        re-applied.
         """
+        Build the branches again and recompute the view's boxes.
+
+        Used after a branch's definition or diameter changes. Every branch is placed
+        again and its tip stored, forced, since a rebuild means the branches need
+        their real placement applied again.
+        """
+
         branch_db_objs = [b.db_obj for b in self._body.branches]
 
         self._body.rebuild(self._part, branch_db_objs)
@@ -1219,13 +1459,13 @@ class Transition(_base_3d.Base3D):
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Update the angle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Place the branches for a new angle, then do the base update.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self._body.apply_transform(self._position, angle)
         self._body.write_tips_to_db(force=True)
 
@@ -1233,13 +1473,13 @@ class Transition(_base_3d.Base3D):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Update the position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param position: Position value.
-        :type position: :class:`_point.Point`
         """
+        Place the branches for a new position, then do the base update.
+
+        :param position: The position point that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._body.apply_transform(position, self._angle)
         self._body.write_tips_to_db(force=True)
 
@@ -1250,11 +1490,25 @@ class Transition(_base_3d.Base3D):
     def start_add(
         cls, mainframe: "_ui.MainFrame", part_id: bytes | None = None
     ) -> _Union["_transition.Transition", None]:
-        """Bundle-snapping transition placement, ported from
-        handlers.transition_handler.AddTransitionHandler -- always
-        free/interactive (no housing/bundle argument, matching the
-        original, which was only ever invoked from the toolbar).
         """
+        Create a transition and arm the session that snaps it onto a bundle.
+
+        The part is the one given, else the database editor's selection, else picked in
+        a part search dialog. The transition and its branch rows are made with every
+        branch at the origin and hidden; hovering moves and rebuilds it once a bundle
+        is snapped. Placement is always interactive and takes no housing or bundle.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param part_id: Database id of the catalog transition, ``None`` to choose one.
+        :type part_id: bytes | None
+
+        :returns: The new wrapper object, or ``None`` when the part search was
+                  cancelled.
+        :rtype: :class:`~harness_designer.objects.transition.Transition` | None
+        """
+
         from ...ui.dialogs import part_search as _part_search
         from ...ui.editor_db import transition as _trans_editor_page
         from ...add_handlers.editor_3d import transition as _add_transition
@@ -1335,9 +1589,33 @@ class Transition(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import transition as _add_transition  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_transition.Transition):
@@ -1360,15 +1638,18 @@ class Transition(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> _Union["TransitionMenu", "BranchMenu"]:
-        """Return this transition's own context menu, or -- when the
-        right-click that opened it landed on one of its branches' own hit
-        spheres (``hit_test_branch_ray``, the same real ray-sphere test
-        ``add_handlers.editor_3d.transition`` uses for hover) -- that
-        branch's own, much narrower :class:`BranchMenu` instead. A branch
-        is no longer its own pickable ``Base3D`` object (see this
-        module's own docstring), so this is the only way left to reach a
-        branch-specific menu at all.
         """
+        Build the right click menu for the transition or one of its branches.
+
+        A :class:`BranchMenu` is returned when the right click landed on a branch's hit
+        sphere (:meth:`hit_test_branch_ray`, the same test the placement session uses
+        for hover). A branch is not a pickable object of its own, so this is the only
+        way to reach a branch menu.
+
+        :returns: A new menu.
+        :rtype: :class:`TransitionMenu` | :class:`BranchMenu`
+        """
+
         from ...gl import object_picker as _object_picker
 
         canvas = self.mainframe.editor3d.editor
@@ -1387,23 +1668,26 @@ class Transition(_base_3d.Base3D):
 
 
 class TransitionMenu(QtWidgets.QMenu):
-    """The whole-transition context menu -- rotate/mirror (the transition
-    body as a rigid whole), delete and properties only. Per-branch
-    actions (see :class:`BranchMenu`) are reached by right-clicking a
-    branch specifically, not from here.
+    """
+    The right click menu of a whole transition.
+
+    Rotate and mirror (of the rigid body as a whole), Delete and Properties. Per
+    branch actions are reached by right clicking a branch (see
+    :class:`BranchMenu`).
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Transition"):
-        """Initialise the :class:`TransitionMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The transition view the menu was opened on.
+        :type selected: :class:`Transition`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -1424,27 +1708,46 @@ class TransitionMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this transition from the project."""
+        """
+        Delete this transition from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this transition's properties in the object editor."""
+        """
+        Open the properties dialog for this transition.
+        """
+
         _menu_ops.show_properties(self.selected)
 
 
 class BranchMenu(QtWidgets.QMenu):
-    """A single branch's own context menu -- just "Add Bundle" (disabled
-    once the branch already has a bundle attached, see
-    ``PJTTransitionBranch.bundle``). Every other right-click action on a
-    transition (rotate, mirror, delete, properties) stays on the
-    transition as a whole -- see :class:`TransitionMenu` -- since a
-    branch has no independent identity to rotate/mirror/delete on its
-    own.
+    """
+    The right click menu of a single branch: just Add Bundle.
+
+    The entry is disabled once the branch has a bundle attached (see
+    ``PJTTransitionBranch.bundle``). Everything else stays on the transition as a
+    whole (see :class:`TransitionMenu`), since a branch has no identity to rotate,
+    mirror or delete on its own.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", transition: "Transition", branch: "Branch"):
+        """
+        Build the Add Bundle entry.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param transition: The transition view that owns the branch.
+        :type transition: :class:`Transition`
+
+        :param branch: The branch that was right clicked.
+        :type branch: :class:`Branch`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.transition = transition
@@ -1456,9 +1759,13 @@ class BranchMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_bundle(self) -> None:
-        """Start a new bundle whose start point attaches to this branch --
-        see ``objects.objects_3d.bundle.Bundle.start_add_from_branch``.
         """
+        Start a new bundle whose start point attaches to this branch.
+
+        See
+        :meth:`~harness_designer.objects.objects_3d.bundle.Bundle.start_add_from_branch`.
+        """
+
         from . import bundle as _bundle_3d
 
         mainframe = self.transition.mainframe
@@ -1467,6 +1774,10 @@ class BranchMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the bundle's placement start from this branch.
+            """
+
             _bundle_3d.Bundle.start_add_from_branch(mainframe, transition, branch)
 
         QtCore.QTimer.singleShot(0, _do)

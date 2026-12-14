@@ -1,18 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-2D Schematic Editor Canvas using OpenGL
+OpenGL canvas of the Schematic Editor.
 
-wx.glcanvas.GLCanvas → QOpenGLWidget
-
-Conversion notes (same pattern as canvas3d):
-  - initializeGL()  replaces _init_gl() called from EVT_PAINT handler
-  - resizeGL(w, h)  replaces EVT_SIZE handler
-  - paintGL()       replaces EVT_PAINT / _on_paint
-  - SwapBuffers()   implicit — Qt does it automatically
-  - makeCurrent()   called by GLContext.acquire() (no explicit SetCurrent)
-  - wx.CallAfter    → QTimer.singleShot(0, fn)  (not used here but pattern noted)
-  - GetClientSize() → self.width(), self.height()
+Provides the floor grid, the locked top-down camera, the mouse handler and the
+orthographic projection on top of
+:class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`.
 """
 
 from typing import TYPE_CHECKING
@@ -37,14 +30,17 @@ if TYPE_CHECKING:
 
 class Canvas(_canvas_base.CanvasBase):
     """
-    2D OpenGL Canvas for Schematic Editor.
+    GL surface of the Schematic Editor.
 
-    Provides orthographic 2D view with:
-    - 1:1 mm mapping (same as 3D canvas)
-    - Pan and zoom capabilities
-    - Object selection and dragging
-    - Point-based coordinate system
-    - Snap-to-grid functionality
+    Draws each object's ``objschematic`` view under a straight-down orthographic
+    camera with a fixed, angled light.
+
+    Public attributes:
+
+    * camera: The editor's
+              :class:`~harness_designer.gl.canvas_schematic.camera.Camera`.
+    * bounds_manager: The schematic editor's bounds manager, taken from the main
+                      frame.
     """
 
     _floor: _floor2d.Floor = None
@@ -58,16 +54,16 @@ class Canvas(_canvas_base.CanvasBase):
                  config: _config.ConfigEditorSchematicType,
                  size: QtCore.QSize | None = None):
         """
-        Initialise the :class:`Canvas` instance.
+        Create the canvas with its camera and mouse handler.
 
-        :param mainframe: Mainframe object.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
 
-        :param config: Value for ``config``.
-        :type config: :class:`_config.Config.editor_schematic`
+        :param config: Schematic editor configuration.
+        :type config: :class:`~harness_designer.config.Config.editor_schematic`
 
-        :param size: Value for ``size``.
-        :type size: :class:`QSize` | `None`
+        :param size: Size of the virtual canvas.
+        :type size: :class:`PySide6.QtCore.QSize` | None
         """
 
         self.bounds_manager = mainframe.bounds_manager.editor_schematic
@@ -84,8 +80,10 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def initializeGL(self) -> None:
         """
-        One-time GL setup (replaces _init_gl called from _on_paint).
-        Qt guarantees the context is already current here.
+        Do the one-time GL setup.
+
+        Creates the floor before running the base class setup. Qt guarantees the
+        context is already current here.
         """
 
         self._floor = _floor2d.Floor(self)
@@ -97,18 +95,38 @@ class Canvas(_canvas_base.CanvasBase):
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_var.BaseVar":
+        """
+        Get the view of an object that this canvas draws.
+
+        :param obj: Project object.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+
+        :returns: The object's schematic view.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+        """
+
         return obj.objschematic
 
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        See ``wire_routing.reroute.on_wire_attached``
-        -- a wire with a dangling (not fully Terminal/Splice-connected)
-        end is never drawn or picked in the schematic view; it gets
-        registered here for real once ``on_wire_attached`` calls back in
-        after both ends attach. Guarded against a duplicate entry since
-        that later call re-invokes this rather than assuming the wire was
-        never registered.
+        Register an object with the canvas, unless it is an unfinished wire.
+
+        A wire with a dangling end (not connected to a terminal or splice at both
+        ends) is never drawn or picked in the schematic view; it gets registered for
+        real once ``wire_routing.reroute.on_wire_attached`` calls back in after both
+        ends attach. A duplicate entry is guarded against, since that later call
+        invokes this again rather than assuming the wire was never registered.
+
+        A repaint is requested once the object is registered. The ``Refresh()`` in
+        ``CanvasBase.add_object`` is a no-op (it runs inside ``with self:``, which
+        ``Refresh()`` treats as "batching, don't repaint"), and unlike the 3D and peg
+        board views a schematic object has no model load step whose ``_set_model()``
+        refreshes afterwards, so without this nothing repaints while a project's
+        objects load. An outer ``with canvas:`` batch is still respected.
+
+        :param obj: Object to register.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
         """
 
         if obj.is_wire and not obj.is_connected:
@@ -130,12 +148,18 @@ class Canvas(_canvas_base.CanvasBase):
 
     @_check_types.do
     def add_preview_object(self, obj: "_objects.ObjectBase") -> None:
-        """Register a wire that is still being drawn (one end not attached
-        yet) so it is rendered while the user places it -- what
-        :meth:`add_object` deliberately refuses. Removed like any other
-        object when the wire is deleted or the drawing is cancelled; once the
-        wire is fully attached :meth:`add_object` finds it already
-        registered."""
+        """
+        Register a wire that is still being drawn so that it is rendered.
+
+        One end of the wire is not attached yet, which :meth:`add_object` deliberately
+        refuses. The wire is removed like any other object when it is deleted or the
+        drawing is cancelled; once it is fully attached :meth:`add_object` finds it
+        already registered.
+
+        :param obj: The wire being placed.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
+
         if obj in self._objects:
             return
 
@@ -145,13 +169,17 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def light_position(self) -> np.ndarray:
         """
-        Fixed light, angled off-vertical -- see ``CanvasBase.
-        light_position``'s own docstring for why the base's camera-eye
-        default (coincident with a permanently straight-down camera)
-        gives flat, shadeless lighting here. Offset from the current
-        focal point (not the camera eye) so panning doesn't leave it
-        behind, and independent of zoom (``camera.distance``) so it
-        doesn't dim/brighten as the user zooms.
+        Fixed light position, angled off vertical.
+
+        See the docstring of ``CanvasBase.light_position`` for why the base's camera
+        eye default (coincident with a permanently straight-down camera) gives flat,
+        shadeless lighting here. The light is offset from the current focal point
+        (not the camera eye) so panning does not leave it behind, and is independent
+        of zoom (``camera.distance``) so it does not dim or brighten as the user
+        zooms.
+
+        :returns: World position of the light as a 3 element array.
+        :rtype: numpy.ndarray
         """
 
         focal = self.camera.focal_position.as_numpy
@@ -159,6 +187,12 @@ class Canvas(_canvas_base.CanvasBase):
 
     @_check_types.do
     def _render_floor_after(self) -> None:
+        """
+        Draw the floor grid.
+
+        An exception is printed to stderr and raised again.
+        """
+
         try:
             self._floor.render(self._shaders)
         except:  # NOQA
@@ -169,19 +203,18 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def _set_view(self) -> None:
         """
-        Build the orthographic projection matrix for the current
-        camera distance/focal_position and store it on the camera.
+        Build the orthographic projection matrix and store it on the camera.
 
-        Same box convention as Camera.objects_in_view/screen_to_world/
-        world_to_screen (world_per_pixel = distance / 1000.0, centered on
-        focal_position.x/.z) -- computed locally instead of applied via
-        GL.glOrtho and read back from GL.
+        The visible box is the same one ``Camera.screen_to_world`` and
+        ``Camera.world_to_screen`` use (``world_per_pixel = distance / 1000.0``,
+        centered on ``focal_position.x``/``.z``). The matrix is computed locally
+        instead of being applied through ``GL.glOrtho`` and read back from GL.
 
-        Failsafe only -- rebuilt when the camera actually moves (marked
-        dirty by Camera's own pan/zoom methods), not unconditionally
-        every frame. The render surface is a fixed virtual size that a
-        plain window resize never changes, so there's no other source of
-        staleness to guard against here.
+        This is a failsafe only: it is rebuilt when the camera has actually moved
+        (marked dirty by the camera's own pan and zoom methods), not on every frame.
+        The render surface is a fixed virtual size that a plain window resize never
+        changes, so there is no other source of staleness to guard against here.
+        Nothing is done if the canvas has no size yet.
         """
 
         if not self.camera.is_dirty:

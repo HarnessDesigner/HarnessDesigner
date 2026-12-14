@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a project's own 3D model.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import ObjectBase as _ObjectBase
@@ -16,10 +20,19 @@ if TYPE_CHECKING:
 
 
 class ProjectModel(_ObjectBase):
-    """Represent a boot in :mod:`harness_designer.objects.boot`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D model that belongs to the project itself, not to a catalog part.
+
+    It can never be selected.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The project's database row.
+    """
+
     objschematic: _project_model_schematic.ProjectModel = None
     obj3d: _project_model_3d.ProjectModel = None
     objpegboard: _project_model_pegboard.ProjectModel = None
@@ -28,6 +41,18 @@ class ProjectModel(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_project.Project", vbo: "_vbo.PooledVBOHandler"):
+        """
+        Build the views of the project model and put it on the canvases.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The project's database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.project.Project`
+
+        :param vbo: The loaded mesh of the model, drawn by the 3D view.
+        :type vbo: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+        """
 
         super().__init__(mainframe, db_obj)
 
@@ -39,9 +64,23 @@ class ProjectModel(_ObjectBase):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Ignore the request: the project model is not selectable.
+
+        :param flag: Requested selection state. Not used.
+        :type flag: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether the model is selected.
+
+        :returns: Always ``False``.
+        :rtype: bool
+        """
+
         return False

@@ -20,21 +20,52 @@ _CHUNK = 200
 
 
 class Store:
+    """
+    Database access of the Add Part dialog.
+    """
 
     @_check_types.do
     def __init__(self, con: "_connector_base.ConnectorBase"):
+        """
+        Remember the database connector.
+
+        :param con: Connector to the parts database.
+        :type con: :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
+        """
+
         self._con = con
 
     @_check_types.do
     def choices(self, spec: _part_types.FieldSpec) -> list[str]:
-        """The values of a choice field's lookup table."""
+        """
+        Return the values of a choice field's lookup table.
+
+        :param spec: Field whose ``lookup`` table and ``column`` are read.
+        :type spec: :class:`~harness_designer.ui.dialogs.part_download.part_types.FieldSpec`
+
+        :returns: The distinct non-empty values in order.
+        :rtype: list[str]
+        """
+
         # the names come from part_types, never from outside the program
         self._con.execute(f'SELECT DISTINCT {spec.column} FROM {spec.lookup} ORDER BY {spec.column};')
         return [str(row[0]) for row in self._con.fetchall() if row[0] not in (None, '')]
 
     @_check_types.do
     def existing(self, part_numbers: list[str]) -> dict[str, str]:
-        """Which of ``part_numbers`` are in the catalog already: part number -> table."""
+        """
+        Find which part numbers are in the catalog already.
+
+        Every part table is searched, ignoring the difference between the given
+        spelling and upper case.
+
+        :param part_numbers: Part numbers to look for.
+        :type part_numbers: list[str]
+
+        :returns: Maps each part number found, as given, to its table.
+        :rtype: dict[str, str]
+        """
+
         found: dict[str, str] = {}
         wanted = {number.upper(): number for number in part_numbers if number}
         numbers = list(wanted)
@@ -57,7 +88,19 @@ class Store:
 
     @_check_types.do
     def add(self, part_type: _part_types.PartType, values: dict[str, Any]) -> None:
-        """Add the part. Raises ``RuntimeError`` when the database did not take it."""
+        """
+        Add a part and read it back to confirm it.
+
+        :param part_type: Kind of part to add.
+        :type part_type: :class:`~harness_designer.ui.dialogs.part_download.part_types.PartType`
+
+        :param values: Arguments for the table's add function by name, including
+                       ``'part_number'``.
+        :type values: dict[str, typing.Any]
+
+        :raises RuntimeError: If the database did not take the part.
+        """
+
         arguments = dict(values)
         arguments.setdefault('description', '')
 

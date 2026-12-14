@@ -1,9 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-connector_analysis.py
 Pure-numpy geometry analysis for connector housing inspection.
-No Qt or OpenGL dependencies.
+
+Groups mesh triangles into planar surfaces, finds the hole outlines in them,
+classifies outlines as circles or rectangles and builds preview meshes for
+terminal cavities.  No Qt or OpenGL dependencies.
 """
 
 import math
@@ -24,7 +26,30 @@ def compute_surfaces(
     dist_tol: float = 0.5,
 ) -> list[_mesh_surface.Surface]:
 
-    """Group triangle indices into coplanar surface groups."""
+    """
+    Group triangle indices into coplanar surface groups.
+
+    Triangles are bucketed by their rounded face normal and plane distance.  The
+    normals are made direction independent first, so ``n`` and ``-n`` land in
+    the same group.
+
+    :param vertices: ``(3N, 3)`` ``float32`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param face_normals: ``(3N, 3)`` ``float32`` face normal repeated for every
+                         vertex.
+    :type face_normals: :class:`numpy.ndarray`
+
+    :param normal_tol: Bucket size for the normal components.
+    :type normal_tol: float
+
+    :param dist_tol: Bucket size for the plane distance, in mesh units.
+    :type dist_tol: float
+
+    :returns: One surface per bucket.
+    :rtype: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
+    """
+
     n_tris = len(vertices) // 3
     normals = face_normals[::3].astype(np.float64)      # one per triangle
 
@@ -60,8 +85,19 @@ def compute_surfaces(
 def split_into_components(surface: _mesh_surface.Surface, vertices: np.ndarray) -> list[_mesh_surface.Surface]:
     """
     Split a surface group into topologically connected triangle islands.
-    Two triangles are neighbours if they share an edge (two matching vertex positions).
-    Returns a list of one Surface per island; returns [surface] if already one island.
+
+    Two triangles are neighbours if they share an edge (two matching vertex
+    positions).
+
+    :param surface: Coplanar surface group to split.
+    :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param vertices: Triangle soup positions the surface indexes into.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: One surface per island, or ``[surface]`` itself if it is already a
+              single island.
+    :rtype: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
     """
 
     verts = vertices.reshape(-1, 3)
@@ -116,6 +152,19 @@ def split_into_components(surface: _mesh_surface.Surface, vertices: np.ndarray) 
 
 @_check_types.do
 def _pos_key(v: np.ndarray) -> tuple:
+    """
+    Turn a vertex position into a hashable key.
+
+    The coordinates are rounded to four decimals so that vertices shared between
+    triangles compare equal.
+
+    :param v: Vertex position.
+    :type v: :class:`numpy.ndarray`
+
+    :returns: The rounded coordinates.
+    :rtype: tuple
+    """
+
     return tuple(np.round(v.astype(np.float64), 4))
 
 
@@ -125,12 +174,24 @@ def extract_boundary_loops(
     vertices: np.ndarray,   # (3N, 3) float32
 ) -> list[np.ndarray]:
     """
-    Return closed boundary loops (hole outlines) as list of (M, 3) float32 arrays.
+    Return the closed boundary loops of a set of triangles.
 
-    A loop counts only if it makes a complete perimeter connection -- its
-    last vertex joins back to its first. How many vertices that takes doesn't
-    matter (a rectangular hole has just 4 corners); a chain that never closes
-    is an open edge, not a hole.
+    A boundary edge is an edge that only one of the triangles uses, so the
+    result holds the hole outlines as well as the outer perimeter.
+
+    A loop counts only if it makes a complete perimeter connection, meaning its
+    last vertex joins back to its first.  How many vertices that takes does not
+    matter (a rectangular hole has just 4 corners); a chain that never closes is
+    an open edge, not a hole.
+
+    :param tri_indices: Indexes of the triangles to examine.
+    :type tri_indices: list[int]
+
+    :param vertices: ``(3N, 3)`` ``float32`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: One ``(M, 3)`` ``float32`` array of ordered points per loop.
+    :rtype: list[:class:`numpy.ndarray`]
     """
 
     verts = vertices.reshape(-1, 3)
@@ -185,6 +246,17 @@ def extract_boundary_loops(
 
 @_check_types.do
 def plane_frame(n: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Build two unit axes that span the plane with a given normal.
+
+    :param n: Plane normal.  It does not need to be unit length.  A ``float64``
+              array passed in is normalized in place.
+    :type n: :class:`numpy.ndarray`
+
+    :returns: ``(u, v)``, two perpendicular unit vectors lying in the plane.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+    """
+
     n = np.asarray(n, np.float64)
     n /= np.linalg.norm(n) + 1e-12
 
@@ -205,14 +277,26 @@ def classify_loop(
     normal: np.ndarray,
 ) -> tuple[str, dict[str, Any]]:
     """
-    Classify a 2-D shape as 'circle' or 'rect' by area comparison.
+    Classify a planar outline as a circle or a rectangle by comparing areas.
 
-    1. Project unique vertices onto the plane.
-    2. Compute actual shape area  — shoelace on points sorted by angle (convex hull).
-    3. Compute bounding-rectangle area  — OBB via PCA.
-    4. Compute circumscribed-circle area — smallest circle enclosing all points,
-       centred on the point-cloud centroid.
-    5. Whichever area (rect or circle) is closer to the actual shape area wins.
+    #. Project the unique vertices onto the plane. #. Compute the actual shape
+    area with the shoelace formula on the points sorted by angle. #. Compute the
+    oriented bounding rectangle from a PCA of the points. #. Compute the area of
+    the circle that is centred on the point cloud centroid and encloses all
+    points. #. Whichever of the two areas (rectangle or circle) is closer to the
+    actual shape area wins.
+
+    :param pts: ``(M, 3)`` array of outline points.
+    :type pts: :class:`numpy.ndarray`
+
+    :param normal: Normal of the plane the points lie in.
+    :type normal: :class:`numpy.ndarray`
+
+    :returns: ``(kind, params)`` where ``kind`` is ``'circle'`` or ``'rect'``.
+              ``params`` holds ``normal``, ``u``, ``v``, ``center``, ``radius``,
+              ``half_w`` and ``half_h``.  All of them are filled in for either
+              kind so that the caller can override the kind without recomputing.
+    :rtype: tuple[str, dict[str, typing.Any]]
     """
 
     c = pts.mean(axis=0).astype(np.float64)
@@ -289,14 +373,41 @@ def align_holes(
     pos_tol: float = 2.0,
 ) -> list[tuple[dict, dict]]:
     """
-    Greedy nearest-neighbor match of pin→wire
-    holes projected onto the shared plane.
+    Greedily match pin side holes to the nearest wire side holes.
+
+    The hole centres are compared after projecting them onto the shared plane.
+    Each wire hole is used at most once.
+
+    :param pin_holes: Holes on the pin side, dicts with ``params['center']``.
+    :type pin_holes: list[dict]
+
+    :param wire_holes: Holes on the wire side, in the same form.
+    :type wire_holes: list[dict]
+
+    :param normal: Normal of the plane to project onto.
+    :type normal: :class:`numpy.ndarray`
+
+    :param pos_tol: Centre distance a match has to be below, in mesh units.
+    :type pos_tol: float
+
+    :returns: ``(pin_hole, wire_hole)`` pairs.  Unmatched holes are left out.
+    :rtype: list[tuple[dict, dict]]
     """
 
     u, v = plane_frame(np.asarray(normal, np.float64))
 
     @_check_types.do
     def proj(c: list[float] | np.ndarray) -> np.ndarray:
+        """
+        Project a 3D point onto the plane axes.
+
+        :param c: Point to project.
+        :type c: list[float] | :class:`numpy.ndarray`
+
+        :returns: The 2D position of the point.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         pt = np.asarray(c, np.float64)
         return np.array([float(pt @ u), float(pt @ v)])
 
@@ -327,7 +438,22 @@ def align_holes(
 
 @_check_types.do
 def _project_to_plane(c: np.ndarray, n: np.ndarray, d: float) -> np.ndarray:
-    """Project point c onto plane (n, d)."""
+    """
+    Project a point onto the plane given by a normal and a distance.
+
+    :param c: Point to project.
+    :type c: :class:`numpy.ndarray`
+
+    :param n: Unit normal of the plane.
+    :type n: :class:`numpy.ndarray`
+
+    :param d: Signed distance of the plane from the origin along ``n``.
+    :type d: float
+
+    :returns: The projected point.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     return c - (float(c @ n) - d) * n
 
 
@@ -335,6 +461,38 @@ def _project_to_plane(c: np.ndarray, n: np.ndarray, d: float) -> np.ndarray:
 def _cylinder_mesh(c: np.ndarray, r: float, u: np.ndarray,
                    v: np.ndarray, n: np.ndarray, d0: float,
                    d1: float, seg: int = 32) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Build the side wall of a cylinder between two planes.
+
+    The ends are left open.
+
+    :param c: A point on the cylinder axis.
+    :type c: :class:`numpy.ndarray`
+
+    :param r: Radius.
+    :type r: float
+
+    :param u: First unit axis across the cylinder.
+    :type u: :class:`numpy.ndarray`
+
+    :param v: Second unit axis across the cylinder.
+    :type v: :class:`numpy.ndarray`
+
+    :param n: Unit axis of the cylinder.
+    :type n: :class:`numpy.ndarray`
+
+    :param d0: Plane distance of the first end.
+    :type d0: float
+
+    :param d1: Plane distance of the second end.
+    :type d1: float
+
+    :param seg: Number of segments around the circle.
+    :type seg: int
+
+    :returns: ``(vertices, normals)``, ``float32`` triangle soup arrays.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+    """
 
     ang = np.linspace(0, 2 * math.pi, seg, endpoint=False)
 
@@ -364,6 +522,38 @@ def _cylinder_mesh(c: np.ndarray, r: float, u: np.ndarray,
 @_check_types.do
 def _box_mesh(c: np.ndarray, hw: float, hh: float, u: np.ndarray, v: np.ndarray,
               n: np.ndarray, d0: float, d1: float) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Build the four side walls of a box between two planes.
+
+    The ends are left open.
+
+    :param c: A point on the centre line of the box.
+    :type c: :class:`numpy.ndarray`
+
+    :param hw: Half of the width, along ``u``.
+    :type hw: float
+
+    :param hh: Half of the height, along ``v``.
+    :type hh: float
+
+    :param u: Width axis, a unit vector.
+    :type u: :class:`numpy.ndarray`
+
+    :param v: Height axis, a unit vector.
+    :type v: :class:`numpy.ndarray`
+
+    :param n: Unit axis the box is extruded along.
+    :type n: :class:`numpy.ndarray`
+
+    :param d0: Plane distance of the first end.
+    :type d0: float
+
+    :param d1: Plane distance of the second end.
+    :type d1: float
+
+    :returns: ``(vertices, normals)``, ``float32`` triangle soup arrays.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+    """
 
     offs = np.array([-hw * u - hh * v,
                      hw * u - hh * v,
@@ -396,8 +586,22 @@ def generate_hole_geometry(
     d_wire: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Triangle-soup cylinder or box spanning pin→wire planes.
-    Returns (verts, norms) float32.
+    Build a cylinder or box spanning from the pin plane to the wire plane.
+
+    :param kind: ``'circle'`` builds a cylinder, anything else a box.
+    :type kind: str
+
+    :param params: Shape parameters as returned by :func:`classify_loop`.
+    :type params: dict
+
+    :param d_pin: Plane distance of the pin end.
+    :type d_pin: float
+
+    :param d_wire: Plane distance of the wire end.
+    :type d_wire: float
+
+    :returns: ``(vertices, normals)``, ``float32`` triangle soup arrays.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
 
     n = params['normal'].astype(np.float64)
@@ -418,7 +622,22 @@ def generate_hole_geometry(
 
 @_check_types.do
 def _loop_area_2d(loop: np.ndarray, u: np.ndarray, v: np.ndarray) -> float:
-    """Absolute 2-D area of a loop via the shoelace formula."""
+    """
+    Return the area enclosed by a loop, using the shoelace formula.
+
+    :param loop: ``(M, 3)`` array of ordered loop points.
+    :type loop: :class:`numpy.ndarray`
+
+    :param u: First unit axis of the loop's plane.
+    :type u: :class:`numpy.ndarray`
+
+    :param v: Second unit axis of the loop's plane.
+    :type v: :class:`numpy.ndarray`
+
+    :returns: Absolute area, in mesh units squared.
+    :rtype: float
+    """
+
     pts = loop.astype(np.float64)
     x = pts @ u
     y = pts @ v
@@ -432,13 +651,20 @@ def inner_loops_only(
     normal: np.ndarray
 ) -> list[np.ndarray]:
     """
-    Given all boundary loops of a flat face, discard the outer perimeter(s) and
-    return only the inner hole loops.
+    Discard the outer perimeter(s) of a flat face and keep the hole loops.
 
-    Strategy: the outer perimeter is always the loop with the largest 2-D area.
-    Everything smaller is a hole cavity.  We drop any loop whose area is within
-    50 % of the maximum — this handles cases where two large outer-boundary
-    segments exist while still keeping distinctly smaller cavities.
+    The outer perimeter is taken to be the loop with the largest 2D area.  Only
+    loops with less than half of that area are kept, which also drops a second
+    large outer boundary segment while keeping the distinctly smaller cavities.
+
+    :param loops: All boundary loops of the face.
+    :type loops: list[:class:`numpy.ndarray`]
+
+    :param normal: Normal of the face.
+    :type normal: :class:`numpy.ndarray`
+
+    :returns: The loops that are holes.
+    :rtype: list[:class:`numpy.ndarray`]
     """
 
     if not loops:
@@ -458,15 +684,24 @@ def surface_holes(
     vertices: np.ndarray,   # (3N, 3)
 ) -> list[dict]:
     """
-    Return the holes cut through a single connected surface, as a list of
-    ``{'kind': 'circle' | 'rect', 'params': {...}}`` dicts -- same shape as a
-    manually-drawn cavity, so they feed the same analysis path.
+    Return the holes cut through a single connected surface.
 
     ``surface`` is one connected island of coplanar triangles (what
-    ``MeshSurfacePicker`` builds), so exactly one of its boundary loops is
-    the outer perimeter -- the one enclosing the largest area -- and every
-    other loop is a hole in it. Unlike ``inner_loops_only`` this needs no
-    size-ratio guess, since there's never a second outer perimeter here.
+    ``MeshSurfacePicker`` builds), so exactly one of its boundary loops is the
+    outer perimeter, the one enclosing the largest area, and every other loop is
+    a hole in it.  Unlike :func:`inner_loops_only` this needs no size ratio
+    guess, since there is never a second outer perimeter here.
+
+    :param surface: Connected surface to search.
+    :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param vertices: ``(3N, 3)`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: One ``{'kind': 'circle' | 'rect', 'params': {...}}`` dict per
+              hole, the same shape as a manually drawn cavity, so they feed the
+              same analysis path.
+    :rtype: list[dict]
     """
 
     loops = extract_boundary_loops(surface.tri_indices, vertices)
@@ -496,12 +731,22 @@ def filter_by_size_consensus(
     size_tol: float = 0.5,
 ) -> list[dict]:
     """
-    Keep only holes whose size matches at least one other hole within `size_tol`.
-    This enforces the requirement that valid cavities appear in groups of ≥ 2.
+    Keep only the holes whose size matches at least one other hole.
 
-    Circle match : |r_a − r_b| < size_tol
-    Rect match   : both normalised half-sides (short, long) within size_tol
-                   (orientation-invariant so a portrait and landscape rect still match)
+    This enforces the requirement that valid cavities appear in groups of two or
+    more.  Circles match on their radius.  Rectangles match on their shorter and
+    longer half sides, so that a portrait and a landscape rectangle of the same
+    size still match.
+
+    :param holes: Dicts with the keys ``'type'`` (``'circle'`` or ``'rect'``)
+                  and ``'params'``.
+    :type holes: list[dict]
+
+    :param size_tol: Size difference a match has to be below, in mesh units.
+    :type size_tol: float
+
+    :returns: The holes that have a partner of the same size.
+    :rtype: list[dict]
     """
 
     if len(holes) < 2:
@@ -509,6 +754,19 @@ def filter_by_size_consensus(
 
     @_check_types.do
     def _matches(a: dict, b: dict) -> bool:
+        """
+        Test whether two holes have the same type and size.
+
+        :param a: First hole.
+        :type a: dict
+
+        :param b: Second hole.
+        :type b: dict
+
+        :returns: ``True`` if the sizes agree within ``size_tol``.
+        :rtype: bool
+        """
+
         if a['type'] != b['type']:
             return False
 
@@ -537,6 +795,25 @@ def filter_by_size_consensus(
 
 @_check_types.do
 def _coplanar(s: _mesh_surface.Surface, ref: _mesh_surface.Surface, normal_tol: float, dist_tol: float) -> bool:
+    """
+    Test whether a surface lies on the same plane as a reference surface.
+
+    :param s: Surface to test.
+    :type s: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param ref: Reference surface.
+    :type ref: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param normal_tol: Allowed shortfall of the normals' dot product from one.
+    :type normal_tol: float
+
+    :param dist_tol: Allowed difference of the plane distances.
+    :type dist_tol: float
+
+    :returns: ``True`` if both normal and distance are within tolerance.
+    :rtype: bool
+    """
+
     return (float(np.dot(s.normal, ref.normal)) > 1.0 - normal_tol and
             abs(s.plane_dist - ref.plane_dist) < dist_tol)
 
@@ -551,10 +828,26 @@ def find_coplanar_surfaces(
     dist_tol: float = 0.5,
 ) -> list[_mesh_surface.Surface]:
     """
-    Return every surface in all_surfaces that lies on the same world plane as
-    reference (same normal direction within normal_tol, same plane distance
-    within dist_tol).  The reference surface itself is included.
+    Return every surface that lies on the same plane as a reference surface.
+
+    The reference surface itself is included.
+
+    :param reference: Surface that defines the plane.
+    :type reference: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param all_surfaces: Surfaces to search.
+    :type all_surfaces: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
+
+    :param normal_tol: Allowed shortfall of the normals' dot product from one.
+    :type normal_tol: float
+
+    :param dist_tol: Allowed difference of the plane distances.
+    :type dist_tol: float
+
+    :returns: The coplanar surfaces.
+    :rtype: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
     """
+
     return [s for s in all_surfaces
             if _coplanar(s, reference, normal_tol, dist_tol)]
 
@@ -567,9 +860,19 @@ def get_surface_shape(
     vertices: np.ndarray,   # (3N, 3) float32
 ) -> tuple[str, dict]:
     """
-    Classify the 2-D footprint of a surface as 'circle' or 'rect'.
-    Projects all vertex positions of the surface onto its plane and runs the
-    same circularity / OBB logic used for boundary loops.
+    Classify the 2D footprint of a surface as a circle or a rectangle.
+
+    All vertex positions of the surface are passed through
+    :func:`classify_loop`, the same logic that is used for boundary loops.
+
+    :param surface: Surface to classify.
+    :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param vertices: ``(3N, 3)`` ``float32`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: ``(kind, params)`` as returned by :func:`classify_loop`.
+    :rtype: tuple[str, dict]
     """
 
     verts = vertices.reshape(-1, 3)
@@ -581,6 +884,19 @@ def get_surface_shape(
 
 @_check_types.do
 def surface_centroid(surface: _mesh_surface.Surface, vertices: np.ndarray) -> np.ndarray:
+    """
+    Return the average vertex position of a surface.
+
+    :param surface: Surface to measure.
+    :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param vertices: ``(3N, 3)`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: ``float64`` position of the centroid.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     verts = vertices.reshape(-1, 3)
     idxs = [3 * ti + j for ti in surface.tri_indices for j in range(3)]
 
@@ -589,7 +905,19 @@ def surface_centroid(surface: _mesh_surface.Surface, vertices: np.ndarray) -> np
 
 @_check_types.do
 def surface_area(surface: _mesh_surface.Surface, vertices: np.ndarray) -> float:
-    """Total triangle area of a surface, in mesh units squared."""
+    """
+    Return the total triangle area of a surface.
+
+    :param surface: Surface to measure.
+    :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param vertices: ``(3N, 3)`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: Area in mesh units squared.
+    :rtype: float
+    """
+
     verts = vertices.reshape(-1, 3)
     tri_idx = np.asarray(surface.tri_indices, dtype=np.int64)
     a = verts[3 * tri_idx].astype(np.float64)
@@ -603,12 +931,27 @@ def surface_area(surface: _mesh_surface.Surface, vertices: np.ndarray) -> float:
 def surface_contains_points(
     surface: _mesh_surface.Surface, points: np.ndarray, vertices: np.ndarray,
 ) -> bool:
-    """Return True iff every point in ``points`` (N, 3) -- already lying on
-    (or projected onto) surface's own plane -- falls inside at least one of
-    its actual triangles, not just its infinite plane. Used to test whether
-    a cavity's shape genuinely fits within a candidate mating surface,
-    rather than merely being nearby.
     """
+    Test whether every point falls inside the triangles of a surface.
+
+    The points must already lie on (or be projected onto) the surface's own
+    plane.  Each one has to be inside at least one actual triangle, not just the
+    infinite plane.  Used to test whether a cavity's shape genuinely fits within
+    a candidate mating surface, rather than merely being nearby.
+
+    :param surface: Surface to test against.
+    :type surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param points: ``(N, 3)`` array of points.
+    :type points: :class:`numpy.ndarray`
+
+    :param vertices: ``(3N, 3)`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :returns: ``True`` if all of the points are covered.
+    :rtype: bool
+    """
+
     from ....utils.mesh_surface_picker import _points_in_triangles
 
     verts = vertices.reshape(-1, 3)
@@ -634,16 +977,33 @@ def generate_terminal_geometry(
     length_factor: float = 1.0,
 ) -> tuple[str, dict, np.ndarray, np.ndarray]:
     """
-    Build a box or cylinder for one terminal cavity, spanning from the terminal
-    recess plane toward the wire-side plane.
+    Build the mesh of one terminal cavity from a terminal and a wire surface.
 
-    The extrusion axis is the terminal surface's own normal.  The wire-side
-    distance is the wire centroid projected onto that axis, so this works
-    regardless of whether the two normals are parallel or antiparallel.
+    The box or cylinder spans from the terminal recess plane toward the wire
+    side plane.  The extrusion axis is the terminal surface's own normal.  The
+    wire side distance is the wire centroid projected onto that axis, so this
+    works regardless of whether the two normals are parallel or antiparallel.
 
-    kind_override: 'circle' or 'rect' — forces shape, ignoring auto-detection.
-    length_factor: 0.0–1.0 — scales the extrusion length; the terminal floor
-                   (d_start) is the fixed anchor; the wire end moves toward it.
+    :param terminal: Terminal recess surface.
+    :type terminal: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param wire: Wire side surface.
+    :type wire: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param vertices: ``(3N, 3)`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param kind_override: ``'circle'`` or ``'rect'`` forces the shape, anything
+                          else keeps the detected one.
+    :type kind_override: str | None
+
+    :param length_factor: Fraction of the full depth to extrude, clipped to 0.01
+                          - 1.0.  The terminal floor is the fixed anchor and the
+                          wire end moves toward it.
+    :type length_factor: float
+
+    :returns: ``(kind, params, vertices, normals)``.
+    :rtype: tuple[str, dict, :class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
 
     auto_kind, params = get_surface_shape(terminal, vertices)
@@ -678,16 +1038,46 @@ def run_analysis(
     size_tol: float = 0.5,
 ) -> list[tuple[str, dict, np.ndarray, np.ndarray]]:
     """
-    Full pipeline:
-      1. Collect all triangles coplanar with pin_surface / wire_surface.
-      2. Extract boundary loops (= hole outlines) from each plane.
-      3. Strip outer perimeter; keep only inner cavity loops.
-      4. Classify each loop as circle or rect.
-      5. Drop any hole whose size doesn't match at least one other (≥ 2 required).
-      6. Match aligned hole pairs by projected 2-D center.
-      7. Generate mesh geometry for every matched hole.
+    Detect the cavities between a pin side and a wire side plane.
 
-    Returns list of (kind, params, verts_f32, norms_f32).
+    #. Collect all triangles coplanar with ``pin_surface`` and with
+       ``wire_surface``.
+    #. Extract the boundary loops of each plane.
+    #. Strip the outer perimeter and keep only the inner cavity loops.
+    #. Classify each loop as circle or rectangle.
+    #. Drop any hole whose size does not match at least one other.
+    #. Match aligned hole pairs by their projected 2D centres.
+    #. Generate mesh geometry for every matched pair.
+
+    :param vertices: ``(3N, 3)`` triangle soup positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param face_normals: Per vertex face normals.  Not used.
+    :type face_normals: :class:`numpy.ndarray`
+
+    :param pin_surface: A surface on the pin side plane.
+    :type pin_surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param wire_surface: A surface on the wire side plane.
+    :type wire_surface: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+    :param all_surfaces: Every surface of the mesh.
+    :type all_surfaces: list[:class:`~harness_designer.utils.mesh_surface.Surface`]
+
+    :param normal_tol: Normal tolerance of the coplanar test.
+    :type normal_tol: float
+
+    :param dist_tol: Plane distance tolerance of the coplanar test.
+    :type dist_tol: float
+
+    :param pos_tol: Centre distance tolerance for matching hole pairs.
+    :type pos_tol: float
+
+    :param size_tol: Size tolerance of the group of two requirement.
+    :type size_tol: float
+
+    :returns: One ``(kind, params, vertices, normals)`` tuple per cavity.
+    :rtype: list[tuple[str, dict, :class:`numpy.ndarray`, :class:`numpy.ndarray`]]
     """
 
     pin_tris = [ti for s in all_surfaces

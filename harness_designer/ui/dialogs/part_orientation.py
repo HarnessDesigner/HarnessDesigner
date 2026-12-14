@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Dialog that sets the orientation of a part's 3D model in its own 3D preview.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -40,13 +44,29 @@ def _obb_face_for_direction(
         local_obb: np.ndarray,
         q: _quaternion.Quaternion,
         target_dir: np.ndarray) -> int:
-    """Return the face index (0–5) whose outward normal, after rotating the
-    local OBB by *q*, best aligns with *target_dir*.
-
-    Face indices are defined in local-OBB space by sorting the 8 corners
-    along each axis: axis 0 → faces 0 (min-X) and 1 (max-X),
-    axis 1 → 2/3 (Y), axis 2 → 4/5 (Z).
     """
+    Find the box face that points most nearly in a direction after rotation.
+
+    The local oriented bounding box is rotated by *q* and the face whose outward
+    normal best aligns with *target_dir* is picked.
+
+    Face indices are defined in local box space by sorting the 8 corners along each
+    axis: axis 0 gives faces 0 (min X) and 1 (max X), axis 1 gives 2 and 3 (Y),
+    axis 2 gives 4 and 5 (Z).
+
+    :param local_obb: The 8 corners of the box, shape ``(8, 3)``.
+    :type local_obb: numpy.ndarray
+
+    :param q: Rotation to apply to the corners.
+    :type q: :class:`~harness_designer.geometry.angle.quaternion.Quaternion`
+
+    :param target_dir: Unit direction to match.
+    :type target_dir: numpy.ndarray
+
+    :returns: The face index, 0 to 5.
+    :rtype: int
+    """
+
     rotated = np.array([q @ c for c in local_obb], dtype=np.float32)
     center = rotated.mean(axis=0)
     best_idx, best_dot = 0, -2.0
@@ -63,11 +83,15 @@ def _obb_face_for_direction(
 
 
 class _Config(metaclass=_config.ConfigDB):
-    """Minimal config for the part orientation canvas.
-
-    A ``ConfigDB`` class, because that is what the canvas's ``config`` is checked against, but the name
-    starts with an underscore so it is never stored: no table and no rows.
     """
+    Minimal config for the part orientation canvas.
+
+    A ``ConfigDB`` class, because that is what the canvas's ``config`` is checked
+    against, but the name starts with an underscore so it is never stored: no table
+    and no rows. Lighting, keyboard, input and renderer settings are shared with the
+    3D editor's config.
+    """
+
     lighting = _config.Config.editor_3d.lighting
     keyboard_settings = _config.Config.editor_3d.keyboard_settings
     input = _config.Config.editor_3d.input
@@ -77,22 +101,38 @@ class _Config(metaclass=_config.ConfigDB):
     background_color = [0.13, 0.13, 0.15, 1.0]
 
     class headlight:
+        """
+        Headlight settings of the canvas, with the headlight turned off.
+        """
+
         enable = False
         cutoff = 8.0
         dissipate = 50.0
         color = [0.6, 0.6, 0.4, 0.8]
 
     class virtual_canvas:
+        """
+        Size of the canvas's virtual drawing surface.
+        """
+
         width = 1920
         height = 1080
 
     class floor:
+        """
+        Floor settings of the canvas, with the floor turned off.
+        """
+
         enable = False
         ground_height = 0.0
         size = 2000
         enable_floor_lock = False
 
         class grid:
+            """
+            Floor grid settings, with the grid turned off.
+            """
+
             primary_color = [0.3039, 0.3549, 0.3902, 0.0]
             secondary_color = [0.2925, 0.3430, 0.3430, 0.0]
             primary_line_color = [0.87, 0.88, 0.92, 1.0]
@@ -106,26 +146,59 @@ class _Config(metaclass=_config.ConfigDB):
             enable = False
 
         class reflections:
+            """
+            Floor reflection settings, with reflections turned off.
+            """
+
             enable = False
             strength = 50.0
 
     class focal_target:
+        """
+        Camera focal point marker settings, with the marker turned off.
+        """
+
         enable = False
         color = [1.0, 0.4, 0.4, 1.0]
         radius = 0.25
 
     class axis_overlay:
+        """
+        Axis overlay settings, with the overlay hidden.
+        """
+
         is_visible = False
         size = (35, 35)
         position = (0, 0)
 
 
 class PartModel(_ObjectBase):
-    """Non-selectable wrapper for the part model in the orientation dialog."""
+    """
+    Non-selectable wrapper for the part model in the orientation dialog.
+
+    It holds the 3D representation of the model and the do-nothing peg board and
+    schematic representations that go with it.
+
+    Public attributes:
+
+    * dialog: The dialog that owns the object.
+    * obj3d: The :class:`PartModel3D`.
+    """
+
     obj3d: "PartModel3D" = None
 
     @_check_types.do
     def __init__(self, dialog: "PartOrientationDialog", model_db: "_model3d.Model3D"):
+        """
+        Create the three representations and add the object to the dialog.
+
+        :param dialog: The orientation dialog.
+        :type dialog: :class:`PartOrientationDialog`
+
+        :param model_db: The model being oriented.
+        :type model_db: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         super().__init__(dialog, model_db)
         self.dialog = dialog
         self.obj3d = PartModel3D(self, model_db)
@@ -136,26 +209,56 @@ class PartModel(_ObjectBase):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing, the object cannot be selected.
+
+        :param flag: Selection state, not used.
+        :type flag: bool
+        """
+
         pass
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing, the object cannot be deleted.
+        """
+
         pass
 
     @_check_types.do
     def close(self) -> None:
+        """
+        Do nothing.
+        """
+
         pass
 
 
 class PartModel3D(_base_3d.Base3D):
-    """3D representation of the part model being oriented.
+    """
+    3D representation of the part model being oriented.
 
-    Uses working copies of angle and position — changes are only written
-    to the database when the dialog is accepted.
+    It is built with the model record's own angle, position and scale objects, and
+    a plain plastic material.
     """
 
     @_check_types.do
     def __init__(self, parent: PartModel, model_db: "_model3d.Model3D"):
+        """
+        Get or build the model's VBO and set up the 3D object.
+
+        A VBO already pooled under the model's UUID is used. Otherwise one is built
+        from the model's data file, with the stored angle and position applied. A model
+        with no data file has no VBO.
+
+        :param parent: The wrapper object.
+        :type parent: :class:`PartModel`
+
+        :param model_db: The model being oriented.
+        :type model_db: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         self.db_obj = model_db
 
         with parent.dialog.context:
@@ -200,17 +303,41 @@ class PartModel3D(_base_3d.Base3D):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing, the object cannot be selected.
+
+        :param flag: Selection state, not used.
+        :type flag: bool
+        """
+
         pass
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing, the object cannot be deleted.
+        """
+
         pass
 
 
 class PartModelPegboard(_base_pegboard.BasePegboard):
+    """
+    Peg board representation of the part model that draws nothing.
+    """
 
     @_check_types.do
     def __init__(self, parent: PartModel, db_obj: "_model3d.Model3D"):
+        """
+        Create the empty peg board representation.
+
+        :param parent: The wrapper object.
+        :type parent: :class:`PartModel`
+
+        :param db_obj: The model being oriented.
+        :type db_obj: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         super().__init__(
             parent, db_obj, None, None,
             None, None, None
@@ -218,13 +345,33 @@ class PartModelPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing.
+
+        :param shaders: Shader program, not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         pass
 
 
 class PartModelSchematic(_base_schematic.BaseSchematic):
+    """
+    Schematic representation of the part model that draws nothing.
+    """
 
     @_check_types.do
     def __init__(self, parent: PartModel, db_obj: "_model3d.Model3D"):
+        """
+        Create the empty schematic representation.
+
+        :param parent: The wrapper object.
+        :type parent: :class:`PartModel`
+
+        :param db_obj: The model being oriented.
+        :type db_obj: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         super().__init__(
             parent, db_obj, None, None,
             None, None, None
@@ -232,17 +379,48 @@ class PartModelSchematic(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing.
+
+        :param shaders: Shader program, not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         pass
 
 
 
 class AxisLabel(_ObjectBase):
-    """Non-selectable fixed-world axis direction label."""
+    """
+    Non-selectable label marking a fixed world direction.
+
+    Public attributes:
+
+    * dialog: The dialog that owns the object.
+    * obj3d: The :class:`AxisLabel3D`.
+    """
+
     obj3d: "AxisLabel3D" = None
 
     @_check_types.do
     def __init__(self, dialog: "PartOrientationDialog", text: str,
                  position: _point.Point, angle: _angle.Angle):
+        """
+        Create the label and add it to the dialog.
+
+        :param dialog: The orientation dialog.
+        :type dialog: :class:`PartOrientationDialog`
+
+        :param text: Text of the label.
+        :type text: str
+
+        :param position: Where to put the label.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Rotation of the label.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         super().__init__(dialog, None)
         self.dialog = dialog
         self.obj3d = AxisLabel3D(self, text, position, angle)
@@ -250,23 +428,56 @@ class AxisLabel(_ObjectBase):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing, the label cannot be selected.
+
+        :param flag: Selection state, not used.
+        :type flag: bool
+        """
+
         pass
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing, the label cannot be deleted.
+        """
+
         pass
 
     @_check_types.do
     def close(self) -> None:
+        """
+        Do nothing.
+        """
+
         pass
 
 
 class AxisLabel3D(_base_3d.Base3D):
-    """3D extruded text label indicating a canonical axis direction."""
+    """
+    3D extruded text label indicating a canonical axis direction.
+    """
 
     @_check_types.do
     def __init__(self, parent: AxisLabel, text: str,
                  position: _point.Point, angle: _angle.Angle):
+        """
+        Build the text mesh and set up the 3D object.
+
+        :param parent: The wrapper object.
+        :type parent: :class:`AxisLabel`
+
+        :param text: Text of the label.
+        :type text: str
+
+        :param position: Where to put the label.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Rotation of the label.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self.db_obj = None
 
         with parent.dialog.context:
@@ -284,33 +495,55 @@ class AxisLabel3D(_base_3d.Base3D):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing, the label cannot be selected.
+
+        :param flag: Selection state, not used.
+        :type flag: bool
+        """
+
         pass
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing, the label cannot be deleted.
+        """
+
         pass
 
 
 class MeshStatsOverlay(QtWidgets.QLabel):
-    """Debug HUD showing the part model's vertex/triangle count.
+    """
+    Debug HUD showing the part model's vertex and triangle counts.
 
-    Static text -- the mesh doesn't change while this dialog is open, so
-    this is set once at construction rather than redrawn every frame (see
-    housing_editor.py's SurfaceOverlay for the per-frame-cost alternative
-    this deliberately avoids). Only ever constructed when
+    The text is static -- the mesh does not change while this dialog is open, so it
+    is set once at construction rather than redrawn every frame (see
+    housing_editor.py's SurfaceOverlay for the per-frame-cost alternative this
+    deliberately avoids). It is only ever constructed when
     ``Config.debug.rendering3d.show_mesh_stats`` is on.
 
-    Parented to the Canvas3D *wrapper* (``dialog.canvas``), not its inner
-    ``._canvas`` GL widget -- the inner widget is a fixed, deliberately
-    oversized "virtual canvas" (see MEMORY.md's fixed-virtual-size canvas
-    entry; this dialog's own is 1600x900) that the wrapper clips down to
-    the actually-visible size, so positioning against the inner widget's
-    own width/height places this far outside the visible area. See
-    axis_overlay.py's ``Overlay`` for the same wrapper-relative pattern.
+    It is parented to the Canvas3D *wrapper* (``dialog.canvas``), not its inner
+    ``._canvas`` GL widget -- the inner widget is a fixed, deliberately oversized
+    "virtual canvas" (see MEMORY.md's fixed-virtual-size canvas entry; this
+    dialog's own is 1600x900) that the wrapper clips down to the actually visible
+    size, so positioning against the inner widget's own width and height places
+    this far outside the visible area. See axis_overlay.py's ``Overlay`` for the
+    same wrapper-relative pattern.
     """
 
     @_check_types.do
     def __init__(self, canvas_wrapper: QtWidgets.QWidget, vertex_count: int):
+        """
+        Set the text and show the label in the canvas's top right corner.
+
+        :param canvas_wrapper: The canvas widget to sit on.
+        :type canvas_wrapper: QtWidgets.QWidget
+
+        :param vertex_count: Number of vertices of the model.
+        :type vertex_count: int
+        """
+
         super().__init__(canvas_wrapper)
         triangle_count = vertex_count // 3
         self.setText(f'Vertices: {vertex_count}\nTriangles: {triangle_count}')
@@ -327,10 +560,30 @@ class MeshStatsOverlay(QtWidgets.QLabel):
 
     @_check_types.do
     def _reposition(self, canvas_wrapper: QtWidgets.QWidget) -> None:
+        """
+        Move the label to the top right corner of the canvas.
+
+        :param canvas_wrapper: The canvas widget the label sits on.
+        :type canvas_wrapper: QtWidgets.QWidget
+        """
+
         self.move(canvas_wrapper.width() - self.width() - 10, 10)
 
     @_check_types.do
     def eventFilter(self, obj: QtWidgets.QWidget, event: QtCore.QEvent) -> bool:
+        """
+        Keep the label in the corner when the canvas is resized.
+
+        :param obj: The watched canvas widget.
+        :type obj: QtWidgets.QWidget
+
+        :param event: The event.
+        :type event: QtCore.QEvent
+
+        :returns: ``False``, so the event is handled as usual.
+        :rtype: bool
+        """
+
         if event.type() == QtCore.QEvent.Type.Resize:
             self._reposition(obj)
 
@@ -338,17 +591,34 @@ class MeshStatsOverlay(QtWidgets.QLabel):
 
 
 class PartOrientationDialog(_dialog_base.BaseDialog):
-    """Dialog for setting the canonical orientation and position offset of a 3D part model.
-
-    Displays the part model in a GL canvas with fixed FORWARD (-Z) and TOP (+Y)
-    direction labels.  Spin and flip buttons apply quaternion-path rotations so
-    accumulated spins never cause gimbal lock.  Changes are written to the
-    database only when the user clicks OK.
     """
+    Dialog for setting the orientation and position offset of a 3D part model.
+
+    The model is shown in its own GL canvas with "FORWARD" (+Z side) and "TOP"
+    (+Y side) labels. Buttons turn the model in 90 degree steps about the X, Y and
+    Z axes, and the model is re-centered on the origin after each turn. The model's
+    stored angle is updated as the buttons are used; when the dialog closes, the
+    final angle and position are written and the model's VBO is dropped so that it
+    is rebuilt from them.
+
+    The dialog also stands in for the main window as far as the canvas needs, with
+    its own bounds manager so that its objects stay out of the real editors'
+    picking pools.
+    """
+
     config = _Config
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
+        """
+        Build the canvas, the orientation buttons and the position offset control.
+
+        Load a model with :meth:`SetValue` before showing the dialog.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         _dialog_base.BaseDialog.__init__(
             self, parent, 'Part Orientation', size=(1100, 650),
             button_ids=QtWidgets.QDialogButtonBox.StandardButton.Ok)
@@ -392,6 +662,22 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
         @_check_types.do
         def _make_btn(icon_img: "_image.Image", tooltip: str, slot: Callable[[], None]) -> QtWidgets.QPushButton:
+            """
+            Make one of the square icon buttons.
+
+            :param icon_img: Image for the icon.
+            :type icon_img: :class:`~harness_designer.image.Image`
+
+            :param tooltip: Tool tip text.
+            :type tooltip: str
+
+            :param slot: Called when the button is clicked.
+            :type slot: Callable[[], None]
+
+            :returns: The button.
+            :rtype: QtWidgets.QPushButton
+            """
+
             btn = QtWidgets.QPushButton()
             btn.setIcon(QtGui.QIcon(icon_img.resize(64, 64).pixmap))
             btn.setIconSize(_icon_size)
@@ -462,6 +748,16 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def SetValue(self, model_db: "_model3d.Model3D") -> None:
+        """
+        Load the model to be oriented into the dialog.
+
+        The model is added to the canvas and centered, the "FORWARD" and "TOP" labels
+        are placed around it, and its forward and up faces are recorded.
+
+        :param model_db: The model to orient.
+        :type model_db: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         self.canvas.show()
         self.canvas.repaint()
         self.canvas.update()
@@ -519,25 +815,34 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_offset_changed(self, _offset: _point.Point) -> None:
+        """
+        Move the model after the position offset was edited.
+
+        :param _offset: The offset point, not used.
+        :type _offset: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._recenter_model()
 
     @_check_types.do
     def _recenter_model(self) -> None:
-        """Re-center the model on the origin, then reapply the user's offset.
-
-        Runs after every rotation (and after every user offset edit): the
-        model's own local origin isn't guaranteed to sit at its geometric
-        center (wherever the source CAD file's author put it), so spinning
-        it about that off-center local origin visibly drags the whole model
-        away from the pivot the user is looking at.
-
-        obj3d.aabb is already world-space (local AABB run through the
-        current scale/angle/position -- see BaseVar._compute_aabb) and is
-        recomputed synchronously by the angle setters above, before this
-        runs. Moving obj3d.position by (target - current world centroid)
-        therefore re-centers the model exactly, using whatever scale is
-        actually in effect instead of duplicating that transform here.
         """
+        Re-center the model on the origin, then reapply the user's offset.
+
+        Runs after every rotation (and after every user offset edit): the model's own
+        local origin isn't guaranteed to sit at its geometric center (wherever the
+        source CAD file's author put it), so spinning it about that off-center local
+        origin visibly drags the whole model away from the pivot the user is looking
+        at.
+
+        ``obj3d.aabb`` is already world space (the local AABB run through the current
+        scale, angle and position -- see ``BaseVar._compute_aabb``) and is recomputed
+        synchronously by the angle setters, before this runs. Moving
+        ``obj3d.position`` by (target - current world centroid) therefore re-centers
+        the model exactly, using whatever scale is actually in effect instead of
+        duplicating that transform here.
+        """
+
         if self._part_model is None:
             return
 
@@ -562,6 +867,10 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_rotate_left(self) -> None:
+        """
+        Turn the model +90 degrees about Y.
+        """
+
         angle = self._part_model.obj3d.angle.y + 90.0
 
         if angle > 180.0:
@@ -575,6 +884,10 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_rotate_right(self) -> None:
+        """
+        Turn the model -90 degrees about Y.
+        """
+
         angle = self._part_model.obj3d.angle.y - 90.0
 
         if angle < -180.0:
@@ -587,6 +900,10 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_flip_forward(self) -> None:
+        """
+        Turn the model +90 degrees about X.
+        """
+
         angle = self._part_model.obj3d.angle.x + 90.0
 
         if angle > 180.0:
@@ -600,6 +917,10 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_flip_backward(self) -> None:
+        """
+        Turn the model -90 degrees about X.
+        """
+
         angle = self._part_model.obj3d.angle.x - 90.0
 
         if angle < -180.0:
@@ -612,6 +933,10 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_roll_left(self) -> None:
+        """
+        Turn the model -90 degrees about Z.
+        """
+
         angle = self._part_model.obj3d.angle.z - 90.0
 
         if angle < -180.0:
@@ -624,6 +949,10 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_roll_right(self) -> None:
+        """
+        Turn the model +90 degrees about Z.
+        """
+
         angle = self._part_model.obj3d.angle.z + 90.0
 
         if angle > 180.0:
@@ -637,6 +966,13 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _update_forward_up(self) -> None:
+        """
+        Record which faces of the model's box point forward and up.
+
+        The faces of the oriented bounding box that now point along +Z and +Y are
+        stored in the model's ``forward_up``.
+        """
+
         if self._model_db is None or self._part_model is None:
             return
 
@@ -653,12 +989,15 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _flush_and_invalidate_vbo(self) -> None:
-        """Sync working state to DB and evict the stale VBO from the singleton.
-
-        Must be called before exec() returns so the next user of this model's
-        VBO recreates it from the final DB angle/position rather than reusing
-        the orientation-dialog's initial (pre-rotation) baked data.
         """
+        Sync working state to the database and evict the stale VBO.
+
+        Must be called before ``exec()`` returns so the next user of this model's VBO
+        recreates it from the final database angle and position rather than reusing the
+        orientation dialog's initial (pre-rotation) baked data. Calls after the first
+        do nothing.
+        """
+
         if self._part_model is None:
             return
 
@@ -692,18 +1031,33 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def accept(self) -> None:
+        """
+        Save the orientation, clean up the canvas and accept.
+        """
+
         self._flush_and_invalidate_vbo()
         self.canvas.cleanup()
         super().accept()
 
     @_check_types.do
     def reject(self) -> None:
+        """
+        Save the orientation, clean up the canvas and reject.
+        """
+
         self._flush_and_invalidate_vbo()
         self.canvas.cleanup()
         super().reject()
 
     @_check_types.do
     def closeEvent(self, event: "QtGui.QCloseEvent") -> None:
+        """
+        Save the orientation and clean up the canvas before closing.
+
+        :param event: The close event.
+        :type event: QtGui.QCloseEvent
+        """
+
         self._flush_and_invalidate_vbo()
         self.canvas.cleanup()
         super().closeEvent(event)
@@ -711,48 +1065,128 @@ class PartOrientationDialog(_dialog_base.BaseDialog):
     @property
     @_check_types.do
     def editor2d(self) -> None:
+        """
+        There is no schematic editor in this dialog.
+
+        :returns: ``None``.
+        :rtype: None
+        """
+
         return None
 
     @property
     @_check_types.do
     def editor3d(self) -> "PartOrientationDialog":
+        """
+        The dialog itself stands in for the 3D editor.
+
+        :returns: This dialog.
+        :rtype: :class:`PartOrientationDialog`
+        """
+
         return self
 
     @property
     @_check_types.do
     def editor_pegboard(self) -> None:
+        """
+        There is no peg board editor in this dialog.
+
+        :returns: ``None``.
+        :rtype: None
+        """
+
         return None
 
     @property
     @_check_types.do
     def bounds_manager(self) -> "_bounds.Manager":
+        """
+        The dialog's own bounds manager.
+
+        :returns: The bounds manager.
+        :rtype: :class:`~harness_designer.bounds.Manager`
+        """
+
         return self._bounds_manager
 
     @_check_types.do
     def add_object(self, obj: _ObjectBase) -> None:
+        """
+        Add an object to the canvas.
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
+
         self.canvas.add_object(obj)
 
     @_check_types.do
     def remove_object(self, obj: _ObjectBase) -> None:
+        """
+        Remove an object from the canvas.
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
+
         self.canvas.remove_object(obj)
 
     @_check_types.do
     def _set_selected(self, obj: _ObjectBase | None) -> None:
+        """
+        Do nothing, objects cannot be selected in this dialog.
+
+        :param obj: The object, not used.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         pass
 
     @_check_types.do
     def set_selected(self, obj: _ObjectBase | None) -> None:
+        """
+        Do nothing, objects cannot be selected in this dialog.
+
+        :param obj: The object, not used.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         pass
 
     @_check_types.do
     def get_selected(self) -> None:
+        """
+        Get the selected object, of which there is never one.
+
+        :returns: ``None``.
+        :rtype: None
+        """
+
         return None
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
+        """
+        Redraw the canvas.
+
+        :param _: Positional arguments, not used.
+        :type _: Any
+
+        :param __: Keyword arguments, not used.
+        :type __: Any
+        """
+
         self.canvas.Refresh()
 
     @property
     @_check_types.do
     def context(self) -> "_gl_context.GLContext":
+        """
+        The canvas's GL context.
+
+        :returns: The GL context.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         return self.canvas.context

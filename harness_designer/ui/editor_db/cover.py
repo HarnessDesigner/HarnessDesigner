@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The covers page of the parts database editor.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base as _base
@@ -10,6 +14,13 @@ if TYPE_CHECKING:
 
 
 class CoversPage(_base.EditorList):
+    """
+    The table of covers in the parts database.
+
+    A :class:`~harness_designer.ui.editor_db.base.EditorList` over the ``covers``
+    table. It only defines the columns.
+    """
+
     __table_name__ = 'covers'
 
     column_mapping = {

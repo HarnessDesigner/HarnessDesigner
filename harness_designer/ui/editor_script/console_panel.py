@@ -35,11 +35,17 @@ _MAX_LINES = 20_000
 
 
 class ConsolePanel(QtWidgets.QWidget):
-    """:ivar stopIgnored: A run was still going :data:`STOP_WARNING_SECONDS`
-        after Stop was sent to it (the :class:`~harness_designer.scraping.runner.ScriptRun`).
-    :ivar activityChanged: Whether the run being shown is running (Stop
-        should be available).
-    :ivar messageRaised: Something short for the editor's message line.
+    """
+    The Console tab: the output of one script run at a time, and Stop for it.
+
+    Signals:
+
+    * stopIgnored: A run was still going :data:`STOP_WARNING_SECONDS` after Stop
+                   was sent to it (carries the
+                   :class:`~harness_designer.scraping.runner.ScriptRun`).
+    * activityChanged: Whether the run being shown is running (Stop should be
+                       available).
+    * messageRaised: Something short for the editor's message line.
     """
 
     stopIgnored = QtCore.Signal(object)
@@ -48,6 +54,19 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, runner: _runner.Runner, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the panel and start the timer that collects output.
+
+        The timer runs whether or not the tab is shown: output and Stop warnings must
+        not wait for the tab to be visible.
+
+        :param runner: The runner whose runs are listed.
+        :type runner: :class:`~harness_designer.scraping.runner.Runner`
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         super().__init__(parent)
         self._runner = runner
         self._texts: dict[int, str] = {}
@@ -96,6 +115,13 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def selected_run(self) -> _runner.ScriptRun | None:
+        """
+        The run chosen in the list.
+
+        :returns: The run, or ``None``.
+        :rtype: :class:`~harness_designer.scraping.runner.ScriptRun` | None
+        """
+
         number = self._runs.currentData()
         if number is None:
             return None
@@ -108,7 +134,13 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def show_run(self, run: _runner.ScriptRun) -> None:
-        """Make *run* (just started) the one shown."""
+        """
+        Make a run (just started) the one shown.
+
+        :param run: The run to show.
+        :type run: :class:`~harness_designer.scraping.runner.ScriptRun`
+        """
+
         self._tick()
         index = self._runs.findData(run.number)
         if index >= 0:
@@ -116,13 +148,30 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def text_of(self, run: _runner.ScriptRun) -> str:
-        """Everything the console has collected from *run* so far."""
+        """
+        Everything the console has collected from a run so far.
+
+        :param run: The run.
+        :type run: :class:`~harness_designer.scraping.runner.ScriptRun`
+
+        :returns: Its output; only the last :data:`MAX_SHOWN_CHARS` are kept.
+        :rtype: str
+        """
+
         self._collect(run)
         return self._texts.get(run.number, '')
 
     @_check_types.do
     def stop_selected(self) -> bool:
-        """Send Stop to the run being shown. Returns whether it was sent."""
+        """
+        Send Stop to the run being shown.
+
+        When it cannot be sent, ``messageRaised`` says why.
+
+        :returns: Whether it was sent.
+        :rtype: bool
+        """
+
         run = self.selected_run()
         if run is None or run.status() != _runner.RUNNING:
             self.messageRaised.emit('There is no running script to stop.')
@@ -145,6 +194,10 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def clear_finished(self) -> None:
+        """
+        Forget the runs that have ended; running ones are kept.
+        """
+
         for run in self._runner.runs():
             self._runner.forget(run)
 
@@ -152,7 +205,12 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def shutdown(self) -> None:
-        """The application is closing: send Stop to every live run (without waiting for any of them)."""
+        """
+        Stop the timer and send Stop to every live run.
+
+        For when the application is closing; it does not wait for any run.
+        """
+
         self._timer.stop()
         self._runner.stop_all()
 
@@ -160,6 +218,10 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _tick(self) -> None:
+        """
+        Refresh the run list, collect output, check Stops and update the status.
+        """
+
         runs = self._runner.runs()
         self._sync(runs)
         for run in runs:
@@ -170,7 +232,13 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _sync(self, runs: list[_runner.ScriptRun]) -> None:
-        """Keep the list of runs (and the texts kept for them) in step with the runner."""
+        """
+        Keep the list of runs, and the texts kept for them, in step with the runner.
+
+        :param runs: The runs the runner remembers.
+        :type runs: list[:class:`~harness_designer.scraping.runner.ScriptRun`]
+        """
+
         numbers = {run.number for run in runs}
         selected_before = self._runs.currentData()
 
@@ -201,10 +269,30 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _label_of(self, run: _runner.ScriptRun) -> str:
+        """
+        The text of a run in the list.
+
+        :param run: The run.
+        :type run: :class:`~harness_designer.scraping.runner.ScriptRun`
+
+        :returns: Its number, label and status.
+        :rtype: str
+        """
+
         return f'#{run.number}  {run.label}  -  {run.status()}'
 
     @_check_types.do
     def _collect(self, run: _runner.ScriptRun) -> None:
+        """
+        Take a run's waiting output, keep it and show it if it is selected.
+
+        A note is added where output was dropped, and only the last
+        :data:`MAX_SHOWN_CHARS` characters are kept.
+
+        :param run: The run.
+        :type run: :class:`~harness_designer.scraping.runner.ScriptRun`
+        """
+
         text, dropped = run.output.take()
         if dropped:
             text = f'\n[{dropped:,} characters of output were dropped: the console could not keep up]\n' + text
@@ -230,6 +318,13 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _check_stops(self, runs: list[_runner.ScriptRun]) -> None:
+        """
+        Announce runs that did not stop in time, once each.
+
+        :param runs: The runs the runner remembers.
+        :type runs: list[:class:`~harness_designer.scraping.runner.ScriptRun`]
+        """
+
         now = time.monotonic()
         by_number = {run.number: run for run in runs}
         for number, sent in list(self._stop_sent.items()):
@@ -247,11 +342,22 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _selection_changed(self, *_args: tuple[object]) -> None:
+        """
+        Show the newly chosen run's output and status.
+
+        :param _args: Signal arguments; ignored.
+        :type _args: tuple[object]
+        """
+
         self._show_selected()
         self._refresh_status()
 
     @_check_types.do
     def _show_selected(self) -> None:
+        """
+        Replace the output box with the selected run's text, scrolled to the end.
+        """
+
         run = self.selected_run()
         text = ''
         if run is not None:
@@ -263,6 +369,16 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _append_shown(self, text: str) -> None:
+        """
+        Add new output at the end of the output box.
+
+        It follows the end if it was already there, and leaves the user's selection
+        alone.
+
+        :param text: The new output.
+        :type text: str
+        """
+
         bar = self._output.verticalScrollBar()
         at_end = bar.value() >= bar.maximum() - 4
 
@@ -276,6 +392,10 @@ class ConsolePanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _refresh_status(self) -> None:
+        """
+        Update the status line and announce whether the shown run is running.
+        """
+
         run = self.selected_run()
         active = run is not None and run.status() == _runner.RUNNING
         if active != self._active:

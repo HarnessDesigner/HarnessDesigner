@@ -23,13 +23,33 @@ DEFAULT_WIDTH = 160
 
 
 class SoftWrap:
-    """*text* as it should be displayed, plus the position translation.
+    r"""
+    A document as it should be displayed, plus the position translation.
 
-    :ivar display: The text to put in the widget.
+    Builds a copy of the text with extra line breaks added and ``\r`` removed,
+    along with two offset maps used to translate selections between that copy and
+    the original.
+
+    Public attributes:
+
+    * original: The text exactly as it was passed in.
+    * display: The text to put in the widget.
     """
 
     @_check_types.do
     def __init__(self, text: str, width: int = DEFAULT_WIDTH):
+        """
+        Wrap the text and build the two position maps.
+
+        :param text: The original document.
+        :type text: str
+
+        :param width: Longest display line allowed, in characters.
+        :type width: int
+
+        :raises ValueError: ``width`` is smaller than 20.
+        """
+
         if width < 20:
             raise ValueError('width must be at least 20 characters')
 
@@ -69,23 +89,55 @@ class SoftWrap:
 
     @_check_types.do
     def to_original(self, start: int, end: int) -> tuple[int, int]:
-        """The original-text range for a selection of ``display[start:end]``."""
+        """
+        The original-text range for a selection of ``display[start:end]``.
+
+        :param start: Display position where the selection begins.
+        :type start: int
+
+        :param end: Display position where the selection ends.
+        :type end: int
+
+        :returns: ``(start, end)`` offsets into the original text.
+        :rtype: tuple[int, int]
+        """
+
         return self._start_map[start], self._end_map[end]
 
     @_check_types.do
     def to_display(self, start: int, end: int) -> tuple[int, int]:
-        """The display range covering the original range ``start:end``."""
+        """
+        The display range covering the original range ``start:end``.
+
+        :param start: Offset in the original text where the range begins.
+        :type start: int
+
+        :param end: Offset in the original text where the range ends.
+        :type end: int
+
+        :returns: ``(start, end)`` positions in the display text.
+        :rtype: tuple[int, int]
+        """
+
         return self._display_start(start), self._display_end(end)
 
     @_check_types.do
     def _display_start(self, original: int) -> int:
-        """Display position a selection starting at *original* begins at.
+        r"""
+        Display position a selection starting at an original offset begins at.
 
-        Several display positions can map to the same original offset (an
-        added break and the character after it): the last is the real
-        character. An original offset with no display position at all (a
-        removed ``\\r``) moves on to the next one.
+        Several display positions can map to the same original offset (an added break
+        and the character after it): the last is the real character. An original
+        offset with no display position at all (a removed ``\r``) moves on to the
+        next one.
+
+        :param original: Offset in the original text.
+        :type original: int
+
+        :returns: The display position.
+        :rtype: int
         """
+
         low, high = 0, len(self._start_map)
         while low < high:
             middle = (low + high) // 2
@@ -101,9 +153,19 @@ class SoftWrap:
 
     @_check_types.do
     def _display_end(self, original: int) -> int:
-        """Display position a selection ending at *original* ends at: the
-        first one that maps there (so an added break is left out), or the
-        one before when nothing does."""
+        """
+        Display position a selection ending at an original offset ends at.
+
+        This is the first position that maps there (so an added break is left out),
+        or the one before when nothing does.
+
+        :param original: Offset in the original text.
+        :type original: int
+
+        :returns: The display position.
+        :rtype: int
+        """
+
         low, high = 0, len(self._end_map)
         while low < high:
             middle = (low + high) // 2
@@ -119,8 +181,28 @@ class SoftWrap:
 
     @_check_types.do
     def _add_line(self, pieces: list[str], line: str, original_index: int, width: int) -> int:
-        """Append *line*, breaking it into display lines no longer than
-        *width*; returns the original index just past it."""
+        """
+        Append one line, breaking it into display lines no longer than the width.
+
+        Each added break is recorded in both maps at the offset where the text
+        resumes.
+
+        :param pieces: Display text fragments collected so far; appended to.
+        :type pieces: list[str]
+
+        :param line: One line of the original, without its line ending.
+        :type line: str
+
+        :param original_index: Offset of the line's first character in the original.
+        :type original_index: int
+
+        :param width: Longest display line allowed, in characters.
+        :type width: int
+
+        :returns: The original offset just past the line.
+        :rtype: int
+        """
+
         remaining = line
         while len(remaining) > width:
             cut = _best_cut(remaining, width)
@@ -137,7 +219,19 @@ class SoftWrap:
 
     @_check_types.do
     def _add_run(self, pieces: list[str], text: str, original_index: int) -> None:
-        """Append characters that map one-to-one onto the original."""
+        """
+        Append characters that map one-to-one onto the original.
+
+        :param pieces: Display text fragments collected so far; appended to.
+        :type pieces: list[str]
+
+        :param text: Characters to append. Nothing happens when it is empty.
+        :type text: str
+
+        :param original_index: Offset of the first character in the original.
+        :type original_index: int
+        """
+
         if not text:
             return
 
@@ -149,9 +243,24 @@ class SoftWrap:
 
 @_check_types.do
 def _best_cut(text: str, width: int) -> int:
-    """Where to break *text* (longer than *width*): just after the last
-    tag end or space in the first *width* characters, so the break falls
-    between tags rather than inside one, else at *width*."""
+    """
+    Where to break a line that is longer than the width.
+
+    The cut is made just after the last tag end, or failing that the last space,
+    in the first ``width`` characters, so the break falls between tags rather than
+    inside one. A candidate in the first half of that window is ignored, and with
+    no usable candidate the cut is at ``width``.
+
+    :param text: The line to break, longer than ``width``.
+    :type text: str
+
+    :param width: Longest display line allowed, in characters.
+    :type width: int
+
+    :returns: Number of characters that go on the first display line.
+    :rtype: int
+    """
+
     window = text[:width]
     floor = width // 2
 

@@ -1,5 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a list of strings.
+"""
 
 from PySide6 import QtWidgets
 from PySide6 import QtCore
@@ -10,59 +13,69 @@ from ... import check_types as _check_types
 
 
 class ArrayStringDialog(_ArrayDialog):
-    """Represent an array string dialog in :mod:`harness_designer.ui.prop_ctrls.array_string_prop`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    List editing dialog for strings.
+
+    Any character may be typed.
+    """
+
     _char_filter = None  # all characters allowed
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, values: list[str],
                  title: str = 'Modify Array'):
-        """Initialise the :class:`ArrayStringDialog` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param values: Values to store or process.
-        :type values: UNKNOWN
-        :param title: Value for ``title``.
-        :type title: UNKNOWN
         """
+        Build the dialog.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param values: Initial entries.
+        :type values: list[str]
+
+        :param title: Window title.
+        :type title: str
+        """
+
         _ArrayDialog.__init__(self, parent, values, title)
 
     @_check_types.do
     def GetValue(self) -> list:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: list
         """
+        Return the non-empty entries.
+
+        :returns: The strings in list order.
+        :rtype: list[str]
+        """
+
         return self._raw_values()
 
 
 class ArrayStringProperty(QtWidgets.QWidget):
-    """Represent an array string property in :mod:`harness_designer.ui.prop_ctrls.array_string_prop`.
+    """
+    Read only summary of a list of strings with an edit button.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The ``...`` button opens :class:`ArrayStringDialog`; ``propertyChanged``
+    is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the accepted list differs from the current
+    one.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`ArrayStringProperty` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
         """
+        Build the caption, summary field and edit button.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Caption shown beside the control.
+        :type label: str
+        """
+
         self._dialog_title = 'Enter Values'
         super().__init__(parent)
         self._value = []
@@ -86,44 +99,44 @@ class ArrayStringProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> list:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: list
         """
+        Return the current list.
+
+        :returns: The values.
+        :rtype: list[str]
+        """
+
         return self._value
 
     @_check_types.do
     def SetValue(self, value: list) -> None:
-        """Execute the set value operation.
+        """
+        Show a new list without emitting ``propertyChanged``.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: New values; the list itself is kept, not a copy.
         :type value: list
         """
+
         self._value = value
         self._ctrl.setText(', '.join(value))
 
     @_check_types.do
     def SetDialogTitle(self, value: str) -> None:
-        """Execute the set dialog title operation.
+        """
+        Set the title of the edit dialog.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Window title.
         :type value: str
         """
+
         self._dialog_title = value
 
     @_check_types.do
     def _on_dialog_button(self) -> None:
-        """Handle the dialog button event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Edit the list in the dialog and report a change.
+        """
+
         dlg = ArrayStringDialog(self, self._value, self._dialog_title)
         dlg.adjustSize()
         dlg.move(self.mapToGlobal(self.rect().center()) - dlg.rect().center())
@@ -143,9 +156,25 @@ class ArrayStringProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

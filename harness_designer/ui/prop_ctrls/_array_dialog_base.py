@@ -1,11 +1,28 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Shared dialog for editing a list of values in the array property controls.
+"""
+
 from PySide6 import QtCore, QtGui, QtWidgets
 from ... import check_types as _check_types
 
 
 class _ArrayDialog(QtWidgets.QDialog):
-    """Shared base for ArrayFloat/Int/String dialogs."""
+    """
+    Base dialog that edits a list as a column of line edits.
+
+    Buttons add, remove and reorder entries, and OK/Cancel close the dialog.
+    Subclasses set ``_char_filter`` to a callable taking a character code and
+    returning ``True`` for characters that may be typed; ``None`` allows all.
+    Each subclass provides ``GetValue`` to convert the typed text.
+
+    Public attributes:
+
+    * selected_item: The line edit that has the focus, or ``None``.
+    * add_item_button, remove_item_button: Buttons that add and remove entries.
+    * move_item_up_button, move_item_down_button: Buttons that reorder entries.
+    """
 
     _char_filter = None  # subclass sets to a callable(key_int) -> bool
 
@@ -13,17 +30,19 @@ class _ArrayDialog(QtWidgets.QDialog):
     def __init__(self, parent: QtWidgets.QWidget,
                  values: list[float] | list[int] | list[str],
                  title: str = 'Modify Array'):
-        """Initialise the :class:`_ArrayDialog` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param values: Values to store or process.
-        :type values: UNKNOWN
-        :param title: Value for ``title``.
-        :type title: UNKNOWN
         """
+        Build the dialog with one line edit per value.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param values: Initial entries; each is shown as ``str(value)``.
+        :type values: list[float] | list[int] | list[str]
+
+        :param title: Window title.
+        :type title: str
+        """
+
         QtWidgets.QDialog.__init__(
             self, parent,
             QtCore.Qt.Dialog | QtCore.Qt.WindowStaysOnTopHint |
@@ -101,15 +120,19 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _add_ctrl(self, text: str = '') -> QtWidgets.QLineEdit:
-        """Add a ctrl.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param text: Text value.
-        :type text: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Append a line edit to the list.
+
+        The character filter is attached when the class has one, and the focus
+        events are hooked so the toolbar buttons follow the selected entry.
+
+        :param text: Initial text of the entry.
+        :type text: str
+
+        :returns: The new line edit.
+        :rtype: :class:`~PySide6.QtWidgets.QLineEdit`
+        """
+
         ctrl = QtWidgets.QLineEdit(text, self._scroll_container)
         if self._char_filter:
             ctrl.textEdited.connect(self._filter_input)
@@ -123,13 +146,13 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _filter_input(self, text: str) -> None:
-        """Execute the filter input operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param text: Text value.
-        :type text: UNKNOWN
         """
+        Strip disallowed characters from the entry being typed in.
+
+        :param text: Current text of the line edit that sent the signal.
+        :type text: str
+        """
+
         ctrl = self.sender()
         filtered = ''.join(ch for ch in text if self._char_filter(ord(ch)))
         if filtered != text:
@@ -139,15 +162,19 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_item_focus(self, ctrl: QtWidgets.QLineEdit, event: QtGui.QFocusEvent) -> None:
-        """Handle the item focus event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param ctrl: Value for ``ctrl``.
-        :type ctrl: UNKNOWN
-        :param event: Event object.
-        :type event: UNKNOWN
         """
+        Select an entry when it gets the focus.
+
+        Its text is selected and the move and remove buttons are enabled to match
+        its position.
+
+        :param ctrl: The line edit that got the focus.
+        :type ctrl: :class:`~PySide6.QtWidgets.QLineEdit`
+
+        :param event: The focus event.
+        :type event: :class:`~PySide6.QtGui.QFocusEvent`
+        """
+
         QtWidgets.QLineEdit.focusInEvent(ctrl, event)
         self.selected_item = ctrl
         ctrl.selectAll()
@@ -159,15 +186,19 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_item_kill_focus(self, ctrl: QtWidgets.QLineEdit, event: QtGui.QFocusEvent) -> None:
-        """Handle the item kill focus event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param ctrl: Value for ``ctrl``.
-        :type ctrl: UNKNOWN
-        :param event: Event object.
-        :type event: UNKNOWN
         """
+        Disable the entry buttons when focus leaves the list.
+
+        Nothing changes when the focus goes to another entry or to one of the four
+        list buttons.
+
+        :param ctrl: The line edit that lost the focus.
+        :type ctrl: :class:`~PySide6.QtWidgets.QLineEdit`
+
+        :param event: The focus event.
+        :type event: :class:`~PySide6.QtGui.QFocusEvent`
+        """
+
         QtWidgets.QLineEdit.focusOutEvent(ctrl, event)
         fw = self.focusWidget()
         if fw not in self._items and fw not in (
@@ -181,10 +212,10 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_move_item_up(self) -> None:
-        """Handle the move item up event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Swap the selected entry with the one above and follow it.
+        """
+
         if self.selected_item is None:
             return
         idx = self._items.index(self.selected_item)
@@ -198,10 +229,10 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_move_item_down(self) -> None:
-        """Handle the move item down event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Swap the selected entry with the one below and follow it.
+        """
+
         if self.selected_item is None:
             return
         idx = self._items.index(self.selected_item)
@@ -215,10 +246,10 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_remove_item(self) -> None:
-        """Handle the remove item event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Delete the selected entry and disable the entry buttons.
+        """
+
         if self.selected_item is None:
             return
         idx = self._items.index(self.selected_item)
@@ -232,20 +263,20 @@ class _ArrayDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def _on_add_item(self) -> None:
-        """Handle the add item event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Append an empty entry and give it the focus.
+        """
+
         ctrl = self._add_ctrl('')
         ctrl.setFocus()
 
     @_check_types.do
     def _raw_values(self) -> list:
-        """Execute the raw values operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: list
         """
+        Return the text of every entry that is not empty.
+
+        :returns: The entry texts in list order.
+        :rtype: list[str]
+        """
+
         return [c.text() for c in self._items if c.text() != '']

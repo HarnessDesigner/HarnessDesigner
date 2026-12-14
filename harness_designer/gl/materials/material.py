@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Base class of the Phong shading materials.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -12,52 +16,57 @@ if TYPE_CHECKING:
 
 
 class GLMaterial:
-    """Base material for Phong shading.
+    """
+    Base material for Phong shading.
 
-    A material "type" (metal, polished metal, plastic, rubber, ...) is
-    nothing more than a handful of scalar weights applied directly to
-    the caller's own color -- never a separate, hand-picked ambient/
-    diffuse/specular RGB triple. ``ambient``/``diffuse`` are always the
-    true input color times a plain scalar (``_ambient_weight``/
-    ``_diffuse_weight``), so every channel is scaled by the exact same
-    number and the fill can never shift hue on its own -- only its
-    brightness changes between material types. The one place hue can
-    shift at all is the specular highlight, which for a metal
-    (``_metallic`` > 0) is deliberately tinted toward the material's
-    own color -- that tint IS a metal's visual signature, and stays
-    confined to the small hot-spot the shininess exponent produces, not
-    smeared across the whole surface. A dielectric (plastic, rubber,
-    ..., ``_metallic`` == 0.0) keeps a neutral white highlight instead,
-    matching how a real non-metal actually reflects light.
+    A material "type" (metal, polished metal, plastic, rubber, ...) is nothing
+    more than a handful of scalar weights applied directly to the caller's own
+    color -- never a separate, hand-picked ambient/diffuse/specular RGB triple.
+    ``ambient``/``diffuse`` are always the true input color times a plain scalar
+    (``_ambient_weight``/``_diffuse_weight``), so every channel is scaled by the
+    exact same number and the fill can never shift hue on its own -- only its
+    brightness changes between material types. The one place hue can shift at all
+    is the specular highlight, which for a metal (``_metallic`` > 0) is
+    deliberately tinted toward the material's own color -- that tint IS a metal's
+    visual signature, and stays confined to the small hot-spot the shininess
+    exponent produces, not smeared across the whole surface. A dielectric
+    (plastic, rubber, ..., ``_metallic`` == 0.0) keeps a neutral white highlight
+    instead, matching how a real non-metal actually reflects light.
 
-    This replaces an earlier design where every material subclass
-    invented its own ambient/diffuse/specular RGB formula from the
-    input color -- several of those formulas mixed in fixed, colorless
-    constants (a flat grey specular, a flat ambient floor) alongside
-    the true color, and the renderer sums ambient+diffuse+specular in
-    the shader with a hard per-channel clamp on overflow. Both of those
-    combine to visibly shift the color that actually reaches the
-    screen away from the color that was asked for -- a fixed grey
-    added to an unevenly-saturated color desaturates it, and clamping
-    a per-channel sum that exceeds 1.0 clips whichever channel got
-    there first, changing the ratio between channels (i.e. the hue).
-    Deriving ambient/diffuse as a single proportional scale of the true
-    color, and keeping the weights low enough that the ordinary (non
-    hot-spot) case never approaches that overflow, avoids the first
-    problem structurally; the fragment shader's own overflow handling
-    (``gl/shaders/faces/fragment.frag``) was changed to rescale all
-    three channels together instead of clamping each one independently,
-    which fixes the second problem for every material at once,
-    including this one's rare hot-spot overflows.
+    This replaces an earlier design where every material subclass invented its own
+    ambient/diffuse/specular RGB formula from the input color -- several of those
+    formulas mixed in fixed, colorless constants (a flat grey specular, a flat
+    ambient floor) alongside the true color, and the renderer sums
+    ambient+diffuse+specular in the shader with a hard per-channel clamp on
+    overflow. Both of those combine to visibly shift the color that actually
+    reaches the screen away from the color that was asked for -- a fixed grey
+    added to an unevenly-saturated color desaturates it, and clamping a
+    per-channel sum that exceeds 1.0 clips whichever channel got there first,
+    changing the ratio between channels (i.e. the hue). Deriving ambient/diffuse
+    as a single proportional scale of the true color, and keeping the weights low
+    enough that the ordinary (non hot-spot) case never approaches that overflow,
+    avoids the first problem structurally; the fragment shader's own overflow
+    handling (``gl/shaders/faces/fragment.frag``) was changed to rescale all three
+    channels together instead of clamping each one independently, which fixes the
+    second problem for every material at once, including this one's rare hot-spot
+    overflows.
 
-    These same scalar weights (``_cl_roughness``/``_cl_reflectivity``/
-    ``_cl_ior``, plus ``_ambient_weight``/``_diffuse_weight``/
-    ``_specular_weight``/``_metallic``/``_shine`` themselves) also drive
-    the offline ray-traced renderer (see ``ray_tracing/kernel.cl``'s
-    ``Material`` struct) -- that renderer already treated ambient/
-    diffuse/specular as plain scalar multipliers on the true color, so
-    this class now matches it instead of the rasterizer inventing its
-    own separate scheme.
+    These same scalar weights (``_cl_roughness``/``_cl_reflectivity``/``_cl_ior``,
+    plus ``_ambient_weight``/``_diffuse_weight``/``_specular_weight``/
+    ``_metallic``/``_shine`` themselves) also drive the offline ray-traced
+    renderer (see ``ray_tracing/kernel.cl``'s ``Material`` struct) -- that
+    renderer already treated ambient/diffuse/specular as plain scalar multipliers
+    on the true color, so this class now matches it instead of the rasterizer
+    inventing its own separate scheme.
+
+    Public attributes:
+
+    * ambient: RGBA ``float32`` array of the unlit fill.
+    * diffuse: RGBA ``float32`` array of the direct-light fill.
+    * specular: RGBA ``float32`` array of the highlight.
+    * shininess: Tightness of the highlight.
+    * emissive: RGBA ``float32`` array of emitted light, black unless the material
+                glows.
     """
 
     # Fraction of the true color that shows in the unlit/ambient fill.
@@ -90,13 +99,15 @@ class GLMaterial:
 
     @_check_types.do
     def __init__(self, color: _color.Color):
-        """Initialise the :class:`GLMaterial` instance.
-
-        :param color: The material's true color -- every shading term
-            this class computes is a direct, proportional function of
-            it (see the class docstring).
-        :type color: :class:`_color.Color`
         """
+        Compute the shading terms from the material's color.
+
+        :param color: The material's true color -- every shading term this class
+                      computes is a direct, proportional function of it (see the
+                      class docstring).
+        :type color: :class:`~harness_designer.color.Color`
+        """
+
         self._color = color
 
         r, g, b, a = color.rgba_scalar
@@ -126,15 +137,18 @@ class GLMaterial:
     @property
     @_check_types.do
     def cl_array(self) -> np.ndarray:
-        """Return this material packed for the offline ray tracer.
+        """
+        This material packed for the offline ray tracer.
 
-        Layout matches ``ray_tracing/kernel.cl``'s ``Material`` struct
-        exactly: ``r, g, b, ambient, diffuse, specular, shininess,
-        metallic, roughness, reflectivity, transparency, ior``.
+        The layout matches the ``Material`` struct of ``ray_tracing/kernel.cl``
+        exactly: ``r, g, b, ambient, diffuse, specular, shininess, metallic,
+        roughness, reflectivity, transparency, ior``. The ``transparency`` slot is
+        filled with the color's alpha.
 
-        :returns: The 12-float material record the ray tracer expects.
+        :returns: The 12 float material record the ray tracer expects.
         :rtype: numpy.ndarray
         """
+
         r, g, b, a = self._color.rgba_scalar
 
         return np.array(
@@ -146,29 +160,39 @@ class GLMaterial:
     @property
     @_check_types.do
     def color_scalar(self) -> tuple[float, float, float, float]:
-        """Return the material's true color, unmodified by lighting.
+        """
+        The material's true color, unmodified by lighting.
 
-        :returns: RGBA scalar tuple in 0.0-1.0.
+        :returns: RGBA values in 0.0-1.0.
         :rtype: tuple[float, float, float, float]
         """
+
         return self._color.rgba_scalar
 
     @property
     @_check_types.do
     def is_opaque(self) -> bool:
-        """Report whether this material's color is fully opaque.
+        """
+        Whether this material's color is fully opaque.
 
         :returns: ``True`` when alpha is 1.0.
         :rtype: bool
         """
+
         return self._is_opaque
 
     @_check_types.do
     def set(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram"]) -> None:
-        """Push this material's uniforms onto the given (already-bound) program.
+        """
+        Push this material's uniforms onto an already bound shader program.
+
+        When the program has an emissive rim, its power and intensity are set to
+        twice the sum of the emissive RGB values, or to 0.0 if the material does not
+        glow.
 
         :param program: The faces or edges program currently bound via
-            ``with program:``.
+                        ``with program:``.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram` | :class:`~harness_designer.gl.shaders.program.EdgesProgram`
         """
 
         program.material_ambient = self.ambient

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for boots: the ``boots`` and ``pjt_boots`` tables.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -36,13 +40,13 @@ def add_boots(con: "_connector_base.ConnectorBase",
               data: tuple[dict] | list[dict]) -> None:
 
     """
-    Add a boots.
+    Insert several boots.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    :param con: Database connector the statements are run on.
+    :type con:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data: Data payload.
-    :type data: tuple[dict] | list[dict]
+    :param data: One dictionary of :func:`add_boot` arguments per boot.
+    :type data:  tuple[dict] | list[dict]
     """
 
     for line in data:
@@ -63,81 +67,86 @@ def add_boot(con: "_connector_base.ConnectorBase", part_number: str,
              protection: str | None = None, commit: bool = True) -> bytes:
 
     """
-    Add a boot.
+    Insert one boot into the ``boots`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The manufacturer, family and series names are cleaned up first, and names
+    that are not in their lookup tables yet are added (a colour is only looked
+    up).
 
-    :param part_number: Value for ``part_number``.
-    :type part_number: str
+    :param con: Database connector the statements are run on.
+    :type con:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param description: Value for ``description``.
-    :type description: str
+    :param part_number: Part number; unique in the table.
+    :type part_number:  str
 
-    :param mfg: Value for ``mfg``.
-    :type mfg: str | None
+    :param description: Description of the part.
+    :type description:  str
 
-    :param family: Value for ``family``.
-    :type family: str | None
+    :param mfg: Manufacturer name.
+    :type mfg:  str | None
 
-    :param series: Value for ``series``.
-    :type series: str | None
+    :param family: Family name.
+    :type family:  str | None
 
-    :param color: Value for ``color``.
-    :type color: str | None
+    :param series: Series name.
+    :type series:  str | None
 
-    :param material: Value for ``material``.
-    :type material: str | None
+    :param color: Colour name.
+    :type color:  str | None
 
-    :param direction: Value for ``direction``.
-    :type direction: str | None
+    :param material: Material name.
+    :type material:  str | None
 
-    :param image: Value for ``image``.
-    :type image: str | None
+    :param direction: Direction name (the exit direction of the boot).
+    :type direction:  str | None
 
-    :param datasheet: Value for ``datasheet``.
-    :type datasheet: str | None
+    :param image: URL or file path of an image.
+    :type image:  str | None
 
-    :param cad: Value for ``cad``.
-    :type cad: str | None
+    :param datasheet: URL or file path of the datasheet.
+    :type datasheet:  str | None
 
-    :param min_temp: Value for ``min_temp``.
-    :type min_temp: str | None
+    :param cad: URL or file path of the CAD drawing.
+    :type cad:  str | None
 
-    :param max_temp: Value for ``max_temp``.
-    :type max_temp: str | None
+    :param min_temp: Lowest temperature, such as ``'-40°C'``.
+    :type min_temp:  str | None
 
-    :param model3d: Value for ``model3d``.
-    :type model3d: str | None
+    :param max_temp: Highest temperature, such as ``'+125°C'``.
+    :type max_temp:  str | None
 
-    :param length: Value for ``length``.
-    :type length: float
+    :param model3d: URL or file path of the 3D model.
+    :type model3d:  str | None
 
-    :param width: Value for ``width``.
-    :type width: float
+    :param length: Length of the part.
+    :type length:  float
 
-    :param height: Value for ``height``.
-    :type height: float
+    :param width: Width of the part.
+    :type width:  float
 
-    :param weight: Value for ``weight``.
-    :type weight: float
+    :param height: Height of the part.
+    :type height:  float
 
-    :param compat_housings: Value for ``compat_housings``.
-    :type compat_housings: list[str] | None
+    :param weight: Weight of the part.
+    :type weight:  float
 
-    :param min_dia: Value for ``min_dia``.
-    :type min_dia: float
+    :param compat_housings: Part numbers of the housings the boot fits; stored as
+                            a comma separated list.
+    :type compat_housings:  list[str] | None
 
-    :param max_dia: Value for ``max_dia``.
-    :type max_dia: float
+    :param min_dia: Smallest diameter the boot takes.
+    :type min_dia:  float
 
-    :param protection: Value for ``protection``.
-    :type protection: str | None
+    :param max_dia: Largest diameter the boot takes.
+    :type max_dia:  float
 
-    :param commit: Value for ``commit``.
-    :type commit: bool
+    :param protection: Protection name.
+    :type protection:  str | None
 
-    :returns: Return value. UNKNOWN details.
+    :param commit: Commit after the insert.
+    :type commit:  bool
+
+    :returns: Row id of the new boot, when *commit* is True.
     :rtype: bytes
     """
 
@@ -186,16 +195,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", data_path: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``boots`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``boots`` table any more, so this always
+    raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector (unused).
+    :type con:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param data_path: Value for ``data_path``.
-    :type data_path: str
+    :param splash: Splash screen (unused).
+    :type splash:  :class:`~harness_designer.splash_screen.Splash`
+
+    :param data_path: Data path (unused).
+    :type data_path:  str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError

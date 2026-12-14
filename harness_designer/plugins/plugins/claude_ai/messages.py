@@ -22,7 +22,14 @@ MAX_TOOL_RESULT_CHARS = 60_000
 
 @dataclass(frozen=True)
 class Usage:
-    """Tokens used by one or more requests."""
+    """
+    Tokens used by one or more requests.
+
+    * input_tokens: Input tokens billed at the normal price.
+    * output_tokens: Output tokens.
+    * cache_read_tokens: Input tokens read from the prompt cache.
+    * cache_write_tokens: Input tokens written to the prompt cache.
+    """
 
     input_tokens: int = 0
     output_tokens: int = 0
@@ -31,6 +38,16 @@ class Usage:
 
     @_check_types.do
     def __add__(self, other: 'Usage') -> 'Usage':
+        """
+        Add two usages field by field.
+
+        :param other: The usage to add.
+        :type other: :class:`Usage`
+
+        :returns: The sum, as a new object.
+        :rtype: :class:`Usage`
+        """
+
         return Usage(
             self.input_tokens + other.input_tokens,
             self.output_tokens + other.output_tokens,
@@ -39,8 +56,17 @@ class Usage:
 
     @_check_types.do
     def estimated_cost(self, model_id: str) -> float | None:
-        """Estimated US dollars for these tokens on *model_id*; ``None`` for
-        a model whose prices are not known. An estimate: list prices only."""
+        """
+        Estimate the cost of these tokens on a model, at list prices.
+
+        :param model_id: API id of the model.
+        :type model_id: str
+
+        :returns: US dollars, or ``None`` for a model whose prices are not
+                  known.
+        :rtype: float | None
+        """
+
         info = _models.model_info(model_id)
         if info is None:
             return None
@@ -54,19 +80,20 @@ class Usage:
 
 @dataclass
 class Tool:
-    """A function Claude may ask the application to run.
+    """
+    A function Claude may ask the application to run.
 
-    :ivar name: Letters, digits, ``_`` and ``-``; up to 64 characters.
-    :ivar description: What it does and when to use it -- written for the
-        model; this is the main thing that decides whether it is used well.
-    :ivar input_schema: JSON Schema of the arguments (``type: object``).
-    :ivar handler: Called with the arguments dict, on the worker thread.
-        Return a string, or anything JSON can hold; raise to report a
-        failure to the model. A tool that has to ask the user something
-        uses :func:`~harness_designer.claude.qt.call_in_gui`.
-    :ivar strict: Ask the API to guarantee the arguments match the schema.
-        Needs a closed schema (``additionalProperties: false`` and every
-        property listed in ``required``).
+    * name: Letters, digits, ``_`` and ``-``; up to 64 characters.
+    * description: What it does and when to use it -- written for the model;
+                   this is the main thing that decides whether it is used well.
+    * input_schema: JSON Schema of the arguments (``type: object``).
+    * handler: Called with the arguments dict, on the worker thread. Return a
+               string, or anything JSON can hold; raise to report a failure to
+               the model. A tool that has to ask the user something uses
+               :func:`~harness_designer.plugins.plugins.claude_ai.qt.gui_call.call_in_gui`.
+    * strict: Ask the API to guarantee the arguments match the schema. Needs a
+              closed schema (``additionalProperties: false`` and every property
+              listed in ``required``).
     """
 
     name: str
@@ -77,6 +104,15 @@ class Tool:
 
     @_check_types.do
     def __post_init__(self) -> None:
+        """
+        Check the tool's name and input schema.
+
+        :raises ValueError: If the name is not 1-64 letters, digits, ``_`` or
+                            ``-``, the schema's ``type`` is not ``object``, or a
+                            strict tool's schema is not closed with every
+                            property required.
+        """
+
         if not _TOOL_NAME.match(self.name):
             raise ValueError(f'tool name {self.name!r} must be 1-64 letters, digits, "_" or "-"')
 
@@ -93,7 +129,13 @@ class Tool:
 
     @_check_types.do
     def to_param(self) -> dict[str, Any]:
-        """The tool as the API wants it."""
+        """
+        Return the tool in the form the API wants.
+
+        :returns: The tool definition.
+        :rtype: dict[str, Any]
+        """
+
         param: dict[str, Any] = {
             'name': self.name,
             'description': self.description,
@@ -106,8 +148,21 @@ class Tool:
 
 
 @_check_types.do
-def result_text(value: object) -> str:
-    """A tool handler's return value as the text sent back to the model."""
+def result_text(value) -> str:
+    """
+    Turn a tool handler's return value into the text sent back to the model.
+
+    A string is used as it is, anything else is written as JSON. A result longer
+    than ``MAX_TOOL_RESULT_CHARS`` is cut and the model is told, because a
+    runaway result would use up the context window and the user's money.
+
+    :param value: What the handler returned.
+    :type value: 
+
+    :returns: The text.
+    :rtype: str
+    """
+
     if isinstance(value, str):
         text = value
     else:
@@ -121,23 +176,24 @@ def result_text(value: object) -> str:
 
 @dataclass
 class Response:
-    """What came back from a ``send()`` / ``ask()``.
+    """
+    What came back from a ``send()`` or ``ask()``.
 
-    :ivar text: Everything Claude said, as text.
-    :ivar data: The parsed JSON when an ``output_schema`` was given, else ``None``.
-    :ivar stop_reason: Why it stopped (``end_turn``, ...).
-    :ivar model: The model that produced the final answer (differs from the
-        requested one when a refusal fallback served it).
-    :ivar requested_model: The model that was asked.
-    :ivar usage: Tokens used by every request this call made.
-    :ivar request_id: The API's id for the last request (quote it to support).
-    :ivar tool_calls: How many times Claude called a tool.
-    :ivar rounds: How many requests the call took (more than one when tools ran).
-    :ivar served_by_fallback: A refusal fallback model answered.
+    * text: Everything Claude said, as text.
+    * data: The parsed JSON when an ``output_schema`` was given, else ``None``.
+    * stop_reason: Why it stopped (``end_turn``, ...).
+    * model: The model that produced the final answer (differs from the
+             requested one when a refusal fallback served it).
+    * requested_model: The model that was asked.
+    * usage: Tokens used by every request this call made.
+    * request_id: The API's id for the last request (quote it to support).
+    * tool_calls: How many times Claude called a tool.
+    * rounds: How many requests the call took (more than one when tools ran).
+    * served_by_fallback: A refusal fallback model answered.
     """
 
     text: str
-    data: object
+    data
     stop_reason: str
     model: str
     requested_model: str
@@ -150,5 +206,11 @@ class Response:
     @property
     @_check_types.do
     def estimated_cost(self) -> float | None:
-        """Estimated US dollars this call cost (list prices)."""
+        """
+        Estimated cost of this call at the requested model's list prices.
+
+        :returns: US dollars, or ``None`` when the model's prices are not known.
+        :rtype: float | None
+        """
+
         return self.usage.estimated_cost(self.requested_model)

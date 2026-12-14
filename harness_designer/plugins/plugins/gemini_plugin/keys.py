@@ -17,24 +17,51 @@ USERNAME = 'google_ai_api_key'
 
 
 class GeminiKeyStore:
-    """Read, write and clear the stored key.
-
-    :param backend: Anything with keyring's ``get_password`` / ``set_password`` / ``delete_password``;
-        ``None`` means the real ``keyring`` module. A check of this plugin passes an in-memory fake so it
-        never touches the real credential store.
+    """
+    Read, write and clear the stored Google AI API key.
     """
 
     @_check_types.do
     def __init__(self, backend: Any = None):
+        """
+        Choose the credential store backend.
+
+        :param backend: Anything with keyring's ``get_password``,
+                        ``set_password`` and ``delete_password``; ``None`` means
+                        the real ``keyring`` module. A check of this plugin
+                        passes an in-memory fake so it never touches the real
+                        credential store.
+        :type backend: Any
+        """
+
         self._backend = backend
 
     @_check_types.do
     def has_key(self) -> bool:
+        """
+        Whether a key is stored.
+
+        :returns: ``True`` if :meth:`get_key` finds one.
+        :rtype: bool
+
+        :raises harness_designer.plugins.plugins.gemini_plugin.errors.KeyStoreError:
+            If the credential store cannot be read.
+        """
+
         return self.get_key() is not None
 
     @_check_types.do
     def get_key(self) -> str | None:
-        """The stored key, or ``None`` if there is none."""
+        """
+        Return the stored key.
+
+        :returns: The key without surrounding whitespace, or ``None`` if there
+                  is none.
+        :rtype: str | None
+
+        :raises harness_designer.plugins.plugins.gemini_plugin.errors.KeyStoreError:
+            If the credential store cannot be read.
+        """
 
         backend = self._keyring()
 
@@ -50,6 +77,17 @@ class GeminiKeyStore:
 
     @_check_types.do
     def set_key(self, key: str) -> None:
+        """
+        Store a key, without surrounding whitespace.
+
+        :param key: The API key.
+        :type key: str
+
+        :raises ValueError: If the key is empty.
+        :raises harness_designer.plugins.plugins.gemini_plugin.errors.KeyStoreError:
+            If the credential store cannot be written.
+        """
+
         key = key.strip()
 
         if not key:
@@ -64,7 +102,12 @@ class GeminiKeyStore:
 
     @_check_types.do
     def clear_key(self) -> None:
-        """Remove the stored key; fine if there is none."""
+        """
+        Remove the stored key; fine if there is none.
+
+        :raises harness_designer.plugins.plugins.gemini_plugin.errors.KeyStoreError:
+            If the credential store cannot be written.
+        """
 
         backend = self._keyring()
         errors = self._keyring_errors()
@@ -78,6 +121,14 @@ class GeminiKeyStore:
 
     @_check_types.do
     def _keyring(self) -> Any:
+        """
+        Return the backend to use.
+
+        :returns: The backend given to the constructor, or the ``keyring``
+                  module.
+        :rtype: Any
+        """
+
         if self._backend is not None:
             return self._backend
 
@@ -87,6 +138,13 @@ class GeminiKeyStore:
 
     @_check_types.do
     def _keyring_errors(self) -> Any:
+        """
+        Return the module that holds keyring's exception classes.
+
+        :returns: ``keyring.errors``.
+        :rtype: Any
+        """
+
         import keyring.errors
 
         return keyring.errors

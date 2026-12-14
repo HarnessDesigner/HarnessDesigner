@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper with no database row behind it.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import ObjectBase as _ObjectBase
@@ -14,22 +18,27 @@ if TYPE_CHECKING:
 
 
 class Generic(_ObjectBase):
-    """Represent a generic in :mod:`harness_designer.objects.generic`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A scene object that has views but no database row.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    """
+
     objschematic: _generic_schematic.Generic
     obj3d: _generic3d.Generic
     objpegboard: _generic_pegboard.Generic
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`Generic` instance.
+        """
+        Build the three views of a generic object.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__(mainframe, None)

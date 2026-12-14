@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``accessories`` table.
+
+Accessories are the connector accessories that have no table of their own.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import manufacturers as _manufacturers
@@ -27,16 +33,21 @@ def add_records(con: "_connector_base.ConnectorBase",  # NOQA
                 splash: "_splash_screen.Splash", _: str) -> None:  # NOQA
 
     """
-    Add a records.
+    Refuse to seed the ``accessories`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The application does not seed the ``accessories`` table any more, so this
+    always raises. None of the arguments are used.
 
-    :param splash: Value for ``splash``.
-    :type splash: _splash_screen.Splash
+    :param con: Database connector (unused).
+    :type con:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param _: Value for ``_``.
-    :type _: str
+    :param splash: Splash screen (unused).
+    :type splash:  :class:`~harness_designer.splash_screen.Splash`
+
+    :param _: Data path (unused).
+    :type _:  str
+
+    :raises NotImplementedError: Always.
     """
 
     raise NotImplementedError
@@ -53,60 +64,64 @@ def add_accessory(con: "_connector_base.ConnectorBase", part_number: str, mfg: s
                   commit: bool = True) -> bytes:
 
     """
-    Add an accessory.
+    Insert one accessory into the ``accessories`` table.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    The manufacturer, family and series names are cleaned up first, and names
+    that are not in their lookup tables yet are added (a colour is only looked
+    up). Without a description one is built from those names.
 
-    :param part_number: Value for ``part_number``.
-    :type part_number: str
+    :param con: Database connector the statements are run on.
+    :type con:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :param mfg: Value for ``mfg``.
-    :type mfg: str
+    :param part_number: Part number; unique in the table.
+    :type part_number:  str
 
-    :param description: Value for ``description``.
-    :type description: str | None
+    :param mfg: Manufacturer name.
+    :type mfg:  str
 
-    :param series: Value for ``series``.
-    :type series: str | None
+    :param description: Description, or None to build one.
+    :type description:  str | None
 
-    :param family: Value for ``family``.
-    :type family: str | None
+    :param series: Series name.
+    :type series:  str | None
 
-    :param color: Value for ``color``.
-    :type color: str | None
+    :param family: Family name.
+    :type family:  str | None
 
-    :param material: Value for ``material``.
-    :type material: str | None
+    :param color: Colour name; ``'Dark Gray'`` when None.
+    :type color:  str | None
 
-    :param image: Value for ``image``.
-    :type image: str | None
+    :param material: Material name.
+    :type material:  str | None
 
-    :param datasheet: Value for ``datasheet``.
-    :type datasheet: str | None
+    :param image: URL or file path of an image.
+    :type image:  str | None
 
-    :param cad: Value for ``cad``.
-    :type cad: str | None
+    :param datasheet: URL or file path of the datasheet.
+    :type datasheet:  str | None
 
-    :param model3d: Value for ``model3d``.
-    :type model3d: str | None
+    :param cad: URL or file path of the CAD drawing.
+    :type cad:  str | None
 
-    :param length: Value for ``length``.
-    :type length: float
+    :param model3d: URL or file path of the 3D model.
+    :type model3d:  str | None
 
-    :param width: Value for ``width``.
-    :type width: float
+    :param length: Length of the part.
+    :type length:  float
 
-    :param height: Value for ``height``.
-    :type height: float
+    :param width: Width of the part.
+    :type width:  float
 
-    :param weight: Value for ``weight``.
-    :type weight: float
+    :param height: Height of the part.
+    :type height:  float
 
-    :param commit: Value for ``commit``.
-    :type commit: bool
+    :param weight: Weight of the part.
+    :type weight:  float
 
-    :returns: Return value. Row ID of the added record.
+    :param commit: Commit after the insert.
+    :type commit:  bool
+
+    :returns: Row id of the new accessory, when *commit* is True.
     :rtype: bytes
     """
 

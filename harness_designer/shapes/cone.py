@@ -19,11 +19,16 @@ _vbo: _vbo_handler.PooledVBOHandler = None
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached cone VBO.
-
-    :returns: Cached VBO data for a default cone mesh.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
     """
+    Create or return the cached cone VBO.
+
+    The cached cone has radius 0.5 and height 1, with 360 samples per ring and a
+    single axial segment.
+
+    :returns: Cached VBO for the unit cone mesh.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
     global _vbo
 
     if _vbo is None:
@@ -45,24 +50,30 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(radius: float = 1.0, height: float = 2.0, resolution: int | None = None, split: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertices and faces for a cone surface.
+    """
+    Create vertices and faces for a cone surface.
 
-    The current implementation generates the conical side surface and apex,
-    while the bottom surface code remains commented out.
+    Only the conical side surface is generated, from a base ring at ``z = 0`` to
+    the apex at ``z = height``; the base is left open (its code is commented out).
 
     :param radius: Radius of the cone base.
     :type radius: float
+
     :param height: Height of the cone along the positive Z axis.
     :type height: float
-    :param resolution: Number of points used around each ring. If ``None``, a
-        value derived from ``radius`` is used.
+
+    :param resolution: Number of points around each ring. If ``None``, a value
+                       derived from ``radius`` is used.
     :type resolution: int or None
-    :param split: Number of axial segments used to tessellate the side wall. If
-        ``None``, a value derived from ``height`` is used.
+
+    :param split: Number of axial segments of the side wall. If ``None``, a value
+                  derived from ``height`` is used.
     :type split: int or None
+
     :returns: Vertex and triangle index arrays for the cone mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
+
     if resolution is None:
         resolution = int(max(20.0, _utils.remap(radius, 0.0, 1.0, 0.0, 20.0)))
 

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The object editor dock and the panel that shows an object's properties.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtCore
@@ -16,20 +20,22 @@ if TYPE_CHECKING:
 
 
 class EditorObj(_dock_base.DockBase):
-    """Represent an editor obj in :mod:`harness_designer.ui.editor_obj.editorobj`.
+    """
+    The object editor's dock, titled "Object Editor".
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A :class:`~harness_designer.ui.dock_base.DockBase` holding an
+    :class:`EditorObjPanel`, placed in the left dock area.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
-        """Initialise the :class:`EditorObj` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
         """
+        Build the panel and the dock around it.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         self._ui_obj = EditorObjPanel(mainframe)
 
         super().__init__(mainframe, 'Object Editor', 'editor_obj',
@@ -37,26 +43,29 @@ class EditorObj(_dock_base.DockBase):
 
     @_check_types.do
     def _on_visibility_changed(self, visible: bool) -> None:
-        """Handle the visibility changed event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param visible: Value for ``visible``.
-        :type visible: UNKNOWN
         """
+        Clear the editor when the dock is hidden.
+
+        :param visible: Whether the dock is now visible.
+        :type visible: bool
+        """
+
         if not visible:
             self.set_selected(None)
 
     @_app.call_on_main_now
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
-        """Set the selected.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Show the properties of the selected object, with a wait cursor.
+
+        It may be called from any thread: the property controls are swapped on the
+        main thread.
+
+        :param obj: The selected object, or ``None`` to clear the editor.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
         QtWidgets.QApplication.setOverrideCursor(
             QtCore.Qt.CursorShape.WaitCursor)
         try:
@@ -67,21 +76,36 @@ class EditorObj(_dock_base.DockBase):
     @property
     @_check_types.do
     def editor(self) -> "EditorObjPanel":
+        """
+        The panel shown in the dock.
+
+        :returns: The property panel.
+        :rtype: :class:`EditorObjPanel`
+        """
+
         return self._ui_obj
 
 
 class EditorObjPanel(QtWidgets.QWidget):
     """
-    Represent an editor obj panel in :mod:`harness_designer.ui.editor_obj.editorobj`.
+    Holds the property control of the selected object.
+
+    The control belongs to the object's database table and is shared by every row
+    of that table. It is borrowed while one of those rows is selected and handed
+    back to the main window afterwards.
+
+    * mainframe: Main application window.
+    * control: The property control now shown, or ``None``.
+    * sizer: The layout the control is placed in.
     """
 
     @_check_types.do
     def __init__(self, parent: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`EditorObjPanel` instance.
+        Create the empty panel.
 
-        :param parent: Parent object.
-        :type parent: :class:`_mainframe.MainFrame`
+        :param parent: Main application window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__(parent)
@@ -98,10 +122,19 @@ class EditorObjPanel(QtWidgets.QWidget):
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the selected.
+        Swap in the property control for the selected object.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        The control shown before is hidden, returned to the main window and cleared of
+        its row. That is what lets the outgoing object be garbage collected: the
+        control is a per-table class-level widget that lives as long as the
+        application.
+
+        Not every selectable object has a properties editor (a peg-board floating data
+        table has no ``control``, by design, and a pseudo row such as a cable's split
+        marker has no table at all). Such an object just clears the panel.
+
+        :param obj: The selected object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         if obj is None:

@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a bundle and its context menu.
+
+Holds :class:`Bundle`, which draws a bundle as one tube along its peg board
+path, and :class:`BundleMenu`.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from collections.abc import Iterator
@@ -43,31 +50,26 @@ Config =_config.Config.editor_pegboard
 
 @capturable()
 class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeMixin, _handles.WaypointOwnerMixin):
-    """Peg-board representation of a bundle -- a chain of straight
-    cylinder segments from its start point, through every interior
-    waypoint (:attr:`db_obj.waypoints_pegboard`, idx order), to its stop
-    point. Mirrors ``objects.objects_3d.bundle.Bundle`` almost exactly
-    (same multi-segment render trick, same union-of-segments OBB/AABB),
-    adapted for the peg-board's own DB columns
-    (``start_position_pegboard``/``stop_position_pegboard``/
-    ``waypoints_pegboard``) and built with its own independent vbo/
-    scale/material rather than borrowing ``obj3d``'s (see
-    ``base_pegboard.BasePegboard.__init__``'s own docstring on why).
+    """
+    Peg board view of a bundle.
 
-    Renders its full current start-to-stop span -- there is no "leader"
-    concept yet (a bundle's cover stopping short of the wire's real
-    ends, with the wire's own exposed tails rendered instead of hidden)
-    in either editor today; see TODO.md's "Wire/bundle leader feature"
-    entry for the full spec once that gets built. This deliberately
-    matches present-day 3D behavior as-is, not a guess at leader
-    behavior -- once the leader feature changes the underlying
-    start/stop point relationship, this class picks that up for free
-    (it always renders exactly the segments between whatever
-    start_position_pegboard/stop_position_pegboard/waypoints_pegboard
-    currently are), no rework needed here.
+    The path is a chain of straight segments from the start point, through every
+    interior waypoint (``db_obj.waypoints_pegboard``, in order), to the stop
+    point. It follows ``objects.objects_3d.bundle.Bundle`` closely (union of
+    segments bounding boxes), using the peg board columns
+    ``start_position_pegboard``, ``stop_position_pegboard`` and
+    ``waypoints_pegboard``, and its own VBO, scale and material rather than those
+    of ``obj3d`` (see :meth:`BasePegboard.__init__` for why). It is drawn as one
+    plain tube through :mod:`harness_designer.objects.mixins.tube`.
 
-    Like ``Wire``, has no independent anchor presence of its own on the
-    board (no single ``point3d_id``) -- it's a chain, not a point.
+    The full start to stop span is drawn. There is no "leader" concept (a cover
+    stopping short of the wires' real ends, with their exposed tails drawn) in
+    either editor yet; see the "Wire/bundle leader feature" entry in TODO.md. When
+    that changes what the start and stop points are, this class needs no rework,
+    since it always draws whatever those points and waypoints currently are.
+
+    Like ``Wire``, it has no single anchor point (no ``point3d_id``): it is a
+    chain, not a point.
     """
 
     __dump_schema__ = (
@@ -96,13 +98,22 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_check_types.do
     def __init__(self, parent: "_bundle.Bundle",
                  db_obj: "_pjt_bundle.PJTBundle"):
-        """Initialise the :class:`Bundle` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_bundle.Bundle`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_bundle.PJTBundle`
         """
+        Build the tube along the bundle's peg board path and bind to its points.
+
+        The diameter comes from
+        :func:`~harness_designer.handlers.bundle_diameter.effective_diameter`: the
+        larger of what the bundle's wires need and the catalog minimum of any
+        transition branch it is plugged into (that branch grows to match when the
+        wires need more).
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.bundle.Bundle`
+
+        :param db_obj: Project database row of the bundle.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+        """
+
         self.db_obj = db_obj
         self._init_tubes()
 
@@ -163,18 +174,29 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         self._recalculate_geometry()
 
     def _single_radius(self) -> float:
-        """Half the bundle's diameter, which can change (``diameter``, ``refresh_diameter``)."""
+        """
+        Radius of the tube, half the bundle's current diameter.
+
+        :returns: Radius in mm.
+        :rtype: float
+        """
+
         return self._scale.x * 0.5
 
     @property
     @_check_types.do
     def is_tight(self) -> bool:
-        """Whether this bundle's peg-board start-to-stop straight line
-        already spans its full 3D length, leaving no slack to pull into.
-
-        Cached -- recomputed only after :meth:`_invalidate_is_tight` runs,
-        which happens whenever the start or stop point moves or is repointed.
         """
+        Whether the straight start to stop line already spans the full 3D length.
+
+        A tight bundle has no slack to pull into. The result is cached until the
+        start or stop point moves or is repointed.
+
+        :returns: True when the board distance is within 0.001 mm of ``length_mm``
+                  or more.
+        :rtype: bool
+        """
+
         if self._is_tight is None:
             straight = math.hypot(
                 float(self._p2.x) - float(self._p1.x),
@@ -186,11 +208,28 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
     @_check_types.do
     def _invalidate_is_tight(self, _: _point.Point | None) -> None:
+        """
+        Forget the cached :attr:`is_tight` result.
+
+        :param _: The Point that changed, not used.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         self._is_tight = None
 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the bundle is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_bundles`` setting when the row
+        has no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_bundles
@@ -200,6 +239,13 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -210,11 +256,28 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @property
     @_check_types.do
     def diameter(self) -> float:
+        """
+        Rendered diameter of the bundle.
+
+        :returns: Diameter in mm.
+        :rtype: float
+        """
+
         return self._diameter
 
     @diameter.setter
     @_check_types.do
     def diameter(self, value: float) -> None:
+        """
+        Set the rendered diameter.
+
+        ``_scale.x`` and ``_scale.y`` hold the diameter itself, not a radius. The
+        path geometry is not recalculated here.
+
+        :param value: Diameter in mm.
+        :type value: float
+        """
+
         # self._scale.x/.y hold the rendered diameter directly, not a
         # radius -- matches __init__'s own scale = Point(self._diameter,
         # self._diameter, 0.0). This setter used to halve it into a
@@ -229,11 +292,15 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_debug.logfunc
     @_check_types.do
     def _bind_waypoints(self) -> None:
-        """(Re-)bind this bundle's own _update_position callback to every
-        current interior waypoint's live Point, unbinding it from
-        whatever set was bound before -- mirrors
-        objects_3d.bundle.Bundle._bind_waypoints exactly.
         """
+        Bind the position callback to every current interior waypoint.
+
+        The previously bound set is unbound first. While a drag overlay exists for the
+        bundle (``rope_pull.offline_store``) its points are used; otherwise the
+        points come from the database rows, which are kept on the object because a
+        point's write back to its row is a weak callback.
+        """
+
         for point in self._waypoint_points:
             point.unbind(self._update_position)
 
@@ -251,20 +318,25 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_debug.logfunc
     @_check_types.do
     def suspend_updates(self) -> None:
-        """Defer this bundle's own :meth:`_recalculate_geometry` rebuild
-        across a batch of several of its own points moving one at a
-        time -- mirrors ``objects_pegboard.wire.Wire``'s identical
-        method exactly; see its own docstring.
         """
+        Hold back geometry rebuilds while several of the bundle's points move.
+
+        See :meth:`resume_updates`.
+        """
+
         self._update_suspended = True
 
     @_debug.logfunc
     @_check_types.do
     def resume_updates(self, recalculate: bool = True) -> None:
-        """Undo :meth:`suspend_updates` -- mirrors
-        ``objects_pegboard.wire.Wire``'s identical method exactly; see
-        its own docstring.
         """
+        End a :meth:`suspend_updates` block.
+
+        :param recalculate: Rebuild the geometry if a rebuild was asked for while
+                            suspended. False drops the pending rebuild.
+        :type recalculate: bool
+        """
+
         self._update_suspended = False
 
         was_pending = self._update_pending
@@ -275,37 +347,43 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_debug.logfunc
     @_check_types.do
     def refresh_waypoints(self) -> None:
-        """Public entry point for handlers: call after this bundle's own
-        peg-board waypoint rows change (added, removed, or reordered) so
-        live callbacks and cached geometry all catch up.
-
-        Always re-derives the waypoint set and recalculates
-        unconditionally -- mirrors ``objects_pegboard.wire.Wire.
-        refresh_waypoints`` exactly; see its own docstring.
         """
+        Catch up after the bundle's peg board waypoint rows changed.
+
+        Called by handlers after waypoints are added, removed or reordered: the
+        points are bound again, the geometry is recalculated and the canvas redrawn.
+        """
+
         self._bind_waypoints()
         self._recalculate_geometry()
         self.pegboard.Refresh()
 
     @_check_types.do
     def refresh_diameter(self) -> None:
-        """Public entry point for handlers: call after anything that
-        could change this bundle's own effective diameter (its wire
-        content, or which branch(es) it's attached to -- see
-        ``handlers.bundle_diameter``'s own module docstring) so the
-        rendered geometry catches up. Growing an attached branch's own
-        ``diameter`` to match, when the wires need more room than its
-        own minimum allows, is a side effect of the recompute itself.
         """
+        Recompute the effective diameter and redraw.
+
+        Called by handlers after anything that can change it: the bundle's wires, or
+        the transition branches it is attached to (see
+        :mod:`harness_designer.handlers.bundle_diameter`). Growing an attached
+        branch's diameter is a side effect of the computation.
+        """
+
         self.diameter = _bundle_diameter.effective_diameter(self.db_obj)
         self._recalculate_geometry()
         self.pegboard.Refresh()
 
     @_check_types.do
     def set_start_position(self, point: _point.Point) -> None:
-        """Repoint this bundle's own start end to *point* entirely --
-        see objects_3d.bundle.Bundle.set_start_position (same reasoning).
         """
+        Repoint the start of the bundle to another Point.
+
+        The callbacks move to the new Point and the geometry is recalculated.
+
+        :param point: New start point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p1.unbind(self._update_position)
         self._p1.unbind(self._invalidate_is_tight)
         self._p1 = point
@@ -316,7 +394,13 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
     @_check_types.do
     def set_stop_position(self, point: _point.Point) -> None:
-        """See :meth:`set_start_position`."""
+        """
+        Repoint the stop of the bundle, see :meth:`set_start_position`.
+
+        :param point: New stop point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p2.unbind(self._update_position)
         self._p2.unbind(self._invalidate_is_tight)
         self._p2 = point
@@ -327,6 +411,16 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
+        """
+        Do nothing when the scale changes.
+
+        The diameter is set through :attr:`diameter`, and the length in ``scale.z``
+        is derived by :meth:`_recalculate_geometry`.
+
+        :param scale: The scale Point that changed, not used.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # Diameter changes go through the diameter property above;
         # length (scale.z) is a derived aggregate recomputed by
         # _recalculate_geometry, never written directly -- mirrors
@@ -335,6 +429,16 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
+        """
+        Recalculate the geometry when the angle changes.
+
+        The object's angle is not used for drawing (each segment has its own), so an
+        angle change only means the start to stop chord moved.
+
+        :param angle: The Angle that changed, not used.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         # This object's own self._angle is just an aggregate chord
         # direction (see _recalculate_geometry) -- render()/OBB/AABB all
         # derive their real per-segment transforms from position, not
@@ -347,10 +451,14 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_debug.logfunc
     @_check_types.do
     def _segments(self) -> list[tuple[np.ndarray, np.ndarray]]:
-        """Every (p1, p2) sub-segment from start, through each interior
-        waypoint in idx order, to stop -- as numpy arrays. A bundle with
-        no interior waypoints is just the one (start, stop) pair.
         """
+        List the segments of the path.
+
+        :returns: One ``(p1, p2)`` pair per segment, from the start through each
+                  waypoint to the stop.
+        :rtype: list[tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]]
+        """
+
         points = [self._p1.as_numpy]
         for point in self._waypoint_points:
             points.append(point.as_numpy)
@@ -361,14 +469,18 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @staticmethod
     @_check_types.do
     def _rotation_from_direction(direction: np.ndarray) -> _angle.Angle:
-        """Rotate the unit cylinder's local +Z axis to point along
-        *direction* -- mirrors
-        objects_3d.bundle.Bundle._rotation_from_direction exactly (same
-        math, same reasoning); duplicated locally rather than shared
-        since that method lives on objects_3d.mixins.WireTypeMixin,
-        which otherwise pulls in 3D-only mouse-ray/hit-test machinery
-        (editor3d.camera, unproject_from_ndc) this class has no use for.
         """
+        Build the rotation that points the unit cylinder's +Z axis along a direction.
+
+        The same math as in the 3D bundle view, kept as a local copy.
+
+        :param direction: Unit direction vector.
+        :type direction: :class:`numpy.ndarray`
+
+        :returns: The rotation.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         z_axis = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 
         dot = np.dot(z_axis, direction)
@@ -386,10 +498,15 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
     @_check_types.do
     def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
-        """Yield (position, angle, scale, length) for every sub-segment
-        of this bundle's current path -- mirrors
-        objects_3d.bundle.Bundle._segment_transforms exactly.
         """
+        Yield the placement of each segment of the path.
+
+        Segments shorter than 1e-6 are skipped.
+
+        :returns: A generator of ``(position, angle, scale, length)`` tuples.
+        :rtype: Iterator[tuple[:class:`~harness_designer.geometry.point.Point`, :class:`~harness_designer.geometry.angle.Angle`, :class:`~harness_designer.geometry.point.Point`, float]]
+        """
+
         diameter = self._scale.x
 
         for seg_p1, seg_p2 in self._segments():
@@ -408,20 +525,17 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_debug.logfunc
     @_check_types.do
     def _recalculate_geometry(self) -> None:
-        """Compute total length and OBB/AABB from the bundle's current
-        start/interior-waypoints/stop path -- mirrors
-        objects_3d.bundle.Bundle._recalculate_geometry, minus the
-        aggregate-chord-angle bookkeeping (nothing here reads
-        self._angle for anything other than triggering _update_angle's
-        own recompute, unlike 3D where other code reads .angle on a
-        bundle).
-
-        No-ops (just marking :attr:`_update_pending`) while
-        :meth:`suspend_updates` has this bundle's own recalculation
-        suspended -- mirrors ``objects_pegboard.wire.Wire``'s identical
-        gate exactly; see its own docstring for why it lives here and
-        not in :meth:`_update_position`.
         """
+        Recompute the path length and the bounding boxes.
+
+        The planned tube geometry is dropped and the total length is stored in
+        ``scale.z``. While :meth:`suspend_updates` is in effect this only marks a
+        rebuild as pending.
+
+        The boxes are recomputed here explicitly because :meth:`_update_scale` does
+        nothing, so writing the length does not refresh them.
+        """
+
         self._twist_plan = None
 
         if self._update_suspended:
@@ -449,23 +563,28 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_debug.logfunc
     @_check_types.do
     def _update_position(self, _: _point.Point | None) -> None:
-        """Recompute geometry immediately, not deferred to the next
-        render pass -- bound to the start/stop endpoints and every
-        interior waypoint (see :meth:`_bind_waypoints`).
-
-        See :meth:`_recalculate_geometry`'s own docstring for the
-        suspend/resume gate -- it lives there, not here.
         """
+        Recalculate the geometry at once when an end point or waypoint moves.
+
+        The suspend gate is in :meth:`_recalculate_geometry`.
+
+        :param _: The Point that moved, not used.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         self._recalculate_geometry()
 
     @_debug.logfunc
     @_check_types.do
     def _compute_obb(self) -> None:
-        """Union AABB across every sub-segment, expressed as an 8-corner
-        box -- mirrors objects_3d.bundle.Bundle._compute_obb exactly
-        (same reasoning: a single rigid OBB has no meaningful
-        orientation for a bundle with more than one bend).
         """
+        Store a box that surrounds every segment as the oriented bounding box.
+
+        It is axis aligned, since a single rigid box has no meaningful orientation
+        for a bundle with more than one bend. The corners are written in the pool's
+        corner order. Does nothing without a VBO.
+        """
+
         if self._vbo is None:
             return
 
@@ -495,7 +614,12 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @_debug.logfunc
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """See :meth:`_compute_obb` -- same union-of-segments envelope."""
+        """
+        Store the axis aligned box that surrounds every segment.
+
+        Does nothing without a VBO.
+        """
+
         if self._vbo is None:
             return
 
@@ -509,10 +633,14 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
     @_check_types.do
     def _segment_world_corners(self) -> np.ndarray:
-        """World-space AABB corners (8 per segment) for every
-        sub-segment, stacked into one array -- mirrors
-        objects_3d.bundle.Bundle._segment_world_corners exactly.
         """
+        Collect the world space box corners of every segment.
+
+        :returns: Eight corners per segment in one array. When every segment has zero
+                  length, eight copies of the start position.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         local_min = self._vbo.local_aabb[0]
         local_max = self._vbo.local_aabb[1]
         x1, y1, z1 = local_min
@@ -544,16 +672,24 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """Precise per-segment mesh hit test (see BaseVar.hit_test_step3):
-        tests every sub-segment's own transformed triangles individually
-        instead of assuming one rigid transform for the whole bundle --
-        mirrors objects_3d.bundle.Bundle.hit_test_step3 exactly. Without
-        this override, picking falls back to BaseVar's default single-
-        transform test (self._position/self._angle/self._scale), which
-        for a multi-segment bundle is only ever correct for one running
-        exactly along +Z from its start point -- every other bundle was
-        silently unselectable in the peg-board view.
         """
+        Test the ray against the triangles of every segment.
+
+        The base class test assumes one rigid transform, which only fits a bundle
+        running exactly along +Z from its start, so without this override other
+        bundles could not be picked. When the tube is missed, the waypoint handles of
+        a selected bundle are tested.
+
+        :param ray_origin: Origin of the pick ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Direction of the pick ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True if the ray hits the bundle or one of its handles.
+        :rtype: bool
+        """
+
         if self._vbo is None:
             return False
 
@@ -573,19 +709,33 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         return self._handle_hit(ray_origin, ray_dir)
 
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the bundle: hand it to the frame's batch (``objects/mixins/tube.py``), drawn with every wire and cable of the frame
-        in one call when the canvas has drawn its objects. The path's corners are rounded to a bend of one diameter, as in the 3D
-        editor.
-
-        Called once per bundle per frame, so not wrapped in ``check_types.do``.
         """
+        Hand the bundle to the frame's tube batch.
+
+        It is drawn together with every wire and cable of the frame in one call after
+        the canvas has drawn its objects, with the path corners rounded to a bend of
+        one diameter as in the 3D editor. It runs once per bundle per frame, so it is
+        not wrapped in ``check_types.do``.
+
+        :param shaders: Shader program, not used by this method.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         self._render_tubes()
 
     @_check_types.do
     def touching_edges(self, point_pegboard_id: bytes) -> list:
-        """Return this bundle's chain edges touching *point_pegboard_id*
-        -- see ``chain_edges.touching_edges``.
         """
+        Get the chain edges of this bundle that touch a peg board point.
+
+        :param point_pegboard_id: Id of the peg board point.
+        :type point_pegboard_id: bytes
+
+        :returns: ``(neighbor_x, neighbor_z, max_length_mm)`` tuples, see
+                  :func:`~harness_designer.objects.objects_pegboard.chain_edges.touching_edges`.
+        :rtype: list[tuple[float, float, float]]
+        """
+
         return _chain_edges.touching_edges(self.db_obj, point_pegboard_id)
 
     @_check_types.do
@@ -593,15 +743,34 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Segment drag -- same shape ``objects_pegboard.wire.Wire``'s own
-        segment-drag case covers, via
-        ``drag_handlers.editor_pegboard.bundle.Bundle``'s own
-        self-contained implementation (not shared with ``wire``'s drag
-        handler -- see that module's own docstring for why: it's now
-        built on ``handlers.wire_drag_base.WireDragBase``, which assumes
-        a real wire catalog part for its snap-probe compat checks, a
-        shape ``PJTBundle.part`` doesn't have).
         """
+        Arm and drive the drag of the bundle or one of its waypoints.
+
+        A left press on the selected bundle drags the waypoint handle under the
+        mouse, else a segment drag planned by
+        :mod:`harness_designer.drag_handlers.editor_pegboard.bundle`. That handler is
+        separate from the wire's, because the shared wire drag base expects a wire
+        catalog part and a bundle's part is not one.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         if self._waypoint_drag:
             return self._handle_waypoint_drag(last_pos, current_pos, interaction_type)
 
@@ -649,28 +818,63 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
     @property
     @_check_types.do
     def start_position(self) -> _point.Point:
-        """Bundle start position (Point instance)."""
+        """
+        Start point of the bundle.
+
+        :returns: The live Point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @property
     @_check_types.do
     def stop_position(self) -> _point.Point:
-        """Bundle stop position (Point instance)."""
+        """
+        Stop point of the bundle.
+
+        :returns: The live Point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
     @_check_types.do
     def get_context_menu(self) -> "BundleMenu":
-        """Return this bundle's own right-click context menu (see
-        ``ui/mainframe.py``'s ``_on_obj_right_click_pegboard``).
         """
+        Build the right click menu for this bundle.
+
+        :returns: New menu for this bundle.
+        :rtype: :class:`BundleMenu`
+        """
+
         return BundleMenu(self.pegboard.editor, self)
 
 
 class BundleMenu(QtWidgets.QMenu):
-    """Right-click menu for a pegboard Bundle."""
+    """
+    Right click menu of a bundle on the peg board.
+
+    Offers Add Layout, Delete Layout, Show Table, Show Concentric Section, the two
+    Re-pack Concentric actions, Select, Delete and Properties.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_pegboard.EditorPegboardPanel", selected: Bundle):
+        """
+        Build the menu actions.
+
+        Actions that do not apply are disabled: Delete Layout without waypoints, Show
+        Table and Show Concentric Section while already shown, and the Re-pack actions
+        without a concentric.
+
+        :param canvas: Peg board canvas the menu is shown on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param selected: Bundle view the menu acts on.
+        :type selected: :class:`Bundle`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -716,10 +920,14 @@ class BundleMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_waypoint(self) -> None:
-        """Start the interactive waypoint-placement flow (see
-        add_handlers.editor_pegboard.bundle_layout), seeded at the point
-        that was right-clicked to open this menu.
         """
+        Start placing a waypoint at the point that was right clicked.
+
+        The placement (see
+        :mod:`harness_designer.add_handlers.editor_pegboard.bundle_layout`) starts on
+        the next event loop tick.
+        """
+
         from . import bundle_layout as _bundle_layout_pegboard
 
         mainframe = self.selected.parent.mainframe
@@ -733,37 +941,53 @@ class BundleMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the waypoint placement.
+            """
+
             _bundle_layout_pegboard.BundleLayout.start_add(mainframe, bundle, initial_pos)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_delete_layout(self) -> None:
-        """Remove the waypoint nearest the right click that opened this menu."""
+        """
+        Remove the waypoint nearest the right click that opened this menu.
+        """
+
         self.selected.delete_closest_waypoint(self.selected._context_menu_click_pos)  # NOQA
 
     @_check_types.do
     def on_show_table(self) -> None:
-        """Show this bundle's own peg-board wire table -- creating it
-        the first time, or just re-showing it (see
-        ``BasePegboard.show_table``).
         """
+        Show this bundle's wire table, creating it the first time.
+        """
+
         self.selected.show_table()
 
     @_check_types.do
     def _find_concentric(self) -> _Union["_pjt_concentric.PJTConcentric", None]:
-        """The concentric this bundle uses (its own, or the one of the transition
-        branch it is plugged into), without making one."""
+        """
+        Find the concentric this bundle uses, without making one.
+
+        :returns: The bundle's own concentric, or that of a transition branch it is
+                  plugged into, or None.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric` | None
+        """
+
         from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
 
         return _concentric_handler.find_concentric_for_bundle(self.selected.db_obj)
 
     @_check_types.do
     def on_show_concentric_section(self) -> None:
-        """Show this bundle's concentric section widget -- making the concentric
-        and the widget's row the first time (at the nearest free spot to the
-        bundle's midpoint), re-showing a closed one otherwise (see
-        ``BasePegboard.show_concentric_section``)."""
+        """
+        Show this bundle's concentric section widget.
+
+        The concentric and the widget's row are made the first time (at the free spot
+        nearest the bundle's midpoint); a closed widget is shown again.
+        """
+
         from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
 
         concentric = _concentric_handler.concentric_for_bundle(
@@ -777,7 +1001,12 @@ class BundleMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_repack_concentric(self) -> None:
-        """Lay this bundle's concentric out again with the layer rules (``ui.dialogs.concentric_layout_dialog``)."""
+        """
+        Lay this bundle's concentric out again with the layer rules.
+
+        Does nothing when the bundle has no concentric.
+        """
+
         from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
 
         concentric = self._find_concentric()
@@ -787,7 +1016,12 @@ class BundleMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_repack_concentric_ai(self) -> None:
-        """Lay this bundle's concentric out again, with an AI recommendation (``ui.dialogs.concentric_layout_dialog``)."""
+        """
+        Lay the concentric out again with an AI recommendation.
+
+        Does nothing when the bundle has no concentric.
+        """
+
         from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
 
         concentric = self._find_concentric()
@@ -797,18 +1031,27 @@ class BundleMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this bundle the active selection."""
+        """
+        Make this bundle the active selection.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.select_object_for_object(self.selected.parent.mainframe, self.selected.parent)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this bundle from the project."""
+        """
+        Delete this bundle from the project.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this bundle's properties in the object editor."""
+        """
+        Show this bundle's properties in the object editor.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.show_properties_for_object(self.selected.parent.mainframe, self.selected.parent)

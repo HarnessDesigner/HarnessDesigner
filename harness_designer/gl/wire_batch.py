@@ -47,15 +47,47 @@ _MIN_ENTRIES = 256
 
 
 @_check_types.do
-def make_entry(first_row: int, rows: int, rate: float, circle: tuple[float, float, float], material: object,
-               stripe: object | None, stripe_half: float, vertex_offset: int = 0) -> np.ndarray:
-    """One conductor of a wire as an entry (the first-vertex field is left 0: ``flush`` fills it in).
-
-    :param material: A ``gl.materials.GLMaterial``: its ``ambient`` / ``diffuse`` / ``specular`` / ``shininess`` / ``emissive``.
-    :param stripe: The stripe's ``GLMaterial``, or ``None`` for a conductor without a stripe.
-    :param stripe_half: Half the angular width of a stripe, radians (``shapes.twisted_wire.STRIPE_HALF_ANGLE``).
-    :param vertex_offset: The vertex, within the wire's draw, where *first_row* begins (0 for an entry of the whole wire).
+def make_entry(first_row: int, rows: int, rate: float, circle: tuple[float, float, float], material,
+               stripe | None, stripe_half: float, vertex_offset: int = 0) -> np.ndarray:
     """
+    Build the entry of one conductor of a wire.
+
+    See the module docstring for the layout. The first-vertex field is left 0;
+    :meth:`WireBatch.flush` fills it in.
+
+    :param first_row: First row of the entry in the pool.
+    :type first_row: int
+
+    :param rows: Number of rows (path pieces) of the entry.
+    :type rows: int
+
+    :param rate: Twist rate of the conductor.
+    :type rate: float
+
+    :param circle: The conductor's circle ``(centre x, centre y, radius)``.
+    :type circle: tuple[float, float, float]
+
+    :param material: Its ``ambient``, ``diffuse``, ``specular``, ``shininess``
+                     and ``emissive`` are read.
+    :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+
+    :param stripe: The stripe's material, or ``None`` for a conductor without a
+                   stripe.
+    :type stripe: :class:`~harness_designer.gl.materials.material.GLMaterial` | None
+
+    :param stripe_half: Half the angular width of a stripe, in radians
+                        (``shapes.twisted_wire.STRIPE_HALF_ANGLE``).
+    :type stripe_half: float
+
+    :param vertex_offset: The vertex, within the wire's draw, where *first_row*
+                          begins (0 for an entry of the whole wire).
+    :type vertex_offset: int
+
+    :returns: ``ENTRY_FLOATS`` float32 values; the integer fields are stored as
+              their bits.
+    :rtype: numpy.ndarray
+    """
+
     entry = np.zeros(ENTRY_FLOATS, dtype=np.float32)
 
     ints = entry.view(np.int32)
@@ -86,15 +118,49 @@ def entries_for(key: str, rate: float, circles: list[tuple[float, float, float]]
                 stripe_half: float, rows: np.ndarray | None = None,
                 ends: tuple[int, int, tuple[float, float, float], object] | None = None
                 ) -> tuple[int, list[np.ndarray], list[int]]:
-    """The entries of a wire that is in the pool, one per conductor.
-
-    :param rows: The wire's pool rows (``WirePool.pack``), needed with *ends* to know where a piece's vertices begin.
-    :param ends: For a wire of ONE conductor whose first and/or last piece is a bare conductor (it crimps into a terminal):
-        how many pieces at the start, how many at the end, and the bare conductor's circle and material. Those pieces are
-        entries of their own (the circle's radius and the material differ), the pieces between keep the conductor's own, and
-        the stripe is left off the bare ones.
-    :returns: The pool texture the wire's rows are in, the entries, and the number of vertices each entry draws.
     """
+    Build the entries of a wire that is in the pool.
+
+    Normally there is one entry per conductor, each covering the whole wire. With
+    *ends*, the bare pieces at the start and end become entries of their own (the
+    circle's radius and the material differ), the pieces between them keep the
+    conductor's own, and the stripe is left off the bare ones. A span without any
+    pieces is left out.
+
+    :param key: The wire's key in the pool.
+    :type key: str
+
+    :param rate: Twist rate of the conductors.
+    :type rate: float
+
+    :param circles: One ``(centre x, centre y, radius)`` per conductor.
+    :type circles: list[tuple[float, float, float]]
+
+    :param materials: One material per conductor.
+    :type materials: list[:class:`~harness_designer.gl.materials.material.GLMaterial`]
+
+    :param stripes: One stripe material, or ``None``, per conductor.
+    :type stripes: list
+
+    :param stripe_half: Half the angular width of a stripe, in radians.
+    :type stripe_half: float
+
+    :param rows: The wire's pool rows (:meth:`WirePool.pack`), needed with *ends*
+                 to know where a piece's vertices begin.
+    :type rows: numpy.ndarray | None
+
+    :param ends: For a wire of ONE conductor whose first and/or last pieces are
+                 bare (it crimps into a terminal): ``(pieces at the start, pieces
+                 at the end, bare circle, bare material)``.
+    :type ends: tuple[int, int, tuple[float, float, float], object] | None
+
+    :returns: ``(texture, entries, counts)``: the pool texture the wire's rows are
+              in, the entries, and the number of vertices each entry draws.
+    :rtype: tuple[int, list[numpy.ndarray], list[int]]
+
+    :raises KeyError: If *key* is not in the pool.
+    """
+
     texture, first_row, count, vertices = _wire_pool.WirePool.locate(key)
 
     entries = []
@@ -111,6 +177,19 @@ def entries_for(key: str, rate: float, circles: list[tuple[float, float, float]]
     first = rows.view(np.int32)[:, 10]
 
     def vertices_of(start_row: int, stop_row: int) -> int:
+        """
+        Count the vertices of a run of the wire's pieces.
+
+        :param start_row: First piece of the run, counted within the wire.
+        :type start_row: int
+
+        :param stop_row: Piece after the last one of the run.
+        :type stop_row: int
+
+        :returns: Number of vertices.
+        :rtype: int
+        """
+
         if stop_row < count:
             end_vertex = int(first[stop_row])
         else:
@@ -150,9 +229,24 @@ def entries_for(key: str, rate: float, circles: list[tuple[float, float, float]]
 
 
 class WireBatch(threading.local):
-    """Collects the wires of a frame and draws them with one call. One instance (``BATCH``) serves every canvas."""
+    """
+    Collects the wires of a frame and draws them with one call per arena.
+
+    The one instance, ``BATCH``, is used by every canvas. It is a
+    :class:`threading.local`, so each thread that draws has its own state and
+    buffers.
+
+    * active: ``True`` while a canvas is drawing its objects; a wire hands itself
+              in only then.
+    """
 
     def __init__(self):
+        """
+        Start inactive, with nothing collected and no GL buffers.
+
+        Run by :class:`threading.local` for each thread that uses the instance.
+        """
+
         # True while a canvas is drawing its objects: a wire hands itself in only then (anywhere else it draws itself)
         self.active = False
 
@@ -165,17 +259,40 @@ class WireBatch(threading.local):
         self._vaos: dict[int, int] = {}
 
     def begin(self) -> None:
-        """A canvas starts drawing its objects. (Called once per frame; not wrapped in ``check_types.do``.)"""
+        """
+        Start collecting; called when a canvas starts drawing its objects.
+
+        It is called once per frame and is not wrapped in ``check_types.do``.
+        """
+
         self.active = True
         self._groups.clear()
 
     def end(self) -> None:
+        """
+        Stop collecting and discard anything that was not flushed.
+        """
+
         self.active = False
         self._groups.clear()
 
     def add(self, texture: int, entry: np.ndarray, vertices: int) -> None:
-        """Hand in one conductor of a wire for this frame's draw. Called once per conductor per wire per frame, so not wrapped in
-        ``check_types.do``."""
+        """
+        Hand in one conductor of a wire for this frame's draw.
+
+        Called once per conductor per wire per frame, so it is not wrapped in
+        ``check_types.do``.
+
+        :param texture: Pool texture the wire's rows are in.
+        :type texture: int
+
+        :param entry: As made by :func:`make_entry`.
+        :type entry: numpy.ndarray
+
+        :param vertices: Number of vertices the entry draws.
+        :type vertices: int
+        """
+
         group = self._groups.get(texture)
 
         if group is None:
@@ -187,7 +304,17 @@ class WireBatch(threading.local):
 
     @_check_types.do
     def _vao(self) -> int:
-        """An empty vertex array for the current GL context (the core profile will not draw without one bound)."""
+        """
+        Get an empty vertex array for the current GL context.
+
+        The core profile will not draw without one bound.
+
+        :returns: Vertex array id.
+        :rtype: int
+
+        :raises RuntimeError: If no context is current.
+        """
+
         context = QtGui.QOpenGLContext.currentContext()
         if context is None:
             raise RuntimeError('context has not been acquired')
@@ -201,7 +328,22 @@ class WireBatch(threading.local):
 
     @_check_types.do
     def _entry_buffer(self, slot: int, count: int) -> list[int]:
-        """The entry buffer for the *slot*-th arena of the frame, big enough for *count* entries."""
+        """
+        Get the entry buffer for one arena of the frame, big enough for the entries.
+
+        It is created on first use and grown by at least half again when it is too
+        small.
+
+        :param slot: Position of the arena among those drawn in this frame.
+        :type slot: int
+
+        :param count: Number of entries it has to hold.
+        :type count: int
+
+        :returns: ``[buffer id, texture id, capacity in entries]``.
+        :rtype: list[int]
+        """
+
         while len(self._buffers) <= slot:
             self._buffers.append([0, 0, 0])
 
@@ -228,12 +370,17 @@ class WireBatch(threading.local):
         return record
 
     @_check_types.do
-    def flush(self, program: object) -> None:
-        """Draw everything collected so far with one call per arena, then forget it. Needs the GL context. Does nothing when
-        nothing was collected.
-
-        :param program: The faces program (``gl.shaders.program.FacesProgram``); entered here.
+    def flush(self, program) -> None:
         """
+        Draw everything collected so far with one call per arena, then forget it.
+
+        Needs the GL context. Does nothing when nothing was collected. ``VBO_LOCK`` is
+        held for reading while drawing.
+
+        :param program: The faces program, entered here.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+        """
+
         if not self._groups:
             return
 
@@ -249,7 +396,28 @@ class WireBatch(threading.local):
             self._groups.clear()
 
     @_check_types.do
-    def _draw_group(self, program: object, slot: int, texture: int, entries: list, vertices: list) -> None:
+    def _draw_group(self, program, slot: int, texture: int, entries: list, vertices: list) -> None:
+        """
+        Upload the entries of one arena and draw them.
+
+        Each entry's first vertex in the draw is filled in here.
+
+        :param program: The faces program, already in use.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param slot: Which entry buffer to use.
+        :type slot: int
+
+        :param texture: Pool texture of the arena.
+        :type texture: int
+
+        :param entries: Entries as made by :func:`make_entry`.
+        :type entries: list
+
+        :param vertices: Number of vertices each entry draws.
+        :type vertices: list
+        """
+
         count = len(entries)
 
         data = np.stack(entries)

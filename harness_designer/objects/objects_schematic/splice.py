@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a splice, including the shield ring of a solder sleeve.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 
@@ -48,16 +52,43 @@ HANDLE_FACTOR = 1.5             # how near (in splice diameters) a click has to 
 
 
 def _rings():
-    """The ``wire_routing.shield_ring`` module (imported when used: it imports the router, which imports this view's objects)."""
+    """
+    Import and return the ``wire_routing.shield_ring`` module.
+
+    It is imported when used because it imports the router, which imports this
+    view's objects.
+
+    :returns: The shield ring module.
+    :rtype: types.ModuleType
+    """
+
     from ...wire_routing import shield_ring as _shield_ring
 
     return _shield_ring
 
 
 class _RingDrag:
-    """The drag of one narrow end of a shield ring: the connected end (``index`` 0) moves the ring, the far end (1) sizes it."""
+    """
+    The drag of one narrow end of a shield ring.
+
+    Dragging the connected end (index 0) moves the ring; dragging the far end
+    (index 1) sizes it. It is armed as the splice view's active handler.
+    """
 
     def __init__(self, view: "Splice", index: int):
+        """
+        Remember which end is dragged and open a project gesture.
+
+        One gesture covers the whole drag, as for every drag (``WRITE_DESIGN.md``
+        section 4.12).
+
+        :param view: Splice view whose ring is dragged.
+        :type view: :class:`Splice`
+
+        :param index: 0 for the connected end, 1 for the far end.
+        :type index: int
+        """
+
         self._view = view
         self._index = index
         self._project = view.parent.mainframe.project
@@ -66,6 +97,16 @@ class _RingDrag:
         self._project.begin_gesture()
 
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA
+        """
+        Move or resize the ring to follow the mouse.
+
+        :param delta: Mouse motion since the last event. Not used.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: Mouse position in canvas pixels.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         view = self._view
         editor = view.editor2d.editor
         world = editor.camera.screen_to_world(mouse_pos)
@@ -78,20 +119,31 @@ class _RingDrag:
                 _rings().resize_ring(self._project, view.parent, place)
 
     def delete(self) -> None:
+        """
+        End the drag by closing the project gesture.
+        """
+
         self._project.end_gesture()
 
 
 class Splice(_base_schematic.BaseSchematic):
     """
-    2D representation of a splice for schematic view
+    Schematic view of a splice.
 
-    Renders as the same shared ``shapes/sphere.py`` mesh -- the
-    ``schematic2d`` shader already does the full 3D lighting/transform
-    before projecting to 2D, so a real sphere (rather than a flat disc)
-    costs nothing extra and shades correctly -- on the VBO/shader
-    pipeline (see ``objects_schematic/base_schematic.py``'s ``BaseSchematic``), matching how
-    ``Base3D`` subclasses render.
+    An ordinary splice is the shared ``shapes/sphere.py`` mesh: the schematic
+    shader does the full 3D lighting before projecting, so a real sphere costs no
+    more than a flat disc and shades correctly.
+
+    A solder sleeve that finishes a cable's shield is drawn instead the way a
+    shield is drawn on a schematic: a dashed ellipse across the shielded wires,
+    with the shield wire connected to one of its narrow ends, and no dot. The
+    ring's state is stored on the sleeve's row (see
+    ``wire_routing/shield_ring.py``), the connected narrow end is the sleeve's own
+    point, and the user changes the ring only by its two narrow ends: dragging the
+    connected one moves the ring (hard setting it there), dragging the other makes
+    it longer and wider, or shorter and narrower.
     """
+
     _parent: "_splice.Splice"
     db_obj: "_pjt_splice.PJTSplice"
     _bounds_tag = _bounds.TAG_OBSTACLE
@@ -99,13 +151,21 @@ class Splice(_base_schematic.BaseSchematic):
     @_check_types.do
     def __init__(self, parent: "_splice.Splice",
                  db_obj: "_pjt_splice.PJTSplice"):
-        """Initialise the :class:`Splice` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_splice.Splice`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_splice.PJTSplice`
         """
+        Build the splice's sphere and, for a solder sleeve, read its ring.
+
+        A splice has no 2D angle column and a sphere does not need one, but the
+        bounding box code does nothing when the angle is None, which would leave the
+        splice impossible to pick. A static identity angle that is not stored in the
+        database is used for that reason.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.splice.Splice`
+
+        :param db_obj: Project database row of the splice.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_splice.PJTSplice`
+        """
+
         position = db_obj.position2d
 
         # PJTSplice has Position2DMixin but no angle2d mixin -- a sphere
@@ -137,12 +197,26 @@ class Splice(_base_schematic.BaseSchematic):
 
     @property
     def is_shield(self) -> bool:
-        """Whether this splice is a solder sleeve that finishes a cable's shield (drawn as a dashed ring across the shielded wires)."""
+        """
+        Whether this splice is a solder sleeve that finishes a cable's shield.
+
+        Such a splice is drawn as a dashed ring across the shielded wires.
+
+        :returns: True for a solder sleeve part.
+        :rtype: bool
+        """
+
         return self._is_shield
 
     @_check_types.do
     def reload_ring(self) -> None:
-        """Read the ring's stored state again (it was placed, moved or sized) and redo its bounds, which the router reads as an obstacle."""
+        """
+        Re-read the ring's stored state, redo its bounds and redraw.
+
+        Called after the ring was placed, moved or sized; the router reads the bounds
+        as an obstacle.
+        """
+
         self._ring = _rings().ring_of(self.db_obj) if self._is_shield else None
         self._ring_key = None
 
@@ -153,7 +227,12 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """The box of the ring (a thin box over the whole ellipse); the sphere's of an ordinary splice."""
+        """
+        Compute the oriented box of the ring, or of the sphere.
+
+        A splice with a ring gets a thin box over the whole ellipse.
+        """
+
         if self._ring is None:
             super()._compute_obb()
             return
@@ -168,7 +247,10 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """See :meth:`_compute_obb`."""
+        """
+        Compute the axis aligned box, see :meth:`_compute_obb`.
+        """
+
         if self._ring is None:
             super()._compute_aabb()
             return
@@ -179,7 +261,13 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """The sleeve's point is the ring's connected end: the ring moves with it."""
+        """
+        Move the ring with the sleeve's point, which is its connected end.
+
+        :param position: The position that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
 
         if self._is_shield and self._ring is not None:
@@ -187,7 +275,22 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _tip_at(self, x: float, z: float) -> int | None:
-        """Which narrow end of the ring (0 the connected one, 1 the far one) the schematic point ``(x, z)`` is on; ``None`` for neither."""
+        """
+        Find which narrow end of the ring a schematic point is on.
+
+        The point has to be within ``HANDLE_FACTOR`` splice diameters of the end.
+
+        :param x: World X of the point.
+        :type x: float
+
+        :param z: World Z of the point.
+        :type z: float
+
+        :returns: 0 for the connected end, 1 for the far end, None for neither or
+                  when there is no ring.
+        :rtype: int | None
+        """
+
         if self._ring is None:
             return None
 
@@ -201,7 +304,21 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _ray_hits_tip(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
-        """Whether a ray from the (top-down) camera reaches the schematic plane (y = 0) on a narrow end of the ring."""
+        """
+        Whether a ray reaches the schematic plane on a narrow end of the ring.
+
+        The plane is y = 0, seen by the top down camera.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_direction: ``(3,)`` world space direction of the ray.
+        :type ray_direction: :class:`numpy.ndarray`
+
+        :returns: True when it does; False for a ray parallel to the plane.
+        :rtype: bool
+        """
+
         if abs(float(ray_direction[1])) < 1e-9:
             return False
 
@@ -213,7 +330,22 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def hit_test_step2(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
-        """A ring is picked on its narrow ends only (the wires and everything else inside its box are not hidden by it)."""
+        """
+        Hit test the sphere, or only the narrow ends of a ring.
+
+        A ring is picked on its ends alone, so the wires and everything else inside its
+        box are not hidden by it.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_direction: ``(3,)`` world space direction of the ray.
+        :type ray_direction: :class:`numpy.ndarray`
+
+        :returns: True on a hit.
+        :rtype: bool
+        """
+
         if self._ring is None:
             return super().hit_test_step2(ray_origin, ray_direction)
 
@@ -221,7 +353,19 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """See :meth:`hit_test_step2`."""
+        """
+        Exact hit test, see :meth:`hit_test_step2`.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: ``(3,)`` world space direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True on a hit.
+        :rtype: bool
+        """
+
         if self._ring is None:
             return super().hit_test_step3(ray_origin, ray_dir)
 
@@ -229,7 +373,18 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _pieces(self) -> list[tuple]:
-        """The dashes of the ring, each as ``(start, angle, scale)`` in the world; worked out again only when the ring changed."""
+        """
+        Get the placement of every dash of the ring.
+
+        The list is cached and only worked out again when the ring changed. The ring
+        goes around the wires: the half on the far side of the wires from the housing
+        is raised clear of them, so it is drawn on top, and the half on the housing's
+        side lies on their plane, where the wires cover it where they cross.
+
+        :returns: One ``(start, angle, scale)`` in world terms per dash.
+        :rtype: list[tuple]
+        """
+
         ring = self._ring
         key = (round(ring.center[0], 3), round(ring.center[1], 3), ring.u, round(ring.a, 3))
 
@@ -251,6 +406,16 @@ class Splice(_base_schematic.BaseSchematic):
         over_y = wire / 2.0 + thickness / 2.0 + SHIELD_OVER_GAP
 
         def at(angle: float) -> _point.Point:
+            """
+            Get the point of the ellipse at a parameter angle.
+
+            :param angle: Ellipse parameter in radians.
+            :type angle: float
+
+            :returns: The point on the wires' plane.
+            :rtype: :class:`~harness_designer.geometry.point.Point`
+            """
+
             return _point.Point(cx + ux * a * np.cos(angle) + vx * b * np.sin(angle), 0.0,
                                 cz + uz * a * np.cos(angle) + vz * b * np.sin(angle))
 
@@ -272,8 +437,16 @@ class Splice(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """An ordinary splice is its sphere. A solder sleeve is drawn as the dashed ring only (no dot): the shield wire ends on its connected
-        narrow end."""
+        """
+        Draw the sphere of a splice, or the dashed ring of a solder sleeve.
+
+        The ring is drawn by swapping a cylinder in as the object's mesh and rendering
+        it once per dash. The shield wire ends on the ring's connected narrow end.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not self._is_shield:
             super().render(shaders)
             return
@@ -301,6 +474,14 @@ class Splice(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the splice is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for splices when it has
+                  none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_splices
@@ -310,6 +491,13 @@ class Splice(_base_schematic.BaseSchematic):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -322,13 +510,26 @@ class Splice(_base_schematic.BaseSchematic):
     def start_add(
         cls, mainframe: "_ui.MainFrame", wire: _Union["_wire_facade.Wire", None] = None
     ) -> _Union["_splice.Splice", None]:
-        """Wire-snapping splice placement, schematic-native -- see
-        add_handlers.editor_schematic.splice's own module docstring for
-        how the cut position is derived. Mirrors
-        objects_3d.splice.Splice.start_add's own two-entry-mode shape
-        (given *wire* locks immediately; otherwise waits for the first
-        hover over a compatible wire).
         """
+        Start placing a new splice onto a wire from the schematic editor.
+
+        The part is the one selected in the database editor, or one picked in a search
+        dialog. The wires the part fits are highlighted, rows are inserted for a hidden
+        preview splice and an add handler is armed on it (see
+        ``add_handlers.editor_schematic.splice`` for how the cut position is derived).
+        With *wire* given, the preview locks to it at once; otherwise it waits for the
+        first hover over a compatible wire.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param wire: Wire to splice, or None.
+        :type wire: :class:`~harness_designer.objects.wire.Wire` | None
+
+        :returns: The splice facade being placed, or None when no part was chosen.
+        :rtype: :class:`~harness_designer.objects.splice.Splice` | None
+        """
+
         from ...handlers import splice_handler as _splice_handler
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
@@ -399,9 +600,32 @@ class Splice(_base_schematic.BaseSchematic):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to BaseSchematic's own generic drag handling otherwise.
         """
+        Feed an add session or ring drag, else do the generic handling.
+
+        A left press on a narrow end of an already selected shield ring starts the drag
+        of that end.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_schematic import splice as _add_splice  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_splice.Splice):
@@ -437,22 +661,25 @@ class Splice(_base_schematic.BaseSchematic):
 
 
 class SpliceMenu(QtWidgets.QMenu):
-    """Represent a splice menu in :mod:`harness_designer.objects.objects_schematic.splice`.
+    """
+    Right click menu of a splice in the schematic.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Its entries do nothing yet, and nothing creates it at present: the schematic
+    ``Splice`` does not override ``get_context_menu``.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", selected: "Splice"):
-        """Initialise the :class:`SpliceMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions.
+
+        :param canvas: The schematic editor panel.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+        :param selected: The splice's schematic view.
+        :type selected: :class:`Splice`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -480,48 +707,48 @@ class SpliceMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Handle the add wire event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add Wire" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Handle the trace circuit event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Trace Circuit" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_select(self) -> None:
-        """Handle the select event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Select" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Handle the clone event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Clone" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Handle the delete event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Delete" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Handle the properties event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Properties" entry. Not implemented; does nothing.
+        """
+
         pass

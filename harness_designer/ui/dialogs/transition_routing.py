@@ -27,6 +27,16 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _color_name(color_obj: _Union["_global_color.Color", None]) -> str:
+    """
+    Get the display name of a color.
+
+    :param color_obj: The color, or ``None``.
+    :type color_obj: :class:`~harness_designer.database.global_db.color.Color` | None
+
+    :returns: The color's name, or ``'None'``.
+    :rtype: str
+    """
+
     if color_obj is None:
         return 'None'
 
@@ -35,6 +45,19 @@ def _color_name(color_obj: _Union["_global_color.Color", None]) -> str:
 
 @_check_types.do
 def _wire_label(conc_wire: "_pjt_concentric_wire.PJTConcentricWire") -> str:
+    """
+    Build the list text for one wire.
+
+    The text has the circuit name, conductor count, size in mm² and AWG, and the
+    primary and stripe colors.
+
+    :param conc_wire: The concentric wire.
+    :type conc_wire: :class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`
+
+    :returns: The label.
+    :rtype: str
+    """
+
     pjt_wire = conc_wire.wire
     part = pjt_wire.part
 
@@ -54,6 +77,22 @@ def _wire_label(conc_wire: "_pjt_concentric_wire.PJTConcentricWire") -> str:
 
 @_check_types.do
 def _branch_db(transition_db: "_pjt_transition.PJTTransition", branch_id: int) -> _Union["_pjt_transition_branch.PJTTransitionBranch", None]:
+    """
+    Get the database object of a transition's output branch.
+
+    Each branch property is accessed explicitly (no string built attribute lookup);
+    each ``branchN`` property is a lazy, cached row lookup.
+
+    :param transition_db: The transition.
+    :type transition_db: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
+
+    :param branch_id: Branch number, 2 to 6.
+    :type branch_id: int
+
+    :returns: The branch, or ``None`` for any other number.
+    :rtype: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch` | None
+    """
+
     # Explicit per-branch access (no string-built attribute lookup); each
     # branchN property is the same lazy, cached row lookup as before.
     if branch_id == 2:
@@ -71,6 +110,22 @@ def _branch_db(transition_db: "_pjt_transition.PJTTransition", branch_id: int) -
 
 @_check_types.do
 def _effective_diameter(conc_wires: list["_pjt_concentric_wire.PJTConcentricWire"], g_branch: "_global_transition_branch.TransitionBranch") -> float:
+    """
+    Estimate the diameter of a branch's packed wires.
+
+    The wires' cross-section areas are summed with 15 percent added for packing
+    gaps. The result is never less than the branch's minimum diameter.
+
+    :param conc_wires: The wires in the branch.
+    :type conc_wires: list[:class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`]
+
+    :param g_branch: The catalog branch.
+    :type g_branch: :class:`~harness_designer.database.global_db.transition_branch.TransitionBranch`
+
+    :returns: The diameter in mm.
+    :rtype: float
+    """
+
     total_area = 0.0
     for cw in conc_wires:
         od = cw.wire.part.od_mm if cw.wire.part else 0.0
@@ -88,12 +143,26 @@ _MIME_TYPE = 'application/x-transition-wire'
 
 
 class _WireList(QtWidgets.QListWidget):
-    """QListWidget that accepts wire drops from other branch lists in the same dialog."""
+    """
+    A list that accepts wire drops from the other branch lists of the dialog.
+
+    Signals:
+
+    * wire_moved: The concentric wire, the list it came from and the list it was
+                  dropped on.
+    """
 
     wire_moved = QtCore.Signal(object, object, object)  # (conc_wire, src_list, dst_list)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Set up drag and drop.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         super().__init__(parent)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
@@ -103,6 +172,14 @@ class _WireList(QtWidgets.QListWidget):
 
     @_check_types.do
     def startDrag(self, supported_actions: QtCore.Qt.DropActions) -> None:
+        """
+        Start dragging the current item with the dialog's wire MIME type.
+
+        :param supported_actions: Drop actions the model supports, not used; a move is
+                                  always offered.
+        :type supported_actions: QtCore.Qt.DropActions
+        """
+
         item = self.currentItem()
         if item is None:
             return
@@ -114,6 +191,13 @@ class _WireList(QtWidgets.QListWidget):
 
     @_check_types.do
     def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
+        """
+        Accept a wire dragged in from another list.
+
+        :param event: The drag enter event.
+        :type event: QtGui.QDragEnterEvent
+        """
+
         if event.source() is not self and event.mimeData().hasFormat(_MIME_TYPE):
             event.acceptProposedAction()
         else:
@@ -121,6 +205,13 @@ class _WireList(QtWidgets.QListWidget):
 
     @_check_types.do
     def dragMoveEvent(self, event: QtGui.QDragMoveEvent) -> None:
+        """
+        Accept a wire dragged over from another list.
+
+        :param event: The drag move event.
+        :type event: QtGui.QDragMoveEvent
+        """
+
         if event.source() is not self and event.mimeData().hasFormat(_MIME_TYPE):
             event.acceptProposedAction()
         else:
@@ -128,6 +219,15 @@ class _WireList(QtWidgets.QListWidget):
 
     @_check_types.do
     def dropEvent(self, event: QtGui.QDropEvent) -> None:
+        """
+        Report a wire dropped from another list with ``wire_moved``.
+
+        The lists are not changed here.
+
+        :param event: The drop event.
+        :type event: QtGui.QDropEvent
+        """
+
         src = event.source()
         if src is self or not isinstance(src, _WireList):
             event.ignore()
@@ -150,9 +250,34 @@ class _WireList(QtWidgets.QListWidget):
 # ---------------------------------------------------------------------------
 
 class _BranchGroup(QtWidgets.QGroupBox):
+    """
+    The box of one branch: a capacity label and the list of its wires.
+
+    Public attributes:
+
+    * branch_db: The project branch.
+    * g_branch: The catalog branch.
+    * list_widget: The wire list.
+    """
 
     @_check_types.do
     def __init__(self, branch_idx: int, branch_db: "_pjt_transition_branch.PJTTransitionBranch", g_branch: "_global_transition_branch.TransitionBranch", parent: QtWidgets.QWidget | None = None):
+        """
+        Build the box of a branch.
+
+        :param branch_idx: Branch number, used in the title.
+        :type branch_idx: int
+
+        :param branch_db: The project branch.
+        :type branch_db: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+
+        :param g_branch: The catalog branch.
+        :type g_branch: :class:`~harness_designer.database.global_db.transition_branch.TransitionBranch`
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         label = f'Branch {branch_idx}'
         super().__init__(label, parent)
         self.branch_db = branch_db
@@ -176,6 +301,13 @@ class _BranchGroup(QtWidgets.QGroupBox):
 
     @_check_types.do
     def _conc_wires(self) -> list:
+        """
+        Get the wires of all layers of the branch's concentric.
+
+        :returns: The concentric wires, empty when the branch has no concentric.
+        :rtype: list
+        """
+
         try:
             conc = self.branch_db.concentric
         except (IndexError, KeyError):
@@ -189,6 +321,12 @@ class _BranchGroup(QtWidgets.QGroupBox):
 
     @_check_types.do
     def _update_capacity_label(self) -> None:
+        """
+        Show the used and maximum diameter of the branch.
+
+        The text is red when the maximum is exceeded and green otherwise.
+        """
+
         cw = self._conc_wires()
         used = _effective_diameter(cw, self.g_branch)
         max_d = float(self.g_branch.max_dia)
@@ -202,6 +340,10 @@ class _BranchGroup(QtWidgets.QGroupBox):
 
     @_check_types.do
     def rebuild_list(self) -> None:
+        """
+        Fill the list with the branch's wires and update the capacity label.
+        """
+
         self.list_widget.clear()
         for cw in self._conc_wires():
             item = QtWidgets.QListWidgetItem(_wire_label(cw))
@@ -216,10 +358,24 @@ class _BranchGroup(QtWidgets.QGroupBox):
 # ---------------------------------------------------------------------------
 
 class TransitionRoutingDialog(_dialog_base.BaseDialog):
-    """Show one list per output branch; allow drag-and-drop wire reassignment."""
+    """
+    Show one wire list per output branch and let wires be dragged between them.
+
+    A move is written to the database as soon as it is made.
+    """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", transition_3d: "_transition_3d.Transition"):
+        """
+        Build the dialog for a transition.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param transition_3d: The transition to route.
+        :type transition_3d: :class:`~harness_designer.objects.objects_3d.transition.Transition`
+        """
+
         super().__init__(parent, 'Route Wires', size=(780, 520))
         self._transition_3d = transition_3d
         self._branch_groups: list[_BranchGroup] = []
@@ -227,6 +383,13 @@ class TransitionRoutingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _build_ui(self, transition_3d: "_transition_3d.Transition") -> None:
+        """
+        Add a branch box for every output branch of the transition.
+
+        :param transition_3d: The transition to route.
+        :type transition_3d: :class:`~harness_designer.objects.objects_3d.transition.Transition`
+        """
+
         transition_db = transition_3d.db_obj
         g_transition = transition_db.part
         g_branches = g_transition.branches  # list, index 0 = trunk (branch_id 1)
@@ -269,6 +432,24 @@ class TransitionRoutingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_wire_moved(self, conc_wire: "_pjt_concentric_wire.PJTConcentricWire", src_list: _WireList, dst_list: _WireList) -> None:
+        """
+        Move a wire to the branch it was dropped on.
+
+        The wire is put in the first layer of the destination branch's concentric, the
+        layer wire counts and branch and layer diameters are updated, the 3D
+        transition is rebuilt and both lists are refreshed. Nothing happens when the
+        destination has no concentric layer.
+
+        :param conc_wire: The wire that was dropped.
+        :type conc_wire: :class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`
+
+        :param src_list: List it came from.
+        :type src_list: _WireList
+
+        :param dst_list: List it was dropped on.
+        :type dst_list: _WireList
+        """
+
         # Find destination branch group
         dst_grp = self._group_for_list(dst_list)
         if dst_grp is None:
@@ -321,6 +502,16 @@ class TransitionRoutingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _group_for_list(self, list_widget: _WireList) -> _BranchGroup | None:
+        """
+        Find the branch box that owns a list.
+
+        :param list_widget: The list.
+        :type list_widget: _WireList
+
+        :returns: The box, or ``None``.
+        :rtype: _BranchGroup | None
+        """
+
         for grp in self._branch_groups:
             if grp.list_widget is list_widget:
                 return grp
@@ -328,15 +519,21 @@ class TransitionRoutingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _update_branch_3d(self) -> None:
-        """Rebuild the 3D view's own geometry -- each ``Branch`` reseeds
-        its own diameter fresh from ``db_obj.diameter`` (just updated by
-        the caller above) on every ``build()``, so there's nothing to
-        push through to any specific branch object directly any more
-        (unlike the old, separate tip-marker design's own ``diameter``
-        setter, which wrote to the database itself -- now done by the
-        caller directly on ``branch_db``, the actual source of truth)."""
+        """
+        Rebuild the transition's 3D geometry.
+
+        Each ``Branch`` reseeds its diameter from ``db_obj.diameter`` (just updated by
+        the caller) on every ``build()``, so nothing has to be pushed to a particular
+        branch object. The database write is done by the caller directly on
+        ``branch_db``, the source of truth.
+        """
+
         self._transition_3d.build()
 
     @_check_types.do
     def GetValue(self) -> None:
+        """
+        Return nothing, since changes are written as they are made.
+        """
+
         return None

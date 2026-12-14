@@ -1,5 +1,18 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+3D editor view of a wire layout (a waypoint on a wire's route).
+
+A layout's view object is data only: it has no VBO, so it is never drawn or
+picked, and the wire draws its own rounded corner. The wire picks and drags
+its waypoints itself (see
+:mod:`harness_designer.objects.mixins.waypoint_handles`). Only the marker
+where a split cable's conductor leaves the trunk, a wire placement snap probe
+and the preview of a waypoint being placed keep a sphere.
+
+Also holds :class:`WireLayoutMenu`, the layout's context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtCore, QtWidgets
@@ -40,10 +53,18 @@ _SNAP_PROBE_MIN_DIAMETER = 10.0
 
 @capturable()
 class WireLayout(_base_3d.Base3D):
-    """Represent a wire layout in :mod:`harness_designer.objects.objects_3d.wire_layout`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    3D view object of a waypoint on a wire's route.
+
+    Holds the waypoint's position and the project row the routing logic reads.
+    It keeps a sphere only in the cases listed in the module docstring; in every
+    other case it has no VBO.
+
+    A project row belongs to exactly one view. For a row that has no 3D point
+    (a peg board or schematic layout) the object is built with no VBO, angle,
+    position, scale or material.
+    """
+
     __dump_schema__ = (
         Attr('_bundle_layout_point_id', severity=2),
     )
@@ -58,15 +79,19 @@ class WireLayout(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_wire_layout.WireLayout",
                  db_obj: "_pjt_wire_layout.PJTWireLayout"):
-        """Initialise the :class:`WireLayout` instance.
+        """
+        Build the 3D view of a wire layout row and register it by point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The diameter and color come from the first wire attached to the row (3 mm and
+        grey when there is none). A snap probe is never thinner than
+        ``_SNAP_PROBE_MIN_DIAMETER``. Any other marker except a cable split point is
+        scaled up to the waypoint handle size.
 
-        :param parent: Parent object.
-        :type parent: :class:`_wire_layout.WireLayout`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_layout.PJTWireLayout`
-        :raises RuntimeError: Raised when the operation cannot be completed.
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.wire_layout.WireLayout`
+
+        :param db_obj: Project database row of the layout.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayout`
         """
 
         with parent.mainframe.editor3d.context:
@@ -125,38 +150,54 @@ class WireLayout(_base_3d.Base3D):
 
     @_check_types.do
     def end_preview(self) -> None:
-        """The waypoint is placed: this layout keeps no geometry, the route draws its own corner (objects/mixins/waypoint_handles.py)."""
+        """
+        Drop the preview sphere once the waypoint has been placed.
+
+        The layout keeps no geometry after that; the route draws its own corner.
+        """
+
         self._vbo = None
 
     @_check_types.do
     def can_rotate(self) -> bool:
-        """A layout waypoint has no independent orientation of its own
-        (its ``_angle`` above is a fresh, never-synced dummy purely to
-        satisfy ``BaseVar``'s constructor) -- reject the rotation gizmo
-        outright rather than relying on the base class's default
-        ``self._angle is not None`` check, which would otherwise arm it.
         """
+        Refuse the rotation gizmo.
+
+        A waypoint has no orientation of its own: its ``_angle`` is a fresh, never
+        synced dummy that only satisfies the base class constructor. The base class
+        test (``self._angle is not None``) would otherwise arm the gizmo.
+
+        :returns: Always False.
+        :rtype: bool
+        """
+
         return False
 
     @_check_types.do
     def can_drag(self) -> bool:
-        """False for a terminal's own back point and, if seated, its
-        cavity's own back point (see ``objects.terminal.Terminal.add_wire``)
-        -- the mandatory straight run out of a terminal, which must always
-        match that terminal's/cavity's own real geometry. The first wire on
-        a terminal has THIS layout's own point literally BE the terminal's/
-        cavity's ``wire_position3d`` row (not a copy) -- dragging it would
-        move that shared anchor itself, out from under every OTHER wire on
-        the same terminal and the terminal's own rendered stub, at once,
-        permanently (nothing ever moves it back). A later wire on the same
-        terminal gets a clone instead (``parent_point_id`` pointing back at
-        that same row), kept in step only by a housing move (see
-        ``PJTHousing._update_position3d``/``_update_angle3d``) -- not by
-        anything that would undo a direct drag, so it would just as
-        permanently drift away from the terminal it's supposed to sit at.
-        An ordinary interior bend the user actually placed has no such
-        identity and is unaffected.
         """
+        Tell whether this waypoint may be dragged.
+
+        False for a terminal's own back point and, when the terminal is seated, its
+        cavity's own back point (see ``objects.terminal.Terminal.add_wire``). That is
+        the mandatory straight run out of a terminal, which must always match the
+        terminal's or cavity's real geometry.
+
+        The first wire on a terminal has this layout's point literally be the
+        terminal's or cavity's ``wire_position3d`` row (not a copy). Dragging it
+        would move the shared anchor out from under every other wire on that terminal
+        and the terminal's own stub, permanently, since nothing ever moves it back. A
+        later wire on the same terminal gets a clone (``parent_point_id`` pointing at
+        that row) that is only kept in step by a housing move, so a direct drag would
+        just as permanently pull it away from the terminal.
+
+        False as well for a wire guard point, which only moves when the bundle end
+        next to it moves. An ordinary bend placed by the user is unaffected.
+
+        :returns: True if the waypoint may be dragged.
+        :rtype: bool
+        """
+
         if not super().can_drag():
             return False
 
@@ -206,6 +247,16 @@ class WireLayout(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the marker is drawn smooth shaded.
+
+        Falls back to the 3D editor's ``smooth_wires`` setting when the row has no
+        value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -215,6 +266,13 @@ class WireLayout(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -225,23 +283,27 @@ class WireLayout(_base_3d.Base3D):
     @property
     @_check_types.do
     def wire_position(self) -> _point.Point:
-        """Return the wire position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Position of the waypoint.
+
+        :returns: The same Point as :attr:`position`.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.position
 
     @_check_types.do
     def _sync_from_bundle_layout_point(self, point: _point.Point) -> None:
-        """Callback to sync wire layout point position from bundle layout point.
-
-        This is called when the bundle layout point moves. Wire layout points
-        share coordinates with bundle layout points but do NOT share the same
-        Point instances.
         """
+        Move this layout onto a bundle layout point after that point has moved.
+
+        The two share coordinates but not the Point instance. Does nothing once this
+        object has been deleted.
+
+        :param point: The bundle layout Point to follow.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._is_deleted:
             return
 
@@ -251,11 +313,16 @@ class WireLayout(_base_3d.Base3D):
 
     @_check_types.do
     def bind_to_bundle_layout_point(self, bundle_layout_point: _point.Point) -> None:
-        """Register callback to bundle layout point for synchronization.
-
-        When a wire is bundled, wire layouts register callbacks to the relevant
-        bundle layout Points so wires follow bundle movement.
         """
+        Follow a bundle layout point, so the wire follows bundle movement.
+
+        Any earlier binding is removed first, and the position is synced at once.
+        Only the point's database id is stored, so no strong reference is kept.
+
+        :param bundle_layout_point: Point of the bundle layout to follow.
+        :type bundle_layout_point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._bundle_layout_point_id is not None:
             # Already bound, unbind first
             self.unbind_from_bundle_layout_point()
@@ -271,11 +338,13 @@ class WireLayout(_base_3d.Base3D):
 
     @_check_types.do
     def unbind_from_bundle_layout_point(self) -> None:
-        """Unbind from bundle layout point.
-
-        When a wire is unbundled, wire layouts unbind themselves from the
-        bundle layout Points.
         """
+        Stop following the bound bundle layout point, if there is one.
+
+        Used when a wire is unbundled. The point is looked up again by its database
+        id; an error from that (the point may be gone) is ignored.
+        """
+
         if self._bundle_layout_point_id is None:
             return
 
@@ -295,36 +364,37 @@ class WireLayout(_base_3d.Base3D):
 
     @_check_types.do
     def _delete(self) -> None:
-        """Clean up bundle bindings and reconnect split wires before deleting."""
+        """
+        Remove the bundle binding and take the bend out of the wire, then delete.
+        """
+
         self.unbind_from_bundle_layout_point()
         self._reconnect_wires()
         super()._delete()
 
     @_check_types.do
     def _reconnect_wires(self) -> None:
-        """Remove this layout's own bend from whatever wire(s) it sits on.
-
-        Two cases, by how many distinct wire rows attach here (see
-        PJTWireLayout.attached_wires): exactly one -- the common case now,
-        an ordinary bend is just a waypoint on a single wire -- simply
-        drops that waypoint (renumbering every later one down by one) and
-        deletes its point row, leaving the wire a straight line between
-        its remaining neighbors; exactly two -- a genuine seam between
-        separate rows (a splice/service-loop's own cut point, or a wire-
-        to-wire join's seam -- see handlers.wire_handler._merge_wire_into)
-        -- merges them back into one via handlers.wire_topology.
-        merge_wires, mirroring handlers.wire_topology.split_wire_at_point
-        in reverse. A layout with zero here sits at an actual endpoint
-        (handlers.wire_layout_handler._create_wire_layout_at_endpoint),
-        never tagged as anyone's waypoint -- nothing to reconnect.
-
-        A layout placed in a DIFFERENT view (``position3d_id`` is
-        ``None`` -- e.g. a schematic-only auto-routed bend, see
-        ``wire_routing.reroute.reroute_wire``) has no 3D
-        representation to reconnect at all -- this whole method is 3D-
-        specific (splits/merges ``waypoints3d``), so it's a plain no-op
-        here rather than looking up a point id that doesn't exist.
         """
+        Remove this layout's own bend from the wire or wires it sits on.
+
+        What happens depends on how many distinct wire rows attach here (see
+        ``PJTWireLayout.attached_wires``):
+
+        * one: the common case, an ordinary waypoint on a single wire. The waypoint
+               and its point row are deleted (later waypoints are renumbered), which
+               leaves a straight line between the neighbours.
+        * two: a real seam between separate rows (the cut point of a splice or
+               service loop, or a wire to wire join). The two are merged back with
+               ``handlers.wire_topology.merge_wires``, the reverse of
+               ``split_wire_at_point``.
+        * none: the layout sits at an actual endpoint and was never anyone's
+                waypoint, so there is nothing to reconnect.
+
+        A layout placed in another view (``position3d_id`` is None, for example a
+        bend routed in the schematic only) has nothing in 3D to reconnect and the
+        method does nothing.
+        """
+
         point_id = self.db_obj.position3d_id
         if point_id is None:
             return
@@ -382,13 +452,29 @@ class WireLayout(_base_3d.Base3D):
         cls, mainframe: "_ui.MainFrame", wire: "_wire_facade.Wire",
         initial_pos: _point.Point | None = None
     ) -> "_wire_layout.WireLayout":
-        """Interactive placement of a new waypoint on *wire*, pinned to
-        it for the whole session -- see
-        add_handlers.editor_3d.wire_layout's own module docstring.
-        *initial_pos* seeds the live preview's starting position (the
-        exact point that was right-clicked to open the "Add Layout" menu
-        item, when available).
         """
+        Start the interactive placement of a new waypoint on a wire.
+
+        A point and a layout row are inserted, shown as a preview sphere
+        ``HANDLE_SCALE`` times the wire's diameter, and an add handler that keeps the
+        preview on *wire* is made active on the 3D canvas (see
+        :mod:`harness_designer.add_handlers.editor_3d.wire_layout`).
+
+        :param mainframe: Application main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param wire: Wire the waypoint is added to.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param initial_pos: Starting position of the preview, normally the point that
+                            was right clicked to open "Add Layout". The origin when
+                            None.
+        :type initial_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: Wrapper object of the new layout.
+        :rtype: :class:`~harness_designer.objects.wire_layout.WireLayout`
+        """
+
         canvas = mainframe.editor3d.editor
         ptables = mainframe.project.ptables
 
@@ -425,9 +511,32 @@ class WireLayout(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Pass mouse input to an active add session, else to the base class.
+
+        A finished add handler is released. The handler is held in a local because a
+        CANCEL can delete this object's facade, which clears ``_active_handler``
+        before the call returns.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import wire_layout as _add_wire_layout  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_wire_layout.WireLayout):
@@ -450,33 +559,35 @@ class WireLayout(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "WireLayoutMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this layout.
+
+        :returns: New menu for this layout.
+        :rtype: :class:`WireLayoutMenu`
+        """
+
         return WireLayoutMenu(self.mainframe.editor3d.editor, self)
 
 
 class WireLayoutMenu(QtWidgets.QMenu):
-    """Represent a wire layout menu in :mod:`harness_designer.objects.objects_3d.wire_layout`.
+    """
+    Context menu of a wire layout in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Add Splice, Trace Circuit, Select and Delete Layout.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "WireLayout"):
-        """Initialise the :class:`WireLayoutMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions.
+
+        :param canvas: 3D editor canvas the menu is shown on.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: Layout view the menu acts on.
+        :type selected: :class:`WireLayout`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -497,20 +608,32 @@ class WireLayoutMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_splice(self) -> None:
-        """Start the interactive splice placement flow."""
+        """
+        Start the interactive splice placement on the next event loop tick.
+        """
+
         from . import splice as _splice_3d
 
         mainframe = self.selected.mainframe
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the splice placement.
+            """
+
             _splice_3d.Splice.start_add(mainframe)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Highlight every object on the circuit of an attached wire."""
+        """
+        Highlight every object on the circuit of the first attached wire.
+
+        Does nothing when no wire is attached.
+        """
+
         wires = self.selected.db_obj.attached_wires
 
         if wires:
@@ -518,10 +641,16 @@ class WireLayoutMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this wire layout the active selection."""
+        """
+        Make this wire layout the active selection.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this wire layout from the project."""
+        """
+        Delete this wire layout from the project.
+        """
+
         _menu_ops.delete_object(self.selected)

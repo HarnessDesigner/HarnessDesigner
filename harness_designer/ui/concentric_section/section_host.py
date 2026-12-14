@@ -44,10 +44,21 @@ _CursorAndCloseFilter = _mdi_host._CursorAndCloseFilter  # NOQA
 
 
 class ConcentricSectionHost(QtWidgets.QMdiArea):
-    """Hidden ``QMdiArea`` hosting one :class:`~.section_widget.
-    ConcentricSectionWidget` in a ``QMdiSubWindow`` -- title bar, close
-    button, move and resize are all real Qt widget behaviour, and all work
-    with synthetic events (see the dispatch methods)."""
+    """
+    Hidden ``QMdiArea`` hosting one concentric section widget.
+
+    The widget is in a ``QMdiSubWindow`` -- the title bar, close button, move and
+    resize are all real Qt widget behaviour, and all work with synthetic events
+    (see the dispatch methods).
+
+    Public attributes:
+
+    * section: The hosted
+               :class:`~harness_designer.ui.concentric_section.section_widget.ConcentricSectionWidget`.
+    * sub_window: The ``QMdiSubWindow`` holding it.
+    * close_requested: Signal emitted when the sub-window asks to close.
+    * cursor_changed: Signal emitted with the ``QCursor`` the sub-window wants.
+    """
 
     close_requested: QtCore.SignalInstance = QtCore.Signal()
     cursor_changed: QtCore.SignalInstance = QtCore.Signal(QtGui.QCursor)
@@ -55,10 +66,18 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
     @_check_types.do
     def __init__(self, title: str, width_mm: float, height_mm: float):
         """
+        Create the section widget in its hidden sub-window.
+
         :param title: Title bar text of the hosted sub-window.
+        :type title: str
+
         :param width_mm: Width, in world mm (``pjt_pegboard_sections.size``).
+        :type width_mm: float
+
         :param height_mm: Height, in world mm.
+        :type height_mm: float
         """
+
         super().__init__()
 
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen, True)
@@ -110,45 +129,62 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
     # ── the buffer ────────────────────────────────────────────────────────
     @_check_types.do
     def sub_window_moved(self) -> QtCore.QPoint:
-        """How far the sub-window has drifted from its rest point -- nonzero
-        after the user dragged its title bar or an edge. The caller folds it
-        into the world position and calls :meth:`reset_sub_window_position`."""
+        """
+        How far the sub-window has drifted from its rest point.
+
+        It is nonzero after the user dragged its title bar or an edge. The caller folds
+        it into the world position and calls :meth:`reset_sub_window_position`.
+
+        :returns: The offset from the rest point.
+        :rtype: :class:`~PySide6.QtCore.QPoint`
+        """
+
         return self.sub_window.pos() - _SUB_WINDOW_REST_POINT
 
     @_check_types.do
     def reset_sub_window_position(self) -> None:
-        """Put the sub-window back at its rest point."""
+        """
+        Put the sub-window back at its rest point.
+        """
+
         self.sub_window.move(_SUB_WINDOW_REST_POINT)
 
     @_check_types.do
     def resize_sub_window(self, width_px: int, height_px: int) -> None:
-        """Resize the sub-window, for an edge drag on the peg board.
+        """
+        Resize the sub-window, for an edge drag on the peg board.
 
-        After a programmatic resize in a scripted run (2026-10-25) the title
-        bar's close button stopped answering clicks -- it stayed drawn in its
-        hover colour and no click reached it -- until the sub-window was
-        activated again; a hover, a repaint, ``processEvents`` and
-        ``hide()`` / ``show()`` did not bring it back. So it is deactivated and
-        re-activated here. That run was a scratch script, not the real app, so
-        whether the app needs this is unconfirmed.
+        After a programmatic resize in a scripted run (2026-10-25) the title bar's
+        close button stopped answering clicks -- it stayed drawn in its hover colour
+        and no click reached it -- until the sub-window was activated again; a hover, a
+        repaint, ``processEvents`` and ``hide()`` / ``show()`` did not bring it back.
+        So it is deactivated and re-activated here. That run was a scratch script, not
+        the real app, so whether the app needs this is unconfirmed.
 
         :param width_px: New width, in the host's logical pixels.
-        :param height_px: New height.
+        :type width_px: int
+
+        :param height_px: New height, in the same pixels.
+        :type height_px: int
         """
+
         self.sub_window.resize(width_px, height_px)
         self.setActiveSubWindow(None)
         self.setActiveSubWindow(self.sub_window)
 
     @_check_types.do
     def grab_rgba(self, factor: int = 1) -> tuple[bytes, int, int]:
-        """Capture the sub-window's current appearance.
+        """
+        Capture the sub-window's current appearance.
 
-        :param factor: Pixel multiple; 1 is the normal capture, more is for
-            printing (see :func:`~..pegboard_table.mdi_host.grab_scaled`).
-        :returns: Raw RGBA8888 bytes, width, height -- ready for
-            ``glTexImage2D``.
+        :param factor: Pixel multiple; 1 is the normal capture, more is for printing
+                       (see :func:`~harness_designer.ui.pegboard_table.mdi_host.grab_scaled`).
+        :type factor: int
+
+        :returns: Raw RGBA8888 bytes, width and height -- ready for ``glTexImage2D``.
         :rtype: tuple[bytes, int, int]
         """
+
         # flush deferred layout / style work first, so the capture is current
         QtWidgets.QApplication.processEvents()
 
@@ -165,19 +201,27 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
     # ── synthetic event dispatch ──────────────────────────────────────────
     @_check_types.do
     def has_press(self) -> bool:
-        """Whether a press is in progress (its drag / release is expected)."""
+        """
+        Whether a press is in progress (its drag and release are expected).
+
+        :returns: ``True`` while a press is held.
+        :rtype: bool
+        """
+
         return self._press_target is not None
 
     @_check_types.do
     def cancel_press(self) -> None:
-        """End an in-progress press the canvas will never release (the OS broke
-        the mouse grab, or the section was deselected with the button down).
+        """
+        End an in-progress press the canvas will never release.
 
-        The pressed widget is sent the release it is waiting for, at the last
-        place it was told the pointer was. Just forgetting the press leaves it
-        thinking the button is still held: a scroll bar keeps its auto-repeat
-        running and the pane scrolls by itself. Safe to call when nothing is
-        pressed."""
+        This happens when the OS broke the mouse grab, or the section was deselected
+        with the button down. The pressed widget is sent the release it is waiting for,
+        at the last place it was told the pointer was. Just forgetting the press leaves
+        it thinking the button is still held: a scroll bar keeps its auto-repeat
+        running and the pane scrolls by itself. Safe to call when nothing is pressed.
+        """
+
         target = self._press_target
         local_point = self._press_local
 
@@ -197,10 +241,20 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def _target_at(self, point: QtCore.QPoint) -> QtWidgets.QWidget:
-        """The widget under *point* (host coordinates). The sub-window's own
-        title bar and border belong to no child widget, so a miss means the
-        sub-window itself, whose mouse handling does the real move / resize
-        hit-testing -- not the ``QMdiArea``, which ignores them."""
+        """
+        The widget under a point.
+
+        The sub-window's own title bar and border belong to no child widget, so a miss
+        means the sub-window itself, whose mouse handling does the real move and resize
+        hit-testing -- not the ``QMdiArea``, which ignores them.
+
+        :param point: Point in host coordinates.
+        :type point: :class:`~PySide6.QtCore.QPoint`
+
+        :returns: The widget to send events to.
+        :rtype: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         target = self.childAt(point)
         if target is None:
             return self.sub_window
@@ -209,7 +263,13 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def hover_cursor(self) -> QtGui.QCursor:
-        """The cursor the widget currently under the pointer asks for."""
+        """
+        The cursor the widget currently under the pointer asks for.
+
+        :returns: That widget's cursor, or the default cursor when nothing is hovered.
+        :rtype: :class:`~PySide6.QtGui.QCursor`
+        """
+
         if self._hover_target is None:
             return QtGui.QCursor()
 
@@ -218,8 +278,18 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
     @_check_types.do
     def dispatch_hover(self, panel_local: QtCore.QPointF,
                        modifiers: QtCore.Qt.KeyboardModifier = QtCore.Qt.KeyboardModifier.NoModifier) -> None:
-        """Move the (button-less) pointer to *panel_local*, entering / leaving
-        widgets on the way, so native hover feedback works."""
+        """
+        Move the button-less pointer to a point in the panel.
+
+        Widgets are entered and left on the way, so native hover feedback works.
+
+        :param panel_local: Point in host coordinates.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+
+        :param modifiers: Keyboard modifiers held.
+        :type modifiers: :class:`~PySide6.QtCore.Qt.KeyboardModifier`
+        """
+
         point = panel_local.toPoint()
         target = self._target_at(point)
 
@@ -243,7 +313,10 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def clear_hover(self) -> None:
-        """The pointer left the panel."""
+        """
+        Tell the hovered widget that the pointer left the panel.
+        """
+
         if self._hover_target is None:
             return
 
@@ -253,6 +326,16 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def _press_like(self, panel_local: QtCore.QPointF, event_type: QtCore.QEvent.Type) -> None:
+        """
+        Send a left button press or double click and remember its target.
+
+        :param panel_local: Point in host coordinates.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+
+        :param event_type: Which kind of press to send.
+        :type event_type: :class:`~PySide6.QtCore.QEvent.Type`
+        """
+
         point = panel_local.toPoint()
         target = self._target_at(point)
 
@@ -279,17 +362,38 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def dispatch_press(self, panel_local: QtCore.QPointF) -> None:
-        """A left press at *panel_local*; the widget it landed on keeps
-        receiving the drag and the release, as a real mouse grab would."""
+        """
+        Send a left press at a point.
+
+        The widget it lands on keeps receiving the drag and the release, as a real
+        mouse grab would.
+
+        :param panel_local: Point in host coordinates.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+        """
+
         self._press_like(panel_local, QtCore.QEvent.Type.MouseButtonPress)
 
     @_check_types.do
     def dispatch_double_click(self, panel_local: QtCore.QPointF) -> None:
+        """
+        Send a left double click at a point; it starts a press like a single click.
+
+        :param panel_local: Point in host coordinates.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+        """
+
         self._press_like(panel_local, QtCore.QEvent.Type.MouseButtonDblClick)
 
     @_check_types.do
     def dispatch_drag_move(self, panel_local: QtCore.QPointF) -> None:
-        """Move the held left button to *panel_local*."""
+        """
+        Move the held left button to a point; nothing happens without a press.
+
+        :param panel_local: Point in host coordinates.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+        """
+
         target = self._press_target
         if target is None:
             return
@@ -308,7 +412,13 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def dispatch_release(self, panel_local: QtCore.QPointF) -> None:
-        """Release the left button at *panel_local*."""
+        """
+        Release the left button at a point and end the press.
+
+        :param panel_local: Point in host coordinates.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+        """
+
         target = self._press_target
         if target is None:
             return
@@ -327,9 +437,19 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def _scroll_area_at(self, point: QtCore.QPoint) -> QtWidgets.QAbstractScrollArea | None:
-        """The scroll area under *point* (the information pane), if any. The
-        walk stops before the ``QMdiArea`` itself, which is a scroll area
-        too but has nothing to scroll."""
+        """
+        The scroll area under a point (the information pane), if any.
+
+        The walk up the parents stops before the ``QMdiArea`` itself, which is a scroll
+        area too but has nothing to scroll.
+
+        :param point: Point in host coordinates.
+        :type point: :class:`~PySide6.QtCore.QPoint`
+
+        :returns: The scroll area, or ``None``.
+        :rtype: :class:`~PySide6.QtWidgets.QAbstractScrollArea` or None
+        """
+
         current = self._target_at(point)
         while current is not None and current is not self:
             if isinstance(current, QtWidgets.QAbstractScrollArea):
@@ -341,13 +461,23 @@ class ConcentricSectionHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def dispatch_wheel(self, panel_local: QtCore.QPointF, qt_wheel_event: _event_records.WheelEvent) -> bool:
-        """Scroll whatever scroll area is under *panel_local* (the wheel is
-        delivered to its viewport -- a wheel sent to a child inside it does
-        not propagate up for a synthetic event).
-
-        :returns: ``True`` if a scroll area took it; ``False`` over anything
-            else, so the caller can let the camera zoom instead.
         """
+        Scroll whatever scroll area is under a point.
+
+        The wheel is delivered to the area's viewport -- a wheel sent to a child inside
+        it does not propagate up for a synthetic event.
+
+        :param panel_local: Point in host coordinates.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+
+        :param qt_wheel_event: Record of the wheel event to replay.
+        :type qt_wheel_event: :class:`~harness_designer.event_records.WheelEvent`
+
+        :returns: ``True`` if a scroll area took it; ``False`` over anything else, so
+                  the caller can let the camera zoom instead.
+        :rtype: bool
+        """
+
         point = panel_local.toPoint()
         scroll_area = self._scroll_area_at(point)
         if scroll_area is None:

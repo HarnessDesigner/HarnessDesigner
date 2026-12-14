@@ -34,16 +34,19 @@ _RESOLUTION = 90
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.NonPooledVBOHandler:
-    """Create or return the cached disc-ring VBO.
-
-    Standalone (:class:`~harness_designer.gl.vbo.NonPooledVBOHandler`,
-    not arena-pooled) like the rotation-rings gizmo's own ring/handle
-    VBOs -- this is a UI-overlay shape, not a scene primitive meant to
-    be shared across many independent object instances.
-
-    :returns: Cached VBO data for a default disc-ring mesh.
-    :rtype: :class:`harness_designer.gl.vbo.NonPooledVBOHandler`
     """
+    Create or return the cached disc ring VBO.
+
+    Standalone (:class:`~harness_designer.gl.vbo.NonPooledVBOHandler`, not
+    arena-pooled) like the rotation rings gizmo's own ring and handle VBOs -- this
+    is a UI overlay shape, not a scene primitive meant to be shared across many
+    independent object instances.
+
+    :returns: Cached VBO for the unit disc ring mesh (outer radius 0.5, inner
+              radius 0.4, depth 1.0).
+    :rtype: :class:`~harness_designer.gl.vbo.NonPooledVBOHandler`
+    """
+
     global _vbo
 
     if _vbo is None:
@@ -64,20 +67,25 @@ def create_vbo() -> _vbo_handler.NonPooledVBOHandler:
 @_check_types.do
 def create(outer_radius: float = 0.5, inner_radius: float = 0.4,
           depth: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertices and faces for a flat annulus ("disc ring").
+    """
+    Create vertices and faces for a flat annulus ("disc ring").
 
-    Lies in the XY plane, extruded along Z -- same axis convention as
-    :func:`~harness_designer.shapes.torus.create` (Z is the ring's
-    thickness/normal axis).
+    The ring lies in the XY plane and is extruded along Z -- the same axis
+    convention as :func:`~harness_designer.shapes.torus.create` (Z is the ring's
+    thickness/normal axis). The caps and walls have their own vertices so their
+    normals are not blended at the rims.
 
     :param outer_radius: Outer radius of the band.
     :type outer_radius: float
-    :param inner_radius: Inner radius of the band -- must be less than
-        *outer_radius*.
+
+    :param inner_radius: Inner radius of the band; must be less than
+                         ``outer_radius``.
     :type inner_radius: float
+
     :param depth: Full thickness along Z.
     :type depth: float
-    :returns: Vertex and triangle index arrays for the disc-ring mesh.
+
+    :returns: Vertex and triangle index arrays for the disc ring mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
 
@@ -113,6 +121,19 @@ def create(outer_radius: float = 0.5, inner_radius: float = 0.4,
 
     @_check_types.do
     def vert_idx(row: int, seg: int) -> int:
+        """
+        Index of the vertex at a given ring row and segment.
+
+        :param row: Which of the eight concentric rings.
+        :type row: int
+
+        :param seg: Segment around the ring; wraps at the resolution.
+        :type seg: int
+
+        :returns: Index into the flat vertex array.
+        :rtype: int
+        """
+
         return row * resolution + (seg % resolution)
 
     vertices = np.zeros((len(rows) * resolution, 3), dtype=np.float32)

@@ -39,26 +39,57 @@ _MENU_PREVIEW_CHARS = 40
 
 @_check_types.do
 def _no_names() -> set[str]:
+    """
+    Default names provider: no names are taken.
+
+    :returns: An empty set.
+    :rtype: set[str]
+    """
+
     return set()
 
 
 class SpanHighlighter(QtGui.QSyntaxHighlighter):
-    """Applies spans that were computed beforehand (see
-    :func:`~harness_designer.scraping.highlight.highlight_spans`)."""
+    """
+    Syntax highlighter that applies spans computed beforehand.
+
+    See :func:`~harness_designer.scraping.highlight.highlight_spans`.
+    """
 
     @_check_types.do
     def __init__(self, document: QtGui.QTextDocument):
+        """
+        Attach to a document with nothing to highlight.
+
+        :param document: Document to highlight.
+        :type document: :class:`~PySide6.QtGui.QTextDocument`
+        """
+
         super().__init__(document)
         self._lines: list[list[_highlight.Span]] = []
         self._formats: dict[_highlight.Style, QtGui.QTextCharFormat] = {}
 
     @_check_types.do
     def set_spans(self, lines: list[list[_highlight.Span]]) -> None:
+        """
+        Replace the spans and highlight again.
+
+        :param lines: One list of ``(column, length, style)`` spans per text block.
+        :type lines: list[list[tuple]]
+        """
+
         self._lines = lines
         self.rehighlight()
 
     @_check_types.do
     def highlightBlock(self, text: str) -> None:  # NOQA -- Qt's own camelCase override
+        """
+        Apply the stored spans of the current block.
+
+        :param text: Text of the block; not used.
+        :type text: str
+        """
+
         number = self.currentBlock().blockNumber()
         if number >= len(self._lines):
             return
@@ -68,6 +99,16 @@ class SpanHighlighter(QtGui.QSyntaxHighlighter):
 
     @_check_types.do
     def _format_for(self, style: _highlight.Style) -> QtGui.QTextCharFormat:
+        """
+        Return the text format for a style, making it once.
+
+        :param style: ``(color, bold, italic, underline)``.
+        :type style: tuple
+
+        :returns: The format.
+        :rtype: :class:`~PySide6.QtGui.QTextCharFormat`
+        """
+
         cached = self._formats.get(style)
         if cached is not None:
             return cached
@@ -88,10 +129,23 @@ class SpanHighlighter(QtGui.QSyntaxHighlighter):
 
 
 class _SourceEdit(QtWidgets.QPlainTextEdit):
+    """
+    Read only monospaced editor that reports context menu requests.
+
+    The ``contextMenuRequested`` signal carries the global click position.
+    """
+
     contextMenuRequested = QtCore.Signal(QtCore.QPoint)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Set up the font, style and read only mode.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         font = QtGui.QFont('Consolas', 10)
         font.setStyleHint(QtGui.QFont.StyleHint.Monospace)
@@ -102,16 +156,31 @@ class _SourceEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:  # NOQA -- Qt's own camelCase override
+        """
+        Emit ``contextMenuRequested`` instead of showing Qt's menu.
+
+        :param event: The context menu event.
+        :type event: :class:`~PySide6.QtGui.QContextMenuEvent`
+        """
+
         self.contextMenuRequested.emit(event.globalPos())
 
 
 class SourceViewer(QtWidgets.QWidget):
-    """The Source tab.
+    """
+    Read only, highlighted view of a document whose selections become code.
 
-    :ivar snippetReady: A snippet was produced (``Snippet``). If the
-        script does not yet define this document's variable, the snippet
-        that loads it is emitted first.
-    :ivar messageRaised: Something the user should be told (``str``).
+    Used for the Source tab and for text responses. Actions work on offsets
+    into the ORIGINAL document: what is shown is a copy with extra line breaks
+    (see :mod:`~harness_designer.scraping.soft_wrap`), and the selection is
+    translated back before anything is generated.
+
+    Public signals:
+
+    * snippetReady: A snippet was produced (``Snippet``). If the script does
+                    not yet define this document's variable, the snippet that
+                    loads it is emitted first.
+    * messageRaised: Something the user should be told (``str``).
     """
 
     snippetReady = QtCore.Signal(object)
@@ -119,6 +188,13 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the empty viewer and its status line.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self._text = ''
         self._kind = 'text'
@@ -150,19 +226,47 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def set_taken_provider(self, provider: Callable[[], set[str]]) -> None:
-        """Where to get the names the script already uses."""
+        """
+        Set where to get the names the script already uses.
+
+        :param provider: Function returning the taken names.
+        :type provider: Callable[[], set[str]]
+        """
+
         self._taken_provider = provider
 
     @_check_types.do
     def set_preamble(self, preamble: Callable[[set[str]], _snippets.Snippet | None] | None) -> None:
-        """A function making the snippet that defines this document's
-        variable, used when the script does not have it yet."""
+        """
+        Set the function that makes the loading snippet.
+
+        Its snippet defines this document's variable and is used when the script
+        does not have it yet.
+
+        :param preamble: Function taking the taken names, or ``None``.
+        :type preamble: Callable[[set[str]], :class:`~harness_designer.scraping.snippets.Snippet` | None] | None
+        """
+
         self._preamble = preamble
 
     @_check_types.do
     def set_document(self, text: str, kind: str = 'html', doc_name: str = 'html') -> None:
-        """Show *text*. *kind* is ``'html'``, ``'xml'``, ``'json'`` or
-        ``'text'``; *doc_name* is the variable generated code reads it from."""
+        """
+        Show a new document.
+
+        Highlighting, and for HTML parsing, run on background threads; results that
+        arrive after another document was set are dropped.
+
+        :param text: Document text.
+        :type text: str
+
+        :param kind: ``'html'``, ``'xml'``, ``'json'`` or ``'text'``.
+        :type kind: str
+
+        :param doc_name: Variable generated code reads the document from.
+        :type doc_name: str
+        """
+
         self._generation += 1
         generation = self._generation
 
@@ -188,12 +292,26 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def document_text(self) -> str:
+        """
+        Return the original document.
+
+        :returns: The text.
+        :rtype: str
+        """
+
         return self._text
 
     @_check_types.do
     def selection(self) -> tuple[int, int] | None:
-        """The selected range as offsets into the original document, with
-        surrounding whitespace removed; ``None`` when nothing is selected."""
+        """
+        Return the selected range in the original document.
+
+        Surrounding whitespace is removed.
+
+        :returns: ``(start, end)`` offsets, or ``None`` when nothing is selected.
+        :rtype: tuple[int, int] | None
+        """
+
         cursor = self._edit.textCursor()
         if not cursor.hasSelection():
             return None
@@ -208,7 +326,16 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def select_range(self, start: int, end: int) -> None:
-        """Select ``document[start:end]`` (offsets into the original text)."""
+        """
+        Select ``document[start:end]``.
+
+        :param start: Start offset in the original text.
+        :type start: int
+
+        :param end: End offset in the original text.
+        :type end: int
+        """
+
         display_start, display_end = self._wrap.to_display(start, end)
         cursor = self._edit.textCursor()
         cursor.setPosition(display_start)
@@ -217,14 +344,29 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def displayed_text(self) -> str:
-        """What the widget actually shows (the document with added breaks)."""
+        """
+        Return what the widget shows, with the added line breaks.
+
+        :returns: The displayed text.
+        :rtype: str
+        """
+
         return self._edit.toPlainText()
 
     @_check_types.do
     def select_text(self, text: str) -> bool:
-        """Find *text* in the document and select it; whitespace and HTML
-        escaping may differ (text copied from a rendered page). Returns
-        whether it was found."""
+        """
+        Find text in the document and select it.
+
+        Whitespace and HTML escaping may differ (text copied from a rendered page).
+
+        :param text: Text to find.
+        :type text: str
+
+        :returns: ``True`` if it was found.
+        :rtype: bool
+        """
+
         found = self._find(text)
         if found is None:
             return False
@@ -238,11 +380,24 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _show_menu(self, position: QtCore.QPoint) -> None:
+        """
+        Show the context menu at the click position.
+
+        :param position: Global position.
+        :type position: :class:`~PySide6.QtCore.QPoint`
+        """
+
         self.build_menu().exec(position)
 
     @_check_types.do
     def build_menu(self) -> QtWidgets.QMenu:
-        """The right-click menu for the current selection."""
+        """
+        Build the right-click menu for the current selection.
+
+        :returns: The menu, with element actions only for HTML documents.
+        :rtype: :class:`~PySide6.QtWidgets.QMenu`
+        """
+
         menu = QtWidgets.QMenu(self)
         selection = self.selection()
 
@@ -274,6 +429,16 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _header_text(self, selected: str) -> str:
+        """
+        Build the menu header describing the selection.
+
+        :param selected: Selected text.
+        :type selected: str
+
+        :returns: A short preview and how often the text occurs in the document.
+        :rtype: str
+        """
+
         preview = ' '.join(selected.split())
         if len(preview) > _MENU_PREVIEW_CHARS:
             preview = preview[:_MENU_PREVIEW_CHARS] + '...'
@@ -284,6 +449,19 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _add_string_actions(self, menu: QtWidgets.QMenu, start: int, end: int) -> None:
+        """
+        Add the split, after, before and find position actions.
+
+        :param menu: Menu to add to.
+        :type menu: :class:`~PySide6.QtWidgets.QMenu`
+
+        :param start: Selection start in the original text.
+        :type start: int
+
+        :param end: Selection end in the original text.
+        :type end: int
+        """
+
         text = self._text
         name = self._doc_name
 
@@ -302,6 +480,23 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _add_between_actions(self, menu: QtWidgets.QMenu, start: int, end: int) -> None:
+        """
+        Add the actions for the text between two selections.
+
+        Without a mark, the only action marks the selection. With one, the
+        "between" action is offered when the selection starts after the mark, and
+        the mark can be cleared.
+
+        :param menu: Menu to add to.
+        :type menu: :class:`~PySide6.QtWidgets.QMenu`
+
+        :param start: Selection start in the original text.
+        :type start: int
+
+        :param end: Selection end in the original text.
+        :type end: int
+        """
+
         text = self._text
         name = self._doc_name
 
@@ -322,6 +517,19 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _add_regex_actions(self, menu: QtWidgets.QMenu, start: int, end: int) -> None:
+        """
+        Add the regular expression actions.
+
+        :param menu: Menu to add to.
+        :type menu: :class:`~PySide6.QtWidgets.QMenu`
+
+        :param start: Selection start in the original text.
+        :type start: int
+
+        :param end: Selection end in the original text.
+        :type end: int
+        """
+
         text = self._text
         name = self._doc_name
 
@@ -334,6 +542,22 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _add_element_actions(self, menu: QtWidgets.QMenu, start: int, end: int) -> None:
+        """
+        Add the CSS selector and XPath actions of the selected element.
+
+        Both submenus are disabled when no element can be found for the
+        selection.
+
+        :param menu: Menu to add to.
+        :type menu: :class:`~PySide6.QtWidgets.QMenu`
+
+        :param start: Selection start in the original text.
+        :type start: int
+
+        :param end: Selection end in the original text.
+        :type end: int
+        """
+
         text = self._text
         name = self._doc_name
         located = self._ensure_located()
@@ -374,13 +598,35 @@ class SourceViewer(QtWidgets.QWidget):
     @_check_types.do
     def _add(self, menu: QtWidgets.QMenu, title: str,
              build: Callable[[set[str]], _snippets.Snippet]) -> None:
+        """
+        Add a menu action that builds and emits a snippet.
+
+        :param menu: Menu to add to.
+        :type menu: :class:`~PySide6.QtWidgets.QMenu`
+
+        :param title: Action text.
+        :type title: str
+
+        :param build: Makes the snippet from the taken names.
+        :type build: Callable[[set[str]], :class:`~harness_designer.scraping.snippets.Snippet`]
+        """
+
         action = menu.addAction(title)
         action.triggered.connect(lambda: self._run(build))
 
     @_check_types.do
     def _run(self, build: Callable[[set[str]], _snippets.Snippet]) -> None:
-        """Make the snippet and emit it, first emitting the one that loads
-        the document if the script has no variable for it yet."""
+        """
+        Make a snippet and emit it.
+
+        The snippet that loads the document is emitted first if the script has no
+        variable for it yet. A ``ValueError`` from *build* is reported through
+        ``messageRaised``.
+
+        :param build: Makes the snippet from the taken names.
+        :type build: Callable[[set[str]], :class:`~harness_designer.scraping.snippets.Snippet`]
+        """
+
         taken = self._taken_provider()
 
         if self._doc_name not in taken and self._preamble is not None:
@@ -401,6 +647,18 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _set_mark(self, start: int | None, end: int | None) -> None:
+        """
+        Set or clear the start mark of a "between".
+
+        The mark is cleared if either offset is ``None``.
+
+        :param start: Start offset, or ``None``.
+        :type start: int | None
+
+        :param end: End offset, or ``None``.
+        :type end: int | None
+        """
+
         if start is None or end is None:
             self._mark = None
         else:
@@ -410,6 +668,10 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _refresh_highlights(self) -> None:
+        """
+        Highlight the marked range in the editor.
+        """
+
         selections: list[QtWidgets.QTextEdit.ExtraSelection] = []
 
         if self._mark is not None:
@@ -419,6 +681,19 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _extra_selection(self, original: tuple[int, int], color: QtGui.QColor) -> QtWidgets.QTextEdit.ExtraSelection:
+        """
+        Make a background highlight for a range of the original text.
+
+        :param original: ``(start, end)`` offsets in the original text.
+        :type original: tuple[int, int]
+
+        :param color: Background color.
+        :type color: :class:`~PySide6.QtGui.QColor`
+
+        :returns: The highlight.
+        :rtype: :class:`~PySide6.QtWidgets.QTextEdit.ExtraSelection`
+        """
+
         display_start, display_end = self._wrap.to_display(*original)
         selection = QtWidgets.QTextEdit.ExtraSelection()
         selection.format.setBackground(color)
@@ -430,6 +705,19 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _find(self, text: str) -> tuple[int, int] | None:
+        """
+        Find text in the original document.
+
+        The text is tried as it is and HTML escaped, then word by word with any
+        whitespace in between.
+
+        :param text: Text to find.
+        :type text: str
+
+        :returns: ``(start, end)`` offsets, or ``None``.
+        :rtype: tuple[int, int] | None
+        """
+
         for candidate in (text, _html.escape(text, quote=False)):
             index = self._text.find(candidate)
             if index != -1:
@@ -449,8 +737,16 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _ensure_located(self) -> _html_locate.LocatedDocument | None:
-        """The parsed document, parsing it now if the background parse has
-        not finished."""
+        """
+        Return the parsed HTML document, parsing it now if needed.
+
+        It is parsed here when the background parse has not finished, with a wait
+        cursor shown.
+
+        :returns: The parsed document, or ``None`` when there is no text.
+        :rtype: :class:`~harness_designer.scraping.html_locate.LocatedDocument` | None
+        """
+
         if self._located is None and self._text:
             QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
             try:
@@ -462,6 +758,10 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _update_status(self) -> None:
+        """
+        Show the document size, or that there is none, in the status line.
+        """
+
         if not self._text:
             self._status.setText('No document')
             return
@@ -471,6 +771,18 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _start_job(self, work: Callable[[], object], done: Callable[[object], None]) -> None:
+        """
+        Run work on a background thread and keep the job alive until done.
+
+        A failure is reported through ``messageRaised``.
+
+        :param work: Function to run off the GUI thread.
+        :type work: Callable[[], object]
+
+        :param done: Receives the result on the GUI thread.
+        :type done: Callable[[object], None]
+        """
+
         job = _background.BackgroundJob(work, self)
         self._jobs.append(job)
 
@@ -482,15 +794,42 @@ class SourceViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _forget(self, job: _background.BackgroundJob) -> None:
+        """
+        Drop a finished job.
+
+        :param job: The finished job.
+        :type job: :class:`~harness_designer.ui.scraper_inspector.background.BackgroundJob`
+        """
+
         if job in self._jobs:
             self._jobs.remove(job)
 
     @_check_types.do
-    def _spans_ready(self, generation: int, spans: object) -> None:
+    def _spans_ready(self, generation: int, spans) -> None:
+        """
+        Apply highlight spans if they belong to the current document.
+
+        :param generation: Document number the work was started for.
+        :type generation: int
+
+        :param spans: Result of the highlight job, one list of spans per line.
+        :type spans: 
+        """
+
         if generation == self._generation:
             self._highlighter.set_spans(spans)
 
     @_check_types.do
-    def _located_ready(self, generation: int, located: object) -> None:
+    def _located_ready(self, generation: int, located) -> None:
+        """
+        Keep the parsed document if it is still current.
+
+        :param generation: Document number the work was started for.
+        :type generation: int
+
+        :param located: Result of the parse job.
+        :type located: 
+        """
+
         if generation == self._generation and self._located is None:
             self._located = located

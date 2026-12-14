@@ -722,12 +722,29 @@ def _obb_face_direction(
         current_obb: np.ndarray,
         local_obb: np.ndarray,
         face_idx: int) -> np.ndarray | None:
-    """Return the normalized outward normal of *face_idx* using *current_obb*.
-
-    Face membership is determined by sorting *local_obb* corners along the
-    face axis (axis 0 → faces 0/1, axis 1 → 2/3, axis 2 → 4/5).
-    The same corner indices are then read from *current_obb* (fully rotated).
     """
+    Return the unit outward direction of one face of a rotated bounding box.
+
+    Which corners belong to the face is decided by sorting the *local_obb* corners
+    along the face's axis (axis 0 gives faces 0 and 1, axis 1 faces 2 and 3, axis 2
+    faces 4 and 5). The same corner indices are then read from *current_obb*, which
+    is fully rotated.
+
+    :param current_obb: The eight corners of the rotated box, shape ``(8, 3)``.
+    :type current_obb: :class:`numpy.ndarray`
+
+    :param local_obb: The same corners in the box's own unrotated frame.
+    :type local_obb: :class:`numpy.ndarray`
+
+    :param face_idx: Face number, 0 to 5. An even number is the low side of its
+                     axis, an odd number the high side.
+    :type face_idx: int
+
+    :returns: The direction from the box's center to the face's center, normalized,
+              or ``None`` when the two coincide.
+    :rtype: :class:`numpy.ndarray` | None
+    """
+
     axis = face_idx // 2
     sign = face_idx % 2
     sorted_i = np.argsort(local_obb[:, axis])
@@ -743,12 +760,25 @@ def _obb_face_direction(
 def _euler_from_matrix_continuous(
         rot_mat: np.ndarray,
         prev_euler_deg: tuple[float] | None) -> list[float, float, float]:
-    """YXZ Euler decomposition matching :meth:`Quaternion.as_euler`.
-
-    *rot_mat* columns are ``[right, up, forward]``.  Each angle is
-    continuity-wrapped to stay within ±180° of the corresponding value in
-    *prev_euler_deg* so the displayed values never jump.
     """
+    Decompose a rotation matrix into continuous YXZ Euler angles.
+
+    Matches ``Quaternion.as_euler``. The columns of *rot_mat* are
+    ``[right, up, forward]``. Each angle is wrapped to stay within 180 degrees of
+    the corresponding value in *prev_euler_deg*, so the displayed values never
+    jump.
+
+    :param rot_mat: Rotation matrix, shape ``(3, 3)``.
+    :type rot_mat: :class:`numpy.ndarray`
+
+    :param prev_euler_deg: The previous ``(pitch, yaw, roll)`` in degrees. Nothing
+                           is wrapped when it is empty, ``None`` or holds a NaN.
+    :type prev_euler_deg: tuple[float] | None
+
+    :returns: ``[pitch, yaw, roll]`` in degrees.
+    :rtype: list[float]
+    """
+
     pitch = float(np.degrees(np.arcsin(np.clip(-rot_mat[1, 2], -1.0, 1.0))))
     yaw = float(np.degrees(np.arctan2(rot_mat[0, 2], rot_mat[2, 2])))
     roll = float(np.degrees(np.arctan2(rot_mat[1, 0], rot_mat[1, 1])))
@@ -765,10 +795,14 @@ def _euler_from_matrix_continuous(
 
 
 class PJTHousingsTable(PJTTableBase):
-    """Represent a PJT housings table in :mod:`harness_designer.database.project_db.pjt_housing`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Table of the project's placed connector housings (``pjt_housings``).
+
+    It also holds the one property-editor control that all housing rows share (see
+    :meth:`start_control`), and keeps the pooled housing slots in step with the
+    rows' point columns.
+    """
+
     __table_name__ = 'pjt_housings'
 
     _control: "PJTHousingControl" = None
@@ -776,14 +810,15 @@ class PJTHousingsTable(PJTTableBase):
     @property
     @_check_types.do
     def control(self) -> "PJTHousingControl":
-        """Return the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`PJTHousingControl`
-        :raises RuntimeError: Raised when the operation cannot be completed.
         """
+        Return the shared housing property-editor control.
+
+        :returns: The control created by :meth:`start_control`.
+        :rtype: :class:`PJTHousingControl`
+
+        :raises RuntimeError: :meth:`start_control` has not been called yet.
+        """
+
         if self._control is None:
             raise RuntimeError('sanity check')
 
@@ -792,74 +827,77 @@ class PJTHousingsTable(PJTTableBase):
     @classmethod
     @_check_types.do
     def start_control(cls, mainframe: "_ui.MainFrame") -> None:
-        """Start the control.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Create the shared housing property-editor control, hidden.
+
+        :param mainframe: Main application window, used as the control's parent.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         cls._control = PJTHousingControl(mainframe)
         cls._control.hide()
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
-        """Execute the table needs update operation.
+        """
+        Return whether the table is out of step with its schema.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The result of the schema definition's ``is_ok`` check.
         :rtype: bool
         """
+
         from ..create_database import housings
 
         return housings.pjt_table.is_ok(self)
 
     @_check_types.do
     def _add_table_to_db(self) -> None:
-        """Add a table to database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create the ``pjt_housings`` table in the database.
+        """
+
         from ..create_database import housings
 
         housings.pjt_table.add_to_db(self)
 
     @_check_types.do
     def _update_table_in_db(self) -> None:
-        """Update the table in database.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Bring the existing table's fields up to the current schema.
+        """
+
         from ..create_database import housings
 
         housings.pjt_table.update_fields(self)
 
     @_check_types.do
     def __iter__(self) -> _Iterable["PJTHousing"]:
-        """Iterate over the available items.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Iterator or iterable result. UNKNOWN details.
-        :rtype: _Iterable['PJTHousing']
         """
+        Iterate over the housings of the open project.
+
+        :returns: Yields one :class:`PJTHousing` per row.
+        :rtype: Iterable[PJTHousing]
+        """
+
         for db_id in PJTTableBase.__iter__(self):
             yield PJTHousing(self, db_id)
 
     @_check_types.do
     def __getitem__(self, item: int | bytes | str) -> "PJTHousing":
-        """Return the requested item.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`PJTHousing`
-        :raises KeyError: Raised when the operation cannot be completed.
-        :raises IndexError: Raised when the operation cannot be completed.
         """
+        Return the housing row with the given database id.
+
+        :param item: Row id to look up. A ``str`` is always rejected.
+        :type item: int | bytes | str
+
+        :returns: The matching row.
+        :rtype: :class:`PJTHousing`
+
+        :raises KeyError: ``item`` is not an ``int`` or ``bytes``.
+
+        :raises IndexError: No row has that id.
+        """
+
         if isinstance(item, (int, bytes)):
             if item in PJTHousing or item in self:
                 return PJTHousing(self, item)
@@ -870,14 +908,20 @@ class PJTHousingsTable(PJTTableBase):
 
     @_check_types.do
     def update(self, db_id: int | bytes, **kwargs: dict[str, Any]) -> None:
-        """Write columns of a housing row. A change of one of its point-id columns (an accessory's
-        point) rebinds the matching slot of the housing's pooled storage (see this module's docstring, section 6).
+        """
+        Write columns of a housing row and rebind its pooled slots if needed.
+
+        A change of one of its point-id columns (an accessory's point) rebinds the
+        matching slot of the housing's pooled storage in each view (see this module's
+        docstring, section 6).
 
         :param db_id: The row id.
         :type db_id: int | bytes
+
         :param kwargs: Column names and their new values.
         :type kwargs: dict[str, Any]
         """
+
         super().update(db_id, **kwargs)
 
         columns = {name: value for name, value in kwargs.items()
@@ -901,26 +945,35 @@ class PJTHousingsTable(PJTTableBase):
     @_check_types.do
     def insert(self, part_id: bytes, name: str, position3d_id: bytes | None = None,
                position2d_id: bytes | None = None, position_pegboard_id: bytes | None = None) -> "PJTHousing":
-        """Execute the insert operation.
+        """
+        Place a new housing in the project, with its cavities.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Missing position points are created: the schematic and 3D points at the origin,
+        the peg-board point under the 3D point. A peg-board data-table overlay row is
+        made for the housing, a cavity row (with its own points) is made for every
+        cavity of the catalog part, the pooled slots for them are taken and the six
+        accessory points are created at the housing's 3D position.
 
-        :param part_id: Identifier for the part.
+        The cavities are written in batches (one query and one ``executemany`` per
+        table), as a housing can have 100+ cavities. Their rows are made here but not
+        their scene objects.
+
+        :param part_id: Catalog housing id.
         :type part_id: bytes
 
-        :param name: Name for the part.
+        :param name: Name of the placed housing.
         :type name: str
 
-        :param position3d_id: 3D position id.
+        :param position3d_id: 3D point row id, or ``None`` to create one.
         :type position3d_id: bytes | None
 
-        :param position2d_id: 2D position id.
+        :param position2d_id: Schematic point row id, or ``None`` to create one.
         :type position2d_id: bytes | None
 
-        :param position_pegboard_id: pegboard position id.
+        :param position_pegboard_id: Peg-board point row id, or ``None`` to create one.
         :type position_pegboard_id: bytes | None
 
-        :returns: Return value. UNKNOWN details.
+        :returns: The new row.
         :rtype: :class:`PJTHousing`
         """
 
@@ -1185,24 +1238,33 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
                  Visible3DMixin, Visible2DMixin, VisiblePegboardMixin, NotesMixin,
                  Angle2DMixin, Angle3DMixin, AnglePegboardMixin,
                  SmoothMixin, Scale3DMixin, ScalePegboardMixin):
-    """Represent a PJT housing in :mod:`harness_designer.database.project_db.pjt_housing`.
+    """
+    One connector housing placed in a project.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A housing is the unit of the pooled storage: its own points and angles and
+    those of its cavities, terminals, seals and accessories live in its slots (see
+    this module's docstring). Moving or rotating it in one view carries all of them
+    along.
     """
 
     _table: PJTHousingsTable = None
 
     @_check_types.do
     def __init__(self, table: PJTHousingsTable, db_id: bytes):
-        """Initialise the housing row object and take its pooled 3D slots (allocated when the
-        project was loaded, or now for a housing that was just added; see this module's
-        docstring, section 5).
+        """
+        Initialize the housing row and take its pooled slots.
+
+        The slots of all three views were allocated when the project was loaded, or are
+        allocated now for a housing that was just added (see this module's docstring,
+        section 5).
 
         :param table: The housings table.
         :type table: :class:`PJTHousingsTable`
+
         :param db_id: The row id.
         :type db_id: bytes
         """
+
         super().__init__(table, db_id)
 
         self._slots3d = table.db.slot_pools3d.housing(db_id)
@@ -1211,45 +1273,43 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this housing row -- first cascading to every accessory
-        attached directly to it (boot/cover/cpa_lock/tpa_locks/seal),
-        since none of those can meaningfully exist without their own
-        housing.
-
-        Each accessory's own ``delete()`` (plain ``PJTEntryBase.delete()``
-        for boot/cover/cpa_lock/tpa_lock; ``PJTSeal`` also has no
-        override) never touches the shared point it reuses from this
-        housing's own ``boot_point3d_id``/``cover_point3d_id``/
-        ``cpa_lock_point3d_id``/``tpa_lock_1_point3d_id``/
-        ``tpa_lock_2_point3d_id``/``seal_point3d_id``/
-        ``seal_point_pegboard_id`` columns -- see
-        ``PJTPoint3D.is_referenced()``/``PJTPointPegboard.is_referenced()``'s
-        own Phase 2/3 entries. Accessories are deleted BEFORE this
-        housing's own row (not after): with every FK in the schema set
-        to ``NO ACTION`` (see the "Safe point-deletion" design spec in
-        TODO.md), a backend that actually enforces foreign keys (MySQL/
-        InnoDB, unlike this project's SQLite connector) would reject
-        deleting a still-referenced parent row out from under its
-        children's own ``housing_id`` column.
-
-        This housing's own seal is only ever the housing-level (MAT)
-        kind -- a terminal-seated seal (SWS/single-wire-seal) lives on
-        ``PJTTerminal.seal`` instead, cascaded from ``PJTCavity.delete()``
-        -> ``PJTTerminal.delete()`` below.
-
-        Also cascades to every cavity this housing owns (each cavity's
-        own ``delete()`` further cascades to its seated terminal, and
-        that terminal's own seal) -- a cavity is structural and never
-        independently deletable by the user, but always goes away when
-        its housing does. Also cascades to this housing's own peg-board
-        data-table overlay row, if it has one (Phase 4, see
-        ``TablePositionPegMixin.delete_table_overlay``'s own docstring).
-
-        Phases 2 (2026-09-02, boot/cover/cpa_lock/tpa_locks), 3
-        (2026-09-02, seal), 4 (2026-09-02, peg-board table overlay), and
-        5 (2026-09-02, cavities/terminals) of the point-safety-check
-        rollout, see TODO.md.
         """
+        Delete this housing, its accessories and its cavities.
+
+        Cascades first to every accessory attached directly to it (boot, cover, CPA
+        lock, TPA locks, seal), since none of those can meaningfully exist without
+        their own housing.
+
+        Each accessory's own ``delete()`` (plain ``PJTEntryBase.delete()`` for boot,
+        cover, CPA lock and TPA lock; ``PJTSeal`` also has no override) never touches
+        the shared point it reuses from this housing's own ``boot_point3d_id`` /
+        ``cover_point3d_id`` / ``cpa_lock_point3d_id`` / ``tpa_lock_1_point3d_id`` /
+        ``tpa_lock_2_point3d_id`` / ``seal_point3d_id`` / ``seal_point_pegboard_id``
+        columns -- see ``PJTPoint3D.is_referenced()`` /
+        ``PJTPointPegboard.is_referenced()``'s own Phase 2/3 entries. Accessories are
+        deleted BEFORE this housing's own row (not after): with every FK in the schema
+        set to ``NO ACTION`` (see the "Safe point-deletion" design spec in TODO.md), a
+        backend that actually enforces foreign keys (MySQL/InnoDB, unlike this
+        project's SQLite connector) would reject deleting a still-referenced parent row
+        out from under its children's own ``housing_id`` column.
+
+        This housing's own seal is only ever the housing-level (MAT) kind -- a
+        terminal-seated seal (SWS/single-wire-seal) lives on ``PJTTerminal.seal``
+        instead, cascaded from ``PJTCavity.delete()`` -> ``PJTTerminal.delete()``.
+
+        Also cascades to every cavity this housing owns (each cavity's own
+        ``delete()`` further cascades to its seated terminal, and that terminal's own
+        seal) -- a cavity is structural and never independently deletable by the user,
+        but always goes away when its housing does. Also cascades to this housing's
+        own peg-board data-table overlay row, if it has one (Phase 4, see
+        ``TablePositionPegMixin.delete_table_overlay``'s own docstring). Finally the
+        pooled slots of all three views are released.
+
+        Phases 2 (2026-09-02, boot/cover/CPA lock/TPA locks), 3 (2026-09-02, seal), 4
+        (2026-09-02, peg-board table overlay) and 5 (2026-09-02, cavities/terminals)
+        of the point-safety-check rollout, see TODO.md.
+        """
+
         for accessory in (
             self.boot, self.cover, self.cpa_lock, self.tpa_lock1, self.tpa_lock2, self.seal,
         ):
@@ -1269,6 +1329,23 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def update_cavities(self) -> None:
+        """
+        Create this housing's cavities late, if it has none yet.
+
+        This is for a housing whose catalog part had no cavities when it was placed.
+        Does nothing when any cavity already exists. Otherwise the cavity rows and
+        their points are inserted in batches from the catalog part, the pooled slots
+        for them are taken, their :class:`~harness_designer.objects.cavity.Cavity`
+        scene objects are built and added to the project, and the housing's current
+        rotation is applied to them.
+
+        Building the scene objects is not optional bookkeeping: a ``PJTCavity`` row
+        with no bound ``Cavity`` returns ``None`` from ``get_object()``, which
+        ``objects.housing.Housing.cavities`` silently filters out, so such cavities
+        would stay unclickable and without a selection overlay until the project is
+        reloaded.
+        """
+
         for cavity in self.cavities:
             if cavity is not None:
                 return
@@ -1538,14 +1615,22 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _after_cavities_created(self) -> None:
-        """What a housing needs once its cavities were created LATE (the part had none when the housing was placed: its model was still
-        being downloaded; user, 2026-11-11), because everything was made for a housing with no cavities and an unrotated one:
-
-        * the cavities are made at their unrotated offsets, so the housing's current rotation in each view (3D, peg board, schematic) is
-          applied to them now: the angle cascade is run once from the identity rotation to the housing's own, which turns every
-          cavity's position (and its angle) about the housing as a rotate gesture would;
-        * the schematic view of the housing was sized for zero cavities (a very thin rectangle) and is sized again.
         """
+        Finish a housing whose cavities were created after it was placed.
+
+        This happens when the part had no cavities yet at placement time because its
+        model was still being downloaded (user, 2026-11-11). Everything was made for a
+        housing with no cavities and an unrotated one, so:
+
+        * the cavities are made at their unrotated offsets, so the housing's current
+          rotation in each view (3D, peg board, schematic) is applied to them now: the
+          angle cascade is run once from the identity rotation to the housing's own,
+          which turns every cavity's position (and its angle) about the housing as a
+          rotate gesture would;
+        * the schematic view of the housing was sized for zero cavities (a very thin
+          rectangle) and is sized again.
+        """
+
         identity_quat = [1.0, 0.0, 0.0, 0.0]
         identity_euler = [0.0, 0.0, 0.0]
 
@@ -1569,13 +1654,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def get_object(self) -> _Union["_housing_obj.Housing", None]:
-        """Return the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_housing_obj.Housing`
         """
+        Return the live scene object of this housing.
+
+        :returns: The scene object, or ``None`` when none is registered.
+        :rtype: :class:`~harness_designer.objects.housing.Housing` | None
+        """
+
         if self._obj is not None:
             return self._obj()
 
@@ -1583,24 +1668,27 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def __release_obj_ref(self, _: weakref.ref) -> None:
-        """Release the obj ref.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Forget the scene object once it has been garbage collected.
+
+        :param _: The dead weak reference (unused).
+        :type _: weakref.ref
+        """
+
         self._obj = None
 
     @_check_types.do
     def set_object(self, obj: "_housing_obj.Housing") -> None:
-        """Set the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_housing_obj.Housing`
         """
+        Register the live scene object of this housing.
+
+        Only a weak reference is kept, and the row's pending callbacks are bound to
+        the object.
+
+        :param obj: Scene object, or ``None`` to clear it.
+        :type obj: :class:`~harness_designer.objects.housing.Housing`
+        """
+
         if obj is not None:
             self._obj = weakref.ref(obj, self.__release_obj_ref)
             self._process_bind_callbacks(obj)
@@ -1610,13 +1698,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def table(self) -> PJTHousingsTable:
-        """Return the table.
+        """
+        Return the table this row belongs to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The owning table.
         :rtype: :class:`PJTHousingsTable`
         """
+
         return self._table
 
     _stored_cavities: list | None = None
@@ -1625,13 +1713,15 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def cavities(self) -> list[_pjt_cavity.PJTCavity]:
-        """Return the cavities.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_pjt_cavity.PJTCavity']
         """
+        Return the cavities of this housing.
+
+        The list is queried once and then cached.
+
+        :returns: The cavity rows.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`]
+        """
+
         if self._stored_cavities is not None:
             return self._stored_cavities
 
@@ -1651,20 +1741,19 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def wires(self) -> list["_pjt_wire.PJTWire"]:
-        """Return every wire seated in one of this housing's own
-        cavities' terminals.
+        """
+        Return every wire attached to a terminal seated in this housing.
 
-        Same ``wires`` API point every anchor type that can own a peg-
-        board data-table overlay exposes identically (see
-        ``pjt_bundle.PJTBundle.wires``/``pjt_transition.
-        PJTTransition.wires``/``pjt_transition_branch.
-        PJTTransitionBranch.wires``) -- ``objects.objects_pegboard.
-        pegboard_table`` reads this without needing to know which
-        concrete anchor type it's actually attached to.
+        The same ``wires`` API every anchor type that can own a peg-board data-table
+        overlay exposes identically (see ``PJTBundle.wires``,
+        ``PJTTransition.wires`` and ``PJTTransitionBranch.wires``) --
+        ``objects.objects_pegboard.pegboard_table`` reads this without needing to know
+        which concrete anchor type it is attached to.
 
         :returns: Wires seated in this housing.
-        :rtype: list[:class:`_pjt_wire.PJTWire`]
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_wire.PJTWire`]
         """
+
         res = []
 
         for cavity in self.cavities:
@@ -1699,40 +1788,37 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def cavity_geometry(self) -> dict:
-        """Every cavity's own schematic geometry (see
-        ``geometry.cavity_layout.CavityGeometry``) under this housing,
-        keyed by each cavity's own ``db_id`` -- ``objects_schematic/
-        cavity.py``'s ``Cavity``/``objects_schematic/terminal.py``'s
-        ``Terminal`` read straight from this instead of computing
-        anything themselves, so neither ever depends on the schematic
-        ``Housing`` VIEW object's own construction state (a real problem
-        before this cache existed -- a cavity's own geometry used to be
-        computed live from ``self.housing`` (the schematic view), which
-        is unresolvable at this cavity's own construction time, and
-        -- for a project-load housing whose cavity view objects already
-        exist before its own housing view does -- unresolvable even
-        later).
-
-        Lazily computed and cached here on first access -- the
-        project-load path, where this housing's cavity rows already
-        exist with no insert-time context available.
-        :meth:`PJTHousingsTable.insert` instead sets this cache directly
-        (bypassing this lazy path) since it already has everything
-        needed to build it as part of its own batched cavity insert.
-
-        Invalidated (forcing a recompute on next access) only by
-        :meth:`add_cavity`/:meth:`update_cavities` -- i.e. only when a
-        cavity ROW is inserted. Nothing currently invalidates it when an
-        EXISTING cavity is renamed, even though a rename changes that
-        cavity's own natural-sort stack position (and so every other
-        cavity's own geometry too) -- ``objects_schematic/housing.py``'s
-        ``Housing`` used to react to a cavity's own ``'name'`` tag and
-        force this recompute, but that whole reactive path was removed
-        (2026-09-10, Kevin) pending a proper design for where this
-        responsibility belongs -- see that class's own docstring. A
-        cavity's own name is treated as fixed once its row exists, for
-        now.
         """
+        Return the schematic geometry of every cavity of this housing.
+
+        ``objects_schematic/cavity.py``'s ``Cavity`` and
+        ``objects_schematic/terminal.py``'s ``Terminal`` read straight from this
+        instead of computing anything themselves, so neither ever depends on the
+        schematic ``Housing`` view object's own construction state (a real problem
+        before this cache existed -- a cavity's own geometry used to be computed live
+        from ``self.housing``, the schematic view, which is unresolvable at the
+        cavity's own construction time, and -- for a project-load housing whose cavity
+        view objects already exist before its own housing view does -- unresolvable
+        even later).
+
+        Computed and cached on first access -- the project-load path, where the cavity
+        rows already exist with no insert-time context available.
+        :meth:`PJTHousingsTable.insert` and :meth:`update_cavities` set the cache
+        directly, since they already have everything needed to build it.
+
+        The cache is only invalidated when a cavity ROW is inserted
+        (:meth:`add_cavity`). Nothing invalidates it when an existing cavity is
+        renamed, even though a rename changes that cavity's natural-sort stack position
+        (and so every other cavity's geometry too) -- ``objects_schematic/housing.py``'s
+        ``Housing`` used to react to a cavity's ``'name'`` tag and force this
+        recompute, but that whole reactive path was removed (2026-09-10, Kevin) pending
+        a proper design for where this responsibility belongs -- see that class's own
+        docstring. A cavity's name is treated as fixed once its row exists, for now.
+
+        :returns: Each cavity's geometry, keyed by the cavity's ``db_id``.
+        :rtype: dict[bytes, :class:`~harness_designer.geometry.cavity_layout.CavityGeometry`]
+        """
+
         if self._stored_cavity_geometry is None:
             self._stored_cavity_geometry = self._compute_cavity_geometry()
 
@@ -1740,15 +1826,19 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _compute_cavity_geometry(self) -> dict:
-        """Batch-compute every one of this housing's own cavities' own
-        geometry via ``geometry.cavity_layout.
-        compute_housing_cavity_geometry`` -- the lazy-path counterpart
-        to :meth:`PJTHousingsTable.insert`'s own direct cache set (same
-        underlying function, so the two can never independently drift
-        apart). No pre-sorting needed -- natural-sort-by-name stacking
-        order is handled inside that function itself, and its result
-        comes back in the SAME order as the names passed in.
         """
+        Compute the schematic geometry of every cavity of this housing.
+
+        The lazy-path counterpart to the direct cache set in
+        :meth:`PJTHousingsTable.insert`; both use the same underlying function, so the
+        two can never independently drift apart. No pre-sorting is needed: stacking
+        order by natural sort of the names is handled inside that function, and its
+        result comes back in the same order as the names passed in.
+
+        :returns: Each cavity's geometry, keyed by the cavity's ``db_id``.
+        :rtype: dict[bytes, :class:`~harness_designer.geometry.cavity_layout.CavityGeometry`]
+        """
+
         cavities = [c for c in self.cavities if c is not None]
         names = [c.name for c in cavities]
         geometries = _cavity_layout.compute_housing_cavity_geometry(names)
@@ -1760,21 +1850,19 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def stack_geometry(self) -> _cavity_layout.CavityStackGeometry:
-        """This housing's own font-driven cavity slot height and
-        cavity-axis/text-axis extents (see
-        ``geometry.cavity_layout.CavityStackGeometry``) -- everything
-        ``objects_schematic/housing.py``'s ``Housing`` needs to size its
-        own rectangle, cached here the same way :attr:`cavity_geometry`
-        is (and invalidated at exactly the same points -- see
-        :meth:`add_cavity`/:meth:`update_cavities`, and
-        :meth:`PJTHousingsTable.insert`, which sets this cache directly
-        as part of its own batched cavity insert, same as it does for
-        :attr:`cavity_geometry`) -- both depend on nothing but this
-        housing's own cavity COUNT, never any individual cavity's own
-        name, so a rename can never invalidate this one even though it
-        still can (once that's implemented) invalidate
-        :attr:`cavity_geometry`.
         """
+        Return the housing's cavity slot height and axis extents.
+
+        Everything ``objects_schematic/housing.py``'s ``Housing`` needs to size its own
+        rectangle (it is font driven). It is cached the same way as
+        :attr:`cavity_geometry`, and set directly by :meth:`PJTHousingsTable.insert`
+        and :meth:`update_cavities`. It depends on nothing but the number of cavities,
+        never on a cavity's name, so a rename can never invalidate it.
+
+        :returns: The stack geometry.
+        :rtype: :class:`~harness_designer.geometry.cavity_layout.CavityStackGeometry`
+        """
+
         if self._stored_stack_geometry is None:
             cavities = [c for c in self.cavities if c is not None]
             self._stored_stack_geometry = _cavity_layout.compute_stack_geometry(len(cavities))
@@ -1787,12 +1875,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def terminals(self) -> list["_pjt_terminal.PJTTerminal"]:
-        """Every seated terminal across this housing's own cavities.
-
-        Populated as a side effect of :meth:`cache_names` -- falls back
-        to walking :attr:`cavities` (each cavity's own ``.terminal``
-        lazy lookup) when that hasn't been called yet.
         """
+        Return every terminal seated in this housing's cavities.
+
+        Filled as a side effect of :meth:`cache_names`; when that has not been called,
+        each cavity's ``terminal`` is looked up. The list is then cached.
+
+        :returns: The seated terminals.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`]
+        """
+
         if self._stored_terminals is not None:
             return self._stored_terminals
 
@@ -1810,40 +1902,31 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def cache_names(self) -> None:
-        """Batch-fetch every cavity's own position2d and seated terminal
-        under this housing, in a single query, and pre-seed the result
-        straight into the real (singleton) ``PJTCavity``/``PJTPoint2D``/
-        ``PJTTerminal`` instances' own caches -- ``Position2DMixin.
-        _stored_position2d`` (with the ``PJTPoint2D``'s own
-        ``_stored_x``/``_stored_y`` pre-seeded too) for each cavity, plus
-        ``PJTTerminal.cavity``'s cross-reference cache -- so that later
-        reading any of those never fires its own query. ``name`` has no
-        local cache of its own any more (``NameMixin`` always reads
-        straight through), and neither does ``PJTCavity.terminal`` --
-        both are cheap anyway once this join's own rows are sitting in
-        the row-level cache from project load.
-
-        A housing can have several hundred cavities; the naive path
-        (this housing's own ``cavities`` property, then each cavity's
-        ``.position2d``, ``.terminal``) is several queries per cavity --
-        ``position2d`` alone is two (one for ``point2d_id``, one to
-        construct the ``PJTPoint2D`` row), before even reading ``.x``/
-        ``.y`` off it. Constructs each ``PJTCavity``/``PJTPoint2D``/``PJTTerminal`` by
-        calling the class directly (``PJTCavity(table, id)``/etc.)
-        rather than going through ``table[id]`` -- the entry-singleton
-        metaclass (see ``database/global_db/bases.py``'s
-        ``_EntrySingleton``) already returns the existing cached
-        instance for an id if one's alive, so this never re-queries an
-        existence check the way ``TableBase.__getitem__`` does.
-
-        Meant to run once, up front, before any per-cavity/per-terminal
-        view object gets constructed -- see ``objects/housing.py``'s
-        ``Housing._construct_cavities``, and
-        ``objects_schematic/housing.py``'s ``Housing``/
-        ``objects_schematic/cavity.py``'s ``Cavity``, both of which read
-        every cavity's own ``position2d`` while building/laying out the
-        schematic view.
         """
+        Load every cavity's schematic position and terminal in one query.
+
+        The results are put straight into the caches of the real (singleton)
+        ``PJTCavity`` / ``PJTPoint2D`` / ``PJTTerminal`` instances
+        (``Position2DMixin._stored_position2d``, with the point's coordinates, for each
+        cavity, plus the ``PJTTerminal.cavity`` back-reference) and into
+        :attr:`cavities` and :attr:`terminals`, so reading any of those later fires no
+        query of its own. Names are not cached (``NameMixin`` always reads straight
+        through), and neither is ``PJTCavity.terminal``; both are cheap once the rows
+        are in the row-level cache from project load.
+
+        A housing can have several hundred cavities, and the naive path (the
+        ``cavities`` property, then each cavity's ``position2d`` and ``terminal``) is
+        several queries per cavity. Each ``PJTCavity`` / ``PJTPoint2D`` /
+        ``PJTTerminal`` is built by calling the class directly rather than through
+        ``table[id]``: the entry-singleton metaclass already returns the existing
+        instance for an id if one is alive, so this never repeats an existence check.
+
+        Meant to run once, up front, before any per-cavity or per-terminal view object
+        is constructed -- see ``objects/housing.py``'s ``Housing._construct_cavities``
+        and the schematic ``Housing`` / ``Cavity`` views, which read every cavity's
+        ``position2d`` while laying themselves out.
+        """
+
         from . import pjt_terminal as _pjt_terminal
 
         cavity_table = self._table.db.pjt_cavities_table
@@ -1893,13 +1976,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def cover_position3d(self) -> _point.Point:
-        """Return the cover position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the 3D point of the housing's cover.
+
+        The point row is created on first access if the housing has none (see
+        :attr:`cover_position3d_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_cover_position3d is DefaultStoredValue:
             point_id = self.cover_position3d_id
             if point_id is None:
@@ -1920,13 +2006,15 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def cover_position3d_id(self) -> bytes:
-        """Return the cover position 3D ID.
+        """
+        Return the ``pjt_points3d`` row id of the cover's point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When the column is NULL a point is created at the origin and stored.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('cover_point3d_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -1939,13 +2027,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @cover_position3d_id.setter
     @_check_types.do
     def cover_position3d_id(self, value: bytes) -> None:
-        """Set the cover position 3D ID.
+        """
+        Store the cover's point id and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_cover_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, cover_point3d_id=value)
@@ -1956,13 +2044,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def seal_position3d(self) -> _point.Point:
-        """Return the seal position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the 3D point of the housing's seal.
+
+        The point row is created on first access if the housing has none (see
+        :attr:`seal_position3d_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_seal_position3d is DefaultStoredValue:
             point_id = self.seal_position3d_id
             if point_id is None:
@@ -1983,13 +2074,15 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def seal_position3d_id(self) -> bytes:
-        """Return the seal position 3D ID.
+        """
+        Return the ``pjt_points3d`` row id of the housing seal's point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When the column is NULL a point is created at the origin and stored.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('seal_point3d_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -2002,13 +2095,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @seal_position3d_id.setter
     @_check_types.do
     def seal_position3d_id(self, value: bytes) -> None:
-        """Set the seal position 3D ID.
+        """
+        Store the housing seal's point id and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_seal_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, seal_point3d_id=value)
@@ -2019,12 +2112,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def seal_position_pegboard(self) -> _point.Point:
-        """Peg-board mirror of :attr:`seal_position3d`, lazily created (at
-        the origin) instead of computed from real geometry.
-
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
         """
+        Return the peg-board mirror of :attr:`seal_position3d`.
+
+        The point is created at the origin on first access instead of being computed
+        from real geometry (see :attr:`seal_position_pegboard_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_seal_position_pegboard is DefaultStoredValue:
             point_id = self.seal_position_pegboard_id
             if point_id is None:
@@ -2045,13 +2142,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def seal_position_pegboard_id(self) -> bytes:
-        """Return the ``pjt_points_pegboard`` row id for the peg-board
-        mirror of :attr:`seal_position3d_id`, lazily creating and
-        persisting it (at the origin) on first access.
+        """
+        Return the ``pjt_points_pegboard`` row id of the housing seal's point.
 
-        :returns: Property value.
+        The peg-board mirror of :attr:`seal_position3d_id`. When the column is NULL a
+        point is created at the origin and stored.
+
+        :returns: The row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('seal_point_pegboard_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -2064,11 +2164,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @seal_position_pegboard_id.setter
     @_check_types.do
     def seal_position_pegboard_id(self, value: bytes) -> None:
-        """Set the peg-board mirror of :attr:`seal_position3d_id`.
+        """
+        Store the peg-board seal point id and drop the cached point.
 
-        :param value: Value to store or process.
+        :param value: The ``pjt_points_pegboard`` row id.
         :type value: bytes
         """
+
         self._stored_seal_position_pegboard = DefaultStoredValue
 
         self._table.update(self._db_id, seal_point_pegboard_id=value)
@@ -2079,13 +2181,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def boot_position3d(self) -> _point.Point:
-        """Return the boot position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the 3D point of the housing's boot.
+
+        The point row is created on first access if the housing has none (see
+        :attr:`boot_position3d_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_boot_position3d is DefaultStoredValue:
             point_id = self.boot_position3d_id
             if point_id is None:
@@ -2106,13 +2211,15 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def boot_position3d_id(self) -> bytes:
-        """Return the boot position 3D ID.
+        """
+        Return the ``pjt_points3d`` row id of the boot's point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When the column is NULL a point is created at the origin and stored.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('boot_point3d_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -2125,13 +2232,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @boot_position3d_id.setter
     @_check_types.do
     def boot_position3d_id(self, value: bytes) -> None:
-        """Set the boot position 3D ID.
+        """
+        Store the boot's point id and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_boot_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, boot_point3d_id=value)
@@ -2142,13 +2249,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def tpa_lock_1_position3d(self) -> _point.Point:
-        """Return the tpa_lock_1 position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the 3D point of the first TPA lock.
+
+        The point row is created on first access if the housing has none (see
+        :attr:`tpa_lock_1_position3d_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_tpa_lock_1_position3d is DefaultStoredValue:
             point_id = self.tpa_lock_1_position3d_id
             if point_id is None:
@@ -2169,13 +2279,15 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def tpa_lock_1_position3d_id(self) -> bytes:
-        """Return the tpa_lock_1 position 3D ID.
+        """
+        Return the ``pjt_points3d`` row id of the first TPA lock's point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When the column is NULL a point is created at the origin and stored.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('tpa_lock_1_point3d_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -2188,13 +2300,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @tpa_lock_1_position3d_id.setter
     @_check_types.do
     def tpa_lock_1_position3d_id(self, value: bytes) -> None:
-        """Set the tpa_lock_1 position 3D ID.
+        """
+        Store the first TPA lock's point id and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_tpa_lock_1_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, tpa_lock_1_point3d_id=value)
@@ -2205,13 +2317,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def tpa_lock_2_position3d(self) -> _point.Point:
-        """Return the tpa_lock_2 position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the 3D point of the second TPA lock.
+
+        The point row is created on first access if the housing has none (see
+        :attr:`tpa_lock_2_position3d_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_tpa_lock_2_position3d is DefaultStoredValue:
             point_id = self.tpa_lock_2_position3d_id
             if point_id is None:
@@ -2232,13 +2347,15 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def tpa_lock_2_position3d_id(self) -> bytes:
-        """Return the tpa_lock_2 position 3D ID.
+        """
+        Return the ``pjt_points3d`` row id of the second TPA lock's point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When the column is NULL a point is created at the origin and stored.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('tpa_lock_2_point3d_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -2251,13 +2368,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @tpa_lock_2_position3d_id.setter
     @_check_types.do
     def tpa_lock_2_position3d_id(self, value: bytes) -> None:
-        """Set the tpa_lock_2 position 3D ID.
+        """
+        Store the second TPA lock's point id and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_tpa_lock_2_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, tpa_lock_2_point3d_id=value)
@@ -2268,13 +2385,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def cpa_lock_position3d(self) -> _point.Point:
-        """Return the cpa_lock position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the 3D point of the housing's CPA lock.
+
+        The point row is created on first access if the housing has none (see
+        :attr:`cpa_lock_position3d_id`).
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_cpa_lock_position3d is DefaultStoredValue:
             point_id = self.cpa_lock_position3d_id
             if point_id is None:
@@ -2295,13 +2415,15 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def cpa_lock_position3d_id(self) -> bytes:
-        """Return the cpa_lock position 3D ID.
+        """
+        Return the ``pjt_points3d`` row id of the CPA lock's point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When the column is NULL a point is created at the origin and stored.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The row id.
         :rtype: bytes
         """
+
         point_id = self._table.select('cpa_lock_point3d_id', id=self._db_id)[0][0]
 
         if point_id is None:
@@ -2314,13 +2436,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @cpa_lock_position3d_id.setter
     @_check_types.do
     def cpa_lock_position3d_id(self, value: bytes) -> None:
-        """Set the cpa_lock position 3D ID.
+        """
+        Store the CPA lock's point id and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The ``pjt_points3d`` row id.
         :type value: bytes
         """
+
         self._stored_cpa_lock_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, cpa_lock_point3d_id=value)
@@ -2328,17 +2450,22 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def add_cavity(self, index: int, name: str) -> "_pjt_cavity.PJTCavity":
-        """Add a cavity.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
-        :param name: Name value.
-        :type name: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Insert one cavity row for an empty position of this housing.
+
+        The cached cavity list and cavity geometry are dropped afterwards.
+
+        :param index: Position of the cavity in :attr:`cavities` and in the catalog
+                      part's cavities.
+        :type index: int
+
+        :param name: Name of the cavity, or ``None`` to use the catalog cavity's name.
+        :type name: str
+
+        :returns: The new row.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
+        """
+
         cavities = self.cavities
         assert cavities[index] is None, 'Sanity Check'
 
@@ -2360,13 +2487,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def seal(self) -> _pjt_seal.PJTSeal | None:
-        """Return the seal.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_seal.PJTSeal`
         """
+        Return the housing-level seal of this housing.
+
+        :returns: The first seal row naming this housing, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_seal.PJTSeal` | None
+        """
+
         db_ids = self._table.db.pjt_seals_table.select('id', housing_id=self.db_id)
 
         for db_id in db_ids:
@@ -2381,13 +2508,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def cpa_lock(self) -> _pjt_cpa_lock.PJTCPALock | None:
-        """Return the CPA lock.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_cpa_lock.PJTCPALock`
         """
+        Return the CPA lock of this housing.
+
+        :returns: The first CPA lock row naming this housing, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cpa_lock.PJTCPALock` | None
+        """
+
         db_ids = self._table.db.pjt_cpa_locks_table.select('id', housing_id=self.db_id)
 
         for db_id in db_ids:
@@ -2401,13 +2528,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def tpa_lock1(self) -> _pjt_tpa_lock.PJTTPALock | None:
-        """Return the TPA lock 1.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_tpa_lock.PJTTPALock`
         """
+        Return the first TPA lock (``idx`` 1) of this housing.
+
+        :returns: The TPA lock, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_tpa_lock.PJTTPALock` | None
+        """
+
         rows = self._table.db.pjt_tpa_locks_table.select('id', housing_id=self.db_id, idx=1)
 
         if rows:
@@ -2417,13 +2544,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def tpa_lock2(self) -> _pjt_tpa_lock.PJTTPALock | None:
-        """Return the TPA lock 2.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_tpa_lock.PJTTPALock`
         """
+        Return the second TPA lock (``idx`` 2) of this housing.
+
+        :returns: The TPA lock, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_tpa_lock.PJTTPALock` | None
+        """
+
         rows = self._table.db.pjt_tpa_locks_table.select('id', housing_id=self.db_id, idx=2)
 
         if rows:
@@ -2434,13 +2561,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def tpa_locks(self) -> list[_pjt_tpa_lock.PJTTPALock]:
-        """Return the TPA locks.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_pjt_tpa_lock.PJTTPALock']
         """
+        Return every TPA lock of this housing.
+
+        :returns: The TPA lock rows.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_tpa_lock.PJTTPALock`]
+        """
+
         res = []
         db_ids = self._table.db.pjt_tpa_locks_table.select('id', housing_id=self.db_id)
 
@@ -2457,13 +2584,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def cover(self) -> _pjt_cover.PJTCover | None:
-        """Return the cover.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_cover.PJTCover`
         """
+        Return the cover of this housing.
+
+        :returns: The first cover row naming this housing, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cover.PJTCover` | None
+        """
+
         db_ids = self._table.db.pjt_covers_table.select('id', housing_id=self.db_id)
 
         for db_id in db_ids:
@@ -2478,13 +2605,13 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def boot(self) -> _pjt_boot.PJTBoot | None:
-        """Return the boot.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_pjt_boot.PJTBoot`
         """
+        Return the boot of this housing.
+
+        :returns: The first boot row naming this housing, or ``None``.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_boot.PJTBoot` | None
+        """
+
         db_ids = self._table.db.pjt_boots_table.select('id', housing_id=self.db_id)
 
         for db_id in db_ids:
@@ -2516,13 +2643,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @dump_property(severity=2)
     @_check_types.do
     def part(self) -> "_housing.Housing":
-        """Return the part.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_housing.Housing`
         """
+        Return the catalog housing of this placed housing.
+
+        The part is cached, and the scene object (when there is one) is registered on
+        it.
+
+        :returns: The catalog part, or ``None`` when the row has no part id.
+        :rtype: :class:`~harness_designer.database.global_db.housing.Housing` | None
+        """
+
         if self._stored_part is DefaultStoredValue:
             part_id = self.part_id
 
@@ -2539,20 +2669,23 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def find_child_point_ids(self, parent_ids: list[bytes]) -> list[bytes]:
-        """Return the row id of every clone of any point in *parent_ids*.
+        """
+        Return the row id of every clone of any point in *parent_ids*.
 
-        A second-or-later wire attached to the same terminal/cavity gets its own
-        cloned point (``PJTPoint3D.parent_point_id``); a housing move/rotate has
-        to carry those clones along with their parents (see
+        A second-or-later wire attached to the same terminal or cavity gets its own
+        cloned point (``PJTPoint3D.parent_point_id``); a housing move or rotate has to
+        carry those clones along with their parents (see
         ``housing_slots.HousingSlots3D``, which asks once per gesture).
 
-        One batched query for the whole set of ids.
+        One batched query is made for the whole set of ids.
 
         :param parent_ids: ``pjt_points3d`` row ids of the housing's wire-side points.
         :type parent_ids: list[bytes]
+
         :returns: The row ids of the clones.
         :rtype: list[bytes]
         """
+
         if not parent_ids:
             return []
 
@@ -2567,27 +2700,25 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _update_position_pegboard(self, point: _point.Point) -> None:
-        """Update the peg-board position.
-
-        Batch-cascades to every cavity's/terminal's ``position_pegboard``
-        (plus any clones tracked via ``parent_point_id`` -- e.g. a wire
-        attached directly to a terminal's peg-board point) -- mirrors
-        :meth:`_update_position3d`, minus the housing-accessory (cover/
-        boot/tpa-lock/cpa-lock) groups, since those object types have no
-        ``position_pegboard`` of their own (no peg-board presence at
-        all). Seal DOES have real peg-board presence (see
-        ``objects.objects_pegboard.seal.Seal``), so unlike those it must
-        cascade here: the housing's own seal, plus per-cavity either the
-        seated terminal's seal (SWS on a terminal) or the cavity's own
-        seal (PLUG/dummy-pin on an empty cavity) -- a cavity carries one
-        or the other, never both. The Y axis is always honored/stored
-        here -- locking Y to 0.0 for a housing (or leaving it free for a
-        cavity/terminal/seal) is handled at the object level, not here
-        (see ``objects.objects_pegboard.base_pegboard``).
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Carry the housing's contents along after its peg-board point moved.
+
+        Mirrors :meth:`_update_position3d`: the pooled peg-board slots (cavity,
+        terminal, wire-side and seal points, plus the clones tracked through
+        ``parent_point_id``) are moved by the same delta (see this module's docstring,
+        section 15). The other housing accessories (cover, boot, TPA locks, CPA lock)
+        have no peg-board presence at all. A seal does, so the housing's own seal and,
+        per cavity, the seated terminal's seal or the cavity's plug / dummy pin move
+        too.
+
+        The Y axis is always honored and stored here -- locking Y to 0.0 for a housing
+        (or leaving it free for a cavity, terminal or seal) is handled at the object
+        level (see ``objects.objects_pegboard.base_pegboard``).
+
+        :param point: The housing's peg-board point, already holding the new position.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         delta = point - self._o_position_pegboard
         self._o_position_pegboard = point.copy()
 
@@ -2598,11 +2729,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def position_pegboard(self) -> _point.Point:
-        """Return the peg-board position.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the housing's point on the peg board.
+
+        On first access the point is also bound to
+        :meth:`_update_position_pegboard`, so moving it moves the housing's contents.
+
+        :returns: The point, or ``None`` when the row has no point id.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_position_pegboard is DefaultStoredValue:
             point_id = self.position_pegboard_id
 
@@ -2627,15 +2763,17 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _update_position3d(self, point: _point.Point) -> None:
-        """Update the position 3D.
+        """
+        Carry the housing's contents along after its 3D point moved.
 
-        Moves every point of the housing (its cavities, accessories, terminals,
-        wire-side points and seals, which live in the housing's pooled slots) by
-        the same delta, brings the database cache up to date and fires the
-        callbacks; see this module's docstring (section 9) and ``housing_slots.HousingSlots3D.move``.
+        Every point of the housing (its cavities, accessories, terminals, wire-side
+        points and seals, which live in the housing's pooled slots) is moved by the
+        same delta, the database cache is brought up to date and the callbacks are
+        fired; see this module's docstring (section 9) and
+        ``housing_slots.HousingSlots3D.move``.
 
-        :param point: Point value.
-        :type point: :class:`_point.Point`
+        :param point: The housing's 3D point, already holding the new position.
+        :type point: :class:`~harness_designer.geometry.point.Point`
         """
 
         delta = point - self._o_position3d
@@ -2648,13 +2786,16 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def position3d(self) -> _point.Point:
-        """Return the position 3D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the housing's point in the 3D view.
+
+        On first access the point is also bound to :meth:`_update_position3d`, so
+        moving it moves the housing's contents.
+
+        :returns: The point, or ``None`` when the row has no point id.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if self._stored_position3d is DefaultStoredValue:
             point_id = self.position3d_id
 
@@ -2679,31 +2820,26 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _update_position2d(self, point: _point.Point) -> None:
-        """Update the position 2D.
-
-        Batch-cascades to every cavity's own ``position2d`` and (for a
-        cavity with a seated terminal) that terminal's own
-        ``position2d`` (name anchor) and ``wire_position2d`` (wire-stub
-        attachment point -- see ``PJTTerminal.wire_position2d``'s own
-        docstring) -- mirrors :meth:`_update_position3d`/
-        :meth:`_update_position_pegboard`'s single vectorized delta +
-        one batch DB write, replacing the old per-cavity ``+=`` loop
-        (one individual DB write per cavity/terminal per drag frame).
-        ``cavity.terminal_position2d`` is just an alias for
-        ``cavity.position2d`` (same row -- see ``PJTCavity``), so it
-        needs no separate entry here. No ``angle2d`` update for either
-        -- a cavity's own name / a terminal's own name-label text must
-        always render upright/axis-aligned no matter which way the
-        owning housing is rotated, only its anchor position follows the
-        rotation, so nothing in this pipeline ever writes a cavity's own
-        ``angle2d`` at all. ``pjt_points2d`` stores real
-        ``x``/``y``/``z`` columns, one per ``Point`` axis (the schematic
-        plane is X/Z, so Y stays 0.0 -- see ``PJTPoint2D.point``), so the
-        batch row carries all three.
-
-        :param point: Point value.
-        :type point: :class:`_point.Point`
         """
+        Carry the housing's contents along after its schematic point moved.
+
+        Every cavity's ``position2d`` and, for a cavity with a seated terminal, that
+        terminal's ``position2d`` (name anchor) and ``wire_position2d`` (wire-stub
+        attachment point, see ``PJTTerminal.wire_position2d``) are moved by the same
+        delta in one vectorized step with one batched database write (see this
+        module's docstring, section 15). ``cavity.terminal_position2d`` is just an
+        alias for ``cavity.position2d`` (the same row, see ``PJTCavity``), so it needs
+        no separate entry.
+
+        No ``angle2d`` changes with the schematic view -- a cavity's or a terminal's
+        name label must always render upright whichever way the housing is turned, so
+        only its anchor position follows. The schematic plane is X/Z, so Y stays 0.0
+        (see ``PJTPoint2D.point``).
+
+        :param point: The housing's schematic point, already holding the new position.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         delta = point - self._o_position2d
         self._o_position2d = point.copy()
 
@@ -2714,12 +2850,14 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @property
     @_check_types.do
     def position2d(self) -> _point.Point:
-        """Return the position 2D.
+        """
+        Return the housing's point in the schematic.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        On first access the point is also bound to :meth:`_update_position2d`, so
+        moving it moves the housing's contents.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point, or ``None`` when the row has no point id.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         if self._stored_position2d is DefaultStoredValue:
@@ -2749,14 +2887,17 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _update_angle3d(self, angle: _angle.Angle) -> None:
-        """Update the angle 3D.
+        """
+        Carry the housing's contents along after its 3D angle changed.
 
-        Rotates every point of the housing about its position and every angle of its
-        cavities, terminals, seals and accessories by the housing's own change of
-        rotation; see this module's docstring (section 9) and ``housing_slots.HousingSlots3D.rotate``.
+        The new rotation is stored. Every point of the housing is then rotated about
+        its position, and every angle of its cavities, terminals, seals and
+        accessories is turned by the housing's own change of rotation; see this
+        module's docstring (section 9) and ``housing_slots.HousingSlots3D.rotate``.
+        A rotation holding a NaN is stored but not applied.
 
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
+        :param angle: The housing's 3D angle, already holding the new rotation.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         if self._o_quat3d is None:
@@ -2794,23 +2935,19 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _update_angle_pegboard(self, angle: _angle.Angle) -> None:
-        """Update the peg-board angle.
+        """
+        Carry the housing's contents along after its peg-board angle changed.
 
-        Mirrors :meth:`_update_angle3d`'s vectorized batch rotation of
-        every cavity/terminal/seal position (plus clones) around the
-        housing's own :attr:`position_pegboard`, minus the cover/boot/
-        tpa-lock/cpa-lock accessory groups (out of peg-board scope, see
-        :meth:`_update_position_pegboard` -- seal DOES cascade here,
-        same reasoning) and minus the 3D-mesh OBB-based face-alignment
-        refinement used to reorient a cavity within a real 3D part mesh
-        -- the peg board has no such mesh geometry, so each cavity's
-        accumulated quaternion delta is applied directly
-        (``_euler_from_matrix_continuous`` on the raw accumulated
-        quaternion, same as ``_update_angle3d``'s own fallback path for
-        when no OBB face alignment is available).
+        Mirrors :meth:`_update_angle3d`: every cavity, terminal and seal point (plus
+        clones) is rotated around the housing's :attr:`position_pegboard`, without the
+        cover, boot, TPA lock and CPA lock groups, which are not on the peg board (see
+        :meth:`_update_position_pegboard`; the seal is). There is no step that aligns
+        a cavity to the part's 3D bounding box, as the peg board has no part geometry:
+        the change of rotation is applied to each angle directly (see this module's
+        docstring, section 15). A rotation holding a NaN is stored but not applied.
 
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
+        :param angle: The housing's peg-board angle, already holding the new rotation.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         if self._o_quat_pegboard is None:
@@ -2845,29 +2982,26 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
     @_check_types.do
     def _update_angle2d(self, angle: _angle.Angle) -> None:
-        """Update the angle 2D.
-
-        Batch-cascades to every cavity's own ``position2d`` and (for a
-        cavity with a seated terminal) that terminal's own
-        ``position2d``/``wire_position2d`` -- the schematic rotation
-        counterpart to :meth:`_update_position2d` (see its own
-        docstring for why ``terminal_position2d`` needs no separate
-        entry), rotating each one around the housing's own
-        ``position2d`` by the same quaternion-delta vectorized rotation
-        :meth:`_update_angle3d`/:meth:`_update_angle_pegboard` use. The
-        schematic view only ever rotates about world Y (locked to 90°
-        increments -- see ``Angle2DControl._on_angle``), but the
-        quaternion-delta rotation is dimension-agnostic, so the same
-        formula applies unchanged. No OBB-based re-orientation like
-        :meth:`_update_angle3d` -- neither a cavity (no ``Angle2DMixin``
-        on ``PJTCavity``) nor a terminal has an ``angle2d`` of its own
-        that follows the housing's rotation -- nothing in this pipeline
-        ever drives either one's own ``angle2d`` from the housing's,
-        just a schematic position that does.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Carry the housing's contents along after its schematic angle changed.
+
+        The schematic counterpart of :meth:`_update_angle3d`: every cavity's
+        ``position2d`` and, for a seated terminal, its ``position2d`` and
+        ``wire_position2d`` are rotated around the housing's ``position2d`` by the
+        change of rotation. The schematic only ever turns about world Y, in 90 degree
+        steps (see ``Angle2DControl._on_angle``), but the same quaternion formula
+        applies unchanged. A layout at exactly 180 degrees is not a plain rotation
+        (see ``CavityGeometry.point_at_180``), so the slots are told when the rotation
+        starts from or ends at 180.
+
+        Only positions follow: a cavity has no ``angle2d`` of its own and a terminal's
+        is never driven from the housing's. A rotation holding a NaN is stored but not
+        applied.
+
+        :param angle: The housing's schematic angle, already holding the new rotation.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         if self._o_quat2d is None:
             self._o_quat2d = ast.literal_eval(self._table.select('quat2d', id=self._db_id)[0][0])
             self._o_euler2d = ast.literal_eval(self._table.select('angle2d', id=self._db_id)[0][0])
@@ -2903,24 +3037,38 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
 
 
 class PJTHousingControl(QtWidgets.QTabWidget, LazyTabMixin):
-    """Represent a PJT housing control in :mod:`harness_designer.database.project_db.pjt_housing`.
+    """
+    Tabbed property editor for a placed housing.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The pages are General (name, notes, smooth), Angle, Position, Visible, Cover,
+    Boot, CPA Lock, TPA Lock 1, TPA Lock 2, Seal, Cavities (one sub-tab per cavity)
+    and Part. A page's controls are only filled when the page is first shown (see
+    :class:`~harness_designer.database.common_db.lazy_tab_mixin.LazyTabMixin`).
     """
 
     @_check_types.do
     def set_obj(self, db_obj: PJTHousing | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`PJTHousing`
         """
+        Show a housing in the editor, or clear the editor.
+
+        :param db_obj: The row to edit, or ``None``.
+        :type db_obj: :class:`PJTHousing` | None
+        """
+
         self._lazy_set_obj(db_obj)
 
     @_check_types.do
     def _load_tab(self, index: int) -> None:
+        """
+        Fill the controls of one page from the current row.
+
+        The Cavities page gets one tab per cavity, of which only the first is built
+        here; the others are built when first selected.
+
+        :param index: Index of the page to fill.
+        :type index: int
+        """
+
         page = self.widget(index)
         if page is self._general_page:
             self.name_ctrl.set_obj(self.db_obj)
@@ -2986,6 +3134,16 @@ class PJTHousingControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def _on_cavity_tab_changed(self, index: int) -> None:
+        """
+        Build a cavity's editor the first time its tab is selected.
+
+        The placeholder tab is replaced by a
+        :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavityControl`.
+
+        :param index: Index of the selected cavity tab.
+        :type index: int
+        """
+
         if index in self.cavity_pages_loaded or index not in self.cavity_pages:
             return
 
@@ -3001,13 +3159,13 @@ class PJTHousingControl(QtWidgets.QTabWidget, LazyTabMixin):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`PJTHousingControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the pages and their controls.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: PJTHousing | None = None
 
         QtWidgets.QTabWidget.__init__(self, parent)

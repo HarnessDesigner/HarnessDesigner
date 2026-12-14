@@ -121,20 +121,26 @@ _FONT_METRICS: dict = {}
 
 @_check_types.do
 def _font_metrics(style: int) -> tuple[dict[str, float], dict[tuple[str, str], float]] | None:
-    """
-    Return (building it first if needed) *style*'s own
-    ``(advance, kern)`` pair -- ``advance[char]`` is that character's
-    unkerned advance width, ``kern[(char, next_char)]`` a kerning
-    delta (added to ``advance[char]``) present only for the -- sparse,
-    909 pairs for the whole font -- pairs the font actually defines a
-    correction for. Both normalized to the font_size=1.0 baseline
-    (divided by the font's own ``unitsPerEm``).
+    r"""
+    Load a font style's advance widths and kerning into the metrics table.
 
-    Loaded from the exact same font file OCCT's own font manager
-    resolves that style to (``ocp_ops.font_file_path``: "Arial" is
-    ``C:\\WINDOWS\\Fonts\\arial.ttf``/``arialbd.ttf``/etc on Windows).
-    Reading that path, rather than a font found by some other lookup, is
-    what keeps this in sync with what is actually rendered.
+    The pair stored is ``(advance, kern)``: ``advance[char]`` is that character's
+    unkerned advance width, ``kern[(char, next_char)]`` a kerning delta (added to
+    ``advance[char]``) present only for the -- sparse, 909 pairs for the whole font
+    -- pairs the font actually defines a correction for. Both are normalized to
+    the font_size=1.0 baseline (divided by the font's own ``unitsPerEm``).
+
+    They are loaded from the exact same font file OCCT's own font manager resolves
+    that style to (:func:`~harness_designer.ocp_ops.font_file_path`: "Arial" is
+    ``C:\WINDOWS\Fonts\arial.ttf``/``arialbd.ttf``/etc on Windows). Reading that
+    path, rather than a font found by some other lookup, is what keeps this in
+    sync with what is actually rendered.
+
+    :param style: The ``FontStyle.value`` of the style.
+    :type style: int
+
+    :returns: Nothing is returned; the pair is stored in ``_FONT_METRICS[style]``.
+    :rtype: None
     """
 
     path = _ocp_ops.font_file_path(_ocp_ops.FontStyle(style))
@@ -146,6 +152,16 @@ def _font_metrics(style: int) -> tuple[dict[str, float], dict[tuple[str, str], f
 
     @_check_types.do
     def _glyph_name(char_: str) -> str | None:
+        """
+        The font's glyph name for a character.
+
+        :param char_: A single character.
+        :type char_: str
+
+        :returns: The glyph name, or ``None`` if the font has no mapping for it.
+        :rtype: str or None
+        """
+
         return cmap.get(ord(char_))
 
     advance_widths: dict[str, float] = {}
@@ -192,19 +208,31 @@ _GLYPH_CACHE_VERSION = 2
 
 @_check_types.do
 def _glyph_cache_path() -> str:
+    """
+    The on-disk path of the glyph cache file.
+
+    :returns: ``<appdata>/glyph_cache.hdm``.
+    :rtype: str
+    """
+
     return os.path.join(_utils.get_appdata(), f'glyph_cache{_utils.HDM_EXTENSION}')
 
 
 @_check_types.do
 def _load_glyph_cache() -> dict | None:
-    """Return every previously-tessellated glyph cached on disk by an
-    earlier run, as ``{(char, style_value): (packed, count, aabb, obb,
-    width, height, center_y)}`` -- or ``None`` if there's no cache file
-    yet, it's unreadable, or it was written by an incompatible version
-    (see _GLYPH_CACHE_VERSION). A ``None`` return means every glyph
-    needs full OCCT tessellation this run, same as before this
-    cache existed at all.
     """
+    Load every glyph tessellated and cached on disk by an earlier run.
+
+    A cache file written before the ``.hdm`` format is upgraded in place first.
+
+    :returns: ``{(char, style_value): (packed, count, aabb, obb, width, height,
+              center_y)}``, or ``None`` if there is no cache file yet, it is
+              unreadable, or it was written by an incompatible version (see
+              ``_GLYPH_CACHE_VERSION``). ``None`` means every glyph needs full
+              OCCT tessellation this run.
+    :rtype: dict or None
+    """
+
     path = _glyph_cache_path()
 
     try:
@@ -238,14 +266,20 @@ def _load_glyph_cache() -> dict | None:
 
 @_check_types.do
 def _save_glyph_cache(entries: dict) -> None:
-    """Write every ``(char, style_value): (packed, count, aabb, obb,
-    width, height, center_y)`` entry in *entries* to disk as a single
-    ``.hdm`` file, so the next app launch can skip OCCT
-    entirely for every glyph gathered this run (see _load_glyph_cache).
-    Written to a temp file and moved into place with ``os.replace`` so a
-    run interrupted mid-save never leaves a corrupt/partial cache file
-    behind for the next launch to trip over.
     """
+    Write tessellated glyphs to disk as a single ``.hdm`` file.
+
+    The next launch can then skip OCCT entirely for every glyph gathered this run
+    (see :func:`_load_glyph_cache`). The file is written to a temporary file and
+    moved into place with ``os.replace``, so a run interrupted mid-save never
+    leaves a corrupt or partial cache file behind. Nothing is written when there
+    are no entries.
+
+    :param entries: ``{(char, style_value): (packed, count, aabb, obb, width,
+                    height, center_y)}``.
+    :type entries: dict
+    """
+
     if not entries:
         return
 
@@ -270,15 +304,29 @@ def _save_glyph_cache(entries: dict) -> None:
 
 @_check_types.do
 def _tessellate_char(char: str, depth: float, style: _ocp_ops.FontStyle) -> tuple[np.ndarray, int, np.ndarray, np.ndarray, float, float, float]:
-    """Build *char*'s mesh via OCCT and tessellate it -- the
-    slow, OCCT-bound half of building one glyph, split out from
-    _build_char() so a disk-cached result (see _load_glyph_cache) can
-    skip straight to VBO creation without ever reaching this. Does not
-    handle ``' '`` (no geometry to tessellate at all) -- callers check
-    for that themselves.
-
-    Returns ``(packed, count, aabb, obb, width, height, center_y)``.
     """
+    Build a character's mesh with OCCT and tessellate it.
+
+    This is the slow, OCCT-bound half of building one glyph, split out from
+    :func:`_build_char` so a disk-cached result (see :func:`_load_glyph_cache`)
+    can skip straight to VBO creation without ever reaching this. It does not
+    handle ``' '`` (no geometry to tessellate at all) -- callers check for that
+    themselves.
+
+    :param char: The character to build.
+    :type char: str
+
+    :param depth: Extrusion depth along Z.
+    :type depth: float
+
+    :param style: Font style to render with.
+    :type style: :class:`~harness_designer.ocp_ops.FontStyle`
+
+    :returns: ``(packed, count, aabb, obb, width, height, center_y)``.
+    :rtype: tuple[:class:`numpy.ndarray`, int, :class:`numpy.ndarray`,
+            :class:`numpy.ndarray`, float, float, float]
+    """
+
     # The font's own axes are left untouched here -- character-width X
     # stays X, character-height stays Y, extrusion stays Z. That already
     # matches this application's own 3D view (world X=right, Y=up,
@@ -346,28 +394,73 @@ def _tessellate_char(char: str, depth: float, style: _ocp_ops.FontStyle) -> tupl
 
 @_check_types.do
 def _glyph_id(char: str, style: int) -> str:
-    """The VBO id of *char*'s glyph at *style* (``FontStyle.value``)."""
+    """
+    The VBO id of a character's glyph at a style.
+
+    :param char: The character.
+    :type char: str
+
+    :param style: The ``FontStyle.value`` of the style.
+    :type style: int
+
+    :returns: ``text glyph:<style>:<char>``.
+    :rtype: str
+    """
+
     return f'text glyph:{style}:{char}'
 
 
 @_check_types.do
 def _word_id(word: str, style: int) -> str:
-    """The VBO id of *word* at *style*. The style is part of it -- the same
-    letters in bold and regular are different meshes."""
+    """
+    The VBO id of a word at a style.
+
+    The style is part of it -- the same letters in bold and regular are different
+    meshes.
+
+    :param word: The word.
+    :type word: str
+
+    :param style: The ``FontStyle.value`` of the style.
+    :type style: int
+
+    :returns: ``text word:<style>:<word>``.
+    :rtype: str
+    """
+
     return f'text word:{style}:{word}'
 
 
 @_check_types.do
 def _build_char(char: str, depth: float, style: _ocp_ops.FontStyle,
                 tessellated: tuple | None = None) -> tuple[_Union["_vbo_handler.VBOHandlerBase", None], "_point.Point", float]:
-    """Return this character's ``(vbo, dims, center_y)`` glyph entry.
-
-    *tessellated* -- if given (a disk-cache hit, or already computed by
-    the caller this run) -- is used as-is instead of calling
-    :func:`_tessellate_char`, skipping the slow OCCT work
-    entirely; VBO creation (needs a live GL context, unlike tessellation
-    itself) always still happens here.
     """
+    Build the glyph entry of one character, creating its VBO.
+
+    A space gets no VBO and an advance of :data:`SPACE_ADVANCE`; a newline gets no
+    VBO and no advance.
+
+    :param char: The character.
+    :type char: str
+
+    :param depth: Extrusion depth along Z.
+    :type depth: float
+
+    :param style: Font style to render with.
+    :type style: :class:`~harness_designer.ocp_ops.FontStyle`
+
+    :param tessellated: Result of :func:`_tessellate_char` (a disk cache hit, or
+                        already computed by the caller this run). It is used as-is,
+                        skipping the slow OCCT work; VBO creation (which needs a
+                        live GL context, unlike tessellation) always happens here.
+    :type tessellated: tuple or None
+
+    :returns: ``(vbo, dims, center_y)``; ``vbo`` is ``None`` for a space or
+              newline, and ``dims`` holds width, height and depth.
+    :rtype: tuple[:class:`~harness_designer.gl.vbo.VBOHandlerBase` or None,
+            :class:`~harness_designer.geometry.point.Point`, float]
+    """
+
     if char == ' ':
         return None, _point.Point(SPACE_ADVANCE, 0.0, depth), 0.0
 
@@ -393,37 +486,38 @@ def _build_char(char: str, depth: float, style: _ocp_ops.FontStyle,
 
 @_check_types.do
 def build_chars(mainframe: "_ui.MainFrame", on_progress: Callable[[int, int], None] | None = None) -> None:
-    """Eagerly build+cache every character in *chars* (the full keyboard
-    set by default), in every FontStyle, at *depth* -- so every later
-    :func:`get` call (via objects/text.py's Text) hits an already-
-    uploaded VBO instead of triggering a fresh OCCT call.
-    Call once, with a current GL context held open, before constructing
-    any Text (see run_me.py). Safe to call again later with a different
-    *depth* or *chars* -- only fills in entries that aren't already
-    cached.
+    """
+    Build and cache every keyboard character's glyph in every font style.
+
+    Every later :class:`Text` then hits an already uploaded VBO instead of
+    triggering a fresh OCCT call. Call once, before constructing any Text (see
+    ``shapes.cache_primitives``). This also loads the font metrics and sets
+    ``CHARACTER_HEIGHT``.
 
     Each glyph's tessellated mesh (the actual slow part -- see
-    _tessellate_char) is also cached to disk, across app launches, as a
-    single ``.hdm`` file (see _load_glyph_cache/_save_glyph_cache): the
-    first run after a cache miss (first-ever launch, or
-    _GLYPH_CACHE_VERSION bumped) still does the full OCCT
-    tessellation for every glyph and writes the result to disk once at
-    the end; every later launch loads that file instead and skips
-    OCCT entirely (VBO upload still happens fresh every launch
-    -- that needs a live GL context, and was never the slow part).
-    Logs a one-line summary of where the time went (total, how much of
-    that was spent in OCCT tessellation specifically, and
-    whether the disk cache was used) through *mainframe*'s own logger.
+    :func:`_tessellate_char`) is also cached to disk, across app launches, as a
+    single ``.hdm`` file (see :func:`_load_glyph_cache` and
+    :func:`_save_glyph_cache`): the first run after a cache miss (first ever
+    launch, or ``_GLYPH_CACHE_VERSION`` bumped) still does the full OCCT
+    tessellation for every glyph and writes the result to disk once at the end;
+    every later launch loads that file instead and skips OCCT entirely (VBO upload
+    still happens fresh every launch -- that needs a live GL context, and was
+    never the slow part). A one-line summary of where the time went (total, how
+    much of that was spent in OCCT tessellation, and whether the disk cache was
+    used) is logged through the mainframe's own logger.
 
     Runs on a task thread (see ``ui/mainframe.py``'s ``_open_project``), where
     ``with mainframe.editor3d.context`` does nothing: the thread has a context of
     its own that shares the canvases' buffers.
 
-    :param on_progress: If given, called as ``on_progress(done, total)``
-        -- once with ``done=0`` before any glyph is built (so a caller
-        can initialize a progress bar against the real total), then once
-        more after each individual (character, style) glyph finishes.
-    :type on_progress: Callable[[int, int], None] | None
+    :param mainframe: Mainframe supplying the GL context and the logger.
+    :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+    :param on_progress: If given, called as ``on_progress(done, total)`` -- once
+                        with ``done=0`` before any glyph is built (so a caller can
+                        initialize a progress bar against the real total), then
+                        once more after each (character, style) glyph finishes.
+    :type on_progress: Callable[[int, int], None] or None
     """
 
     chars = (
@@ -506,56 +600,62 @@ def build_chars(mainframe: "_ui.MainFrame", on_progress: Callable[[int, int], No
 
 @_check_types.do
 def _billboard_matrices(positions: np.ndarray, camera_pos: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return one cylindrical camera-facing rotation matrix per row of
-    *positions* (N, 3), plus a same-length ``safe`` boolean mask (False
-    for any row sitting exactly at *camera_pos*, with no direction to
-    face at all -- kept at whatever it already was, by every caller).
-
-    "Cylindrical" billboarding (stays upright against world Y, never
-    rolls with the camera) rather than full spherical facing, which
-    would tip labels this way and that as the camera moves above/below
-    and read as arbitrarily tilted text -- exactly what an earlier,
-    two-orientation (front/back flip) approach looked like near its own
-    flip boundary.
-
-    World Y degenerates (cross product -> ~0) whenever the camera looks
-    close to straight down/up at a given position -- not a rare corner
-    case: a rotation-rings protractor label on a ring that lies flat
-    (the Y-axis ring's own plane) hits this constantly in the
-    schematic/pegboard views (permanently top-down) and near it in the
-    3D view whenever the camera orbits close to overhead. Three earlier
-    approaches, in order, each traded one problem for another:
-
-    - A fixed "is it below some threshold" cutoff leaves a transitional
-      band just above the threshold where the cross product, while
-      technically nonzero, is still small enough that normalizing it is
-      numerically unstable.
-    - Unconditionally picking whichever of World Y/World Z gives the
-      larger cross product fixes THAT, but switches reference axis
-      wherever the two happen to be equal -- a 45-degree-wide locus that
-      has nothing to do with either axis actually being degenerate.
-      Since Y and Z are perpendicular, crossing that boundary flips
-      "right" (and the rendered rotation) by up to 90 degrees in one
-      discrete jump, and which rows sit on which side of it shifts with
-      camera angle/distance -- exactly the "some labels are ~90 degrees
-      off, and which ones changes as I move the camera" symptom.
-    - Blending smoothly from World Y toward World Z as *forward*
-      approaches the pole sounds like it should avoid both, but a dense
-      numeric sweep showed it doesn't: for azimuths where the blend path
-      itself happens to sweep close to *forward*'s own direction, the
-      cross product still gets small mid-blend -- same instability, just
-      relocated.
-
-    A single fixed reference axis genuinely cannot stay non-degenerate
-    at its own pole (this is the same fact as "you can't comb a hairy
-    ball flat" -- a real topological singularity, not a bug to be
-    engineered away). The pragmatic, standard fix (also what most
-    engines' look-at/billboard code does) is a plain threshold swap with
-    the threshold pushed very tight -- confines the unavoidable
-    singularity to a cone within ~2.5 degrees of true vertical, rather
-    than the ~25-degree band the smoothstep version above turned out to
-    still have.
     """
+    One cylindrical camera-facing rotation matrix per position.
+
+    "Cylindrical" billboarding (stays upright against world Y, never rolls with
+    the camera) is used rather than full spherical facing, which would tip labels
+    this way and that as the camera moves above and below and read as arbitrarily
+    tilted text -- exactly what an earlier, two-orientation (front/back flip)
+    approach looked like near its own flip boundary.
+
+    World Y degenerates (cross product near 0) whenever the camera looks close to
+    straight down or up at a given position -- not a rare corner case: a rotation
+    rings protractor label on a ring that lies flat (the Y-axis ring's own plane)
+    hits this constantly in the schematic and pegboard views (permanently
+    top-down) and near it in the 3D view whenever the camera orbits close to
+    overhead. Three earlier approaches, in order, each traded one problem for
+    another:
+
+    * A fixed "is it below some threshold" cutoff leaves a transitional band just
+      above the threshold where the cross product, while technically nonzero, is
+      still small enough that normalizing it is numerically unstable.
+    * Unconditionally picking whichever of World Y or World Z gives the larger
+      cross product fixes that, but switches reference axis wherever the two
+      happen to be equal -- a 45 degree wide locus that has nothing to do with
+      either axis actually being degenerate. Since Y and Z are perpendicular,
+      crossing that boundary flips "right" (and the rendered rotation) by up to 90
+      degrees in one discrete jump, and which rows sit on which side of it shifts
+      with camera angle and distance -- exactly the "some labels are about 90
+      degrees off, and which ones changes as I move the camera" symptom.
+    * Blending smoothly from World Y toward World Z as the forward vector
+      approaches the pole sounds like it should avoid both, but a dense numeric
+      sweep showed it doesn't: for azimuths where the blend path itself happens to
+      sweep close to the forward vector's own direction, the cross product still
+      gets small mid-blend -- same instability, just relocated.
+
+    A single fixed reference axis genuinely cannot stay non-degenerate at its own
+    pole (the same fact as "you can't comb a hairy ball flat" -- a real
+    topological singularity, not a bug to be engineered away). The pragmatic,
+    standard fix (also what most engines' look-at and billboard code does) is a
+    plain threshold swap with the threshold pushed very tight -- it confines the
+    unavoidable singularity to a cone within about 2.5 degrees of true vertical,
+    rather than the roughly 25 degree band the smoothstep version above turned out
+    to still have.
+
+    :param positions: ``(N, 3)`` world positions to face the camera from.
+    :type positions: :class:`numpy.ndarray`
+
+    :param camera_pos: World position of the camera.
+    :type camera_pos: :class:`numpy.ndarray`
+
+    :returns: ``(matrices, safe)``: ``(N, 3, 3)`` float32 rotation matrices and a
+              boolean mask that is False for any row sitting exactly at the camera
+              position, with no direction to face at all (callers leave such a row
+              as it already was).
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+    """
+
     to_camera = camera_pos - positions
     dist = np.linalg.norm(to_camera, axis=1)
 
@@ -586,73 +686,77 @@ def _billboard_matrices(positions: np.ndarray, camera_pos: np.ndarray) -> tuple[
 
 
 class CameraTrackedOwner(Protocol):
-    """What a camera-tracked text owner must expose (the 3D notes do)."""
+    """
+    What a camera-tracked text owner must expose (the 3D notes do).
+
+    This is a typing protocol. An owner needs a ``position``; one whose bounds are
+    tracked also needs the ``_obb``, ``_aabb`` and ``_vbo`` attributes and
+    :meth:`refresh_canvas_registration`.
+    """
 
     _obb: np.ndarray
     _aabb: np.ndarray
     _vbo: Any
 
     @_check_types.do
-    def refresh_canvas_registration(self) -> None: ...
+    def refresh_canvas_registration(self) -> None:
+        """
+        Make the canvas capture the owner's current bounds arrays again.
+        """
+
+        ...
 
 
 class _CameraTrackingArena:
-    """Growable, view-backed storage for every currently camera-tracking
-    :class:`Text`'s own world-space OBB/AABB.
+    """
+    Growable, view-backed OBB/AABB storage for camera-tracking texts.
 
-    Registering a Text here (see :meth:`register`) hands its *owner*
-    (the ``objectsvar.base_var.BaseVar`` this Text is set as its own
-    ``_vbo`` on -- e.g. ``objects_3d.note.Note``) a VIEW into this
-    arena's own buffers as its real ``_obb``/``_aabb``, not a copy --
-    basic (single-integer) numpy indexing of a shared buffer is a real
-    view, sharing memory, unlike ``np.array([arr1, arr2, ...])`` (which
-    always copies regardless of the inputs already being ndarrays). That
-    is what lets :meth:`update` recompute every tracked Text's rotation
-    AND write the resulting world OBB/AABB straight into every tracked
-    owner's own attribute simultaneously, in one vectorized pass, with
-    zero per-note Python loop on this -- the expensive, frequent (fires
-    on every camera move) -- side. A harness can carry 1000+ notes (one
-    at nearly every splice), so that distinction is the difference
-    between this scaling flat and this degrading linearly with note
-    count on every camera drag.
+    Registering a text's owner here (see :meth:`register`) hands the *owner* (the
+    ``objectsvar.base_var.BaseVar`` the :class:`Text` is set as its own ``_vbo``
+    on -- e.g. ``objects_3d.note.Note``) a VIEW into this arena's own buffers as
+    its real ``_obb``/``_aabb``, not a copy -- basic (single integer) numpy
+    indexing of a shared buffer is a real view, sharing memory, unlike
+    ``np.array([arr1, arr2, ...])`` (which always copies regardless of the inputs
+    already being ndarrays). That is what lets :meth:`update` recompute every
+    tracked text's rotation AND write the resulting world OBB/AABB straight into
+    every tracked owner's own attribute simultaneously, in one vectorized pass,
+    with zero per-note Python loop on this -- the expensive, frequent (fires on
+    every camera move) -- side. A harness can carry 1000+ notes (one at nearly
+    every splice), so that distinction is the difference between this scaling flat
+    and degrading linearly with note count on every camera drag.
 
     IMPORTANT: reassigning an owner's ``_obb``/``_aabb`` to a new array
-    (:meth:`register`, an owner's own disable path, and the growth
-    fixup below all do this) is only safe because each one also calls
-    the owner's own ``refresh_canvas_registration()`` right after --
-    a duck-typed hook (see ``objects_3d.note.Note`` for the concrete
-    implementation) that removes the owner from its canvas and
-    immediately re-adds it. ``gl.canvas_base.canvas_base.CanvasBase.
-    add_object`` captures a live reference to an object's own
-    ``_obb``/``_aabb`` exactly once, the moment it's added to the scene,
-    and holds onto that same array forever afterward for its own
-    culling (it never re-reads the ``.obb``/``.aabb`` property again)
-    -- so swapping either array's own identity without also refreshing
-    that captured reference would permanently disconnect the object
-    from its own culling entry, silently, for the rest of its life.
-    Remove+re-add is a comparatively expensive (linear-scan) operation,
-    and (per the user who caught this) doesn't itself trigger a canvas
-    repaint, so there's nothing to even flicker -- either way, it's rare
-    enough (the two user-triggered lock/unlock toggle points, plus an
-    occasional arena growth) to not matter, never happening on the
-    frequent, camera-move-driven path this class's own batching exists
-    for.
+    (registering, an owner's own disable path, and the growth fixup below all do
+    this) is only safe because each one also calls the owner's own
+    ``refresh_canvas_registration()`` right after -- a duck-typed hook (see
+    ``objects_3d.note.Note`` for the concrete implementation) that removes the
+    owner from its canvas and immediately re-adds it.
+    ``gl.canvas_base.canvas_base.CanvasBase.add_object`` captures a live reference
+    to an object's own ``_obb``/``_aabb`` exactly once, the moment it is added to
+    the scene, and holds onto that same array forever afterward for its own
+    culling (it never re-reads the ``.obb``/``.aabb`` property again) -- so
+    swapping either array's identity without also refreshing that captured
+    reference would permanently disconnect the object from its own culling entry,
+    silently, for the rest of its life. Remove and re-add is a comparatively
+    expensive (linear scan) operation, and (per the user who caught this) does not
+    itself trigger a canvas repaint, so there is nothing to even flicker -- either
+    way, it is rare enough (the two user-triggered lock/unlock toggle points, plus
+    an occasional arena growth) to not matter, never happening on the frequent,
+    camera-move-driven path this class's batching exists for.
 
-    A CPU-only buffer like this one has none of gl.vbo.py's own vertex
-    arena's reasons to ever compact holes back together -- an unused row
-    here costs nothing the way GPU buffer fragmentation would -- so this
-    only ever grows, tracking a plain free-list for reuse.
+    A CPU-only buffer like this one has none of the reasons of the vertex arena in
+    ``gl/vbo.py`` to ever compact holes back together -- an unused row here costs
+    nothing the way GPU buffer fragmentation would -- so this only ever grows,
+    tracking a plain free list for reuse.
 
-    Growing (reallocating bigger and copying old rows across) DOES
-    invalidate every existing view -- the canvas captured the actual
-    array *object*, not a row index, so this needs the exact same
-    refresh-the-canvas-registration treatment as register()/disable, not
-    just a silent pointer swap -- so it also walks every still-live
-    owner, reassigns its ``_obb``/``_aabb`` to a view into the new
-    buffers, and refreshes each one's canvas registration in turn. An
-    O(N) fixup, same shape as the update it's avoiding elsewhere, but
-    one that only ever happens on the rare occasions the arena actually
-    grows (a couple of doublings covers 1000+ notes), never on a routine
+    Growing (reallocating bigger and copying old rows across) DOES invalidate
+    every existing view -- the canvas captured the actual array *object*, not a
+    row index, so this needs the exact same refresh-the-canvas-registration
+    treatment as registering and disabling, not just a silent pointer swap -- so
+    it also walks every still-live owner, reassigns its ``_obb``/``_aabb`` to a
+    view into the new buffers, and refreshes each one's canvas registration in
+    turn. An O(N) fixup, but one that only happens on the rare occasions the arena
+    actually grows (a couple of doublings covers 1000+ notes), never on a routine
     camera-move update.
     """
 
@@ -661,6 +765,10 @@ class _CameraTrackingArena:
 
     @_check_types.do
     def __init__(self):
+        """
+        Create the empty arena with its initial capacity.
+        """
+
         self._capacity = 0
         self._obb: np.ndarray | None = None
         self._aabb: np.ndarray | None = None
@@ -673,6 +781,17 @@ class _CameraTrackingArena:
 
     @_check_types.do
     def _grow(self, capacity: int) -> None:
+        """
+        Reallocate the buffers at a larger capacity.
+
+        Existing rows are copied, every live bounds-tracked owner is repointed at the
+        new buffers and has its canvas registration refreshed, and the new rows are
+        added to the free list.
+
+        :param capacity: New number of rows.
+        :type capacity: int
+        """
+
         old_capacity = self._capacity
 
         obb = np.zeros((capacity, 8, 3), dtype=np.float32)
@@ -711,27 +830,35 @@ class _CameraTrackingArena:
 
     def register(self, owner: "CameraTrackedOwner", local_obb: np.ndarray | None = None,
                  local_aabb: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray] | None:
-        """Claim a row for *owner* and start including it in every
-        future :meth:`update`.
-
-        *owner* only strictly needs a real ``.position`` -- everything
-        else here is optional, gated on *local_obb*/*local_aabb* both
-        being given (both or neither -- there's no meaningful "OBB but
-        no AABB" case): a full ``objectsvar.base_var.BaseVar`` (e.g.
-        ``objects_3d.note.Note``) gets its own world OBB/AABB tracked
-        and written back too, returned here as the ``(obb_view,
-        aabb_view)`` pair the caller must assign onto ``owner._obb``/
-        ``owner._aabb`` itself (bracketed with a refresh of *owner*'s
-        own canvas registration, per this class's own docstring) --
-        while something with no real geometry of its own at all (e.g. a
-        rotation-rings protractor label, which has no OBB/AABB or
-        canvas entry to begin with, only ever wants its own facing angle
-        kept live) can register with *local_obb*/*local_aabb* left
-        ``None`` and just gets its rotation computed in the exact same
-        batched pass, with the OBB/AABB portion of that pass skipped
-        for its own row -- see :meth:`update`'s own docstring for how
-        that split actually works.
         """
+        Claim a row for an owner and include it in every future update.
+
+        The owner only strictly needs a real ``.position``. The bounds are optional
+        and gated on ``local_obb`` and ``local_aabb`` both being given (there is no
+        meaningful "OBB but no AABB" case). A full ``objectsvar.base_var.BaseVar``
+        (e.g. ``objects_3d.note.Note``) gets its world OBB/AABB tracked and written
+        back too; the caller must assign the returned views onto ``owner._obb`` and
+        ``owner._aabb`` itself (followed by a refresh of the owner's canvas
+        registration). Something with no real geometry of its own (e.g. a rotation
+        rings protractor label, which has no OBB/AABB or canvas entry and only wants
+        its facing angle kept live) registers without them and just gets its rotation
+        computed in the same batched pass (see :meth:`update`).
+
+        :param owner: Object whose text is to face the camera. Only a weak reference
+                      to it is kept.
+        :type owner: :class:`CameraTrackedOwner`
+
+        :param local_obb: The text's local oriented bounding box, or ``None``.
+        :type local_obb: :class:`numpy.ndarray` or None
+
+        :param local_aabb: The text's local ``(min, max)`` bounding box, or ``None``.
+        :type local_aabb: :class:`numpy.ndarray` or None
+
+        :returns: ``(obb_view, aabb_view)`` into the arena's buffers, or ``None`` when
+                  no bounds are tracked.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] or None
+        """
+
         if not self._free:
             self._grow(self._capacity * self._GROWTH_FACTOR)
 
@@ -757,14 +884,18 @@ class _CameraTrackingArena:
 
     @_check_types.do
     def unregister(self, owner: "CameraTrackedOwner") -> bool:
-        """Release *owner*'s row back to the free-list, returning
-        whether that row was tracking real OBB/AABB (see
-        :meth:`register`) -- callers use that to decide whether they
-        need to give *owner* an independent ``_obb``/``_aabb`` of its
-        own again, or there was never one to give back in the first
-        place. A no-op (returning ``False``) if *owner* was never
-        registered, or already released.
         """
+        Release an owner's row back to the free list.
+
+        :param owner: Object that was registered.
+        :type owner: :class:`CameraTrackedOwner`
+
+        :returns: Whether the row was tracking real OBB/AABB, so the caller knows it
+                  must give the owner independent ``_obb``/``_aabb`` arrays again.
+                  ``False`` if the owner was never registered or already released.
+        :rtype: bool
+        """
+
         for row, owner_ref in enumerate(self._owners):
             if owner_ref is not None and owner_ref() is owner:
                 had_bounds = self._has_bounds[row]
@@ -777,27 +908,27 @@ class _CameraTrackingArena:
 
     @_check_types.do
     def update(self, camera: "_camera_base.CameraBase") -> None:
-        """Recompute every currently-tracked Text's own camera-facing
-        angle, in one batched vectorized pass covering every registered
-        row regardless of whether it's tracking OBB/AABB at all -- the
-        rotation math itself doesn't care, and running it uniformly
-        over everyone is simpler (and no slower in any way that
-        matters) than splitting the batch in two first. Only the
-        OBB/AABB world-space write-back is gated per row on
-        :meth:`register`'s own ``has_bounds`` -- writing straight into
-        the arena, which, since every bounds-tracked owner's own
-        ``_obb``/``_aabb`` is a view into these exact rows, updates
-        every one of them simultaneously with no per-note Python loop
-        on this side. Reading each owner's own current position first
-        is still an unavoidable per-note gather (``Point`` objects
-        aren't arena-backed the way OBB/AABB are here), but that is a
-        plain read, not a write -- far cheaper than either the matrix
-        math or an equivalent per-note scatter-write would be.
-
-        Also lazily prunes any row whose owner (or its own Text) has
-        been garbage-collected without ever calling :meth:`unregister`
-        -- cheap insurance, not the primary cleanup path.
         """
+        Recompute every tracked text's camera-facing angle in one batched pass.
+
+        The rotation math covers every registered row whether or not it tracks
+        bounds -- it doesn't care, and running it uniformly is simpler than splitting
+        the batch in two first. Only the world-space OBB/AABB write-back is limited to
+        bounds-tracked rows. It writes straight into the arena, and since every such
+        owner's ``_obb``/``_aabb`` is a view into these exact rows, that updates all of
+        them with no per-note Python loop on this side. Reading each owner's current
+        position first is still an unavoidable per-note gather (``Point`` objects are
+        not arena-backed the way the bounds are), but a plain read is far cheaper than
+        either the matrix math or a per-note scatter write.
+
+        It also lazily prunes any row whose owner (or the owner's ``Text``) has gone
+        away without ever calling :meth:`unregister` -- cheap insurance, not the
+        primary cleanup path.
+
+        :param camera: Camera the texts are to face.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+        """
+
         rows = []
         owners = []
         texts = []
@@ -871,19 +1002,35 @@ _tracking_arena = _CameraTrackingArena()
 
 @_check_types.do
 def update_camera_tracking(camera: "_camera_base.CameraBase") -> None:
-    """Recompute every currently camera-tracking :class:`Text`'s own
-    facing angle -- see :meth:`_CameraTrackingArena.update`. Bind this
-    to a 3D camera's own ``position`` (see ``gl.canvas_3d.canvas.Canvas.
-    initializeGL``) so it fires automatically on every camera move,
-    regardless of which movement method actually caused it.
     """
+    Turn every camera-tracking text to face the camera.
+
+    See :meth:`_CameraTrackingArena.update`. Bind this to a 3D camera's own
+    ``position`` (see ``gl.canvas_3d.canvas.Canvas.initializeGL``) so it fires
+    automatically on every camera move, regardless of which movement method
+    actually caused it.
+
+    :param camera: Camera the texts are to face.
+    :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+    """
+
     _tracking_arena.update(camera)
 
 
 class Text:
-    """*text* is composed from shapes/glyph.py's cached per-character
-    glyphs at *style* (must already be built -- see
-    shapes/glyph.py's build_chars()), scaled to *size*.
+    """
+    A string of cached character glyphs, drawn one VBO per word.
+
+    The glyphs must already be built (see :func:`build_chars`). A Text stands in
+    for a VBO handler on the object that owns it and keeps no position or angle of
+    its own.
+
+    Public attributes:
+
+    * width: Width of the block of text, scaled by the font size.
+    * height: Height of the block of text, scaled by the font size.
+    * local_aabb: ``(2, 3)`` bounding box in the Text's unrotated frame.
+    * local_obb: ``(8, 3)`` box corners made from ``local_aabb``.
     """
 
     _font_metrics_cache: dict[int, _FontMetrics] = {}
@@ -896,58 +1043,61 @@ class Text:
                  center_anchor: bool = False,
                  measure_only: bool = False):
         """
-        :param h_align: How each line is positioned relative to the
-            others when *text* has more than one line (a single-line
-            Text always renders identically regardless of this -- there
-            is only ever the one line, nothing for it to align
-            *against*). ``LEFT`` (the default) leaves every line's own
-            left edge flush against local x=0, matching this class's
-            existing single-line behavior exactly. ``RIGHT``/``CENTER``
-            shift each line individually so its own right edge/midpoint
-            lines up with the widest line's. Purely a per-line
-            *justification* concern -- see *center_anchor* below for
-            the entirely separate question of where local (0, 0, 0)
-            itself sits.
-        :type h_align: :class:`~harness_designer.ocp_ops.TextAlign` | int
-        :param local_tilt: A fixed rotation applied to this Text's own
-            local geometry (both ``local_aabb``/``local_obb`` -- see
-            :meth:`_compute_local_bounds` -- and every glyph's own
-            render-time transform -- see :meth:`render`), composed
-            with whatever angle this Text is actually rendered with
-            each call, never stored anywhere else. For a caller whose
-            own view needs a Text tilted a fixed amount relative to
-            that caller's own stored/persisted angle (e.g. a top-down
-            2D view -- see objects_schematic/objects_pegboard's own
-            Note) without that fixed tilt becoming part of the
-            persisted angle itself.
-        :type local_tilt: :class:`~harness_designer.geometry.angle.Angle` | None
-        :param center_anchor: ``False`` (default) leaves local
-            ``(0, 0, 0)`` at this block's own bottom-left-of-widest-line
-            baseline corner, matching this class's original single-line
-            behavior (and what objects_schematic/cavity.py's Cavity/
-            housing.py's Housing/terminal.py's Terminal each still
-            expect -- they compute their own corner/edge-relative
-            offset against that same reference). ``True`` shifts every
-            glyph's own local position by half this block's own
-            width/height instead, so local ``(0, 0, 0)`` -- and so
-            whatever world position a caller renders/drags this Text
-            at -- is the *center* of the whole block regardless of how
-            many lines it has, matching the anchor a mouse actually
-            expects to be dragging while placing/moving one (see
-            objects_3d/objects_schematic/objects_pegboard's own
-            Note). Entirely independent of *h_align* -- h_align only
-            ever redistributes a *shorter* line relative to the widest
-            one, never changes the widest line's own span, so it plays
-            no part in where this overall center actually is either.
+        Lay out a string, which may hold several lines separated by newlines.
+
+        :param text: The string to lay out.
+        :type text: str
+
+        :param size: Font size; scales the glyph meshes, whose basis is 1.0.
+        :type size: float
+
+        :param style: Font style, as the enum or its value.
+        :type style: :class:`~harness_designer.ocp_ops.FontStyle` or int
+
+        :param h_align: How each line is positioned relative to the others when the
+                        text has more than one line (a single line renders identically
+                        regardless -- there is nothing for it to align against).
+                        ``LEFT`` (the default) leaves every line's left edge flush
+                        against local x=0. ``RIGHT`` and ``CENTER`` shift each line so
+                        its right edge or midpoint lines up with the widest line's.
+                        This is purely per-line justification -- see ``center_anchor``
+                        for where local (0, 0, 0) itself sits.
+        :type h_align: :class:`~harness_designer.ocp_ops.TextAlign` or int
+
+        :param local_tilt: A fixed rotation applied to this Text's local geometry
+                           (the bounds, see :meth:`_compute_local_bounds`, and every
+                           render, see :meth:`render`), composed with whatever angle it
+                           is rendered with and never stored anywhere else. It is for a
+                           view that needs a Text tilted a fixed amount relative to the
+                           owner's persisted angle (e.g. a top-down 2D view) without
+                           that tilt becoming part of the persisted angle.
+        :type local_tilt: :class:`~harness_designer.geometry.angle.Angle` or None
+
+        :param center_anchor: ``False`` (default) leaves local (0, 0, 0) at the
+                              bottom-left-of-widest-line baseline corner, which is what
+                              the schematic's ``Cavity``, ``Housing`` and ``Terminal``
+                              expect since they compute their own corner or
+                              edge-relative offset against it. ``True`` shifts every
+                              word by half the block's width and height, so local
+                              (0, 0, 0) -- and so the world position a caller renders
+                              or drags the Text at -- is the centre of the whole block
+                              however many lines it has, matching the anchor a mouse
+                              expects when placing or moving a ``Note``. It is
+                              independent of ``h_align``, which only redistributes a
+                              shorter line relative to the widest one.
         :type center_anchor: bool
-        :param measure_only: ``True`` lays the string out from the glyph VBOs
-            that already exist and does NOT make its word VBOs, so it needs no
-            GL context -- for whatever only wants ``width``/``height``/bounds
-            (the database layer's cavity layout, say). Everything about the
-            geometry is the same. The word VBOs are made the first time the Text
-            is rendered (see :meth:`render`), or by :meth:`build_vbos`, either of
-            which needs the context current.
+
+        :param measure_only: ``True`` lays the string out from the glyph VBOs that
+                             already exist and does NOT make its word VBOs, so it needs
+                             no GL context -- for whatever only wants the width, height
+                             or bounds (the database layer's cavity layout, say).
+                             Everything about the geometry is the same. The word VBOs
+                             are made the first time the Text is rendered (see
+                             :meth:`render`), or by :meth:`build_vbos`, either of which
+                             needs the context current.
         :type measure_only: bool
+
+        :raises KeyError: A character's glyph has not been built.
         """
 
         if not isinstance(style, int):
@@ -1092,9 +1242,20 @@ class Text:
 
     @_check_types.do
     def _add_word(self, word: list, x: float, y: float) -> None:
-        """Record the word made of *word* (``(char, glyph vbo, x within the
-        word)`` for each of its characters -- nothing, for a stretch of spaces),
-        starting at local ``(x, y)``."""
+        """
+        Record a word and where it starts.
+
+        :param word: ``(char, glyph vbo, x within the word)`` for each character.
+                     Nothing is recorded when it is empty (a stretch of spaces).
+        :type word: list
+
+        :param x: Local X where the word starts.
+        :type x: float
+
+        :param y: Local Y of the word's line.
+        :type y: float
+        """
+
         if not word:
             return
 
@@ -1105,11 +1266,19 @@ class Text:
 
     @_check_types.do
     def _layout(self, merged: bool) -> None:
-        """Set ``_vbos``/``_locals`` from ``_words``: one VBO per word (its own
-        cached one -- see :meth:`_word_vbo`; a one-character word just uses its
-        glyph's), or, if *merged* is False, one per glyph, which makes nothing
-        and so needs no GL context. Either way every glyph ends up in the same
-        place, so the geometry and bounds are identical."""
+        """
+        Set the VBO list and their local offsets from the recorded words.
+
+        One VBO per word is used (its own cached one, see :meth:`_word_vbo`; a
+        one-character word just uses its glyph's), or, when not merged, one per glyph,
+        which makes nothing and so needs no GL context. Either way every glyph ends up
+        in the same place, so the geometry and bounds are identical. The cached render
+        positions are dropped.
+
+        :param merged: Whether to use word VBOs instead of bare glyph VBOs.
+        :type merged: bool
+        """
+
         shift_x, shift_y = self._shift
 
         self._vbos = []
@@ -1143,22 +1312,36 @@ class Text:
 
     @_check_types.do
     def build_vbos(self) -> None:
-        """Make the word VBOs a measure-only Text left out, so it can be drawn.
-        Needs the GL context current. Does nothing if they already exist."""
+        """
+        Make the word VBOs a measure-only Text left out, so it can be drawn.
+
+        The GL context must be current. Does nothing if they already exist.
+        """
+
         if not self._merged:
             self._layout(True)
 
     @_check_types.do
     def _word_vbo(self, word: str, glyphs: list) -> _vbo_handler.PooledVBOHandler:
-        """The VBO of *word* -- the one already made for it if there is one,
-        else a new one whose mesh is *glyphs* (``(glyph vbo, x within the
-        word)``) merged into a single mesh, in the font_size=1.0 basis every
-        glyph mesh is in (so it is drawn with exactly the transform a glyph
-        would be).
-
-        The VBO cache holds words weakly (``VBO_TYPE_MODEL``): this Text keeps
-        its words alive, and a word nothing uses any more is freed.
         """
+        The VBO of a word, reusing one already made for it.
+
+        Otherwise a new one is made whose mesh is the word's glyphs merged into one, in
+        the font_size=1.0 basis every glyph mesh is in (so it is drawn with exactly the
+        transform a glyph would be). The VBO cache holds words weakly
+        (``VBO_TYPE_MODEL``): this Text keeps its words alive, and a word nothing uses
+        any more is freed.
+
+        :param word: The word.
+        :type word: str
+
+        :param glyphs: ``(glyph vbo, x within the word)`` for each character.
+        :type glyphs: list
+
+        :returns: The word's VBO.
+        :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+        """
+
         id_ = _word_id(word, self._style)
 
         vbo = _vbo_handler.PooledVBOHandler.get(id_)
@@ -1191,26 +1374,24 @@ class Text:
 
     @_check_types.do
     def _compute_local_bounds(self) -> None:
-        """This Text's own ``local_aabb``/``local_obb``, in its own local
-        (unrotated -- everything render() itself later rotates by whatever angle
-        it's actually called with) frame.
-
-        The AABB is ``utils.compute_aabb`` of the Text's own mesh (``vertices``:
-        every word placed, scaled by the font size, centre-anchored and tilted --
-        the same geometry render() draws), so it is exactly the min and max of
-        that mesh. The OBB is then made FROM the AABB (``utils.compute_obb``),
-        never the other way around.
-
-        Computed once here rather than lazily -- this Text's own glyph layout
-        never changes without a whole new Text being constructed (see e.g.
-        objects_3d.note.Note._rebuild), so there is nothing that would ever make
-        a cached result here stale.
-
-        Deliberately has nothing to do with ``h_align`` -- alignment is purely a
-        per-line *justification* concern (how a shorter line sits relative to
-        the widest one; see __init__ above), not a change in the overall
-        block's own size, so it plays no part in this bounding-box math either.
         """
+        Set ``local_aabb`` and ``local_obb`` in the Text's own unrotated frame.
+
+        The AABB is ``utils.compute_aabb`` of the Text's own mesh (``vertices``: every
+        word placed, scaled by the font size, centre-anchored and tilted -- the same
+        geometry :meth:`render` draws), so it is exactly the min and max of that mesh.
+        The OBB is then made FROM the AABB (``utils.compute_obb``), never the other way
+        around. Both are zero for a Text with no glyphs.
+
+        Computed once here rather than lazily -- this Text's glyph layout never changes
+        without a whole new Text being constructed (see e.g.
+        ``objects_3d.note.Note._rebuild``), so nothing would ever make a cached result
+        stale.
+
+        This deliberately has nothing to do with ``h_align`` -- alignment is per-line
+        justification, not a change in the overall block's size.
+        """
+
         if not self._vbos:
             self.local_aabb = np.zeros((2, 3), dtype=np.float32)
             self.local_obb = np.zeros((8, 3), dtype=np.float32)
@@ -1223,6 +1404,20 @@ class Text:
 
     @_check_types.do
     def _advance(self, char: str, next_char: str) -> float:
+        """
+        How far the cursor moves after a character, kerning included.
+
+        :param char: The character.
+        :type char: str
+
+        :param next_char: The character after it, or ``''`` at the end of a line.
+        :type next_char: str
+
+        :returns: Advance in the font_size=1.0 basis. A space, or a character with no
+                  font metric, advances :data:`SPACE_ADVANCE`.
+        :rtype: float
+        """
+
         if char == ' ':
             return SPACE_ADVANCE
 
@@ -1233,6 +1428,19 @@ class Text:
 
     @_check_types.do
     def _entry(self, char: str) -> tuple[_Union["_vbo_handler.VBOHandlerBase", None], "_point.Point", float]:
+        """
+        The cached glyph entry of a character in this Text's style.
+
+        :param char: The character.
+        :type char: str
+
+        :returns: ``(vbo, dims, center_y)``.
+        :rtype: tuple[:class:`~harness_designer.gl.vbo.VBOHandlerBase` or None,
+                :class:`~harness_designer.geometry.point.Point`, float]
+
+        :raises KeyError: The glyph has not been built.
+        """
+
         entry = _CHARS.get(char)
 
         if entry is None or entry[self._style] is None:
@@ -1244,37 +1452,66 @@ class Text:
 
     @_check_types.do
     def center_y(self, char: str) -> float:
-        """Return *char*'s own true vertical center, as an offset from the
-        baseline (font_size=1.0 basis) -- distinct from ``get()``'s own
-        ``dimensions.y`` (just the total height span, silent on how much of
-        it sits above vs. below the baseline). Currently unused -- no
-        caller needs a glyph's own mid-height offset yet.
         """
+        A character's vertical centre as an offset from the baseline.
+
+        The value is in the font_size=1.0 basis -- distinct from the glyph's height,
+        which says nothing about how much of it sits above or below the baseline.
+        Currently unused -- no caller needs a glyph's mid-height offset yet.
+
+        :param char: The character.
+        :type char: str
+
+        :returns: The offset.
+        :rtype: float
+
+        :raises KeyError: The glyph has not been built.
+        """
+
         _vbo, _dims, cy = self._entry(char)
         return cy
 
     @_check_types.do
     def _get(self, char: str) -> tuple[_Union["_vbo_handler.VBOHandlerBase", None], _point.Point]:
+        """
+        The VBO and dimensions of a character's glyph.
+
+        :param char: The character.
+        :type char: str
+
+        :returns: ``(vbo, dims)``; ``vbo`` is ``None`` for a space or newline.
+        :rtype: tuple[:class:`~harness_designer.gl.vbo.VBOHandlerBase` or None,
+                :class:`~harness_designer.geometry.point.Point`]
+
+        :raises KeyError: The glyph has not been built.
+        """
+
         vbo, dims, _center_y = self._entry(char)
         return vbo, dims
 
     @_check_types.do
     def word_draw_data(self) -> tuple[list[_vbo_handler.PooledVBOHandler], np.ndarray]:
-        """What a caller that draws this Text itself, with
-        :meth:`~harness_designer.gl.vbo.VBOHandlerBase.render_raw`, needs:
-        every word's VBO and, in the same order, each word's offset from the
-        Text's anchor in the Text's own (unrotated) frame, already scaled by
-        the font size (``local * size``, z unscaled, exactly the
-        ``local_pos`` :meth:`render` rotates by the angle). A word is drawn
-        at ``anchor + rotate(angle, offset)`` with the scale
-        ``(size, size, 1)``, which is what :meth:`render` does for it, minus
-        the ``Point`` / ``Angle`` objects and the cache that go with it. The
-        protractor labels use it so a whole ring's labels are placed by
-        array math (``rotation_handlers/rotation_ring/_protractor_base.py``).
-
-        :returns: The word VBOs and a ``(words, 3)`` float64 array of offsets.
-        :rtype: tuple[list[:class:`~harness_designer.gl.vbo.PooledVBOHandler`], :class:`numpy.ndarray`]
         """
+        The word VBOs and offsets, for a caller that draws the Text itself.
+
+        Such a caller draws with
+        :meth:`~harness_designer.gl.vbo.VBOHandlerBase.render_raw`. Each word's offset
+        is from the Text's anchor in the Text's own (unrotated) frame, already scaled
+        by the font size (``local * size``, z unscaled, exactly the ``local_pos``
+        :meth:`render` rotates by the angle). A word is drawn at
+        ``anchor + rotate(angle, offset)`` with the scale ``(size, size, 1)``, which is
+        what :meth:`render` does for it, minus the ``Point`` / ``Angle`` objects and
+        the cache that go with it. The protractor labels use it so a whole ring's
+        labels are placed by array math
+        (``rotation_handlers/rotation_ring/_protractor_base.py``). The word VBOs are
+        made first if they do not exist yet.
+
+        :returns: The word VBOs and, in the same order, a ``(words, 3)`` float64 array
+                  of offsets.
+        :rtype: tuple[list[:class:`~harness_designer.gl.vbo.PooledVBOHandler`],
+                :class:`numpy.ndarray`]
+        """
+
         if not self._merged:
             self.build_vbos()
 
@@ -1287,47 +1524,51 @@ class Text:
     def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
                position: _point.Point, angle: _angle.Angle, scale: _point.Point,
                smooth: bool | None) -> None:
-        """Draw every word in this string as its own shared VBO (a glyph's,
-        for a one-character word), computing each one's own world
-        position/rotation/scale fresh from *position*/*angle*/*scale* --
-        this Text's owner's
-        own current transform, handed to every VBO's ``render()``
-        identically (see gl/vbo.py's ``VBOHandlerBase.render``) -- and
-        letting that glyph's own (real mesh) VBO set its own uniforms
-        and draw itself. A Text never sets a GL uniform directly, or
-        keeps any position/angle of its own between calls -- there is
-        nothing to keep in sync, since every render() call is already
-        given the truth fresh.
-
-        *local_tilt* (see __init__), if given, is composed with *angle*
-        here -- always, every call -- rather than baked into a stored
-        angle anywhere, so it can never leak into whatever persisted
-        angle the caller's own *angle* came from.
-
-        ``smooth`` is passed straight through to every glyph, same as
-        *program* -- purely forwarded to whichever VBO handler actually
-        owns setting that uniform, same as every other parameter here.
-
-        Every glyph's own world position is expensive to re-derive (a
-        Point addition/rotation per glyph, times however many notes are
-        in the scene, every single frame) for something that's actually
-        constant almost every frame -- a note's own position/angle only
-        changes while it's actively ebing dragged/rotated. So the result
-        is cached (see __init__'s own ``_cached_*`` attributes) keyed on
-        a value-equality snapshot of *position*/*angle*/*scale* (not
-        identity -- *position* in particular is typically the same
-        live, mutable ``Point`` object call after call, so an identity
-        or reference check would never see it change); recomputed only
-        the first call, or the first call after any of the three
-        actually changes value.
-
-        No axis is mirrored here -- every glyph's own local X/Y/Z maps
-        straight into this Text's local frame (scaled by *size*/*scale*
-        and rotated by *angle*, nothing more). A caller whose own view
-        needs a different reading direction or orientation gets there
-        entirely through *local_tilt* (a real rotation -- see __init__)
-        composed with *angle*, never through a separate axis flip.
         """
+        Draw every word of the string with the owner's current transform.
+
+        Each word's VBO (a glyph's, for a one-character word) gets its own world
+        position computed from ``position``, ``angle`` and ``scale`` and is drawn by
+        its own ``render()`` (see ``VBOHandlerBase.render`` in ``gl/vbo.py``), which
+        sets its own uniforms. A Text never sets a GL uniform directly, or keeps any
+        position or angle of its own between calls -- there is nothing to keep in sync,
+        since every call is given the truth fresh.
+
+        ``local_tilt`` (see :meth:`__init__`), if given, is composed with ``angle``
+        here, every call, rather than baked into a stored angle, so it can never leak
+        into whatever persisted angle the caller's came from.
+
+        The world position of every word is expensive to re-derive (a ``Point``
+        addition and rotation each, times however many notes are in the scene, every
+        frame) for something that is constant almost every frame, so the result is
+        cached, keyed on a value-equality snapshot of position, angle and scale (not
+        identity -- the position is typically the same live, mutable ``Point`` object
+        call after call, so an identity check would never see it change). It is
+        recomputed only on the first call, or the first call after one of the three
+        changes value.
+
+        No axis is mirrored here -- every glyph's local X/Y/Z maps straight into this
+        Text's local frame. A view that needs a different reading direction or
+        orientation gets there through ``local_tilt``, never through an axis flip.
+
+        :param program: Shader program to draw with; forwarded to each VBO.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram` or
+                       :class:`~harness_designer.gl.shaders.program.EdgesProgram` or
+                       :class:`~harness_designer.gl.shaders.program.VerticesProgram`
+
+        :param position: World position of the owner.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: Rotation of the owner.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param scale: Scale of the owner.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param smooth: Smooth shading flag, forwarded to each VBO.
+        :type smooth: bool or None
+        """
+
         if not self._merged:
             # A measure-only Text: drawing is when its word VBOs are made (the
             # context is current here).
@@ -1381,18 +1622,32 @@ class Text:
     @property
     @_check_types.do
     def is_dirty(self) -> bool:
+        """
+        Always ``False``; part of the VBO handler interface.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
         return False
 
     @_check_types.do
     def render_angle(self, angle: _angle.Angle) -> _angle.Angle:
-        """*angle* (the owner's own real, stored angle) unchanged, or
-        this Text's own live camera-facing angle while tracking is
-        enabled -- see :meth:`enable_camera_tracking`'s own docstring
-        for the full mechanism, and ``gl.vbo.VBOHandlerBase.
-        render_angle`` (this method's own default-passthrough sibling on
-        every ordinary mesh VBO) for the calling contract every handler
-        type shares.
         """
+        The angle the Text is to be drawn with.
+
+        This is the owner's stored angle unchanged, or the Text's live camera-facing
+        angle while tracking is enabled (see :meth:`enable_camera_tracking`).
+        ``VBOHandlerBase.render_angle`` in ``gl/vbo.py`` is the passthrough sibling
+        every ordinary mesh VBO has, with the calling contract all handler types share.
+
+        :param angle: The owner's own stored angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :returns: The angle to draw with.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         if self._tracking_angle is not None:
             return self._tracking_angle
 
@@ -1400,33 +1655,30 @@ class Text:
 
     @_check_types.do
     def enable_camera_tracking(self, owner: "CameraTrackedOwner", track_bounds: bool = True) -> None:
-        """Start continuously re-facing the 3D camera instead of
-        rendering at *owner*'s own real, stored angle.
-
-        *owner* only strictly needs a real ``.position`` -- e.g. a
-        rotation-rings protractor label, which has no OBB/AABB or
-        canvas entry of its own at all, can track with *track_bounds*
-        ``False`` and just get :meth:`render_angle` kept live, nothing
-        else. The default (``True``) is for a full ``objectsvar.
-        base_var.BaseVar`` (e.g. ``objects_3d.note.Note``) -- registered
-        with :class:`_CameraTrackingArena`, which reassigns *owner*'s
-        own ``_obb``/``_aabb`` to a view into its own buffers (see that
-        class's own docstring for the full mechanism, and for why
-        *owner* must expose a ``refresh_canvas_registration()`` method,
-        called here right after the reassignment, so its canvas's own
-        culling data doesn't silently go stale). Either way, this class
-        itself is never told about drags/scale changes/etc. -- see
-        ``objectsvar.base_var.BaseVar._update_position``'s own comment
-        for why a plain position change needs nothing from here at all
-        -- and ``_render_geometry`` is the one place that still asks
-        :meth:`render_angle` for the angle to actually draw with.
-
-        A no-op if tracking is already enabled -- callers are expected
-        to check ``_tracking_angle is None`` (or track their own lock
-        state, as ``objects_3d.note.Note`` does) rather than relying on
-        this to silently ignore a redundant call, but it's harmless
-        either way.
         """
+        Start facing the 3D camera instead of the owner's stored angle.
+
+        The owner only strictly needs a real ``.position`` -- e.g. a rotation rings
+        protractor label, which has no OBB/AABB or canvas entry, tracks with
+        ``track_bounds`` False and just gets :meth:`render_angle` kept live. The
+        default is for a full ``objectsvar.base_var.BaseVar`` (e.g.
+        ``objects_3d.note.Note``): it is registered with
+        :class:`_CameraTrackingArena`, its ``_obb``/``_aabb`` are reassigned to views
+        into the arena's buffers, and its ``refresh_canvas_registration()`` is called
+        right after so the canvas's culling data doesn't silently go stale (see that
+        class's docstring). Either way the Text is never told about drags or scale
+        changes -- see the comment in ``objectsvar.base_var.BaseVar._update_position``
+        for why a plain position change needs nothing from here.
+
+        A no-op if tracking is already enabled.
+
+        :param owner: Object this Text belongs to.
+        :type owner: :class:`CameraTrackedOwner`
+
+        :param track_bounds: Whether the owner's OBB/AABB are tracked too.
+        :type track_bounds: bool
+        """
+
         if self._tracking_angle is not None:
             return
 
@@ -1447,34 +1699,30 @@ class Text:
 
     @_check_types.do
     def disable_camera_tracking(self, owner: "CameraTrackedOwner") -> None:
-        """Stop tracking the camera.
+        """
+        Stop facing the camera.
 
-        If *owner* was tracking real OBB/AABB (see
-        :meth:`enable_camera_tracking`'s own *track_bounds*), it's
-        currently still sitting on views into :class:`
-        _CameraTrackingArena`'s own buffer, about to be handed straight
-        back out to some other registration -- so it needs genuinely
-        independent arrays of its own again, not a renewed in-place
-        write into memory it's about to stop owning. ``_obb`` is reset
-        to ``None`` (the real "nothing computed yet" sentinel -- see
-        ``objectsvar.base_var.BaseVar.__init__``'s own comment) and
-        ``_aabb`` to a fresh zeroed array, so ``_compute_obb``/
-        ``_compute_aabb`` each allocate/fill a real, detached array of
-        their own instead of writing into the soon-to-be-reused arena
-        row -- then :meth:`refresh_canvas_registration` (if *owner* has
-        one) re-captures those new arrays for the canvas's own culling
-        data, same as :meth:`enable_camera_tracking`. An *owner* that
-        was never tracking bounds in the first place (nothing to give
-        back or recompute) skips all of this entirely.
+        If the owner was tracking real OBB/AABB (see
+        :meth:`enable_camera_tracking`), it is still sitting on views into the
+        :class:`_CameraTrackingArena` buffers, about to be handed to some other
+        registration -- so it needs genuinely independent arrays again, not an in-place
+        write into memory it is about to stop owning. ``_obb`` is reset to ``None``
+        (the "nothing computed yet" sentinel -- see
+        ``objectsvar.base_var.BaseVar.__init__``) and ``_aabb`` to a fresh zeroed
+        array, so ``_compute_obb`` and ``_compute_aabb`` fill detached arrays, and
+        ``refresh_canvas_registration()`` then captures those for the canvas's culling.
+        An owner that was never tracking bounds skips all of this.
 
-        Callers that mean to freeze the camera-facing angle this Text
-        was just showing as *owner*'s new real, persisted one (rather
-        than reverting to whatever ``_angle`` already held) must copy
-        :attr:`_tracking_angle` into it themselves, BEFORE calling this
-        -- see ``objects_3d.note.Note.lock_angle``.
+        Callers that mean to keep the camera-facing angle the Text was just showing as
+        the owner's new persisted angle must copy ``_tracking_angle`` into it
+        themselves, BEFORE calling this -- see ``objects_3d.note.Note.lock_angle``.
 
         A no-op if tracking isn't currently enabled.
+
+        :param owner: Object that was passed to :meth:`enable_camera_tracking`.
+        :type owner: :class:`CameraTrackedOwner`
         """
+
         if self._tracking_angle is None:
             return
 
@@ -1503,6 +1751,14 @@ class Text:
 
     @_check_types.do
     def _build_mesh(self) -> tuple[np.ndarray, int]:
+        """
+        The whole string as one mesh, built on first use and then cached.
+
+        :returns: ``(packed, vertex_count)`` with the positions, smooth normals and
+                  face normals in the Text's local frame.
+        :rtype: tuple[:class:`numpy.ndarray`, int]
+        """
+
         if self._mesh is not None:
             return self._mesh
 
@@ -1544,44 +1800,102 @@ class Text:
     @property
     @_check_types.do
     def data(self) -> np.ndarray:
+        """
+        The packed mesh data of the whole string.
+
+        :returns: Vertices, then smooth normals, then face normals.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._build_mesh()[0]
 
     @property
     @_check_types.do
     def vertices(self) -> np.ndarray:
+        """
+        The vertex positions of the whole string's mesh.
+
+        :returns: Flat array of positions.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         packed, count = self._build_mesh()
         return packed[:count * 3]
 
     @property
     @_check_types.do
     def smooth_normals(self) -> np.ndarray:
+        """
+        The smooth normals of the whole string's mesh.
+
+        :returns: Flat array of normals.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         packed, count = self._build_mesh()
         return packed[count * 3:count * 6]
 
     @property
     @_check_types.do
     def face_normals(self) -> np.ndarray:
+        """
+        The face normals of the whole string's mesh.
+
+        :returns: Flat array of normals.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         packed, count = self._build_mesh()
         return packed[count * 6:]
 
     @property
     @_check_types.do
     def faces(self) -> None:
+        """
+        Always ``None``; the mesh has no index array.
+
+        :returns: ``None``.
+        :rtype: None
+        """
+
         return None
 
     @property
     @_check_types.do
     def vertex_count(self) -> int:
+        """
+        The number of vertices in the whole string's mesh.
+
+        :returns: Vertex count.
+        :rtype: int
+        """
+
         return self._build_mesh()[1]
 
     @staticmethod
     @_check_types.do
     def get_aspect() -> tuple[float, float, float]:
+        """
+        The aspect ratio expected by the VBO handler interface.
+
+        :returns: Always ``(1.0, 1.0, 1.0)``.
+        :rtype: tuple[float, float, float]
+        """
+
         return 1.0, 1.0, 1.0
 
     @property
     @_check_types.do
     def ctx(self) -> "QtGui.QOpenGLContext":
+        """
+        The current OpenGL context.
+
+        :returns: The context that is current.
+        :rtype: :class:`~PySide6.QtGui.QOpenGLContext`
+
+        :raises RuntimeError: No context is current.
+        """
+
         from PySide6 import QtGui
 
         ctx = QtGui.QOpenGLContext.currentContext()
@@ -1592,12 +1906,16 @@ class Text:
 
     @_check_types.do
     def acquire(self) -> None:
-        """No-op -- each word's own cached VBO (see :meth:`_word_vbo`) manages
-        its own GL acquisition lazily."""
+        """
+        Do nothing; each word's cached VBO acquires its own GL resources lazily.
+        """
 
     @_check_types.do
     def release(self) -> None:
-        """No-op -- a Text never owns a VBO of its own to release; its
-        glyphs (see build_chars()) and words are globally shared/cached, and
-        releasing them here would break every other Text instance using the
-        same letters or words."""
+        """
+        Do nothing; a Text owns no VBO of its own to release.
+
+        Its glyphs (see :func:`build_chars`) and words are globally shared and cached,
+        and releasing them here would break every other Text using the same letters or
+        words.
+        """

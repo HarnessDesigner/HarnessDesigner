@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a TPA lock, its placement start and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -31,10 +35,15 @@ Config = _config.Config.editor_3d
 
 @capturable()
 class TPALock(_base_3d.Base3D):
-    """Represent a TPA lock in :mod:`harness_designer.objects.objects_3d.tpa_lock`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a TPA (terminal position assurance) lock.
+
+    The lock starts out as a 3 mm sphere in the part's colour with a plastic
+    material; when the part has a 3D model, the model is loaded and replaces the
+    sphere. A lock is placed with :meth:`start_add`, either on a given housing or
+    by clicking one in the view.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
     )
@@ -44,14 +53,14 @@ class TPALock(_base_3d.Base3D):
 
     @_check_types.do
     def __init__(self, parent: "_tpa_lock.TPALock", db_obj: "_pjt_tpa_lock.PJTTPALock"):
-        """Initialise the :class:`TPALock` instance.
+        """
+        Build the placeholder sphere and start loading the part's model.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: The TPA lock wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.tpa_lock.TPALock`
 
-        :param parent: Parent object.
-        :type parent: :class:`_tpa_lock.TPALock`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_tpa_lock.PJTTPALock`
+        :param db_obj: The TPA lock's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_tpa_lock.PJTTPALock`
         """
 
         with parent.mainframe.editor3d.context:
@@ -76,7 +85,30 @@ class TPALock(_base_3d.Base3D):
     def start_add(
         cls, mainframe: "_ui.MainFrame", housing: _Union["_housing.Housing", None] = None
     ) -> _Union["_tpa_lock.TPALock", None]:
-        """Ported from handlers.tpa_lock_handler.AddTPALockHandler."""
+        """
+        Create a TPA lock and arm the session that places it.
+
+        The part is taken from the database editor's selection, or else from a part
+        search dialog seeded with the housing's compatible TPA locks, and the part's
+        dimensions are asked for when it has none. A database row and a wrapper object
+        are then made and shown in the preview material.
+
+        With a housing the lock takes the housing's first TPA position, or the second
+        when the first already holds a lock, and takes the housing's angle. Without
+        one it starts at the origin, and every housing that has no cover is
+        highlighted, the compatible ones in a different colour.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param housing: Housing the lock is being added to, or ``None`` to let the
+                        user pick one in the view.
+        :type housing: :class:`~harness_designer.objects.housing.Housing` | None
+
+        :returns: The new wrapper object, or ``None`` when a dialog was cancelled.
+        :rtype: :class:`~harness_designer.objects.tpa_lock.TPALock` | None
+        """
+
         from ...handlers import handler_base as _handler_base
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
@@ -173,9 +205,33 @@ class TPALock(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import tpa_lock as _add_tpa_lock  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_tpa_lock.TPALock):
@@ -199,6 +255,14 @@ class TPALock(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the TPA lock is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_tpa_locks`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_tpa_locks
@@ -208,6 +272,14 @@ class TPALock(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -217,33 +289,36 @@ class TPALock(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "TPALockMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this TPA lock.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`TPALockMenu`
+        """
+
         return TPALockMenu(self.mainframe.editor3d.editor, self)
 
 
 class TPALockMenu(QtWidgets.QMenu):
-    """Represent a TPA lock menu in :mod:`harness_designer.objects.objects_3d.tpa_lock`.
+    """
+    The right click menu of a TPA lock in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers the rotate and mirror submenus, then Select, Clone, Delete and
+    Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "TPALock"):
-        """Initialise the :class:`TPALockMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The TPA lock view the menu was opened on.
+        :type selected: :class:`TPALock`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -271,20 +346,32 @@ class TPALockMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this TPA lock the active selection."""
+        """
+        Make this TPA lock the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this TPA lock as the template."""
+        """
+        Arm clone mode using this TPA lock as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this TPA lock from the project."""
+        """
+        Delete this TPA lock from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this TPA lock's properties in the object editor."""
+        """
+        Open the properties dialog for this TPA lock.
+        """
+
         _menu_ops.show_properties(self.selected)

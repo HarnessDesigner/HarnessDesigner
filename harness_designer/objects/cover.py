@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed housing cover.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import ObjectBase as _ObjectBase
@@ -15,10 +19,17 @@ if TYPE_CHECKING:
 
 
 class Cover(_ObjectBase):
-    """Represent a cover in :mod:`harness_designer.objects.cover`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed cover and its three editor views.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The cover's project database row.
+    """
+
     objschematic: _cover_schematic.Cover = None
     obj3d: _cover_3d.Cover = None
     objpegboard: _cover_pegboard.Cover = None
@@ -27,14 +38,18 @@ class Cover(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_cover.PJTCover", project_load: bool = False):
-        """Initialise the :class:`Cover` instance.
+        """
+        Build the views of a cover and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_cover.PJTCover`
+        :param db_obj: The cover's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cover.PJTCover`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
         """
 
         db_obj.set_object(self)
@@ -50,6 +65,10 @@ class Cover(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the cover's views, its registry entry and its database row.
+        """
+
         super().delete()
         self.mainframe.project.delete_cover(self.db_obj.db_id)
         self.db_obj.delete()

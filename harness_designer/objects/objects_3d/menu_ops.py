@@ -30,18 +30,33 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def select_object(obj3d: "_base_3d.Base3D") -> None:
-    """Make the object the active selection in all of the editors."""
+    """
+    Make the object the active selection in all of the editors.
+
+    :param obj3d: The 3D view whose wrapper object is to be selected.
+    :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+    """
+
     select_object_for_object(obj3d.mainframe, obj3d.parent)
 
 
 @_check_types.do
 def select_object_for_object(mainframe: "_ui.MainFrame", parent: "_ObjectBase") -> None:
-    """Make ``parent`` the active selection in all of the editors.
+    """
+    Make ``parent`` the active selection in all of the editors.
 
     Split out from :func:`select_object` so callers that only hold the
-    :class:`ObjectBase` wrapper (e.g. the object browser tree, which never
-    touches ``obj3d``) can drive the same deselect-old/select-new sequence.
+    :class:`~harness_designer.objects.ObjectBase` wrapper (e.g. the object browser
+    tree, which never touches ``obj3d``) can drive the same
+    deselect-old / select-new sequence.
+
+    :param mainframe: Main application frame, which knows the current selection.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param parent: Wrapper object to select.
+    :type parent: :class:`~harness_designer.objects.ObjectBase`
     """
+
     current = mainframe.get_selected()
 
     if current is not None and current is not parent:
@@ -52,7 +67,15 @@ def select_object_for_object(mainframe: "_ui.MainFrame", parent: "_ObjectBase") 
 
 @_check_types.do
 def clone_object(obj3d: "_base_3d.Base3D") -> None:
-    """Arm clone mode using the object as the template."""
+    """
+    Arm clone mode using the object as the template.
+
+    Also switches the 3D canvas to the cross cursor.
+
+    :param obj3d: The 3D view whose wrapper object is to be cloned.
+    :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+    """
+
     mainframe = obj3d.mainframe
 
     mainframe.editor3d.editor.setCursor(QtCore.Qt.CursorShape.CrossCursor)
@@ -61,10 +84,15 @@ def clone_object(obj3d: "_base_3d.Base3D") -> None:
 
 @_check_types.do
 def delete_object(obj3d: "_base_3d.Base3D") -> None:
-    """Remove the object from the editors, the project and the database.
-
-    :param obj3d: 3d object whose parent is being deleted.
     """
+    Remove the object from the editors, the project and the database.
+
+    The object is deselected first when it is the current selection.
+
+    :param obj3d: 3D view whose wrapper object is being deleted.
+    :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+    """
+
     parent = obj3d.parent
     mainframe = obj3d.mainframe
 
@@ -76,26 +104,42 @@ def delete_object(obj3d: "_base_3d.Base3D") -> None:
 
 @_check_types.do
 def show_properties(obj3d: "_base_3d.Base3D") -> None:
-    """Open the modeless properties dialog for the object.
-
-    The dialog gets its own instance of the object's property tab widget so
-    it never competes with the object editor dock, which keeps showing the
-    selected object through the table's singleton control. Because the
-    dialog is modeless the user can keep working in the editors (camera,
-    selection, object editor tabs) while it is open, and any value changes
-    apply to the 3d object in real time.
     """
+    Open the modeless properties dialog for the object.
+
+    The dialog gets its own instance of the object's property tab widget so it
+    never competes with the object editor dock, which keeps showing the selected
+    object through the table's singleton control. Because the dialog is modeless
+    the user can keep working in the editors (camera, selection, object editor
+    tabs) while it is open, and any value changes apply to the 3D object in real
+    time.
+
+    :param obj3d: 3D view whose wrapper object is to be shown.
+    :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+    """
+
     show_properties_for_object(obj3d.mainframe, obj3d.parent)
 
 
 @_check_types.do
 def show_properties_for_object(mainframe: "_ui.MainFrame", parent: "_ObjectBase") -> None:
-    """Open the modeless properties dialog for the ``parent`` wrapper object.
+    """
+    Open the modeless properties dialog for the ``parent`` wrapper object.
 
     Split out from :func:`show_properties` so callers that only hold the
-    :class:`ObjectBase` wrapper (e.g. the object browser tree, which never
-    touches ``obj3d``) can open the same dialog.
+    :class:`~harness_designer.objects.ObjectBase` wrapper (e.g. the object browser
+    tree, which never touches ``obj3d``) can open the same dialog.
+
+    Nothing happens when the object has no database row or its table has no
+    registered object editor control.
+
+    :param mainframe: Main application frame, used as the dialog's owner.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param parent: Wrapper object whose properties are shown.
+    :type parent: :class:`~harness_designer.objects.ObjectBase`
     """
+
     from ...ui.dialogs import properties_dialog as _properties_dialog
 
     db_obj = parent.db_obj
@@ -126,6 +170,16 @@ def show_properties_for_object(mainframe: "_ui.MainFrame", parent: "_ObjectBase"
 
     @_check_types.do
     def _cleanup(*_: tuple[Any]) -> None:
+        """
+        Unbind the property controls and dispose of the closed dialog.
+
+        Releases the database object so the live position and angle callbacks bound
+        by the property controls do not outlive the dialog.
+
+        :param _: Arguments of the dialog's ``finished`` signal, which are ignored.
+        :type _: tuple[Any]
+        """
+
         # release the db object so the live position/angle callbacks bound
         # by the property controls do not outlive the dialog
         tab_widget.set_obj(None)
@@ -140,13 +194,27 @@ def start_handler(
     mainframe: "_ui.MainFrame",
     handler_factory: Callable[[], _Union["_handler_base.HandlerBase", None]],
 ) -> None:
-    """Install an interactive placement handler once the menu has closed.
-
-    The factory may open a modal part-search dialog, so creation is deferred
-    until the context menu has finished closing.
     """
+    Install an interactive placement handler once the menu has closed.
+
+    The factory may open a modal part search dialog, so creation is deferred
+    until the context menu has finished closing.
+
+    :param mainframe: Main application frame the handler is installed on.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param handler_factory: Callable that creates the handler. A result of
+                            ``None``, or a handler that is already finalized, is
+                            not installed.
+    :type handler_factory: Callable[[], :class:`~harness_designer.handlers.handler_base.HandlerBase` | None]
+    """
+
     @_check_types.do
     def _do() -> None:
+        """
+        Create the handler and hand it to the main frame if it still needs input.
+        """
+
         handler = handler_factory()
         if handler is None or handler.is_finalized:
             return
@@ -160,14 +228,24 @@ def start_handler(
 def run_attached_handler(
     handler_factory: Callable[[], _Union["_handler_base.HandlerBase", None]],
 ) -> None:
-    """Run a placement handler whose target object is already known.
-
-    Used for the housing/terminal "Add Seal/CPA/TPA/Cover" style actions
-    where the handler attaches the new part as soon as it is constructed and
-    no further mouse interaction is required.
     """
+    Run a placement handler whose target object is already known.
+
+    Used for the housing and terminal "Add Seal/CPA/TPA/Cover" style actions,
+    where the handler attaches the new part as soon as it is constructed and no
+    further mouse interaction is required. The handler is created after the
+    context menu has closed.
+
+    :param handler_factory: Callable that creates the handler.
+    :type handler_factory: Callable[[], :class:`~harness_designer.handlers.handler_base.HandlerBase` | None]
+    """
+
     @_check_types.do
     def _do() -> None:
+        """
+        Create the handler, then place and release its object at once.
+        """
+
         handler = handler_factory()
         if handler.is_finalized or handler.obj is None:
             return
@@ -182,19 +260,35 @@ def run_attached_handler(
 @_check_types.do
 def get_part_id(mainframe: "_ui.MainFrame", page: Any, table: "_glb_bases.TableBase", title: str,
                 initial_params: _Union["_part_search.SearchParameters", None] = None) -> bytes | None:
-    """Resolve a part id from the database editor's current selection or a
-    part search dialog.
-
-    :param mainframe: Main application frame.
-    :param page_name: Attribute name of the page on the database editor,
-        e.g. ``'wires'`` or ``'terminals'``.
-    :param table: Global database table searched by the dialog.
-    :param title: Title for the search dialog.
-    :param initial_params: Optional ``part_search.SearchParameters``
-        (e.g. via ``SearchParameters.from_part_numbers(compat_pns)``) used
-        to pre-seed the search dialog's own search text.
-    :returns: The selected part id or :data:`None` when cancelled.
     """
+    Take a part id from the database editor or from a part search dialog.
+
+    The current selection of the database editor page is used when there is one;
+    otherwise a modal search dialog is shown.
+
+    :param mainframe: Main application frame, used as the dialog's owner.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param page: The database editor page for the kind of part wanted. Its
+                 selection is read and its class tells the search dialog what is
+                 being searched.
+    :type page: Any
+
+    :param table: Global database table searched by the dialog.
+    :type table: :class:`~harness_designer.database.global_db.bases.TableBase`
+
+    :param title: Title for the search dialog.
+    :type title: str
+
+    :param initial_params: Optional search parameters (e.g. from
+                           ``SearchParameters.from_part_numbers``) used to pre-seed
+                           the search dialog.
+    :type initial_params: :class:`~harness_designer.ui.dialogs.part_search.SearchParameters` | None
+
+    :returns: The selected part id, or ``None`` when the dialog is cancelled.
+    :rtype: bytes | None
+    """
+
     from ...ui.dialogs import part_search as _part_search
 
     part_id = page.GetSelection()
@@ -213,15 +307,22 @@ def get_part_id(mainframe: "_ui.MainFrame", page: Any, table: "_glb_bases.TableB
 
 @_check_types.do
 def trace_circuit(view: "_base_var.BaseVar", db_obj: _Union["_pjt_bases.PJTEntryBase", None] = None) -> None:
-    """Highlight every project object on the circuit the object belongs to.
+    """
+    Highlight every project object on the circuit the object belongs to.
 
     Works from any editor's view object: the highlight and the refresh of all
-    three editors are :meth:`Circuit.highlight`'s job.
+    three editors are the job of ``Circuit.highlight``. Nothing happens when the
+    row has no circuit.
 
-    :param view: The 3D, schematic or peg-board view object whose menu asked.
+    :param view: The 3D, schematic or peg board view object whose menu asked.
+    :type view: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
     :param db_obj: The row whose circuit to trace, when that is not
-        ``view.db_obj`` (a wire layout traces its first attached wire's).
+                   ``view.db_obj`` (a wire layout traces its first attached
+                   wire's).
+    :type db_obj: :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase` | None
     """
+
     if db_obj is None:
         db_obj = view.db_obj
 

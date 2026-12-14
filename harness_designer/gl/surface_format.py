@@ -66,10 +66,14 @@ _TEXTURE_FORMATS: dict[str, int] = {
 @_check_types.do
 def build_default_format() -> QtGui.QSurfaceFormat:
     """
-    The surface format every OpenGL widget and context is created with.
+    Build the surface format every OpenGL widget and context is created with.
+
+    It asks for a 24 bit depth buffer, an OpenGL 3.3 compatibility profile, the
+    MSAA sample count, swap interval and swap behavior from ``Config.graphics``,
+    and a debug context when ``Config.debug.opengl.debug_context`` is on.
 
     :returns: The format to hand to ``QSurfaceFormat.setDefaultFormat``.
-    :rtype: QtGui.QSurfaceFormat
+    :rtype: PySide6.QtGui.QSurfaceFormat
     """
 
     graphics = Config.graphics
@@ -109,10 +113,13 @@ def build_default_format() -> QtGui.QSurfaceFormat:
 @_check_types.do
 def update_behavior() -> QtOpenGLWidgets.QOpenGLWidget.UpdateBehavior:
     """
-    Whether a canvas keeps its last frame between paints
-    (``Config.graphics.update_behavior``), for ``QOpenGLWidget.setUpdateBehavior``.
+    Get whether a canvas keeps its last frame between paints.
 
-    :rtype: QtOpenGLWidgets.QOpenGLWidget.UpdateBehavior
+    The value comes from ``Config.graphics.update_behavior`` and is meant for
+    ``QOpenGLWidget.setUpdateBehavior``.
+
+    :returns: The configured update behavior.
+    :rtype: PySide6.QtOpenGLWidgets.QOpenGLWidget.UpdateBehavior
     """
 
     return _UPDATE_BEHAVIORS[Config.graphics.update_behavior]
@@ -121,11 +128,13 @@ def update_behavior() -> QtOpenGLWidgets.QOpenGLWidget.UpdateBehavior:
 @_check_types.do
 def texture_format() -> int:
     """
-    The internal format of the texture a canvas renders into, as the OpenGL
-    enum ``QOpenGLWidget.setTextureFormat`` takes. With
-    ``Config.graphics.srgb`` on it is ``SRGB8_ALPHA8`` whatever
-    ``texture_format`` says (an sRGB buffer is 8 bit).
+    Get the internal format of the texture a canvas renders into.
 
+    The value is the OpenGL enum ``QOpenGLWidget.setTextureFormat`` takes. With
+    ``Config.graphics.srgb`` on it is ``GL_SRGB8_ALPHA8`` whatever
+    ``Config.graphics.texture_format`` says (an sRGB buffer is 8 bit).
+
+    :returns: An OpenGL internal format enum.
     :rtype: int
     """
 

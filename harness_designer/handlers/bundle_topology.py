@@ -28,20 +28,31 @@ def merge_bundles(
     bundle_before: _bundle.Bundle,
     bundle_after: _bundle.Bundle,
 ) -> _bundle.Bundle:
-    """Merge two bundles touching end-to-end into a single row spanning
-    *bundle_before*'s own start to *bundle_after*'s own stop.
-
-    Concatenates both bundles' waypoint lists (*bundle_before*'s kept
-    as-is, *bundle_after*'s renumbered to continue directly after),
-    re-homes whatever was attached to their own outer ends (a Transition
-    at *bundle_before*'s start and/or *bundle_after*'s stop) onto the
-    merged bundle, and re-parents both bundles' concentric layers (the
-    wires each one covers) onto a single fresh concentric for the merged
-    row -- *bundle_before*'s own layers keep their index, *bundle_after*'s
-    are offset to continue after them, same shape as the waypoint
-    concatenation. Both original rows are deleted; returns the new
-    merged bundle.
     """
+    Merge two bundles that touch end to end into a single bundle.
+
+    The merged bundle runs from ``bundle_before``'s start to ``bundle_after``'s
+    stop and takes the part and name of ``bundle_before``. The two bundles' 3D
+    waypoint lists are joined (``bundle_before``'s first), whatever was attached to
+    their outer ends (a transition at ``bundle_before``'s start and/or
+    ``bundle_after``'s stop) moves to the merged bundle, and both bundles'
+    concentric layers (the wires each one covers) move to a single new concentric:
+    ``bundle_before``'s layers keep their index and ``bundle_after``'s are offset to
+    continue after them. Both original bundles are then deleted.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param bundle_before: Bundle that supplies the start of the merged bundle.
+    :type bundle_before: :class:`~harness_designer.objects.bundle.Bundle`
+
+    :param bundle_after: Bundle that supplies the stop of the merged bundle.
+    :type bundle_after: :class:`~harness_designer.objects.bundle.Bundle`
+
+    :returns: The new merged bundle.
+    :rtype: :class:`~harness_designer.objects.bundle.Bundle`
+    """
+
     ptables = project.ptables
     mainframe = project.mainframe
 

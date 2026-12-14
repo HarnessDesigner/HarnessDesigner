@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Widgets that show a datasheet file, either a PDF or a raster image.
+"""
+
 import os
 
 
@@ -10,22 +14,37 @@ from ... import check_types as _check_types
 
 
 class ImageViewer(QtWidgets.QWidget):
-    """Represent an image viewer in :mod:`harness_designer.ui.datasheet_viewer.viewer`.
+    """
+    A pan and zoom viewer for a datasheet image.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The image is drawn on a black background, centred on an axis when it is smaller
+    than the widget on that axis. Dragging with the left mouse button pans it and
+    the mouse wheel zooms it.
+
+    Public attributes:
+
+    * pixmap: The loaded image.
+    * filename: A file to delete when the viewer closes, ``None`` by default.
+    * scale: The current zoom factor.
+    * hand_cursor: Cursor shown while not dragging.
+    * grab_cursor: Cursor shown while dragging.
+    * coords: Mouse position of the last drag step.
+    * offset_x: Horizontal pan offset in pixels, zero or negative once dragged.
+    * offset_y: Vertical pan offset in pixels, zero or negative once dragged.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, img: str):
-        """Initialise the :class:`ImageViewer` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param img: Value for ``img``.
-        :type img: UNKNOWN
         """
+        Load the image and set up the pan and zoom state.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+
+        :param img: Path of the image file.
+        :type img: str
+        """
+
         QtWidgets.QWidget.__init__(self, parent)
 
         self.pixmap = QtGui.QPixmap(img)
@@ -47,13 +66,15 @@ class ImageViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def mousePressEvent(self, evt: QtGui.QMouseEvent) -> None:
-        """Execute the mouse press event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Start a drag when the left button is pressed.
+
+        The mouse is grabbed and the grab cursor shown until the button is released.
+
+        :param evt: The mouse press event.
+        :type evt: QtGui.QMouseEvent
+        """
+
         if evt.button() == QtCore.Qt.LeftButton and not self._dragging:
             self._dragging = True
             self.grabMouse()
@@ -62,13 +83,13 @@ class ImageViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseReleaseEvent(self, evt: QtGui.QMouseEvent) -> None:
-        """Execute the mouse release event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        End the drag when the left button is released.
+
+        :param evt: The mouse release event.
+        :type evt: QtGui.QMouseEvent
+        """
+
         if evt.button() == QtCore.Qt.LeftButton and self._dragging:
             self._dragging = False
             self.releaseMouse()
@@ -77,13 +98,16 @@ class ImageViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseMoveEvent(self, evt: QtGui.QMouseEvent) -> None:
-        """Execute the mouse move event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Pan the image while dragging.
+
+        The pan offsets are clamped against the widget and image sizes (without regard
+        to the zoom factor) and a repaint is scheduled.
+
+        :param evt: The mouse move event.
+        :type evt: QtGui.QMouseEvent
+        """
+
         if self._dragging:
             pos = evt.position().toPoint()
             x1, y1 = pos.x(), pos.y()
@@ -115,25 +139,25 @@ class ImageViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def wheelEvent(self, evt: QtGui.QWheelEvent) -> None:
-        """Execute the wheel event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Zoom the image with the mouse wheel and schedule a repaint.
+
+        :param evt: The wheel event.
+        :type evt: QtGui.QWheelEvent
+        """
+
         self.scale += evt.angleDelta().y() / 8000.0
         QtCore.QTimer.singleShot(0, self.update)
 
     @_check_types.do
     def paintEvent(self, evt: QtGui.QPaintEvent) -> None:
-        """Execute the paint event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Draw the image at the current zoom factor and pan offset.
+
+        :param evt: The paint event.
+        :type evt: QtGui.QPaintEvent
+        """
+
         painter = QtGui.QPainter(self)
         painter.fillRect(self.rect(), QtCore.Qt.black)
 
@@ -151,35 +175,40 @@ class ImageViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def closeEvent(self, evt: QtGui.QCloseEvent) -> None:
-        """Execute the close event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Delete the file named by ``filename``, if one is set, and close.
+
+        :param evt: The close event.
+        :type evt: QtGui.QCloseEvent
+        """
+
         if self.filename is not None:
             os.remove(self.filename)
         evt.accept()
 
 
 class PDFViewer(QtWidgets.QWidget):
-    """Represent a PDF viewer in :mod:`harness_designer.ui.datasheet_viewer.viewer`.
+    """
+    A multi-page PDF viewer with a page selector and zoom buttons.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Built on Qt's ``QPdfDocument`` and ``QPdfView``.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, pdf_file: str):
-        """Initialise the :class:`PDFViewer` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param pdf_file: Value for ``pdf_file``.
-        :type pdf_file: UNKNOWN
         """
+        Load the PDF and build the toolbar and page view.
+
+        The view starts fitted to the window. If an :class:`ImportError` is raised
+        while building it, a label saying the viewer is unavailable is shown instead.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+
+        :param pdf_file: Path of the PDF file.
+        :type pdf_file: str
+        """
+
         QtWidgets.QWidget.__init__(self, parent)
 
         layout = QtWidgets.QVBoxLayout(self)
@@ -228,13 +257,15 @@ class PDFViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _go_to_page(self, page_number: int) -> None:
-        """Execute the go to page operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param page_number: Value for ``page_number``.
-        :type page_number: UNKNOWN
         """
+        Scroll the view to a page.
+
+        Errors from the page navigator are ignored.
+
+        :param page_number: Page to show, counting from 1.
+        :type page_number: int
+        """
+
         # QPdfView.PageNavigator is available via navigator()
         try:
             self._view.pageNavigator().jump(page_number - 1, QtCore.QPoint())
@@ -243,13 +274,15 @@ class PDFViewer(QtWidgets.QWidget):
 
     @_check_types.do
     def _zoom(self, factor: float) -> None:
-        """Execute the zoom operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param factor: Value for ``factor``.
-        :type factor: UNKNOWN
         """
+        Multiply the zoom factor and apply it to the view.
+
+        Errors from the view are ignored.
+
+        :param factor: Multiplier for the current zoom factor, above 1 zooms in.
+        :type factor: float
+        """
+
         self._zoom_factor *= factor
         try:
             self._view.setZoomFactor(self._zoom_factor)
@@ -258,21 +291,25 @@ class PDFViewer(QtWidgets.QWidget):
 
 
 class DatasheetViewer(QtWidgets.QWidget):
-    """Represent a datasheet viewer in :mod:`harness_designer.ui.datasheet_viewer.viewer`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A widget that shows a datasheet with the viewer that suits its file type.
+    """
+
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, datasheet: str):
-        """Initialise the :class:`DatasheetViewer` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param datasheet: Value for ``datasheet``.
-        :type datasheet: UNKNOWN
         """
+        Create the viewer for the datasheet file.
+
+        A file with a ``pdf`` extension is shown with :class:`PDFViewer`, anything else
+        with :class:`ImageViewer`.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+
+        :param datasheet: Path of the datasheet file.
+        :type datasheet: str
+        """
+
         QtWidgets.QWidget.__init__(self, parent)
 
         layout = QtWidgets.QVBoxLayout(self)

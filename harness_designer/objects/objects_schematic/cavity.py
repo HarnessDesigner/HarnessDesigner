@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a housing cavity.
+
+A cavity shows its name label beside its housing. One with no terminal seated
+also shows a wire stub, a "(" bracket and a red X.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -32,12 +39,19 @@ Config = _config.Config.editor_schematic
 
 @_check_types.do
 def _is_180(degrees: float) -> bool:
-    """Whether *degrees* (the owning housing's own live ``angle.y``) is
-    the 180 special case -- rotating this cavity's own name glyph a
-    full half-turn along with the housing would render it upside-down,
-    so at that one angle the glyph itself renders upright instead (see
-    :meth:`Cavity.render`).
     """
+    Whether an angle is the upside down case for a cavity label.
+
+    At 180 degrees, turning the name glyph with its housing would render it upside
+    down, so there the glyph is drawn upright instead (see :meth:`Cavity.render`).
+
+    :param degrees: The owning housing's live ``angle.y`` in degrees.
+    :type degrees: float
+
+    :returns: True when the rounded angle is 180.
+    :rtype: bool
+    """
+
     return round(abs(degrees)) % 360 == 180
 
 
@@ -55,8 +69,28 @@ _GLYPHS: dict[tuple[str, float], _text.Text] = {}
 
 
 @_check_types.do
-def _glyph(editor: object, character: str, size: float) -> _text.Text:
-    """The (shared) centre-anchored flat glyph *character* at font size *size*."""
+def _glyph(editor, character: str, size: float) -> _text.Text:
+    """
+    Get the shared, center anchored flat glyph for a character and size.
+
+    The glyphs are shared by every empty cavity of the same size, because a text
+    builds its meshes when it is made (which needs the GL context) and a housing
+    can have a hundred cavities.
+
+    :param editor: The schematic editor panel, whose GL context is used to build a
+                   new glyph.
+    :type editor: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+    :param character: The character to draw.
+    :type character: str
+
+    :param size: Font size of the glyph.
+    :type size: float
+
+    :returns: The cached glyph, built on first use.
+    :rtype: :class:`~harness_designer.shapes.text.Text`
+    """
+
     key = (character, round(size, 4))
     glyph = _GLYPHS.get(key)
 
@@ -72,48 +106,30 @@ def _glyph(editor: object, character: str, size: float) -> _text.Text:
 @capturable()
 class Cavity(_base_schematic.BaseSchematic):
     """
-    2D representation of a cavity for schematic view
+    Schematic view of a cavity: its name label and empty cavity marker.
 
-    Renders only this cavity's own name -- RIGHT/BOTTOM-aligned text
-    sitting just outside its owning housing's rectangle, a fixed gap
-    above its terminal's own bracket. Its ``Text`` label (see
-    ``shapes/text.py``) IS this object's own ``_vbo`` -- ``Text``
-    implements the same public interface a real VBO handler does (see
-    its own "VBOHandlerBase-compatible interface" section), so the
-    standard inherited ``BaseVar`` pipeline draws it, matching how
-    ``Base3D`` subclasses render -- :meth:`render` only swaps in the
-    housing's angle around it (see :meth:`_render_label`).
-    ``_compute_obb``/``_compute_aabb`` are overridden: the click target is
-    the label's own box (``Text.local_obb``/``local_aabb``) turned by the
-    angle the label is drawn with and moved to its position, and nothing
-    can be worked out until the owning housing is known (see :attr:`housing`
-    and :meth:`render`).
+    The label is a :class:`~harness_designer.shapes.text.Text` that is this
+    object's own ``_vbo`` (``Text`` has the same interface as a VBO handler), so
+    the inherited pipeline draws it; :meth:`render` only swaps in the housing's
+    angle around it. It sits just outside the owning housing's rectangle, above its
+    terminal's bracket. ``_compute_obb`` and ``_compute_aabb`` are overridden: the
+    click target is the label's own box turned by the angle it is drawn with and
+    moved to its position, and nothing can be worked out until the owning housing
+    is known (see :attr:`housing` and :meth:`render`).
 
-    ``position2d``/``angle2d`` are written once, batched, by
-    ``database/project_db/pjt_housing.py``'s ``PJTHousingsTable.insert``
-    at housing-insert time -- but that position is this cavity's own
-    slot's CENTER (both axes -- see ``geometry.cavity_layout.
-    cavity_slot_position``), not the label's own RIGHT/BOTTOM anchor
-    point (see :meth:`_rebuild_geometry`/:attr:`_geometry`). Unlike
-    ``objects_schematic/cavity.py``'s older design, this cavity's own
-    render position is no longer derived by offsetting from
-    ``self._position`` directly -- it's derived fresh from the owning
-    housing's own LIVE position/angle (see :meth:`_local_to_world`), the
-    same way ``objects_schematic/terminal.py``'s ``Terminal`` already
-    works, so a housing ROTATION (not just a move) repositions this
-    cavity's own label correctly too.
+    ``position2d`` and ``angle2d`` are written once, batched, when the housing is
+    inserted (``PJTHousingsTable.insert``). The label's local geometry comes from
+    ``PJTHousing.cavity_geometry``, and the housing's live position and angle are
+    used for the empty marker, so a housing rotation as well as a move carries the
+    cavity with it.
 
-    Owns two DB binds on itself: its own ``'name'`` (rebuilds this
-    cavity's own text mesh -- see :meth:`_on_name_changed`) and the
-    synthetic ``'terminal_id'`` tag (currently a no-op here -- see
-    :meth:`_on_terminal_changed`). ``objects_schematic/housing.py``'s
-    ``Housing`` no longer binds to either tag itself, or does any
-    relayout of its own children at all (that was removed
-    2026-09-10, Kevin -- see that class's own docstring) -- repositioning
-    a seated terminal after a name/terminal change is this cavity's own
-    responsibility now, if/when :meth:`_rebuild`/:meth:`_on_terminal_changed`
-    actually do it (both are currently no-ops -- see their own docstrings).
+    Two database binds belong to this object: its ``'name'`` (see
+    :meth:`_on_name_changed`) and the synthetic ``'terminal_id'`` tag (see
+    :meth:`_on_terminal_changed`). The schematic housing no longer binds to either,
+    nor lays out its children (removed 2026-09-10); repositioning a seated terminal
+    after such a change is not done anywhere yet.
     """
+
     _parent: "_cavity.Cavity" = None
     db_obj: "_pjt_cavity.PJTCavity"
 
@@ -133,12 +149,17 @@ class Cavity(_base_schematic.BaseSchematic):
     @_check_types.do
     def __init__(self, parent: "_cavity.Cavity",
                  db_obj: "_pjt_cavity.PJTCavity"):
-        """Initialise the :class:`Cavity` instance.
+        """
+        Build the view from the cavity's precomputed schematic geometry.
 
-        :param parent: Parent object.
-        :type parent: :class:`_cavity.Cavity`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_cavity.PJTCavity`
+        The stored ``position2d`` and ``angle2d`` are those of the label text. The
+        ``name`` and ``terminal_id`` tags are bound.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.cavity.Cavity`
+
+        :param db_obj: Project database row of the cavity.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
         """
 
         self.db_obj = db_obj
@@ -182,14 +203,17 @@ class Cavity(_base_schematic.BaseSchematic):
     @dump_property(severity=2)
     @_check_types.do
     def housing(self) -> _Union["_housing_schematic.Housing", None]:
-        """This cavity's owning ``Housing2D``, or ``None``.
-
-        Resolved on demand via ``self.parent.housing`` (see
-        ``objects/cavity.py``'s ``Cavity``) rather than cached -- by the
-        time either bound callback below fires, this cavity's housing
-        is guaranteed to already exist (never at this object's own
-        construction time).
         """
+        The schematic view of the housing that owns this cavity.
+
+        It is resolved on demand rather than cached: it does not exist yet while this
+        object is being constructed, but does by the time the bound callbacks fire.
+
+        :returns: The housing view, or None when it is not available yet.
+        :rtype: :class:`~harness_designer.objects.objects_schematic.housing.Housing` |
+                None
+        """
+
         housing = self.db_obj.housing
 
         housing_obj = housing.get_object()
@@ -200,30 +224,51 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _on_name_changed(self, _entry: _Union["_pjt_cavity.PJTCavity", None] = None) -> None:
-        """Rebuild this cavity's own name mesh (see :meth:`_rebuild`).
-        ``objects_schematic/housing.py``'s ``Housing`` no longer binds
-        to this tag or does any relayout of its own -- see this class's
-        own docstring.
         """
+        React to the cavity being renamed by calling :meth:`_rebuild`.
+
+        :param _entry: The changed row. Not used.
+        :type _entry: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` |
+                      None
+        """
+
         self._rebuild()
 
     @_check_types.do
     def _on_terminal_changed(self, _entry: _Union["_pjt_cavity.PJTCavity", None] = None) -> None:
-        """A terminal was seated here or taken out: the empty-cavity marker (stub, bracket, red X) is drawn only while there is none
-        (a seated terminal draws its own). Repositioning a seated terminal after this fires is not handled anywhere
-        (``objects_schematic/housing.py``'s ``Housing`` used to do it as part of a full relayout, but that was removed 2026-09-10,
-        Kevin, and nothing has replaced it yet).
         """
+        Show or hide the empty cavity marker and redraw.
+
+        Runs when a terminal is seated here or taken out. The marker is drawn only
+        while there is none, since a seated terminal draws its own. Repositioning a
+        seated terminal after this is not handled anywhere.
+
+        :param _entry: The changed row. Not used.
+        :type _entry: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` |
+                      None
+        """
+
         self._empty = self.db_obj.terminal is None
         self.editor2d.Refresh()
 
     @_check_types.do
     def _local_to_world(self, local_x: float, local_z: float) -> _point.Point:
-        """Rotate+translate a housing-local ``(local_x, 0, local_z)``
-        point by the owning housing's own LIVE position/angle -- same
-        as ``objects_schematic/terminal.py``'s ``Terminal.
-        _local_to_world`` (see its own docstring).
         """
+        Convert a housing local point to world coordinates.
+
+        The point is rotated and translated by the owning housing's live angle and
+        position, as ``Terminal._local_to_world`` does.
+
+        :param local_x: Housing local X.
+        :type local_x: float
+
+        :param local_z: Housing local Z.
+        :type local_z: float
+
+        :returns: The world position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         housing = self.housing
 
         points = np.array([[local_x, 0.0, local_z]], dtype=np.float32)
@@ -236,21 +281,15 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _rebuild_geometry(self) -> None:
-        """Fetch this cavity's own precomputed schematic geometry
-        straight from ``PJTHousing.cavity_geometry`` (see that
-        property's own docstring for why this is precomputed there
-        rather than derived here) and refresh the WORLD obb/aabb from
-        it.
-
-        Cheap (a dict lookup) and always succeeds regardless of this
-        object's own construction state -- unlike the SCHEMATIC
-        :attr:`housing` (needed only for the live position/angle
-        transform in :meth:`_compute_obb`/:meth:`_compute_aabb`/
-        :meth:`render`, and genuinely unresolvable at this cavity's own
-        construction time -- see that property's own docstring),
-        ``self.db_obj.housing`` (the DB-layer ``PJTHousing``) has no
-        such dependency at all.
         """
+        Fetch the cavity's precomputed geometry and refresh its world boxes.
+
+        The geometry is taken from ``PJTHousing.cavity_geometry``. That is a cheap
+        lookup that works whatever state this object's construction is in, because the
+        database housing has no dependency on the schematic :attr:`housing` view, which
+        is only needed for the live position and angle.
+        """
+
         self._geometry = self.db_obj.housing.cavity_geometry.get(self.db_obj.db_id)
 
         self._compute_obb()
@@ -259,8 +298,16 @@ class Cavity(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def obb(self) -> np.ndarray:
-        """The generic box until the housing is known, then the one worked
-        out from the label (see :meth:`_compute_obb`)."""
+        """
+        Oriented box of the label.
+
+        The generic box is returned until the housing is known, after which it is
+        worked out from the label on first use.
+
+        :returns: The ``(8, 3)`` box corners, or None.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self.housing is None:
             return super().obb
 
@@ -273,7 +320,13 @@ class Cavity(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def aabb(self) -> np.ndarray:
-        """See :attr:`obb`."""
+        """
+        Axis aligned box of the label, worked out the same way as :attr:`obb`.
+
+        :returns: ``(2, 3)`` array of the minimum and maximum corners.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self.housing is None:
             return super().aabb
 
@@ -285,9 +338,19 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _label_angle(self, housing: "_housing_schematic.Housing") -> _angle.Angle:
-        """The angle this cavity's name is drawn at -- the same one
-        :meth:`render` uses: the housing's, except at exactly 180 degrees where
-        the glyph is drawn upright instead."""
+        """
+        The angle the cavity name is drawn at.
+
+        It is the housing's angle, except at exactly 180 degrees where the glyph is
+        drawn upright.
+
+        :param housing: The owning housing view.
+        :type housing: :class:`~harness_designer.objects.objects_schematic.housing.Housing`
+
+        :returns: The angle to draw and box the label with.
+        :rtype: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         if _is_180(housing.angle.y):
             return _NO_ROTATION
 
@@ -295,8 +358,12 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """The label's own OBB (``Text.local_obb``) turned and moved to where
-        the label is drawn. Nothing to do until the housing is known."""
+        """
+        Put the label's own oriented box where the label is drawn.
+
+        Nothing happens until the housing is known.
+        """
+
         housing = self.housing
         if housing is None or self._vbo is None or self._position is None:
             return
@@ -313,10 +380,14 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """The label's own AABB (``Text.local_aabb``) turned and moved to where
-        the label is drawn, then ``utils.adjust_aabb`` so every min is in the
-        min row and every max in the max row. Nothing to do until the housing
-        is known."""
+        """
+        Put the label's axis aligned box where the label is drawn.
+
+        The local box is turned and moved, then normalized so every minimum is in the
+        first row and every maximum in the second. Nothing happens until the housing is
+        known.
+        """
+
         housing = self.housing
         if housing is None or self._vbo is None or self._position is None:
             return
@@ -332,74 +403,93 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def hit_test_step2(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
-        """Only the box is tested (see :meth:`hit_test_step3`)."""
+        """
+        Hit test the label's oriented box; nothing else is tested.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_direction: ``(3,)`` world space direction of the ray.
+        :type ray_direction: :class:`numpy.ndarray`
+
+        :returns: True when the ray hits the box.
+        :rtype: bool
+        """
+
         return _base_schematic.box_hit_test(self._obb, ray_origin, ray_direction)
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """A cavity is picked by its name label's box -- the OBB -- not by
-        the label's glyph triangles: the pool's own OBB test already said the
-        ray is inside it, and nothing finer is wanted."""
+        """
+        Hit test the label's oriented box instead of its glyph triangles.
+
+        A cavity is picked by the box of its name; nothing finer is wanted.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: ``(3,)`` world space direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True when the ray hits the box.
+        :rtype: bool
+        """
+
         return _base_schematic.box_hit_test(self._obb, ray_origin, ray_dir)
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Re-run :meth:`_rebuild_geometry` -- not just
-        :meth:`_compute_obb`/:meth:`_compute_aabb` on the already-cached
-        :attr:`_geometry` -- for two reasons:
-
-        1. :attr:`housing` is typically unresolvable at this cavity's
-           own construction time (see that property's own docstring),
-           so :attr:`_geometry` is often still ``None`` the first time
-           this fires -- exactly like
-           ``objects_schematic/terminal.py``'s ``Terminal`` (whose own
-           ``_update_position`` also calls its own
-           ``_rebuild_geometry`` for the same reason), this is the
-           retroactive rebuild that actually populates it once the
-           housing does become resolvable.
-        2. Once :attr:`_geometry` IS already populated, re-deriving the
-           WORLD obb/aabb from the owning housing's own current
-           position/angle is required anyway -- not the inherited
-           generic cheap delta-translate (``BaseVar._update_position``'s
-           ``self._obb += delta``), which is only valid for a pure
-           translation. A housing ROTATION also moves this cavity's own
-           ``position2d`` (see ``PJTHousing._update_angle2d``), but by a
-           rotate-about-pivot delta, not a uniform translate -- and this
-           cavity's own hit box sits at a fixed HOUSING-LOCAL offset
-           from its own anchor, which itself needs re-rotating, not
-           just shifting, to track that correctly.
         """
+        Follow a position change and rebuild the geometry and world boxes.
+
+        The geometry is fetched again, not just the boxes recomputed, for two reasons:
+
+        1. :attr:`housing` is usually not available at construction, so this is often
+           the retroactive rebuild that fills things in once it is (the schematic
+           ``Terminal`` does the same).
+        2. A housing rotation moves this cavity's ``position2d`` by a rotation about
+           the housing, not a plain translation, and the hit box sits at a fixed
+           housing local offset from its anchor which has to be rotated again. The
+           inherited cheap box translation is only right for a pure move.
+
+        :param position: The position that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
         self._rebuild_geometry()
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """See :meth:`_update_position` -- same reason. Never actually
-        fires in practice (this cavity's own ``angle2d`` is never
-        touched by anything in this pipeline) but overridden
-        defensively, matching ``objects_schematic/terminal.py``'s
-        ``Terminal`` doing the same.
         """
+        Follow an angle change and rebuild the geometry and world boxes.
+
+        It never fires in practice (nothing changes a cavity's ``angle2d``) but is
+        overridden defensively, as ``Terminal`` does.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         super()._update_angle(angle)
         self._rebuild_geometry()
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """The first draw of this cavity: work out its box, then hand every
-        later draw straight to :meth:`_render_label`.
-
-        The housing is not known yet when this cavity is built (see
-        :attr:`housing`), so its box could not be worked out then, and nothing
-        moves a cavity after a project loads -- so it is done the first time it
-        is drawn, when the housing does exist. The picker reads the bounds pool
-        directly, so the box has to be in it before a click can find this
-        cavity.
-
-        Once it is there, ``render`` is replaced on this instance by
-        :meth:`_render_label`, so the check is never made again. (If the housing
-        is somehow still unknown, this stays in place and tries again next
-        frame.)
         """
+        Draw the cavity for the first time and work out its box.
+
+        The housing is not known when the cavity is built, so the box could not be
+        computed then, and nothing moves a cavity after a project loads. The picker
+        reads the bounds pool directly, so the box has to be in it before a click can
+        find the cavity. Once it is, ``render`` is replaced on this instance by
+        :meth:`_render_label` so the check is not made again; until then it is retried
+        each frame.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         self._compute_obb()
         self._compute_aabb()
 
@@ -410,29 +500,24 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _render_label(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render this cavity's own name label -- swapping ``self._angle``
-        (never this cavity's own, always-identity ``db_obj.angle2d`` --
-        see the class docstring) for the owning housing's own CURRENT
-        angle before delegating to the inherited pipeline, so the label
-        rotates along with its housing at 0/90/270. At 180, a full
-        half-turn would render the glyph upside-down, so the angle is
-        forced back to identity there instead (see :func:`_is_180`).
-
-        NOTE: this does not also flip the label's own internal h_align
-        the way ``objects_schematic/housing.py``'s ``Housing`` does for
-        its own (always multi-line) corner label -- h_align only
-        affects a MULTI-line block's own internal line-justification
-        (see ``shapes/text.py``'s own docstring: "a single-line Text
-        always renders identically regardless of this"), and a
-        cavity's own name is single-line in the overwhelming common
-        case, so there's nothing for it to visibly change. A cavity
-        name containing an explicit newline would still read
-        unmirrored at 180 -- flag if that's not acceptable, since
-        fixing it means rebuilding this cavity's own ``self._geometry.
-        text`` with a different h_align, distinct from every other
-        cavity sharing the same housing-wide ``PJTHousing.
-        cavity_geometry`` cache entry set.
         """
+        Draw the name label and, for an empty cavity, its marker.
+
+        ``self._angle`` (this cavity's own, always identity, angle) is swapped for the
+        owning housing's current angle while drawing, so the label turns with the
+        housing at 0, 90 and 270 degrees. At 180 it is drawn upright (see
+        :func:`_is_180`).
+
+        The label's ``h_align`` is not flipped at 180 as the housing flips its multi
+        line corner label. Alignment only affects multi line text, and a cavity name is
+        almost always one line, so a name containing a newline would read unmirrored at
+        180. Fixing that would need this cavity's own text rebuilt with a different
+        alignment, apart from the housing wide geometry cache.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not self.is_visible or self._position is None:
             return
 
@@ -456,8 +541,23 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _marker_world(self, housing: "_housing_schematic.Housing", local: tuple[float, float]) -> _point.Point:
-        """A housing-local point of this cavity (bracket, stub start / stop) in the world, by the housing's CURRENT position and angle; at
-        exactly 180 degrees by :meth:`CavityGeometry.point_at_180` (a plain rotation is wrong there), as a seated terminal's are."""
+        """
+        Convert a housing local marker point to world coordinates.
+
+        The housing's current position and angle are used. At exactly 180 degrees
+        ``CavityGeometry.point_at_180`` is used instead, since a plain rotation is
+        wrong there, as for a seated terminal.
+
+        :param housing: The owning housing view.
+        :type housing: :class:`~harness_designer.objects.objects_schematic.housing.Housing`
+
+        :param local: ``(x, z)`` housing local point (bracket, stub start or stop).
+        :type local: tuple[float, float]
+
+        :returns: The world position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if _is_180(housing.angle.y):
             wx, wz = self._geometry.point_at_180(local)
             wy = 0.0
@@ -469,8 +569,20 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _marker_pieces(self, housing: "_housing_schematic.Housing"):
-        """Where the empty-cavity marker's pieces are in the world: ``(bracket, stub start, stub stop, stub angle, stub scale)``. Worked
-        out again only when the housing's position or angle changed since the last frame."""
+        """
+        Get the world placement of the empty cavity marker's pieces.
+
+        The result is cached and only worked out again when the housing's position or
+        angle has changed.
+
+        :param housing: The owning housing view.
+        :type housing: :class:`~harness_designer.objects.objects_schematic.housing.Housing`
+
+        :returns: ``(bracket, stub_start, stub_stop, stub_angle, stub_scale)``, or
+                  None when the cavity has no geometry.
+        :rtype: tuple | None
+        """
+
         key = (float(housing.position.x), float(housing.position.z), float(housing.angle.y))
 
         if key == self._marker_key and self._marker is not None:
@@ -496,12 +608,24 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _render_empty_marker(self, shaders: "_shaders.ShaderProgram", housing: "_housing_schematic.Housing") -> None:
-        """Draw what a cavity with no terminal shows (user, 2026-11-12): the "(" bracket and the wire stub a seated terminal has, and a red
-        X at the end of the stub, meaning nothing can be connected to this cavity. Swaps this object's vbo / angle / scale / position /
-        material around each piece, as :meth:`objects_schematic.terminal.Terminal.render` does, and restores them.
-
-        Called by :meth:`_render_label` while ``self._angle`` is the angle the labels are drawn at (the housing's; none at 180).
         """
+        Draw what a cavity with no terminal shows.
+
+        That is the "(" bracket and wire stub a seated terminal has, plus a red X at
+        the end of the stub meaning nothing can be connected to this cavity. The vbo,
+        angle, scale, position and material are swapped for each piece, as the schematic
+        ``Terminal`` does, and restored afterwards.
+
+        It is called by :meth:`_render_label` while ``self._angle`` is the angle the
+        labels are drawn at (the housing's, or none at 180).
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+
+        :param housing: The owning housing view.
+        :type housing: :class:`~harness_designer.objects.objects_schematic.housing.Housing`
+        """
+
         pieces = self._marker_pieces(housing)
 
         if pieces is None:
@@ -542,10 +666,17 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _rebuild(self, _entry: _Union["_pjt_cavity.PJTCavity", None] = None) -> None:
-        """Rebuild this cavity's name label from its current name and
-        re-derive its own geometry/OBB/AABB. Bound to fire whenever
-        this cavity's own name changes.
         """
+        Redraw the schematic after the cavity's name changed.
+
+        The code that rebuilt the label mesh and boxes is currently commented out, so
+        only a redraw is requested.
+
+        :param _entry: The changed row. Not used.
+        :type _entry: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` |
+                      None
+        """
+
         # with self.editor2d.editor.context:
         #     self._vbo = self._build_vbo(self.db_obj.name)
         #     self._rebuild_geometry()
@@ -554,6 +685,10 @@ class Cavity(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _delete(self) -> None:
+        """
+        Unbind the database callbacks, then tear the view down.
+        """
+
         self._name_cb.unbind()
         self._terminal_cb.unbind()
         super()._delete()

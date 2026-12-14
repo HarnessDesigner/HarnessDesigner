@@ -1,29 +1,33 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Orthogonal (horizontal/vertical-only) auto-routing for the 2D
-schematic editor's wires.
+Orthogonal (horizontal and vertical only) routing for schematic wires.
 
-Single entry point: :func:`route`, given a project and a wire's two
-world (x, z) endpoints, returns the minimal list of interior bend
+The main entry point is :func:`route`: given a project and a wire's two
+world ``(x, z)`` end points, it returns the minimal list of interior bend
 points for a path that:
 
-- never crosses a housing, a splice, or a note (hard obstacles), and
-- never runs along the same lane as another already-connected wire's
-  segment (crossing it at a right angle is fine).
+* never crosses a housing, a splice, a note or a terminal's wire stub
+  cylinder (hard obstacles), and
+* never runs along the same lane as another already connected wire's segment
+  (crossing it at a right angle is fine).
 
-Routing happens on a *compressed* grid rather than a uniform one: the
-grid lines always include the two endpoints exactly (so nothing needs
-snapping/stub-connecting) plus every nearby obstacle's edges, with
-uniform lanes filled in between for room to jog around obstacles. The
-lane pitch, and the centre-to-centre gap kept between parallel wires, is
-one cavity's height (:func:`_lane_spacing`) -- the pitch terminals
-already stack at -- with the lattice anchored at the start so a bundle
-leaving a housing stays evenly spaced. A* (4-directional, state =
-node + arrival direction, with a bend-cost penalty so straighter runs
-are preferred) finds the path; consecutive non-turning nodes are then
-collapsed away, so a wire that doesn't need to bend at all comes back
-with an empty waypoint list.
+:class:`RoutingFrame` routes a whole batch of wires over one shared grid,
+:func:`plan_shift` lets wires follow a moved object without a new search, and
+:func:`segment_blocked` and :func:`free_segment_blocked` test single hand
+placed or dragged segments.
+
+Routing happens on a *compressed* grid rather than a uniform one: the grid
+lines always include the two end points exactly (so nothing needs snapping
+or stub connecting) plus every nearby obstacle's edges, with uniform lanes
+filled in between for room to jog around obstacles. The lane pitch, and the
+centre to centre gap kept between parallel wires, is one cavity's height
+(:func:`_lane_spacing`), the pitch terminals already stack at, with the
+lattice anchored at the start so a bundle leaving a housing stays evenly
+spaced. A* (4-directional, state = node plus arrival direction, with a bend
+cost penalty so straighter runs are preferred) finds the path; consecutive
+nodes that do not turn are then collapsed away, so a wire that does not need
+to bend at all comes back with an empty waypoint list.
 """
 
 from collections.abc import Container, Iterable
@@ -83,17 +87,21 @@ _LANE_EPS = 1e-3
 @_check_types.do
 def _lane_spacing() -> float:
     """
-    Centre-to-centre distance kept between parallel wires, and the pitch
-    of the routing lanes: one cavity's height.
+    Return the gap kept between parallel wires, which is also the lane pitch.
 
-    Terminals stack at exactly that pitch inside a housing, so using it
-    for the lanes too keeps a bundle of wires evenly spaced from the
-    terminals all the way along their run, instead of fanning out wider
-    once past the stubs. It's font-driven (see ``cavity_layout.
-    compute_stack_geometry``) and the font metrics only exist once the
-    app has built its glyph atlas, so it can't be a constant -- until
-    then (or if it's ever not positive) fall back to
-    ``Config.layout.wire_spacing`` so the router never sees a zero pitch.
+    The value is the centre-to-centre distance of one cavity height. Terminals
+    stack at exactly that pitch inside a housing, so using it for the lanes too
+    keeps a bundle of wires evenly spaced from the terminals all the way along
+    their run, instead of fanning out wider once past the stubs.
+
+    It is font driven (see :func:`~harness_designer.geometry.cavity_layout.
+    compute_stack_geometry`) and the font metrics only exist once the app has
+    built its glyph atlas, so it cannot be a constant. Until then (or if it is
+    ever not positive) ``Config.layout.wire_spacing`` is returned, so the router
+    never sees a zero pitch.
+
+    :returns: The lane pitch in mm.
+    :rtype: float
     """
 
     spacing = _cavity_layout.compute_stack_geometry(1).cavity_height
@@ -110,25 +118,33 @@ def _terminal_cylinder_rect(
 ) -> tuple[float, float, float, float] | None:
 
     """
-    One ``objects_schematic/terminal.py`` ``Terminal``'s own rendered
-    wire-stub cylinder (``_cylinder_start`` -> ``_wire_position``, the same
-    black cylinder :meth:`~objects_schematic.terminal.Terminal.render`
-    draws) as a thin, axis-aligned world rect -- always axis-aligned
-    because a housing can only be rotated in 90-degree steps (see
-    ``ui/widgets/context_menus.py``'s ``Rotate2DMenu``), so this segment is
-    always purely horizontal or purely vertical in world space. Only the
-    axis perpendicular to the cylinder's own length is padded, by half
-    ``Config.object_sizes.wire.diameter`` -- its own rendered radius --
-    matching the cylinder's real rendered thickness; the length axis is
-    left exact (no margin), since one end (``_wire_position``) is exactly
-    where a wire attaches.
+    Return the world rect of one schematic terminal's wire stub cylinder.
 
-    ``None`` for a terminal with no seated cavity yet (``_cylinder_start``/
-    ``_wire_position`` are only ever set as instance attributes inside
-    ``Terminal.__init__``'s ``if cavity is not None:`` branch -- gate on
-    ``_geometry`` first, same as ``wire_routing.reroute.
-    _terminal_exit_stub_point`` does, rather than touch either directly and
-    risk an ``AttributeError``) or with a degenerate (zero-length) cylinder.
+    The rect covers the terminal's own rendered cylinder (``_cylinder_start`` to
+    ``_wire_position``, the same black cylinder
+    :meth:`~harness_designer.objects.objects_schematic.terminal.Terminal.render`
+    draws). It is always axis aligned because a housing can only be rotated in
+    90 degree steps (see ``ui/widgets/context_menus.py``'s ``Rotate2DMenu``), so
+    the segment is purely horizontal or purely vertical in world space.
+
+    Only the axis across the cylinder's length is padded, by half of
+    ``Config.object_sizes.wire.diameter`` (its rendered radius), which matches
+    the real rendered thickness. The length axis is left exact, with no margin,
+    since one end (``_wire_position``) is exactly where a wire attaches.
+
+    ``_cylinder_start`` and ``_wire_position`` are only set as instance
+    attributes inside ``Terminal.__init__``'s ``if cavity is not None:`` branch,
+    so ``_geometry`` is tested first (the same as ``wire_routing.reroute.
+    _terminal_exit_stub_point`` does) rather than touching either of them and
+    risking an ``AttributeError``.
+
+    :param term2d: The schematic view of the terminal.
+    :type term2d:
+        :class:`~harness_designer.objects.objects_schematic.terminal.Terminal`
+
+    :returns: ``(min_x, min_z, max_x, max_z)``, or ``None`` for a terminal with
+        no seated cavity yet or with a degenerate (zero length) cylinder.
+    :rtype: tuple[float, float, float, float] or None
     """
 
     if term2d._geometry is None:  # NOQA
@@ -168,20 +184,41 @@ def _terminal_cylinder_rects(
 ) -> list[tuple[float, float, float, float]]:
 
     """
-    Every terminal's own :func:`_terminal_cylinder_rect` that overlaps
-    the window ``(lo_x, lo_z)``-``(hi_x, hi_z)``, skipping every terminal in
-    *exclude*.
+    Return the terminal stub cylinder rects that overlap a window.
 
-    Walks ``project.terminals`` fresh on every call rather than reading a
-    pooled array (unlike :func:`_obstacle_rects`'s own housing/splice/note
-    rects) -- there is no bounds-pool row for a cylinder's own footprint to
-    read (a terminal's pooled OBB/AABB is its NAME label's box, used for
-    click-selection -- see ``objects_schematic/terminal.py``'s ``obb``/
-    ``aabb`` properties -- an entirely different box), and adding one would
-    mean a new pooled slot kept live through every terminal construction/
-    move/rotate/delete for what is, today, a single feature. Matches
-    :func:`attached_splice_rects`'s own existing precedent of walking
-    ``project.splices`` fresh per call for the same reason.
+    Each rect comes from :func:`_terminal_cylinder_rect`.
+
+    ``project.terminals`` is walked fresh on every call rather than reading a
+    pooled array (unlike the housing, splice and note rects of
+    :func:`_housing_rects`). There is no bounds pool row for a cylinder's own
+    footprint: a terminal's pooled OBB/AABB is its NAME label's box, used for
+    click selection (see the ``obb``/``aabb`` properties in
+    ``objects_schematic/terminal.py``), which is an entirely different box.
+    Adding one would mean a new pooled slot kept live through every terminal
+    construction, move, rotation and delete for what is, today, a single
+    feature. :func:`attached_splice_rects` likewise walks ``project.splices``
+    fresh on each call.
+
+    :param project: The project whose terminals are tested.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param lo_x: Minimum x of the window, in mm.
+    :type lo_x: float
+
+    :param lo_z: Minimum z of the window, in mm.
+    :type lo_z: float
+
+    :param hi_x: Maximum x of the window, in mm.
+    :type hi_x: float
+
+    :param hi_z: Maximum z of the window, in mm.
+    :type hi_z: float
+
+    :param exclude: Terminal objects to leave out.
+    :type exclude: Iterable[:class:`~harness_designer.objects.ObjectBase`]
+
+    :returns: One ``(min_x, min_z, max_x, max_z)`` per overlapping cylinder.
+    :rtype: list[tuple[float, float, float, float]]
     """
 
     rects = []
@@ -209,13 +246,24 @@ def attached_terminal_cylinder_rects(
 ) -> list[tuple[float, float, float, float]]:
 
     """
-    The :func:`_terminal_cylinder_rect` of each Terminal *wire* is
-    directly attached to -- the :class:`RoutingFrame`-batch mirror of
-    :func:`attached_splice_rects`, for the identical reason: this wire's
-    own mandatory exit geometry (see ``wire_routing.reroute.
-    _terminal_exit_stub_point``) legitimately starts right where this rect
-    is (at ``_wire_position``, its far end), so it must not count as an
-    obstacle for THIS wire -- every other wire still sees it.
+    Return the cylinder rects of the terminals a wire is attached to.
+
+    This is the :class:`RoutingFrame` batch mirror of
+    :func:`attached_splice_rects`, for the identical reason: the wire's own
+    mandatory exit geometry (see ``wire_routing.reroute.
+    _terminal_exit_stub_point``) legitimately starts right where this rect is
+    (at ``_wire_position``, its far end), so it must not count as an obstacle
+    for THIS wire. Every other wire still sees it.
+
+    :param project: The project. Not used by this function.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire whose start and stop siblings are examined.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: One ``(min_x, min_z, max_x, max_z)`` per attached terminal that
+        has a cylinder.
+    :rtype: list[tuple[float, float, float, float]]
     """
 
     from ..objects import terminal as _terminal_obj
@@ -239,14 +287,28 @@ def _obstacle_excludes(
 ) -> tuple[list, list]:
 
     """
-    ``(exclude_aabb_indices, exclude_terminals)`` for *ignore_wire* --
-    the splice AABB-pool row indices for :func:`_housing_rects`, and the
-    Terminal facades for :func:`_terminal_cylinder_rects`, that
-    *ignore_wire* is directly attached to (``([], [])`` if *ignore_wire* is
-    ``None``). Split out of :func:`_obstacle_rects` so :func:`free_segment_
-    blocked` can also use it to query the two rect sources separately (it
-    needs to tell a housing/splice hit from a terminal-cylinder hit apart,
-    for a more specific message -- see its own docstring).
+    Return what is not an obstacle to one particular wire.
+
+    That is the splices and terminals the wire is directly attached to, plus the
+    shield ring of the wire's own cable (see
+    :func:`~harness_designer.wire_routing.shield_ring.excluded_for`).
+
+    Split out of :func:`_obstacle_rects` so that :func:`free_segment_blocked`
+    can use it to query the two rect sources separately (it needs to tell a
+    housing or splice hit from a terminal cylinder hit, to report a more
+    specific reason).
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param ignore_wire: The wire being routed, or ``None``.
+    :type ignore_wire: :class:`~harness_designer.objects.wire.Wire` or None
+
+    :returns: ``(exclude_aabb_indices, exclude_terminals)``: the splice AABB
+        pool row indices for :func:`_housing_rects` and the terminal objects for
+        :func:`_terminal_cylinder_rects`. Both are empty when *ignore_wire* is
+        ``None``.
+    :rtype: tuple[list, list]
     """
 
     exclude_aabb = []
@@ -279,59 +341,69 @@ def _housing_rects(
 ) -> list[tuple[float, float, float, float]]:
 
     """
-    Every housing's/splice's/note's world AABB
-    (``(min_x, min_z, max_x, max_z)``), each padded out by half
-    ``Config.layout.wire_spacing``, that overlaps the window
-    ``(lo_x, lo_z)``-``(hi_x, hi_z)``.
+    Return the padded boxes of housings, splices and notes in a window.
 
-    Read straight out of the schematic view's AABB array pool
+    Each world AABB is padded out by half of the lane spacing
+    (:func:`_lane_spacing`) and kept when it overlaps the window.
+
+    The boxes are read straight out of the schematic view's AABB array pool
     (``bounds_manager.editor_schematic.aabb``) rather than by walking
-    ``project.housings``/``splices``/``notes`` and asking each object for
-    its bounds: every such object's ``BaseSchematic`` registers its slot
-    under ``bounds.TAG_OBSTACLE``, and that slot is the very memory the
-    object's own position updates write into, so the rows are always
-    current with nothing to rebuild. Selecting, padding and window-
-    filtering are all single numpy operations over the whole array.
+    ``project.housings``/``splices``/``notes`` and asking each object for its
+    bounds: every such object's ``BaseSchematic`` registers its slot under
+    ``bounds.TAG_OBSTACLE``, and that slot is the very memory the object's own
+    position updates write into, so the rows are always current with nothing to
+    rebuild. Selecting, padding and window filtering are all single numpy
+    operations over the whole array.
 
-    A row with no real extent (an object that has no geometry yet, e.g. a
-    note with no position -- its row still holds the sentinel) is skipped
-    *before* padding, otherwise the padding alone would turn it into a
-    phantom obstacle.
+    A row with no real extent (an object that has no geometry yet, e.g. a note
+    with no position, whose row still holds the sentinel) is skipped *before*
+    padding, otherwise the padding alone would turn it into a phantom obstacle.
 
-    The padding matters because ``route()``/``_astar`` only ever test a
-    single centreline point/edge against these rects -- a wire is a real
-    ``Config.object_sizes.wire.diameter``-wide cylinder, not an
-    infinitely thin line, so a centreline running exactly along an
-    obstacle's own edge would still visually overlap it. Padding the
-    obstacle out first makes "centreline clear of the padded rect"
-    equivalent to "the wire's own edge clear of the real rect", using
-    the SAME buffer distance ``_edge_too_close_to_wire`` already
-    enforces between two parallel wires -- one consistent "stay this far
-    off anything" rule instead of a separate, smaller one just for
-    obstacles.
+    The padding matters because :func:`route` and :func:`_astar` only ever test
+    a single centreline point or edge against these rects. A wire is a real
+    cylinder ``Config.object_sizes.wire.diameter`` wide, not an infinitely thin
+    line, so a centreline running exactly along an obstacle's edge would still
+    visually overlap it. Padding the obstacle first makes "centreline clear of
+    the padded rect" equivalent to "the wire's own edge clear of the real rect",
+    using the same buffer that :func:`_edge_too_close_to_wire` enforces between
+    two parallel wires: one consistent "stay this far off anything" rule.
 
-    Only HALF ``wire_spacing``, not the full amount: that config value
-    is a wire-to-wire centreline gap (so each wire's own side only needs
-    to give up half of it), and a terminal's mandatory straight exit
-    stub (see ``reroute._terminal_exit_stub_point``,
-    ``Config.layout.terminal_stub_length`` -- 2mm by default) starts
-    right at the housing's own edge -- padding a full 3mm out from the
-    housing would put that stub's own end inside the padded (blocked)
-    zone, fighting the two rules against each other. 1.5mm leaves the
-    2mm stub clear.
+    Only HALF the spacing is used, not the full amount: the spacing is a wire to
+    wire centreline gap, so each side only needs to give up half of it, and a
+    terminal's mandatory straight exit stub (see ``reroute.
+    _terminal_exit_stub_point`` and ``Config.layout.terminal_stub_length``, 2mm
+    by default) starts right at the housing's edge. Padding a full 3mm out from
+    the housing would put the stub's end inside the blocked zone, so the two
+    rules would fight each other. 1.5mm leaves the 2mm stub clear.
 
-    :param exclude: AABB-pool row indices to leave out (a splice
-        *ignore_wire* is directly attached to -- see
-        :func:`_obstacle_excludes`). Unlike a housing (whose real attach
-        point -- a terminal's own stub -- always sits outside the
-        housing's body), a wire's own fixed end sits exactly AT its
-        splice's centre, deep inside that splice's own AABB --
-        ``segment_blocked`` tests a dragged segment's *own* bounding
-        points directly (unlike ``_astar``, which only ever tests a
-        path's interior/neighboring nodes against these rects, never the
-        wire's own start/goal), so without this exclusion, every segment
-        next to a splice-attached wire would read as permanently blocked
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param lo_x: Minimum x of the window, in mm.
+    :type lo_x: float
+
+    :param lo_z: Minimum z of the window, in mm.
+    :type lo_z: float
+
+    :param hi_x: Maximum x of the window, in mm.
+    :type hi_x: float
+
+    :param hi_z: Maximum z of the window, in mm.
+    :type hi_z: float
+
+    :param exclude: AABB pool row indices to leave out (a splice the wire being
+        routed is directly attached to, see :func:`_obstacle_excludes`). A
+        housing's real attach point (a terminal's stub) always sits outside the
+        housing's body, but a wire's fixed end sits exactly AT its splice's
+        centre, deep inside that splice's AABB. :func:`segment_blocked` tests a
+        dragged segment's own end points directly (unlike :func:`_astar`, which
+        never tests the wire's start and goal), so without this exclusion every
+        segment next to a splice attached wire would read as permanently blocked
         by its own splice.
+    :type exclude: Iterable[int]
+
+    :returns: One ``(min_x, min_z, max_x, max_z)`` per overlapping obstacle.
+    :rtype: list[tuple[float, float, float, float]]
     """
 
     margin = _lane_spacing() / 2.0
@@ -374,29 +446,46 @@ def _obstacle_rects(
 ) -> list[tuple[float, float, float, float]]:
 
     """
-    Every housing's/splice's/note's world AABB (see :func:`_housing_rects`)
-    PLUS every terminal's own wire-stub cylinder footprint (see
-    :func:`_terminal_cylinder_rects` -- padded by its own rendered
-    half-thickness instead, not half ``wire_spacing``: a cylinder is a
-    real, thin, visible object, not a keep-away buffer), that overlaps the
-    window ``(lo_x, lo_z)``-``(hi_x, hi_z)`` -- the hard obstacles a
-    routed path may never cross.
+    Return every hard obstacle that a routed path may never cross.
 
-    A single merged list, since ``route()``/``_astar``/the drag/hand-
-    placement blocked checks only ever need "blocked or not", never which
-    KIND of obstacle -- the one place that does care
-    (:func:`free_segment_blocked`, for its own distinct 'housing'/
-    'terminal' reason codes) queries :func:`_housing_rects`/
-    :func:`_terminal_cylinder_rects` separately instead of calling this.
+    The list holds the padded housing, splice and note boxes (see
+    :func:`_housing_rects`) PLUS every terminal's wire stub cylinder (see
+    :func:`_terminal_cylinder_rects`) that overlaps the window. A cylinder is
+    padded by its own rendered half thickness instead of by half the lane
+    spacing: it is a real, thin, visible object, not a keep away buffer.
 
-    :param ignore_wire: See :func:`_obstacle_excludes` -- excludes any
-        splice/Terminal *ignore_wire* is directly attached to from the
-        respective rect source. A single-wire exclusion only;
-        :class:`RoutingFrame`'s own whole-scene bake has no *ignore_wire*
-        to give this function and instead un-paints/re-paints each batch
-        wire's own splice/terminal rects around its search turn (see
-        :meth:`RoutingFrame.route`, fed by :func:`attached_splice_rects`/
+    It is a single merged list since :func:`route`, :func:`_astar` and the drag
+    blocked checks only ever need "blocked or not", never which kind of
+    obstacle. The one place that does care (:func:`free_segment_blocked`, for
+    its distinct ``'housing'`` and ``'terminal'`` reasons) queries the two
+    sources separately instead of calling this.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param lo_x: Minimum x of the window, in mm.
+    :type lo_x: float
+
+    :param lo_z: Minimum z of the window, in mm.
+    :type lo_z: float
+
+    :param hi_x: Maximum x of the window, in mm.
+    :type hi_x: float
+
+    :param hi_z: Maximum z of the window, in mm.
+    :type hi_z: float
+
+    :param ignore_wire: A wire whose own splices and terminals (see
+        :func:`_obstacle_excludes`) are left out. This is a single wire
+        exclusion only: :class:`RoutingFrame`'s whole scene bake has no one wire
+        to give here, and instead un-paints and re-paints each batch wire's own
+        splice and terminal rects around its search turn (see
+        :meth:`RoutingFrame.route`, fed by :func:`attached_splice_rects` and
         :func:`attached_terminal_cylinder_rects`).
+    :type ignore_wire: :class:`~harness_designer.objects.wire.Wire` or None
+
+    :returns: One ``(min_x, min_z, max_x, max_z)`` per obstacle.
+    :rtype: list[tuple[float, float, float, float]]
     """
 
     exclude_aabb, exclude_terminals = _obstacle_excludes(project, ignore_wire)
@@ -420,37 +509,53 @@ def _wire_segments(
 ) -> np.ndarray:
 
     """
-    Every connected wire's own (x, z) segment endpoints -- an ``(S, 2, 2)``
-    array, ``[s, 0]`` a segment's start and ``[s, 1]`` its end -- that come
-    within ``Config.layout.wire_spacing`` of the window
-    ``(lo_x, lo_z)``-``(hi_x, hi_z)``, excluding *ignore_wire* (the wire
-    currently being routed, if it already exists as a row, so it never
-    blocks its own re-route) and every wire in *skip_wires*.
+    Return the segments of other connected wires near a window.
 
-    Read from the schematic view's segment pool
+    Segments within one lane spacing of the window are returned. They are read
+    from the schematic view's segment pool
     (``bounds_manager.editor_schematic.segments``, see
-    :class:`~harness_designer.bounds.segment_pool.SegmentPool`) -- every
-    wire keeps its path registered there, so nothing is re-queried from
-    the database or rebuilt per call. Only the window's segments are
-    returned: every edge :func:`_edge_too_close_to_wire` tests lies inside
-    that window, so a segment further than ``wire_spacing`` from it can
+    :class:`~harness_designer.bounds.segment_pool.SegmentPool`): every wire
+    keeps its path registered there, so nothing is re-queried from the database
+    or rebuilt per call. Every edge :func:`_edge_too_close_to_wire` tests lies
+    inside the window, so a segment further than the lane spacing from it can
     never be a match.
 
-    An unconnected (still-being-drawn) wire is left out too -- it isn't
+    An unconnected (still being drawn) wire is left out too, since it is not
     really "there" yet (see ``objects.wire.Wire.is_connected``).
 
-    :param skip_wires: Other wires to leave out of the obstacle list --
-        used while routing several wires attached to the same object
-        being moved together (a housing drag, see
-        ``reroute.reroute_wire``'s own ``skip_wires``) for whichever of
-        those siblings haven't been settled into a final path yet this
-        pass: an unsettled sibling's *current* segments are stale (about
-        to be recomputed anyway), so treating them as a hard obstacle
-        only makes the router dodge a path that's already about to
-        change -- and, worse, can make two siblings each dodge the
-        other's stale position back and forth every frame instead of
-        ever settling. Never affects any wire outside the batch, which
-        keeps its normal current path as a real obstacle throughout.
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param lo_x: Minimum x of the window, in mm.
+    :type lo_x: float
+
+    :param lo_z: Minimum z of the window, in mm.
+    :type lo_z: float
+
+    :param hi_x: Maximum x of the window, in mm.
+    :type hi_x: float
+
+    :param hi_z: Maximum z of the window, in mm.
+    :type hi_z: float
+
+    :param ignore_wire: The wire currently being routed, so it never blocks its
+        own re-route.
+    :type ignore_wire: :class:`~harness_designer.objects.wire.Wire` or None
+
+    :param skip_wires: Other wires to leave out, used while routing several
+        wires attached to the same object being moved together (a housing drag,
+        see the ``skip_wires`` of ``reroute.reroute_wire``) for the siblings not
+        yet settled into a final path this pass. An unsettled sibling's current
+        segments are stale (about to be recomputed), so treating them as a hard
+        obstacle only makes the router dodge a path that is already about to
+        change, and can make two siblings each dodge the other's stale position
+        back and forth every frame instead of ever settling. No wire outside the
+        batch is affected.
+    :type skip_wires: frozenset[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: An ``(S, 2, 2)`` float64 array: ``[s, 0]`` is a segment's start
+        and ``[s, 1]`` its end, each ``(x, z)``.
+    :rtype: numpy.ndarray
     """
 
     exclude = []
@@ -484,18 +589,39 @@ def _build_axis(
 ) -> np.ndarray:
 
     """
-    The grid lines along one axis, as sorted, unique integers scaled by
-    ``_SCALE`` (rounded to 6 decimals, which is what makes them exact):
-    *a* and *b* themselves, every value in *extra_lines* that falls within
-    ``[lo, hi]``, plus lanes at every *pitch* step from *a* across that
-    same range.
+    Build the grid lines along one axis for a single wire search.
 
-    The lanes are anchored at *a* -- the start, where terminals stack at
-    this same pitch -- rather than at the edge of the window, so a
-    wire's lanes line up with its own terminal's coordinate and with its
-    neighbours'. *b* only contributes its own exact coordinate: a second
-    lattice anchored there would roughly quadruple the grid for little
-    visible gain (the far end's own lines are already exact).
+    The lines are *a* and *b* themselves, every value in *extra_lines* that
+    falls within ``[lo, hi]``, plus lanes at every *pitch* step from *a* across
+    that same range. They are scaled by ``_SCALE`` and rounded to integers,
+    which is what makes them exact.
+
+    The lanes are anchored at *a* (the start, where terminals stack at this same
+    pitch) rather than at the edge of the window, so a wire's lanes line up with
+    its own terminal's coordinate and with its neighbours'. *b* only contributes
+    its own exact coordinate: a second lattice anchored there would roughly
+    quadruple the grid for little visible gain.
+
+    :param a: Start coordinate on this axis, in mm; the lattice anchor.
+    :type a: float
+
+    :param b: Stop coordinate on this axis, in mm.
+    :type b: float
+
+    :param extra_lines: Obstacle edge coordinates on this axis, in mm.
+    :type extra_lines: list[float]
+
+    :param lo: Low limit of the window on this axis, in mm.
+    :type lo: float
+
+    :param hi: High limit of the window on this axis, in mm.
+    :type hi: float
+
+    :param pitch: Distance between lanes, in mm.
+    :type pitch: float
+
+    :returns: Sorted, unique int64 grid coordinates, scaled by ``_SCALE``.
+    :rtype: numpy.ndarray
     """
 
     first = math.ceil((lo - a) / pitch)
@@ -518,8 +644,21 @@ def _node_blocked(
 ) -> bool:
 
     """
-    Whether grid point *(x, z)* falls strictly inside any obstacle
-    rect -- a boundary line (used to hug alongside an obstacle) is fine.
+    Test whether a grid point lies strictly inside any obstacle rect.
+
+    A point on a boundary line is not blocked, so a path may hug an obstacle.
+
+    :param x: X coordinate of the point, in mm.
+    :type x: float
+
+    :param z: Z coordinate of the point, in mm.
+    :type z: float
+
+    :param rects: Obstacle rects as ``(min_x, min_z, max_x, max_z)``.
+    :type rects: list[tuple[float, float, float, float]]
+
+    :returns: ``True`` when the point is inside a rect.
+    :rtype: bool
     """
 
     for min_x, min_z, max_x, max_z in rects:
@@ -539,23 +678,40 @@ def _edge_crosses_obstacle(
 ) -> bool:
 
     """
-    Whether the axis-aligned edge from *(x1, z1)* to *(x2, z2)* cuts
-    through any obstacle's interior.
+    Test whether an axis aligned edge cuts through any obstacle interior.
 
-    A true axis-*overlap* test (does the edge's span on its own axis
-    overlap the rect's span at all), not containment -- an edge whose
-    endpoints straddle a rect (one outside, one inside, or the edge
-    passing all the way through) must still register as blocked. For an
-    A*-grid edge between adjacent compressed-grid nodes this coincides
-    with containment anyway (``_build_axis`` always adds every nearby
-    obstacle's own edges as explicit grid lines, so such an edge can
-    never straddle a rect's boundary in the first place), but
-    :func:`segment_blocked` also calls this with arbitrary, non-grid-
-    aligned points (live interior-segment dragging, see
-    ``drag_handlers.editor_schematic.wire``) where that invariant
-    doesn't hold -- containment alone let a segment slice straight
-    through a housing's interior undetected there as long as it also
-    extended past the housing on either side.
+    This is a true overlap test (does the edge's span on its own axis overlap
+    the rect's span at all), not containment, so an edge whose end points
+    straddle a rect, or that passes all the way through, still registers as
+    blocked.
+
+    For an A* edge between adjacent compressed grid nodes this coincides with
+    containment anyway (:func:`_build_axis` always adds every nearby obstacle's
+    edges as grid lines, so such an edge can never straddle a rect's boundary).
+    But :func:`segment_blocked` also calls this with arbitrary points that are
+    not grid aligned (live interior segment dragging, see
+    ``drag_handlers.editor_schematic.wire``), where that invariant does not
+    hold: containment alone let a segment slice straight through a housing's
+    interior undetected as long as it also extended past the housing on either
+    side.
+
+    :param x1: X of the first end of the edge.
+    :type x1: float
+
+    :param z1: Z of the first end of the edge.
+    :type z1: float
+
+    :param x2: X of the second end of the edge.
+    :type x2: float
+
+    :param z2: Z of the second end of the edge.
+    :type z2: float
+
+    :param rects: Obstacle rects as ``(min_x, min_z, max_x, max_z)``.
+    :type rects: list[tuple[float, float, float, float]]
+
+    :returns: ``True`` when the edge passes through a rect's interior.
+    :rtype: bool
     """
 
     for min_x, min_z, max_x, max_z in rects:
@@ -588,16 +744,36 @@ def _edge_too_close_to_wire(
 ) -> bool:
 
     """
-    Whether the edge from *(x1, z1)* to *(x2, z2)* runs parallel to,
-    and within *spacing* (``Config.layout.wire_spacing``, passed in rather
-    than looked up here -- this runs per A* neighbour, and a ``Config``
-    attribute read costs far more than the geometry test itself) of, an
-    existing connected
-    wire's own segment, over any overlapping stretch (touching at a
-    single point doesn't count). A perpendicular crossing is never a
-    match here (wires may freely cross at a right angle -- only running
-    the same lane too closely is disallowed), since one of the two
-    pairs' coordinates won't be within spacing of the other.
+    Test whether an edge runs too close beside another wire's segment.
+
+    A match needs a segment with the same orientation, closer than *spacing*
+    across, with an overlapping stretch along the run (touching at a single
+    point does not count). A perpendicular crossing never matches: wires may
+    freely cross at a right angle, only running the same lane too closely is
+    disallowed.
+
+    :param x1: X of the first end of the edge.
+    :type x1: float
+
+    :param z1: Z of the first end of the edge.
+    :type z1: float
+
+    :param x2: X of the second end of the edge.
+    :type x2: float
+
+    :param z2: Z of the second end of the edge.
+    :type z2: float
+
+    :param segments: Other wires' segments as ``((x, z), (x, z))`` pairs.
+    :type segments: list[tuple[tuple[float, float], tuple[float, float]]]
+
+    :param spacing: The lane spacing (see :func:`_lane_spacing`). It is passed
+        in rather than looked up here because a ``Config`` attribute read costs
+        far more than the geometry test itself.
+    :type spacing: float
+
+    :returns: ``True`` when the edge runs too close to a segment.
+    :rtype: bool
     """
 
     horizontal = abs(z1 - z2) < _EPS
@@ -640,17 +816,32 @@ def segment_blocked(
 ) -> bool:
 
     """
-    Whether a single orthogonal edge from *p1* to *p2* (both ``(x, z)``
-    world points, already known to be axis-aligned) is blocked -- crosses
-    a housing/splice/note, or runs closer than
-    ``Config.layout.wire_spacing`` to another connected wire's own
-    parallel lane over any overlapping stretch.
+    Test whether one orthogonal edge between two points is blocked.
 
-    The single-edge equivalent of what :func:`_astar` checks per grid
+    The edge is blocked when it crosses a housing, splice, note or terminal
+    stub cylinder, or runs closer than the lane spacing to another connected
+    wire's parallel lane over any overlapping stretch.
+
+    This is the single edge equivalent of what :func:`_astar` checks per grid
     step, exposed for a live interactive drag (see
-    ``drag_handlers.editor_schematic.wire``) to test one candidate move
-    against, without paying for a full A* search when the direct move is
-    still legal.
+    ``drag_handlers.editor_schematic.wire``) to test one candidate move without
+    paying for a full A* search when the direct move is still legal.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param p1: ``(x, z)`` world point at one end. The edge must already be axis
+        aligned.
+    :type p1: tuple[float, float]
+
+    :param p2: ``(x, z)`` world point at the other end.
+    :type p2: tuple[float, float]
+
+    :param ignore_wire: The wire being edited, so it does not block itself.
+    :type ignore_wire: :class:`~harness_designer.objects.wire.Wire` or None
+
+    :returns: ``True`` when the edge is not legal.
+    :rtype: bool
     """
 
     x1, z1 = p1
@@ -687,10 +878,28 @@ def _segment_hits_rect(
 ) -> bool:
 
     """
-    Whether the segment ``(x1, z1)``-``(x2, z2)``, at ANY angle, passes
-    through the interior of *rect* (Liang-Barsky clipping against the rect
-    shrunk by ``_EPS`` -- skimming along an edge is fine, like
-    :func:`_edge_crosses_obstacle`).
+    Test whether a segment at any angle passes through a rect's interior.
+
+    Liang-Barsky clipping against the rect shrunk by ``_EPS`` is used, so
+    skimming along an edge is fine, as in :func:`_edge_crosses_obstacle`.
+
+    :param x1: X of the segment start.
+    :type x1: float
+
+    :param z1: Z of the segment start.
+    :type z1: float
+
+    :param x2: X of the segment end.
+    :type x2: float
+
+    :param z2: Z of the segment end.
+    :type z2: float
+
+    :param rect: ``(min_x, min_z, max_x, max_z)``.
+    :type rect: tuple[float, float, float, float]
+
+    :returns: ``True`` when part of the segment lies inside the rect.
+    :rtype: bool
     """
 
     lo_x = rect[0] + _EPS
@@ -745,22 +954,39 @@ def free_segment_blocked(
     own_segments: list[tuple[tuple[float, float], tuple[float, float]]] | None = None
 ) -> str | None:
     """
-    Whether a hand-placed segment ``p1 -> p2`` (any angle) is illegal, and
-    why: ``'housing'`` if it cuts through a housing / splice / note (padded
-    the same way :func:`_housing_rects` does), ``'terminal'`` if it cuts
-    through a terminal's own rendered wire-stub cylinder (see
-    :func:`_terminal_cylinder_rects`), ``'wire'`` if it runs parallel to,
-    and within one lane spacing of, another wire over a real stretch -- or
-    ``None`` if it is fine. Crossing a wire at an angle, or touching one at a
-    point, is fine, exactly as it is for the router.
+    Test whether a hand placed segment at any angle is illegal, and why.
+
+    The segment is checked against the padded housing, splice and note boxes
+    (see :func:`_housing_rects`), then the terminal stub cylinders (see
+    :func:`_terminal_cylinder_rects`), then other wires: it may not run parallel
+    to, and within one lane spacing of, another wire over a real stretch.
+    Crossing a wire at an angle, or touching one at a point, is fine, exactly as
+    it is for the router.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param p1: ``(x, z)`` start of the segment.
+    :type p1: tuple[float, float]
+
+    :param p2: ``(x, z)`` end of the segment.
+    :type p2: tuple[float, float]
 
     :param ignore_wire: The wire being drawn, so it never blocks itself and its
-        own attached splices/terminal aren't obstacles (see
+        own attached splices and terminals are not obstacles (see
         :func:`_obstacle_excludes`).
+    :type ignore_wire: :class:`~harness_designer.objects.wire.Wire` or None
 
     :param own_segments: The wire's own path so far, as ``((x, z), (x, z))``
-        pairs -- it isn't in the segment pool yet -- so a new run can't fold
-        back over it either.
+        pairs. It is not in the segment pool yet, and is checked so that a new
+        run cannot fold back over it.
+    :type own_segments:
+        list[tuple[tuple[float, float], tuple[float, float]]] or None
+
+    :returns: ``'housing'`` (a housing, splice or note), ``'terminal'`` (a
+        terminal cylinder), ``'wire'`` (too close beside a wire), or ``None``
+        when the segment is fine.
+    :rtype: str or None
     """
 
     x1, z1 = p1
@@ -842,10 +1068,20 @@ def free_segment_blocked(
 @_check_types.do
 def _direction_sign(dx: float, dz: float) -> tuple[float, float]:
     """
-    Axis-aligned unit sign vector for *(dx, dz)* -- exactly one of the
-    two components is nonzero (``dx``/``dz`` here always come from an
-    orthogonal edge or an orthogonal stub), so this is just each
-    component's own sign, not a true normalization.
+    Return the sign of each component of a direction vector.
+
+    The vectors given here come from an orthogonal edge or stub, so one
+    component is zero and the result is an axis aligned unit vector. It is just
+    each component's sign, not a true normalization.
+
+    :param dx: X component.
+    :type dx: float
+
+    :param dz: Z component.
+    :type dz: float
+
+    :returns: ``(sign_x, sign_z)``, each -1.0, 0.0 or 1.0.
+    :rtype: tuple[float, float]
     """
 
     return (0.0 if abs(dx) < _EPS else (1.0 if dx > 0.0 else -1.0),
@@ -858,15 +1094,21 @@ _NO_LANES = (np.empty((0, 3)), np.empty((0, 3)))
 @_check_types.do
 def _prepare_lanes(segments: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
-    Split the ``(S, 2, 2)`` *segments* into horizontal and vertical
-    runs -- ``(H, 3)`` and ``(V, 3)`` arrays of ``lane coordinate, lo, hi``
-    (``z`` for a horizontal run, ``x`` for a vertical one, ``lo``/``hi``
-    its extent along the run).
+    Split wire segments into horizontal and vertical runs.
 
-    Done once per search, so nothing downstream has to re-derive a
-    segment's orientation. A zero-length horizontal run can never overlap
-    anything, so it's dropped here.
+    This is done once per search, so nothing downstream has to re-derive a
+    segment's orientation. A zero length horizontal run can never overlap
+    anything, so it is dropped here.
+
+    :param segments: ``(S, 2, 2)`` array of segment end points.
+    :type segments: numpy.ndarray
+
+    :returns: ``(H, 3)`` and ``(V, 3)`` arrays of ``lane coordinate, lo, hi``.
+        The lane coordinate is ``z`` for a horizontal run and ``x`` for a
+        vertical one; ``lo`` and ``hi`` are its extent along the run.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
     """
+
     if segments.shape[0] == 0:
         return _NO_LANES
 
@@ -905,19 +1147,37 @@ def _build_tables(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
 
     """
-    For every node of the ``xs``/``zs`` grid, whether the step to its
-    left / right / down / up neighbour is allowed -- ``(ok_left, ok_right,
-    ok_down, ok_up)``, each a flat boolean array indexed ``i * len(zs) + j``
-    (a step off the edge of the grid is simply ``False``).
+    Decide for every grid node which of its four steps are allowed.
 
-    A step is allowed when its destination isn't inside an obstacle rect
-    (:func:`_node_blocked`), the edge doesn't cut through one
-    (:func:`_edge_crosses_obstacle`) and it doesn't run within *limit* of,
-    and over a real stretch of, another wire's run (:func:`_lanes_hit`'s
-    rule) -- the same three tests, with the same comparisons, that used
-    to be a Python call per neighbour of every node the search touched;
-    here each is one vectorized numpy operation per obstacle / per run,
-    and the search's inner loop is just a list lookup.
+    A step is allowed when its destination is not inside an obstacle rect (see
+    :func:`_node_blocked`), the edge does not cut through one (see
+    :func:`_edge_crosses_obstacle`) and it does not run within *limit* of, and
+    over a real stretch of, another wire's run (the rule of
+    :func:`_edge_too_close_to_wire`). These are the same three tests that would
+    otherwise be a Python call per neighbour of every node the search touches;
+    here each is one vectorized numpy operation per obstacle or per run, and the
+    search's inner loop is just a list lookup.
+
+    :param xs: Grid column coordinates, ascending, in mm.
+    :type xs: list[float]
+
+    :param zs: Grid row coordinates, ascending, in mm.
+    :type zs: list[float]
+
+    :param rects: Obstacle rects as ``(min_x, min_z, max_x, max_z)``.
+    :type rects: list[tuple[float, float, float, float]]
+
+    :param lanes: Horizontal and vertical runs of other wires, from
+        :func:`_prepare_lanes`.
+    :type lanes: tuple[numpy.ndarray, numpy.ndarray]
+
+    :param limit: Two parallel runs closer than this conflict, in mm.
+    :type limit: float
+
+    :returns: ``(ok_left, ok_right, ok_down, ok_up)``, each a flat boolean array
+        indexed ``i * len(zs) + j``. A step off the edge of the grid is
+        ``False``.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
     """
 
     nx = len(xs)
@@ -997,47 +1257,65 @@ def _astar_py(
 ) -> list[tuple[int, int]] | None:
 
     """
-    The pure Python search -- used only when the compiled one
-    (:mod:`.astar`) isn't available, and as the reference the compiled
-    one is checked against. See :func:`_astar`.
+    Run the pure Python version of the A* grid search.
 
-    4-directional A* over the compressed ``xs``/``zs`` grid, from
-    *start_ij* to *goal_ij*, blocked by *rects* (housings/splices/notes)
-    and *lanes* (other wires' own runs, see :func:`_prepare_lanes`).
-    Returns the node path (inclusive of both ends), or ``None`` if
-    unreachable.
+    It is used only when the compiled search (:mod:`.astar`) is not available,
+    and is the reference the compiled one is checked against (see
+    :func:`_astar`). It is a 4-directional A* over the compressed ``xs``/``zs``
+    grid, blocked by *rects* and *lanes*.
 
-    :param forbid_start_dir: If given, the one direction (as an axis-
-        aligned sign vector, see :func:`_direction_sign`) the path's very
-        first step out of *start_ij* may not take -- used to forbid a
-        route from immediately reversing back over a terminal's own
-        mandatory exit stub (a real, already-placed physical segment
-        ``reroute.reroute_wire`` glues on *before* calling this, which
-        this search has no other way of knowing about -- see
-        ``reroute._terminal_exit_stub_point``).
+    Beyond the fold back over a terminal stub that the two ``forbid`` arguments
+    cover, a path also carries its own runs so far as search state and holds
+    every candidate edge to the same lane rule against them, which forbids it
+    from heading off, doubling back, and turning to run too close and parallel
+    to a stretch of itself.
 
-    :param forbid_goal_dir: The mirror image at the other end: the one
-        direction the path's very last step INTO *goal_ij* may not take,
-        forbidding the same fold-back over the stop-side exit stub.
-
-    Beyond that stub-seam case, a path also carries its own runs so far
-    along as search state and holds every candidate edge to the same lane
-    rule against them -- forbidding it from heading off, doubling back,
-    and turning to run too close and parallel to a stretch of itself.
-
-    The search state is ``(node, direction of arrival)``, not just the
-    node: every bend costs extra, so what it costs to continue from a
-    node depends on which way the path got there, and keying the best
-    cost on the node alone lets a slightly cheaper arrival in the wrong
-    direction shadow the one that would have gone straight on.
+    The search state is ``(node, direction of arrival)``, not just the node:
+    every bend costs extra, so what it costs to continue from a node depends on
+    which way the path got there, and keying the best cost on the node alone
+    lets a slightly cheaper arrival in the wrong direction shadow the one that
+    would have gone straight on.
 
     This is the hot loop of the whole router, so it is written for the
-    interpreter rather than for elegance: state and costs live in flat
-    lists indexed by integers; the heuristic and step lengths come from
-    tables built once; and everything about a step that does NOT depend
-    on the path taken to reach it (see :func:`_build_tables`) is decided
-    for the whole grid up front, so the loop does one list lookup where
-    it used to make three function calls.
+    interpreter rather than for elegance: state and costs live in flat lists
+    indexed by integers, the heuristic and step lengths come from tables built
+    once, and everything about a step that does NOT depend on the path taken to
+    reach it (see :func:`_build_tables`) is decided for the whole grid up front.
+
+    :param xs: Grid column coordinates, ascending, in mm.
+    :type xs: list[float]
+
+    :param zs: Grid row coordinates, ascending, in mm.
+    :type zs: list[float]
+
+    :param start_ij: ``(column, row)`` index of the start node.
+    :type start_ij: tuple[int, int]
+
+    :param goal_ij: ``(column, row)`` index of the goal node.
+    :type goal_ij: tuple[int, int]
+
+    :param rects: Obstacle rects as ``(min_x, min_z, max_x, max_z)``.
+    :type rects: list[tuple[float, float, float, float]]
+
+    :param lanes: Other wires' runs, from :func:`_prepare_lanes`.
+    :type lanes: tuple[numpy.ndarray, numpy.ndarray]
+
+    :param forbid_start_dir: If given, the one direction (an axis aligned sign
+        vector, see :func:`_direction_sign`) that the path's very first step out
+        of *start_ij* may not take. This forbids a route from immediately
+        reversing back over a terminal's mandatory exit stub, a real, already
+        placed segment that ``reroute.reroute_wire`` glues on before calling and
+        that this search has no other way of knowing about (see
+        ``reroute._terminal_exit_stub_point``).
+    :type forbid_start_dir: tuple[float, float] or None
+
+    :param forbid_goal_dir: The mirror image at the other end: the one direction
+        the path's very last step INTO *goal_ij* may not take.
+    :type forbid_goal_dir: tuple[float, float] or None
+
+    :returns: The node path as ``(column, row)`` pairs, both ends included, or
+        ``None`` when the goal cannot be reached.
+    :rtype: list[tuple[int, int]] or None
     """
 
     nx = len(xs)
@@ -1201,9 +1479,17 @@ def _astar_py(
 @_check_types.do
 def _direction_code(sign: tuple[float, float] | None) -> int:
     """
-    The compiled search's code for a forbidden direction vector (see
-    :func:`_direction_sign`): 0 left, 1 right, 2 down, 3 up, -1 for none.
+    Convert a forbidden direction vector to the compiled search's code.
+
+    :param sign: An axis aligned sign vector from :func:`_direction_sign`, or
+        ``None``.
+    :type sign: tuple[float, float] or None
+
+    :returns: 0 left, 1 right, 2 down, 3 up, or -1 for none (also for a vector
+        with both components nonzero).
+    :rtype: int
     """
+
     if sign is None:
         return -1
 
@@ -1238,25 +1524,46 @@ def _astar(
 ) -> list[tuple[int, int]] | None:
 
     """
-    4-directional A* over the compressed grid, from *start_ij* to
-    *goal_ij* -- returns the node path (inclusive of both ends), or
-    ``None`` if unreachable. See :func:`_astar_py` for the full description
-    of the rules; this is the same search, run by the compiled code in
-    ``astar.pyx``.
+    Search the compressed grid for a path, compiled when possible.
+
+    This is a 4-directional A* from *start_ij* to *goal_ij*. See
+    :func:`_astar_py` for the full description of the rules; this is the same
+    search, run by the compiled code in ``astar.pyx``, and it falls back to
+    :func:`_astar_py` when that module is not built.
+
+    The compiled side does all of it in integer math: which steps of the grid
+    are allowed at all (``build_tables``: housings and other wires' lanes) and
+    the search itself (everything that depends on the path taken: its own runs,
+    bends and the stub directions).
 
     :param xs: Grid columns, ascending, scaled by ``_SCALE`` to exact integers.
+    :type xs: numpy.ndarray
 
     :param zs: Grid rows, likewise.
+    :type zs: numpy.ndarray
+
+    :param start_ij: ``(column, row)`` index of the start node.
+    :type start_ij: tuple[int, int]
+
+    :param goal_ij: ``(column, row)`` index of the goal node.
+    :type goal_ij: tuple[int, int]
 
     :param rects: Obstacle rects, in mm.
+    :type rects: list[tuple[float, float, float, float]]
 
     :param lanes: Other wires' horizontal and vertical runs
         (:func:`_prepare_lanes`), in mm.
+    :type lanes: tuple[numpy.ndarray, numpy.ndarray]
 
-    The compiled side does all of it in integer math: which steps of the
-    grid are allowed at all (``build_tables`` -- housings and other wires'
-    lanes) and the search itself (everything that depends on the path
-    taken: its own runs, bends, the stub directions).
+    :param forbid_start_dir: Direction the first step may not take, or ``None``.
+    :type forbid_start_dir: tuple[float, float] or None
+
+    :param forbid_goal_dir: Direction the last step may not take, or ``None``.
+    :type forbid_goal_dir: tuple[float, float] or None
+
+    :returns: The node path as ``(column, row)`` pairs, both ends included, or
+        ``None`` when the goal cannot be reached.
+    :rtype: list[tuple[int, int]] or None
     """
 
     if _astar_ext is None:
@@ -1290,8 +1597,16 @@ def _astar(
 @_check_types.do
 def _collapse(path_xz: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """
-    Drop every node that doesn't actually turn, and drop the first/
-    last (the caller's own start/stop, not interior waypoints).
+    Reduce a node path to just its interior turning points.
+
+    Every node where the path does not turn is dropped, as are the first and
+    last nodes (the caller's own start and stop, not waypoints).
+
+    :param path_xz: The full path as ``(x, z)`` points.
+    :type path_xz: list[tuple[float, float]]
+
+    :returns: The bend points, empty for a straight run.
+    :rtype: list[tuple[float, float]]
     """
 
     if len(path_xz) <= 2:
@@ -1325,16 +1640,34 @@ def _search_window(
 ) -> tuple[float, float, float, float, list[tuple[float, float, float, float]]]:
 
     """
-    The routing window ``(lo_x, lo_z, hi_x, hi_z)`` plus every
-    obstacle rect that touches it.
+    Work out the routing window and the obstacles that touch it.
 
-    Starts as the start/stop bounding box grown by *margin*, then keeps
-    growing to take in the FULL extent (plus *margin*) of every obstacle
-    it overlaps, until nothing new is touched. Without that, a housing
-    bigger than *margin* sitting between the two ends fills the whole
-    window and A* has no lane around it at all -- and ``route`` then
-    falls back to a dogleg that ignores every obstacle and every other
-    wire.
+    The window starts as the bounding box of start and stop grown by *margin*,
+    then keeps growing to take in the FULL extent (plus *margin*) of every
+    obstacle it overlaps, until nothing new is touched. Without that, a housing
+    bigger than *margin* sitting between the two ends fills the whole window and
+    A* has no lane around it at all, and :func:`route` then falls back to a
+    dogleg that ignores every obstacle and every other wire.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param start: ``(x, z)`` start of the route.
+    :type start: tuple[float, float]
+
+    :param stop: ``(x, z)`` end of the route.
+    :type stop: tuple[float, float]
+
+    :param margin: Room to leave around the ends and obstacles, in mm.
+    :type margin: float
+
+    :param ignore_wire: The wire being routed (see :func:`_obstacle_excludes`).
+    :type ignore_wire: :class:`~harness_designer.objects.wire.Wire` or None
+
+    :returns: ``(lo_x, lo_z, hi_x, hi_z, rects)``: the window and every obstacle
+        rect that touches it.
+    :rtype: tuple[float, float, float, float,
+        list[tuple[float, float, float, float]]]
     """
 
     lo_x, hi_x = min(start[0], stop[0]) - margin, max(start[0], stop[0]) + margin
@@ -1367,18 +1700,23 @@ def _search_window(
 
 class WireEnds(NamedTuple):
     """
-    Where one wire being routed starts and stops, all ``(x, z)`` in mm.
+    Where one wire being routed starts and stops.
 
-    ``start_stub`` / ``stop_stub`` are the mandatory straight run out of a
-    terminal (``None`` for an end with no stub, e.g. a splice, OR a
-    junction terminal with more than one wire -- see ``wire_routing.
-    reroute._terminal_exit_stub_point``), and ``ignore_rects`` the padded
-    footprints of the splices AND the terminal-cylinder rects (see
-    :func:`_terminal_cylinder_rect`) the wire is attached to -- its own
-    fixed end sits AT a splice's centre, deep inside that splice's box, or
-    (for a terminal) exactly on that terminal's own cylinder rect, so
-    neither counts as an obstacle for this wire (see :func:`_obstacle_rects`,
-    :func:`attached_splice_rects`, :func:`attached_terminal_cylinder_rects`).
+    All coordinates are ``(x, z)`` in mm.
+
+    * start: The wire's true start point.
+    * stop: The wire's true stop point.
+    * start_stub: End of the mandatory straight run out of the start terminal,
+                  or ``None`` for an end with no stub, e.g. a splice, or a
+                  junction terminal with more than one wire (see
+                  ``wire_routing.reroute._terminal_exit_stub_point``).
+    * stop_stub: The same for the stop end.
+    * ignore_rects: Padded footprints of the splices and the terminal cylinder
+                    rects the wire is attached to. The wire's fixed end sits AT
+                    a splice's centre, deep inside that splice's box, or exactly
+                    on a terminal's own cylinder rect, so neither counts as an
+                    obstacle for this wire (see :func:`attached_splice_rects`
+                    and :func:`attached_terminal_cylinder_rects`).
     """
 
     start: tuple[float, float]
@@ -1395,9 +1733,20 @@ def attached_splice_rects(
 ) -> list[tuple[float, float, float, float]]:
 
     """
-    The padded footprint of each splice *wire* is directly attached to,
-    computed exactly as :func:`_obstacle_rects` computes it -- so painting
-    one into a routing grid and taking it back out are exact opposites.
+    Return the padded boxes of the splices a wire is attached to.
+
+    Each box is computed exactly as :func:`_obstacle_rects` computes it, so
+    painting one into a routing grid and taking it back out are exact opposites.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire whose start and stop siblings are examined.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: One ``(min_x, min_z, max_x, max_z)`` per attached splice that has
+        a real extent.
+    :rtype: list[tuple[float, float, float, float]]
     """
 
     margin = _lane_spacing() / 2.0
@@ -1422,6 +1771,16 @@ def attached_splice_rects(
 
 @_check_types.do
 def _scaled(values: np.ndarray) -> np.ndarray:
+    """
+    Convert mm values to the exact integer grid units.
+
+    :param values: Coordinates in mm.
+    :type values: numpy.ndarray
+
+    :returns: The values times ``_SCALE``, rounded, as int64.
+    :rtype: numpy.ndarray
+    """
+
     return np.rint(values * _SCALE).astype(np.int64)
 
 
@@ -1435,16 +1794,34 @@ def _frame_axis(
 ) -> np.ndarray:
 
     """
-    One axis of a :class:`RoutingFrame` grid, as sorted unique scaled
-    integers: every value in *exact* (obstacle edges, wire ends and stubs --
-    all of which must be grid lines), plus lanes every *pitch* from *anchor*
+    Build the grid lines along one axis of a :class:`RoutingFrame`.
+
+    The lines are every value in *exact* (obstacle edges, wire ends and stubs,
+    all of which must be grid lines) plus lanes every *pitch* from *anchor*
     across ``[lo, hi]``.
 
-    A lane that falls within tolerance of an exact line is dropped in
-    favour of it. Terminals stack at exactly one lane pitch, so their own
-    coordinates would otherwise sit a few micrometres of float32 noise
-    away from the lane lines and double up every line in the region for
-    nothing.
+    A lane that falls within tolerance of an exact line is dropped in favour of
+    it. Terminals stack at exactly one lane pitch, so their own coordinates
+    would otherwise sit a few micrometres of float32 noise away from the lane
+    lines and double up every line in the region for nothing.
+
+    :param exact: Coordinates that must be grid lines, in mm.
+    :type exact: list[float]
+
+    :param anchor: Coordinate the lane lattice passes through, in mm.
+    :type anchor: float
+
+    :param lo: Low limit of the lattice, in mm.
+    :type lo: float
+
+    :param hi: High limit of the lattice, in mm.
+    :type hi: float
+
+    :param pitch: Distance between lanes, in mm.
+    :type pitch: float
+
+    :returns: Sorted, unique int64 grid coordinates, scaled by ``_SCALE``.
+    :rtype: numpy.ndarray
     """
 
     exact_i = np.unique(_scaled(np.array(exact)))
@@ -1464,40 +1841,54 @@ def _frame_axis(
 
 class RoutingFrame:
     """
-    A routing grid built ONCE for a whole batch of wires -- the wires
-    attached to an object being dragged, all rerouted every frame -- instead
-    of once per wire.
+    A routing grid built once for a whole batch of wires.
 
-    :func:`route` builds a grid from scratch for every call: the axes, which
-    housings and other wires are in the way, which steps of the grid that
-    blocks. For a housing with a hundred wires on it that is a hundred
-    near-identical grids per frame. Here the grid spans the whole scene, the
-    housings and every wire NOT in the batch are painted into it once
-    (:class:`astar.Router` keeps availability as counts, so painting is
-    reversible), and routing the batch is just, for each wire in turn: take
-    back the stubs it had reserved, search, and paint the path it settled on
-    so the wires after it route around it.
+    The batch is the wires attached to an object being dragged, all rerouted
+    every frame. :func:`route` builds a grid from scratch for every call: the
+    axes, which housings and other wires are in the way, which steps of the grid
+    that blocks. For a housing with a hundred wires on it that is a hundred
+    near identical grids per frame.
 
-    The batch works the way the drag handler always has: every wire in it
-    starts out *unsettled*, represented only by the fixed exit stubs of its
-    terminals (mandatory geometry that will exist whatever route it ends up
-    with), and is replaced by its full path once routed.
+    Here the grid spans the whole scene, the housings and every wire NOT in the
+    batch are painted into it once (:class:`~.astar.Router` keeps availability
+    as counts, so painting is reversible), and routing the batch is just, for
+    each wire in turn: take back the splice and terminal rects it is attached
+    to, search, and paint the path it settled on so the wires after it route
+    around it.
+
+    Every wire in the batch starts out *unsettled*, represented only by the
+    fixed exit stubs of its terminals (mandatory geometry that will exist
+    whatever route it ends up with), and gets its full path painted in once it
+    is routed.
 
     Only available when the compiled search is (see :func:`build_frame`).
+
+    Public attributes:
+
+    * relaxed: The wires for which no path clear of the other wires' lanes was
+               found, so the lanes were ignored for them.
     """
 
     @_check_types.do
     def __init__(self, project: "_project.Project", batch: dict, pack_with: Iterable["_wire_obj.Wire"] = ()):
         """
+        Build the grid and paint everything that stays put into it.
+
+        :param project: The project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
         :param batch: ``{wire: WireEnds}`` for every wire that will be routed
             through this frame.
+        :type batch: dict[:class:`~harness_designer.objects.wire.Wire`,
+            :class:`WireEnds`]
 
-        :param pack_with: Wires OUTSIDE the batch that share a housing with it
-            (the ones that just followed a moved housing, say). Together with
-            each batch wire as it settles, their runs are what a wire being
-            routed prefers to run right alongside -- see
-            :meth:`astar.Router.paint_pack`.
+        :param pack_with: Wires OUTSIDE the batch that share a housing with it (the
+            ones that just followed a moved housing, say). Together with each batch
+            wire as it settles, their runs are what a wire being routed prefers to
+            run right alongside (see :meth:`~.astar.Router.paint_pack`).
+        :type pack_with: Iterable[:class:`~harness_designer.objects.wire.Wire`]
         """
+
         pitch = _lane_spacing()
 
         self._ends = batch
@@ -1569,20 +1960,62 @@ class RoutingFrame:
 
     @_check_types.do
     def __contains__(self, wire: "_wire_obj.Wire") -> bool:
+        """
+        Test whether a wire is part of this frame's batch.
+
+        :param wire: The wire to look for.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :returns: ``True`` when the wire is in the batch.
+        :rtype: bool
+        """
+
         return wire in self._ends
 
     @_check_types.do
     def _paint(self, segments: np.ndarray, delta: int) -> None:
+        """
+        Add or remove wire segments as blocking lanes in the grid.
+
+        :param segments: ``(S, 2, 2)`` segment end points in mm.
+        :type segments: numpy.ndarray
+
+        :param delta: 1 to paint the segments in, -1 to take them out.
+        :type delta: int
+        """
+
         h_lanes, v_lanes = _prepare_lanes(segments)
         self._router.paint_lanes(_scaled(h_lanes), _scaled(v_lanes), delta)
 
     @_check_types.do
     def _pack(self, segments: np.ndarray, delta: int) -> None:
+        """
+        Add or remove wire segments as runs worth routing alongside.
+
+        :param segments: ``(S, 2, 2)`` segment end points in mm.
+        :type segments: numpy.ndarray
+
+        :param delta: 1 to paint the segments in, -1 to take them out.
+        :type delta: int
+        """
+
         h_lanes, v_lanes = _prepare_lanes(segments)
         self._router.paint_pack(_scaled(h_lanes), _scaled(v_lanes), delta)
 
     @_check_types.do
     def _node(self, point: tuple[float, float]) -> tuple[int, int]:
+        """
+        Find the grid node at a point that is known to be on the grid.
+
+        :param point: ``(x, z)`` in mm.
+        :type point: tuple[float, float]
+
+        :returns: ``(column, row)`` index of the node.
+        :rtype: tuple[int, int]
+
+        :raises ValueError: The point is not a grid line of this frame.
+        """
+
         x = round(point[0] * _SCALE)
         z = round(point[1] * _SCALE)
 
@@ -1599,9 +2032,19 @@ class RoutingFrame:
     @_check_types.do
     def route(self, wire: "_wire_obj.Wire") -> list[tuple[float, float]]:
         """
-        Route *wire* (one of the batch) and settle it into the grid.
-        Returns what :func:`route` does -- the interior ``(x, z)`` bend points
-        between its two stub-side ends.
+        Route one wire of the batch and settle it into the grid.
+
+        The search runs between the stub ends (or the true ends where there is no
+        stub). If other wires' lanes box the wire in, it is searched again ignoring
+        them (housings, splices and notes are still avoided) and the wire is added
+        to ``relaxed``. If that fails too, a single dogleg is used.
+
+        :param wire: The wire to route, which must be part of the batch.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :returns: The interior ``(x, z)`` bend points between the two stub side
+            ends, as :func:`route` returns them.
+        :rtype: list[tuple[float, float]]
         """
 
         ends = self._ends[wire]
@@ -1692,7 +2135,16 @@ class RoutingFrame:
 @_check_types.do
 def _wire_segments_of(project: "_project.Project", wires: Iterable["_wire_obj.Wire"]) -> np.ndarray:
     """
-    The ``(S, 2, 2)`` segments of just *wires* (connected ones), from the pool.
+    Return the pooled segments of only the given wires.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wires: The wires wanted. Unconnected ones are ignored.
+    :type wires: Iterable[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: ``(S, 2, 2)`` float64 array of segment end points.
+    :rtype: numpy.ndarray
     """
 
     wanted = {wire for wire in wires if wire.is_connected}
@@ -1709,9 +2161,19 @@ def _wire_segments_of(project: "_project.Project", wires: Iterable["_wire_obj.Wi
 @_check_types.do
 def _static_segments(project: "_project.Project", batch: Container["_wire_obj.Wire"]) -> np.ndarray:
     """
-    Every connected wire's ``(S, 2, 2)`` segments except those of *batch*
-    (a container of wires) -- the lanes that stay put while the batch is
-    being routed or shifted. An unconnected wire isn't really "there" yet.
+    Return the segments of every connected wire outside a batch.
+
+    These are the lanes that stay put while the batch is being routed or
+    shifted. An unconnected wire is not really "there" yet, so it is left out.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param batch: The wires to leave out.
+    :type batch: Container[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: ``(S, 2, 2)`` float64 array of segment end points.
+    :rtype: numpy.ndarray
     """
 
     skip = []
@@ -1730,9 +2192,14 @@ def _runs(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
 
     """
-    ``(S, 2, 2)`` segments as parallel arrays ``horizontal?, lane
-    coordinate, lo, hi`` (lane = ``z`` for a horizontal run, ``x`` for a
-    vertical one).
+    Convert segments to parallel arrays describing each run.
+
+    :param segments: ``(S, 2, 2)`` segment end points.
+    :type segments: numpy.ndarray
+
+    :returns: ``(horizontal, lane, lo, hi)``, one entry per segment. The lane
+        coordinate is ``z`` for a horizontal run and ``x`` for a vertical one.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
     """
 
     x1 = segments[:, 0, 0]
@@ -1752,8 +2219,19 @@ def _runs(
 @_check_types.do
 def _runs_hit_rects(runs: _Runs, rects: np.ndarray) -> bool:
     """
-    Whether any of *runs* cuts through the interior of any of *rects* --
-    the :func:`_edge_crosses_obstacle` test, vectorized over both.
+    Test whether any run cuts through the interior of any rect.
+
+    This is the :func:`_edge_crosses_obstacle` test, vectorized over both.
+
+    :param runs: ``(horizontal, lane, lo, hi)`` arrays from :func:`_runs`.
+    :type runs:
+        tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
+
+    :param rects: ``(R, 4)`` array of ``min_x, min_z, max_x, max_z``.
+    :type rects: numpy.ndarray
+
+    :returns: ``True`` when a run crosses a rect.
+    :rtype: bool
     """
 
     horizontal, lane, lo, hi = runs
@@ -1786,9 +2264,31 @@ def _runs_hit_runs(
 ) -> bool:
 
     """
-    Whether any of *runs* runs within *limit* of, and over a real stretch
-    of, any run in *other* that isn't owned by *owner* -- the lane rule of
-    :func:`_edge_too_close_to_wire`, vectorized over both.
+    Test whether any run lies too close beside another owner's run.
+
+    This is the lane rule of :func:`_edge_too_close_to_wire`, vectorized over
+    both sets of runs.
+
+    :param runs: The runs being checked, from :func:`_runs`.
+    :type runs:
+        tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
+
+    :param other: The runs to check against.
+    :type other:
+        tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
+
+    :param other_owner: Owner index of each run in *other*.
+    :type other_owner: numpy.ndarray
+
+    :param owner: Owner index of *runs*; runs in *other* with the same owner are
+        ignored.
+    :type owner: int
+
+    :param limit: Two parallel runs closer than this conflict, in mm.
+    :type limit: float
+
+    :returns: ``True`` when there is a conflict.
+    :rtype: bool
     """
 
     horizontal, lane, lo, hi = runs
@@ -1809,12 +2309,22 @@ def _runs_hit_runs(
 @_check_types.do
 def _path_folds(runs: _Runs, limit: float) -> bool:
     """
-    Whether a path's runs come back to run too close and parallel to an
-    earlier stretch of the SAME path -- the rule :func:`_astar` holds every
-    route to, applied to a path that was reshaped instead of searched. A
-    jog that has shrunk to nothing is the classic case: the runs on either
-    side of it end up a hair apart. (Neighbouring runs are perpendicular,
-    so only runs at least two apart can conflict.)
+    Test whether a path runs too close beside an earlier stretch of itself.
+
+    This is the rule :func:`_astar` holds every route to, applied to a path that
+    was reshaped instead of searched. A jog that has shrunk to nothing is the
+    classic case: the runs on either side of it end up a hair apart. Neighbouring
+    runs are perpendicular, so only runs at least two apart can conflict.
+
+    :param runs: The path's runs in order, from :func:`_runs`.
+    :type runs:
+        tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray, numpy.ndarray]
+
+    :param limit: Two parallel runs closer than this conflict, in mm.
+    :type limit: float
+
+    :returns: ``True`` when the path folds back on itself.
+    :rtype: bool
     """
 
     horizontal, lane, lo, hi = runs
@@ -1834,11 +2344,17 @@ def _path_folds(runs: _Runs, limit: float) -> bool:
 
 class ShiftJob(NamedTuple):
     """
-    One wire whose end sits on an object that just moved -- see
-    :func:`plan_shift`. ``path`` is the wire's polyline with the MOVING end
-    FIRST, exactly as it stands now: that end already at its new place,
-    every other point still where it was. ``axis`` / ``sign`` give the
-    direction of the terminal's exit stub (0 = along x, 1 = along z).
+    One wire whose end sits on an object that just moved.
+
+    This is the input to :func:`plan_shift`.
+
+    * wire: The wire.
+    * path: The wire's polyline with the MOVING end FIRST, exactly as it stands
+            now: that end already at its new place, every other point still
+            where it was.
+    * axis: Axis of the terminal's exit stub, 0 for x and 1 for z.
+    * sign: Direction of the stub along that axis.
+    * stub_length: Length of the stub in mm.
     """
 
     wire: "_wire_obj.Wire"
@@ -1855,29 +2371,38 @@ def _shift_candidates(
 ) -> list[list[tuple[int, tuple[float, float]]]]:
 
     """
-    The ways *job*'s path can follow its moved end without a new route,
-    each a list of ``(index into job.path, new point)`` -- the cheapest
-    first; empty if the path can't follow at all.
+    List the ways a wire can follow its moved end without a new route.
 
-    The path leaves the terminal along its stub and turns at some first
-    waypoint ``W1`` (``path[1]``), then runs to ``W2``. Movement across the
-    stub drags ``W1`` along sideways; movement along it only lengthens or
-    shortens the first run -- which has to stay at least a stub long.
+    The path leaves the terminal along its stub and turns at some first waypoint
+    ``W1`` (``path[1]``), then runs to ``W2``. Movement across the stub drags
+    ``W1`` along sideways; movement along it only lengthens or shortens the
+    first run, which has to stay at least a stub long.
 
     While there is slack in the first run:
 
-    1. Slide ``W1`` sideways with the terminal -- ``W2`` and everything
-       beyond stays put; only the run ``W1 -> W2`` changes length.
+    1. Slide ``W1`` sideways with the terminal. ``W2`` and everything beyond
+       stays put; only the run ``W1 -> W2`` changes length.
     2. Shift the jog rigidly: ``W1``, ``W2`` and ``W3`` all move sideways
-       together, keeping the shape the router laid out (and the bundle's
-       even spacing); only the run ``W3 -> W4`` changes length.
+       together, keeping the shape the router laid out (and the bundle's even
+       spacing); only the run ``W3 -> W4`` changes length.
 
-    Once the terminal has caught up with the turn (no slack left -- typically
-    a wire that turns right at its stub end):
+    Once the terminal has caught up with the turn (no slack left, typically a
+    wire that turns right at its stub end):
 
-    3. Carry the first vertical run forward with the terminal: ``W1`` and
-       ``W2`` both move along the stub direction by the same amount, so the
-       first run keeps its length; only the run ``W2 -> W3`` changes.
+    3. Carry the first sideways run forward with the terminal: ``W1`` and ``W2``
+       both move along the stub direction by the same amount, so the first run
+       keeps its length; only the run ``W2 -> W3`` changes.
+
+    :param job: The wire and its stub description.
+    :type job: :class:`ShiftJob`
+
+    :param delta: ``(x, z)`` distance the terminal moved.
+    :type delta: tuple[float, float]
+
+    :returns: The candidates, cheapest first, each a list of
+        ``(index into job.path, new point)``. Empty if the path cannot follow at
+        all.
+    :rtype: list[list[tuple[int, tuple[float, float]]]]
     """
 
     path = job.path
@@ -1908,6 +2433,22 @@ def _shift_candidates(
 
     @_check_types.do
     def moved(point: Iterable[float], amount: float, axis: int) -> list[float]:
+        """
+        Return a copy of a point moved along one axis.
+
+        :param point: ``(x, z)`` point.
+        :type point: Iterable[float]
+
+        :param amount: Distance to move, in mm.
+        :type amount: float
+
+        :param axis: 0 to move in x, 1 to move in z.
+        :type axis: int
+
+        :returns: The moved ``(x, z)`` point.
+        :rtype: tuple[float, float]
+        """
+
         new = list(point)
         new[axis] = point[axis] + amount
 
@@ -1915,6 +2456,27 @@ def _shift_candidates(
 
     @_check_types.do
     def keeps_direction(before: Iterable[float], after: Iterable[float], target: Iterable[float], axis: int) -> bool:
+        """
+        Test whether a run still heads the same way after its end moved.
+
+        The run to *target* must also remain longer than the tolerance.
+
+        :param before: The run's end point before the move.
+        :type before: Iterable[float]
+
+        :param after: The run's end point after the move.
+        :type after: Iterable[float]
+
+        :param target: The other end of the run.
+        :type target: Iterable[float]
+
+        :param axis: Axis the run lies along, 0 for x and 1 for z.
+        :type axis: int
+
+        :returns: ``True`` when the direction is kept.
+        :rtype: bool
+        """
+
         # Still runs the same way to *target*, and by more than nothing.
         old = target[axis] - before[axis]
         new = target[axis] - after[axis]
@@ -1965,22 +2527,30 @@ def plan_shift(
 ) -> dict:
 
     """
-    Let wires FOLLOW an object that just moved by *delta* without a new
-    route, wherever that stays legal -- ``{wire: updates}`` where
-    *updates* is a list of ``(index into that job's path, new point)`` to
-    apply, or ``None`` for a wire that has to be routed properly instead
-    (its path can't follow, or following would run through a housing or too
-    close to another wire).
+    Let wires follow a moved object without a new route where legal.
 
     A route is worth keeping until it collides: nothing here searches. Each
-    wire's candidates (see :func:`_shift_candidates`) are checked against
-    every housing (the WHOLE path -- the moved object itself may now be in
-    the way of a run that used to be clear) and, for the parts that
-    actually changed, against every other wire's lanes. Wires are taken in
-    order and a wire not yet placed counts only as its fixed exit stub and
-    the part of its path no candidate touches, the way the drag handler's
-    unsettled wires always have; each placed wire then counts as its new
-    path for the wires after it.
+    wire's candidates (see :func:`_shift_candidates`) are checked against every
+    housing (the WHOLE path, since the moved object itself may now be in the way
+    of a run that used to be clear) and against every other wire's lanes. Wires
+    are taken in order, and a wire not yet placed counts only as its fixed exit
+    stub and the part of its path no candidate touches, the way the drag
+    handler's unsettled wires always have. Each placed wire then counts as its
+    new path for the wires after it.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param jobs: The wires to shift, in the order they are placed.
+    :type jobs: list[:class:`ShiftJob`]
+
+    :param delta: ``(x, z)`` distance the object moved.
+    :type delta: tuple[float, float]
+
+    :returns: ``{wire: updates}``, where *updates* is a list of
+        ``(index into that job's path, new point)`` to apply, or ``None`` for a
+        wire that has to be routed properly instead.
+    :rtype: dict
     """
 
     limit = _lane_spacing() - _LANE_EPS
@@ -1996,6 +2566,18 @@ def plan_shift(
 
     @_check_types.do
     def add(owner: int, points: list[tuple[float, float]]) -> None:
+        """
+        Record a polyline's segments as lanes belonging to one job.
+
+        A polyline with fewer than two points is ignored.
+
+        :param owner: Index of the job that owns the segments.
+        :type owner: int
+
+        :param points: The ``(x, z)`` points of the polyline.
+        :type points: list[tuple[float, float]]
+        """
+
         if len(points) >= 2:
             segments.append(np.array(
                 list(zip(points, points[1:])),
@@ -2054,9 +2636,23 @@ def build_frame(
 ) -> RoutingFrame | None:
 
     """
-    A :class:`RoutingFrame` for *batch* (``{wire: WireEnds}``), or
-    ``None`` when there's nothing to route or the compiled search isn't
-    built here -- callers then route wire by wire with :func:`route`.
+    Make a :class:`RoutingFrame` for a batch of wires, if one can be used.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param batch: ``{wire: WireEnds}`` for the wires to route.
+    :type batch: dict[:class:`~harness_designer.objects.wire.Wire`,
+        :class:`WireEnds`]
+
+    :param pack_with: Wires outside the batch to run alongside (see
+        :class:`RoutingFrame`).
+    :type pack_with: Iterable[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: The frame, or ``None`` when there is nothing to route or the
+        compiled search is not built here; callers then route wire by wire with
+        :func:`route`.
+    :rtype: :class:`RoutingFrame` or None
     """
 
     if not batch or _astar_ext is None:
@@ -2078,37 +2674,57 @@ def route(
 ) -> list[tuple[float, float]]:
 
     """
-    Return the minimal list of interior ``(x, z)`` bend points for an
-    orthogonal path from *start* to *stop* that avoids every housing,
-    splice, and note, doesn't run along another connected wire's own
-    lane (crossing one is fine), and never doubles back to run too close
-    and parallel to a stretch of its own path either (see :func:`_astar`).
-    Empty list if the two points are already reachable by a straight
-    horizontal/vertical run.
+    Find the bend points of an orthogonal path between two points.
 
-    :param ignore_wire: The wire being (re-)routed, if it already exists
-        as a row -- excluded from the "don't run along another wire"
-        check so it never blocks its own path, and from the obstacle
-        list for any splice it's directly attached to (see
-        :func:`_obstacle_rects`).
+    The path avoids every housing, splice, note and terminal stub cylinder, does
+    not run along another connected wire's lane (crossing one is fine), and
+    never doubles back to run too close and parallel to a stretch of its own
+    path (see :func:`_astar`).
+
+    The search window is widened and retried when the wire is boxed in. If that
+    never succeeds the other wires' lanes are ignored (run close to a wire
+    rather than through a housing), and if even that fails a single dogleg is
+    returned rather than leaving the wire with no path at all.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param start: ``(x, z)`` start of the route.
+    :type start: tuple[float, float]
+
+    :param stop: ``(x, z)`` end of the route.
+    :type stop: tuple[float, float]
+
+    :param ignore_wire: The wire being (re-)routed, if it already exists. It is
+        excluded from the lane check so it never blocks its own path, and so are
+        the obstacles of the splices and terminals it is directly attached to
+        (see :func:`_obstacle_rects`).
+    :type ignore_wire: :class:`~harness_designer.objects.wire.Wire` or None
 
     :param skip_wires: See :func:`_wire_segments`.
+    :type skip_wires: frozenset[:class:`~harness_designer.objects.wire.Wire`]
 
-    :param start_anchor: If *start* is itself a terminal exit stub (not
-        the wire's true endpoint), the true endpoint behind it -- the
-        returned path's first step is forbidden from heading back
-        toward it, so it can never fold back over that already-placed
-        stub segment. ``None`` (the default) applies no such
-        constraint, for a *start* with no stub (e.g. splice-attached).
+    :param start_anchor: If *start* is itself a terminal exit stub end, the true
+        end point behind it. The path's first step may not head back toward it,
+        so it can never fold back over that already placed stub. ``None`` applies
+        no constraint, for a *start* with no stub (e.g. splice attached).
+    :type start_anchor: tuple[float, float] or None
 
     :param stop_anchor: The mirror image of *start_anchor* for *stop*.
+    :type stop_anchor: tuple[float, float] or None
 
-    :param extra_segments: Additional ``((x1, z1), (x2, z2))`` lanes to
-        treat like any other wire's segment -- used for the fixed exit
-        stubs of the *skip_wires* siblings (see ``reroute.reroute_wire``):
-        a sibling's final path is ignored while it's unsettled, but the
-        short straight run out of its terminal is mandatory geometry that
-        will be there regardless, so this route must not squat on it.
+    :param extra_segments: Additional ``((x1, z1), (x2, z2))`` lanes treated
+        like any other wire's segment. Used for the fixed exit stubs of the
+        *skip_wires* siblings (see ``reroute.reroute_wire``): a sibling's final
+        path is ignored while it is unsettled, but the short straight run out of
+        its terminal is mandatory geometry that will be there regardless, so this
+        route must not squat on it.
+    :type extra_segments:
+        list[tuple[tuple[float, float], tuple[float, float]]] or None
+
+    :returns: The minimal list of interior ``(x, z)`` bend points, empty when a
+        straight horizontal or vertical run reaches.
+    :rtype: list[tuple[float, float]]
     """
 
     pitch = _lane_spacing()

@@ -115,8 +115,19 @@ _MODIFIER_KEYS = {
 
 @_check_types.do
 def _to_config_key(qt_key: int) -> int:
-    """A ``QKeyEvent.key()`` as ``Config`` stores it: printable keys as the
-    lower case ``ord`` (``Qt.Key_W`` 0x57 -> ``ord('w')``), the rest as is."""
+    """
+    Convert a ``QKeyEvent.key()`` into the form ``Config`` stores.
+
+    Printable keys become the lower case ``ord`` (``Qt.Key_W`` 0x57 is stored as
+    ``ord('w')``), all other keys are stored as they are.
+
+    :param qt_key: Key code from Qt.
+    :type qt_key: int
+
+    :returns: The stored key value.
+    :rtype: int
+    """
+
     if 32 <= qt_key <= 126:
         return ord(chr(qt_key).lower())
 
@@ -125,7 +136,16 @@ def _to_config_key(qt_key: int) -> int:
 
 @_check_types.do
 def _key_name(key: int | None) -> str:
-    """What a stored key is called on the button."""
+    """
+    Return what a stored key is called on its button.
+
+    :param key: Stored key value, ``None`` for unbound.
+    :type key: int | None
+
+    :returns: The key name.
+    :rtype: str
+    """
+
     if key is None:
         return '(none)'
 
@@ -143,17 +163,32 @@ def _key_name(key: int | None) -> str:
 
 
 class MouseActionGroup(QtWidgets.QGroupBox):
-    """One mouse action: which buttons drive it and how fast.
-
-    :param path: Section of the action, ``'editor_3d.input.rotate'``.
-    :param title: The group's title.
-    :param has_speed: The action also has a ``speed`` setting.
-    :param buttons_only: The action has only ``mouse`` (reset view).
+    """
+    Settings of one mouse action: which buttons drive it and how fast.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, path: str, title: str,
                  has_speed: bool, buttons_only: bool):
+        """
+        Build the button, option and speed controls of one action.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param path: Section of the action, e.g. ``'editor_3d.input.rotate'``.
+        :type path: str
+
+        :param title: The group's title.
+        :type title: str
+
+        :param has_speed: The action also has a ``speed`` setting.
+        :type has_speed: bool
+
+        :param buttons_only: The action has only ``mouse`` (reset view).
+        :type buttons_only: bool
+        """
+
         super().__init__(title, parent)
 
         self._section = _fields.section(path)
@@ -225,6 +260,16 @@ class MouseActionGroup(QtWidgets.QGroupBox):
 
     @_check_types.do
     def _read_spin(self, spin: QtWidgets.QDoubleSpinBox | None) -> float | None:
+        """
+        Read an optional spin box.
+
+        :param spin: Spin box, ``None`` when the action does not have it.
+        :type spin: :class:`~PySide6.QtWidgets.QDoubleSpinBox` | None
+
+        :returns: The value, or ``None`` without a spin box.
+        :rtype: float | None
+        """
+
         if spin is None:
             return None
 
@@ -232,8 +277,15 @@ class MouseActionGroup(QtWidgets.QGroupBox):
 
     @_check_types.do
     def _read_mouse(self) -> int:
-        """The mask with the boxes applied; bits the dialog has no box for
-        are kept as they are stored."""
+        """
+        Return the stored mouse bit mask with the check boxes applied.
+
+        Bits that have no check box are kept as they are stored.
+
+        :returns: The new mask.
+        :rtype: int
+        """
+
         stored = self._section['mouse']
         if stored is None:
             stored = 0
@@ -248,6 +300,13 @@ class MouseActionGroup(QtWidgets.QGroupBox):
 
     @_check_types.do
     def apply(self) -> list[str]:
+        """
+        Write the mask, sensitivity and speed that the user changed.
+
+        :returns: An empty list, these settings take effect at once.
+        :rtype: list[str]
+        """
+
         mask = self._read_mouse()
         if mask != self._initial_mouse:
             self._section['mouse'] = mask
@@ -267,13 +326,31 @@ class MouseActionGroup(QtWidgets.QGroupBox):
 
 
 class KeyButton(QtWidgets.QPushButton):
-    """Shows a bound key. Click it, then press the new key: Escape cancels,
-    Backspace or Delete unbinds it."""
+    """
+    Button that shows a bound key and captures a new one.
+
+    Click it, then press the new key.  Escape cancels, Backspace or Delete
+    unbinds.
+
+    Signals:
+
+    * keyChanged: A new key was captured or the key was unbound.
+    """
 
     keyChanged = QtCore.Signal()
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, key: int | None):
+        """
+        Show a bound key.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param key: Stored key value, ``None`` for unbound.
+        :type key: int | None
+        """
+
         super().__init__(parent)
 
         self._key = key
@@ -288,22 +365,43 @@ class KeyButton(QtWidgets.QPushButton):
 
     @_check_types.do
     def _refresh(self) -> None:
+        """
+        Show the name of the current key.
+        """
+
         self.setText(_key_name(self._key))
 
     @_check_types.do
     def _begin_capture(self) -> None:
+        """
+        Grab the keyboard and wait for a key.
+        """
+
         self._capturing = True
         self.setText('Press a key...')
         self.grabKeyboard()
 
     @_check_types.do
     def _end_capture(self) -> None:
+        """
+        Release the keyboard and show the current key again.
+        """
+
         self._capturing = False
         self.releaseKeyboard()
         self._refresh()
 
     @_check_types.do
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        """
+        Take the pressed key as the new binding while capturing.
+
+        Modifier keys on their own are ignored.
+
+        :param event: Key event from Qt.
+        :type event: :class:`~PySide6.QtGui.QKeyEvent`
+        """
+
         if not self._capturing:
             super().keyPressEvent(event)
             return
@@ -328,6 +426,13 @@ class KeyButton(QtWidgets.QPushButton):
 
     @_check_types.do
     def focusOutEvent(self, event: QtGui.QFocusEvent) -> None:
+        """
+        Cancel capturing when the button loses focus.
+
+        :param event: Focus event from Qt.
+        :type event: :class:`~PySide6.QtGui.QFocusEvent`
+        """
+
         if self._capturing:
             self._end_capture()
 
@@ -335,15 +440,25 @@ class KeyButton(QtWidgets.QPushButton):
 
     @_check_types.do
     def GetValue(self) -> int | None:
+        """
+        Return the bound key.
+
+        :returns: The stored key value, or ``None``.
+        :rtype: int | None
+        """
+
         return self._key
 
 
 class KeyActionGroup(QtWidgets.QGroupBox):
-    """The keys of one action (up / down / left / right, in / out, ...).
+    """
+    The keys of one action, such as up, down, left and right.
 
-    :param path: Section of the action, ``'editor_3d.input.walk'``.
-    :param title: The group's title.
-    :param keys: ``(setting name, label)`` for each key of the action.
+    * buttons: ``(setting name, label, button)`` for each key.
+
+    Signals:
+
+    * keyChanged: One of the keys changed.
     """
 
     keyChanged = QtCore.Signal()
@@ -351,6 +466,22 @@ class KeyActionGroup(QtWidgets.QGroupBox):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, path: str, title: str,
                  keys: list[tuple[str, str]]):
+        """
+        Build one key button per key of the action.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param path: Section of the action, e.g. ``'editor_3d.input.walk'``.
+        :type path: str
+
+        :param title: The group's title.
+        :type title: str
+
+        :param keys: ``(setting name, label)`` for each key of the action.
+        :type keys: list[tuple[str, str]]
+        """
+
         super().__init__(title, parent)
 
         self._section = _fields.section(path)
@@ -377,12 +508,25 @@ class KeyActionGroup(QtWidgets.QGroupBox):
 
     @_check_types.do
     def bindings(self) -> list[tuple[int | None, str]]:
-        """``(key, "Action label")`` for each button, for the conflict check."""
+        """
+        Return the keys shown, for the conflict check.
+
+        :returns: ``(key, "Action label")`` for each button.
+        :rtype: list[tuple[int | None, str]]
+        """
+
         return [(button.GetValue(), f'{self._title} {label.lower()}')
                 for _, label, button in self.buttons]
 
     @_check_types.do
     def apply(self) -> list[str]:
+        """
+        Write the keys that changed.
+
+        :returns: An empty list, these settings take effect at once.
+        :rtype: list[str]
+        """
+
         for name, _, button in self.buttons:
             key = button.GetValue()
             if key != self._initial[name]:
@@ -393,12 +537,31 @@ class KeyActionGroup(QtWidgets.QGroupBox):
 
 
 class MouseTab(_page_base.PreferencesPage):
-    """The mouse bindings of one editor."""
+    """
+    The mouse bindings of one editor.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None,
                  mainframe: "_ui.MainFrame", editor: str,
                  actions: list[tuple[str, str, bool]]):
+        """
+        Add a group for every mouse action of the editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param editor: ``Config`` section name of the editor.
+        :type editor: str
+
+        :param actions: ``(setting name, title, has a speed setting)`` per
+                        action.
+        :type actions: list[tuple[str, str, bool]]
+        """
+
         super().__init__(parent, mainframe)
 
         for name, title, has_speed in actions:
@@ -410,12 +573,31 @@ class MouseTab(_page_base.PreferencesPage):
 
 
 class KeyboardTab(_page_base.PreferencesPage):
-    """The key bindings of one editor, and its key movement speed."""
+    """
+    The key bindings of one editor and its key movement speed.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None,
                  mainframe: "_ui.MainFrame", editor: str,
                  actions: list[tuple[str, str, list[tuple[str, str]]]]):
+        """
+        Add the key groups, the movement speed group and the conflict warning.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param editor: ``Config`` section name of the editor.
+        :type editor: str
+
+        :param actions: ``(setting name, title, [(setting name, label), ...])``
+                        per action.
+        :type actions: list[tuple[str, str, list[tuple[str, str]]]]
+        """
+
         super().__init__(parent, mainframe)
 
         self._groups: list[KeyActionGroup] = []
@@ -447,7 +629,12 @@ class KeyboardTab(_page_base.PreferencesPage):
 
     @_check_types.do
     def _update_conflicts(self) -> None:
-        """Warn (without blocking) when one key is bound to several keys."""
+        """
+        Warn, without blocking, when one key is bound more than once.
+
+        Only the keys of this editor's tab are compared.
+        """
+
         used: dict[int, list[str]] = {}
 
         for group in self._groups:
@@ -468,7 +655,19 @@ class KeyboardTab(_page_base.PreferencesPage):
 @_check_types.do
 def build_mouse_panel(parent: QtWidgets.QWidget | None,
                       mainframe: "_ui.MainFrame") -> _page_base.TabbedPanel:
-    """The Mouse notebook: one tab per editor, in :data:`EDITORS` order."""
+    """
+    Build the Mouse notebook, one tab per editor in :data:`EDITORS` order.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The notebook panel.
+    :rtype: :class:`~harness_designer.ui.dialogs.preferences.page_base.TabbedPanel`
+    """
+
     panel = _page_base.TabbedPanel(parent)
 
     for editor, title in EDITORS:
@@ -485,7 +684,19 @@ def build_mouse_panel(parent: QtWidgets.QWidget | None,
 @_check_types.do
 def build_keyboard_panel(parent: QtWidgets.QWidget | None,
                          mainframe: "_ui.MainFrame") -> _page_base.TabbedPanel:
-    """The Keyboard notebook: one tab per editor, in :data:`EDITORS` order."""
+    """
+    Build the Keyboard notebook, one tab per editor in :data:`EDITORS` order.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The notebook panel.
+    :rtype: :class:`~harness_designer.ui.dialogs.preferences.page_base.TabbedPanel`
+    """
+
     panel = _page_base.TabbedPanel(parent)
 
     for editor, title in EDITORS:

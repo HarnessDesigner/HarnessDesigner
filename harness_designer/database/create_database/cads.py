@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema and helpers for the global ``cads`` resource table.
+
+A row records where a part's CAD drawing came from (URL or file) and, for a
+local file, the name it is kept under in the application's CAD folder and its
+file type.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -20,15 +28,22 @@ if TYPE_CHECKING:
 @_check_types.do
 def get_cad_id(con: "_connector_base.ConnectorBase", path: str) -> bytes | None:
     """
-    Return the cad ID.
+    Return the row id of a CAD drawing, adding the row when the path is new.
 
-    :param con: Value for ``con``.
-    :type con: _connector_base.ConnectorBase
+    A URL (a path starting with ``http``) is stored as it is. A local file is
+    collected into the folder named by the ``cad_path`` setting (see
+    :func:`~harness_designer.resources.collect_resource`), moved into a sub folder
+    named by the first two characters of its generated name, and the row records
+    that name and the file type. A new row is committed.
 
-    :param path: Filesystem path.
-    :type path: str
+    :param con: Database connector the statements are run on.
+    :type con:  :class:`~harness_designer.database.db_connectors.base.ConnectorBase`
 
-    :returns: Return value. UNKNOWN details.
+    :param path: URL or file path of the drawing.
+    :type path:  str
+
+    :returns: The 16 byte id of the row, or None when *path* is empty or the file
+              could not be collected.
     :rtype: bytes | None
     """
 

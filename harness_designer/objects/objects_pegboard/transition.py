@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a transition and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -50,13 +54,20 @@ _FAILED_BODY_IDS: set[str] = set()
 
 @_check_types.do
 def _branch_direction(angle: "_angle.Angle") -> np.ndarray:
-    """Identical to ``objects_3d.transition._branch_direction`` --
-    duplicated, not imported, per the user's own steer (2026-09-27) that
-    this whole apparatus belongs directly in each view's own file rather
-    than shared. No peg-board-specific flatten here (or anywhere else in
-    this file, 2026-09-29) -- see this module's own updated docstring at
-    the top of ``Transition`` for where that now lives instead.
     """
+    Get the unit direction a branch points in, from its catalog angle.
+
+    Identical to ``objects_3d.transition._branch_direction``, and duplicated on
+    purpose: the owner's steer (2026-09-27) is that this whole apparatus lives in
+    each view's own file rather than being shared.
+
+    :param angle: The branch's catalog angle.
+    :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+    :returns: The +X axis turned by the angle, normalized.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     direction = np.array([1.0, 0.0, 0.0], dtype=np.float32) @ angle
     direction = np.asarray(direction, dtype=np.float32)
     norm = float(np.linalg.norm(direction))
@@ -67,39 +78,50 @@ def _branch_direction(angle: "_angle.Angle") -> np.ndarray:
 
 
 class _PegBranch:
-    """Peg-board equivalent of ``objects_3d.transition.Branch`` -- see
-    that class's own docstring for the general shape (geometry cache AND
-    real identity in one object, no separate pickable ``Base3D`` object
-    of its own, ``Transition`` below owns all real per-branch
-    interaction). Duplicated directly rather than imported/shared, same
-    as ``_branch_direction`` above.
+    """
+    Peg board counterpart of ``objects_3d.transition.Branch``.
 
-    No peg-board-specific geometry transform anywhere in this class
-    (2026-09-29, corrected from an earlier pass that baked a fixed
-    -90-about-X "flatten" into every local point/direction here) -- this
-    branch's own LOCAL data is built exactly like the 3D view's
-    ``Branch``, in the SAME native/catalog orientation. The peg-board's
-    own correct-for-viewing rotation comes entirely from
-    ``pjt_transitions.angle_pegboard``/``quat_pegboard``'s own DATABASE
-    DEFAULT (see ``database/create_database/transitions.py``), which is
-    a -90-about-X quaternion, not identity, for exactly this reason --
-    every branch/hub piece is positioned by the SAME ``update_position``/
-    ``update_angle``/``_refresh_world`` pipeline as the 3D view, fed
-    whatever ``angle_pegboard`` actually holds, and that value already
-    IS the needed rotation from the moment a transition is first placed.
-    The peg-board's own rotation control only ever writes Y (see
-    ``Transition``'s own docstring below), so this X component is never
-    touched again after that first default. VBOs (including the shared
-    bulb body -- see ``_PegBody._build_body_model``) are pooled by
-    id across BOTH views, so this class's geometry must match the 3D
-    view's ``Branch`` exactly, not just visually -- any transform
-    difference between the two would corrupt whichever view resolves
-    the shared pool entry second.
+    Holds one branch's cached geometry and its database row. It is not a pickable
+    object of its own; :class:`Transition` owns all interaction with branches.
+
+    Its local geometry is in the same catalog orientation as the 3D view's, with
+    no peg board specific transform. The rotation that lays it correctly on the
+    board comes from the database default of the transition's
+    ``angle_pegboard`` / ``quat_pegboard`` (-90 degrees about X, see
+    ``database/create_database/transitions.py``), and the board's rotation control
+    only ever writes Y. The body mesh is pooled by id across both views, so the
+    geometry here has to match ``Branch`` exactly.
+
+    Public attributes:
+
+    * idx: Catalog index of the branch.
+    * catalog_branch: Catalog branch record.
+    * db_obj: Project row of the branch, or None.
+    * length, bulb_length, max_dia: Catalog dimensions.
+    * diameter: Current diameter.
+    * local_tip: Tip position in catalog space.
+    * branch_start, branch_angle, branch_scale: World pose of the branch cylinder.
+    * bulb_start, bulb_angle, bulb_end, bulb_scale: World pose of the bulb.
+    * bulb_start_sphere, bulb_sphere_scale: Cap sphere at the start of a bulb that
+                                            has its own offset.
+    * tip_point: World position of the tip.
     """
 
     @_check_types.do
     def __init__(self, catalog_branch: "_g_transition_branch.TransitionBranch",
                  db_obj: _Union["_pjt_transition_branch.PJTTransitionBranch", None] = None):
+        """
+        Cache the branch's catalog geometry and seed its diameter.
+
+        The diameter is the row's when it has one, else the catalog minimum.
+
+        :param catalog_branch: Catalog branch record.
+        :type catalog_branch: :class:`~harness_designer.database.global_db.transition_branch.TransitionBranch`
+
+        :param db_obj: Project row of the branch, None for a preview.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch` | None
+        """
+
         self.idx = catalog_branch.idx
         self.catalog_branch = catalog_branch
         self.db_obj = db_obj
@@ -152,19 +174,39 @@ class _PegBranch:
     @property
     @_check_types.do
     def min_diameter(self) -> float:
+        """
+        Smallest diameter the catalog branch fits.
+
+        :returns: Minimum diameter.
+        :rtype: float
+        """
+
         return self.catalog_branch.min_dia
 
     @property
     @_check_types.do
     def max_diameter(self) -> float:
+        """
+        Largest diameter the catalog branch fits.
+
+        :returns: Maximum diameter.
+        :rtype: float
+        """
+
         return self.catalog_branch.max_dia
 
     @_check_types.do
     def set_diameter(self, diameter: float) -> None:
-        """See ``objects_3d.transition.Branch.set_diameter``'s own
-        docstring -- diameter is a single shared column
-        (``PJTTransitionBranch.diameter``), so this and the 3D view's
-        own ``set_diameter`` write through to the exact same row."""
+        """
+        Store a new diameter on the row and update the geometry.
+
+        The row's ``diameter`` column is shared with the 3D view's
+        ``Branch.set_diameter``.
+
+        :param diameter: New diameter.
+        :type diameter: float
+        """
+
         if self.db_obj is not None:
             self.db_obj.diameter = diameter
 
@@ -172,6 +214,13 @@ class _PegBranch:
 
     @_check_types.do
     def update_diameter(self, diameter: float) -> None:
+        """
+        Use a diameter and rebuild the world geometry, without saving it.
+
+        :param diameter: New diameter.
+        :type diameter: float
+        """
+
         self.diameter = diameter
 
         if self.bulb_length:
@@ -185,8 +234,16 @@ class _PegBranch:
 
     @_check_types.do
     def use_body_model(self, value: bool) -> None:
-        """See ``objects_3d.transition.Branch.use_body_model``'s own
-        docstring."""
+        """
+        Say whether the transition's body mesh draws this branch's bulb.
+
+        While it does, the bulb is not drawn here and the branch cylinder starts where
+        the bulb ends.
+
+        :param value: True when the body mesh includes the bulb.
+        :type value: bool
+        """
+
         if value == self._use_body_model:
             return
 
@@ -195,19 +252,37 @@ class _PegBranch:
 
     @_check_types.do
     def update_position(self, position: "_point.Point") -> None:
+        """
+        Move the branch with its transition.
+
+        :param position: World position of the transition.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._position = position
         self._refresh_world()
 
     @_check_types.do
     def update_angle(self, angle: "_angle.Angle") -> None:
+        """
+        Turn the branch with its transition.
+
+        :param angle: World angle of the transition.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self._angle = angle
         self._refresh_world()
 
     @_check_types.do
     def _refresh_world(self) -> None:
-        """See ``objects_3d.transition.Branch._refresh_world``'s own
-        docstring for why this always rebuilds fresh from local data
-        rather than composing two ``Angle`` objects."""
+        """
+        Recompute the world geometry from the local data, position and angle.
+
+        It always starts again from the local data instead of composing two
+        ``Angle`` objects (see ``objects_3d.transition.Branch._refresh_world``).
+        """
+
         position = self._position
         angle = self._angle
 
@@ -275,6 +350,16 @@ class _PegBranch:
 
     @_check_types.do
     def render(self, program: "_shader_program.FacesProgram", smooth: bool | None) -> None:
+        """
+        Draw the branch cylinder, and its bulb when the body mesh does not.
+
+        :param program: Active faces shader program.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param smooth: True for smooth shading.
+        :type smooth: bool | None
+        """
+
         cyl = _cylinder.create_vbo()
         cyl.render(program, self.branch_start, self.branch_angle, self.branch_scale, smooth)
 
@@ -292,11 +377,17 @@ class _PegBranch:
 
     @_check_types.do
     def write_tip_to_db(self, force: bool = False) -> None:
-        """See ``objects_3d.transition.Branch.write_tip_to_db``'s own
-        docstring -- writes ``db_obj.position_pegboard`` (this branch's
-        OWN independent peg-board point, via
-        ``PositionPegboardMixin`` -- NOT ``position3d``, which is the 3D
-        view's own point on this exact same row)."""
+        """
+        Save the tip position to the branch row's peg board point.
+
+        That is ``position_pegboard``, not ``position3d``, which is the 3D view's own
+        point on the same row. Without ``force`` it is only written while the stored
+        point is still at the origin.
+
+        :param force: Overwrite a point that was already set.
+        :type force: bool
+        """
+
         if self.db_obj is None or self.tip_point is None:
             return
 
@@ -309,8 +400,16 @@ class _PegBranch:
 
     @_check_types.do
     def hit_test_sphere(self, point: "_point.Point") -> bool:
-        """See ``objects_3d.transition.Branch.hit_test_sphere``'s own
-        docstring."""
+        """
+        Test whether a point is inside the sphere at the branch tip.
+
+        :param point: World position to test.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: True if within half a diameter of the tip.
+        :rtype: bool
+        """
+
         if self.tip_point is None:
             return False
 
@@ -320,15 +419,20 @@ class _PegBranch:
 
     @_check_types.do
     def bulb_spec(self) -> _ocp_ops.TransitionBulb | None:
-        """This branch's own bulb described for
-        ``ocp_ops.build_transition_bulbs_mesh``, in its own native/catalog
-        orientation, or ``None`` with no bulb. Differs from
-        ``objects_3d.transition.Branch.bulb_spec`` in one way: here the
-        starting end always gets a cap sphere, there only a branch with a
-        ``bulb_offset`` does. Both views pool the body mesh under the same
-        VBO id (see ``_PegBody._build_body_model``), so for a branch with no
-        ``bulb_offset`` whichever view builds a part number first decides
-        whether that sphere is in it."""
+        """
+        Describe this branch's bulb for ``ocp_ops.build_transition_bulbs_mesh``.
+
+        The values are in catalog space. This differs from
+        ``objects_3d.transition.Branch.bulb_spec`` in one way: here the starting end
+        always gets a cap sphere, there only a branch with a ``bulb_offset`` does.
+        Both views pool the body mesh under the same VBO id (see
+        :meth:`_PegBody._build_body_model`), so for a branch with no ``bulb_offset``
+        whichever view builds a part number first decides whether that sphere is in it.
+
+        :returns: The bulb description, or None when the branch has no bulb.
+        :rtype: :class:`~harness_designer.ocp_ops.TransitionBulb` | None
+        """
+
         branch = self.catalog_branch
 
         bulb_len = branch.bulb_length
@@ -355,29 +459,40 @@ class _PegBranch:
 
 
 class _PegBody:
-    """Peg-board equivalent of ``objects_3d.transition._Body`` -- a
-    transition's whole body, standing in as this view's own ``self._vbo``.
-    Deliberately its OWN, independent PYTHON OBJECT from the 3D view's
-    ``_Body`` (never shared) -- since each branch's own render() draws
-    from already-cached WORLD attributes rather than the *position*/
-    *angle* arguments ``BaseVar._render_geometry`` passes it, one shared
-    ``_Body`` instance could only ever be correctly positioned for ONE
-    of the two views at a time. See TRANSITION_DESIGN.md for the full
-    history here.
+    """
+    A transition's whole body, used as the peg board view's ``_vbo``.
 
-    The BODY MESH itself (``_build_body_model``'s own
-    ``self._body_vbo``) is a different story: that IS shared with the
-    3D view, deliberately, via the ordinary VBO pool (same id, same
-    ``PooledVBOHandler`` entry) -- see that method's own docstring.
+    The object is separate from the 3D view's ``_Body``: each branch draws from
+    cached world values, not from the position and angle passed to the renderer,
+    so one instance could only be placed correctly for one view. See
+    ``TRANSITION_DESIGN.md``. The body mesh itself is shared with the 3D view
+    through the VBO pool (see :meth:`_build_body_model`). There is no separate hub
+    sphere (removed 2026-09-28, as in the 3D view; design doc sections 8.9 and
+    8.11).
 
-    No separate hub sphere (removed 2026-09-28, matching the 3D view's
-    own removal -- see TRANSITION_DESIGN.md section 8.9/8.11).
+    Public attributes:
+
+    * branches: One :class:`_PegBranch` per catalog branch.
+    * local_aabb: Axis aligned bounds in catalog space.
+    * local_obb: Corners of the bounding box in catalog space.
+    * is_dirty: Always False.
     """
 
     is_dirty = False
 
     @_check_types.do
     def __init__(self, part: "_g_transition.Transition", branch_db_objs: list):
+        """
+        Build the branches, the body mesh and the local bounds.
+
+        :param part: Catalog part of the transition.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+
+        :param branch_db_objs: Branch rows indexed by catalog ``idx``, None where no
+                               row exists.
+        :type branch_db_objs: list
+        """
+
         self.branches: list[_PegBranch] = []
         self._mesh: tuple[np.ndarray, int] | None = None
         self.local_aabb = np.zeros((2, 3), dtype=np.float32)
@@ -395,14 +510,20 @@ class _PegBody:
 
     @_check_types.do
     def rebuild(self, part: "_g_transition.Transition", branch_db_objs: list) -> None:
-        """See ``objects_3d.transition._Body.rebuild``'s own docstring --
-        *branch_db_objs* is a plain list (indexed by catalog ``idx``) of
-        this transition's own real placed ``PJTTransitionBranch`` rows
-        (``None`` for a preview transition with no placed rows at all).
-        Built independently from the 3D view's own branch list -- each
-        view owns its own ``_PegBranch``/``Branch`` instances, reading
-        the SAME underlying database rows.
         """
+        Recreate the branches from the catalog part and the placed rows.
+
+        These are this view's own branch objects, reading the same rows as the 3D
+        view's.
+
+        :param part: Catalog part of the transition.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+
+        :param branch_db_objs: Branch rows indexed by catalog ``idx``; None where no
+                               row exists, as for a preview.
+        :type branch_db_objs: list
+        """
+
         self.branches = []
         self._mesh = None
 
@@ -416,36 +537,35 @@ class _PegBody:
 
     @_check_types.do
     def write_tips_to_db(self, force: bool = False) -> None:
-        """See ``objects_3d.transition._Body.write_tips_to_db``'s own
-        docstring -- persists into each branch's own
-        ``position_pegboard``, not ``position3d``."""
+        """
+        Save every branch tip to its ``position_pegboard`` point.
+
+        :param force: Overwrite points that were already set.
+        :type force: bool
+        """
+
         for branch in self.branches:
             branch.write_tip_to_db(force=force)
 
     @_check_types.do
     def _build_body_model(self, part: "_g_transition.Transition") -> None:
-        """See ``objects_3d.transition._Body._build_body_model``'s own
-        docstring for the general design (pooled by part number, no
-        solid-validity or solid-count check).
-
-        No peg-board-specific transform here at all (2026-09-29,
-        corrected from an earlier pass that rotated the fused body -90
-        degrees about X before meshing) -- ``vbo_id`` is deliberately
-        the EXACT SAME id ``objects_3d.transition._Body.
-        _build_body_model`` uses (``part_number + ':transition'``, no
-        peg-board-specific suffix), because VBOs are pooled globally
-        across every view/context in this app, not per-view: the 3D
-        view and the peg-board view share the literal same
-        ``PooledVBOHandler`` entry for a given part number. Whichever
-        view happens to place/load that part number first builds the
-        mesh (in native/catalog orientation, same as the 3D view); the
-        other resolves the same pool entry on the very next
-        ``vbo_id in _vbo.PooledVBOHandler`` check and never rebuilds it.
-        The correct-for-viewing rotation comes entirely from whatever
-        angle this body is RENDERED with (``angle_pegboard``, defaulted
-        at the database level -- see ``Transition``'s own docstring),
-        never from the mesh itself.
         """
+        Get or build the pooled mesh that unites the branches' bulbs.
+
+        The VBO id is exactly the 3D view's (``part_number + ':transition'``, with no
+        peg board suffix) because VBOs are pooled for the whole application: the first
+        view to load a part number builds the mesh, in catalog orientation, and the
+        other finds it in the pool. The rotation that suits the board comes only from
+        the angle the body is drawn with, never from the mesh.
+
+        There is no check of solid validity or count (see
+        ``objects_3d.transition._Body._build_body_model``). A part number that fails
+        is remembered for the session and its branches draw their own bulbs.
+
+        :param part: Catalog part of the transition.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         self._body_vbo = None
 
         bulb_branches = [b for b in self.branches if b.bulb_length]
@@ -490,33 +610,68 @@ class _PegBody:
 
     @_check_types.do
     def refresh_mesh(self) -> None:
-        """Drop the cached local mesh and re-derive the local bounds from it
-        -- call after a branch's own diameter changes.
         """
+        Drop the cached local mesh and recompute the local bounds.
+
+        Call it after a branch's diameter changes.
+        """
+
         self._mesh = None
         self._compute_local_bounds()
 
     @_check_types.do
     def apply_transform(self, position: "_point.Point", angle: "_angle.Angle") -> None:
+        """
+        Move and turn every branch.
+
+        :param position: World position of the transition.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: World angle of the transition.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         for branch in self.branches:
             branch.update_position(position)
             branch.update_angle(angle)
 
     @_check_types.do
     def render_angle(self, angle: "_angle.Angle") -> "_angle.Angle":
+        """
+        Get the angle to draw with, which is the given angle unchanged.
+
+        :param angle: Angle of the owning object.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :returns: The same angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         return angle
 
     @_check_types.do
     def acquire(self) -> None:
-        """No-op -- see ``objects_3d.transition._Body.acquire``."""
+        """
+        Do nothing; the VBO handler interface requires the method.
+        """
 
     @_check_types.do
     def release(self) -> None:
-        """No-op -- see ``objects_3d.transition._Body.release``."""
+        """
+        Do nothing; the VBO handler interface requires the method.
+        """
 
     @property
     @_check_types.do
     def ctx(self) -> "QtGui.QOpenGLContext":
+        """
+        The current OpenGL context.
+
+        :returns: The context.
+        :rtype: :class:`~PySide6.QtGui.QOpenGLContext`
+
+        :raises RuntimeError: If no context is current.
+        """
 
         ctx = QtGui.QOpenGLContext.currentContext()
         if ctx is None:
@@ -526,12 +681,31 @@ class _PegBody:
 
     @_check_types.do
     def local_mesh(self) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Build a triangle mesh of the whole transition in catalog space.
+
+        It is made of cylinders and spheres for the branches and bulbs.
+
+        :returns: ``(vertices, faces)``, both empty when there are no branches.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+        """
+
         all_vertices = []
         all_faces = []
         offset = 0
 
         @_check_types.do
         def _add(verts: np.ndarray, faces: np.ndarray) -> None:
+            """
+            Append one piece to the mesh, offsetting its face indices.
+
+            :param verts: Vertices of the piece.
+            :type verts: :class:`numpy.ndarray`
+
+            :param faces: Triangle indices into ``verts``.
+            :type faces: :class:`numpy.ndarray`
+            """
+
             nonlocal offset
             all_vertices.append(verts.astype(np.float32))
             all_faces.append(faces + offset)
@@ -575,6 +749,13 @@ class _PegBody:
 
     @_check_types.do
     def _build_mesh(self) -> tuple[np.ndarray, int]:
+        """
+        Get the cached local mesh with normals, building it when needed.
+
+        :returns: ``(packed, count)`` as made by ``utils.compute_normals``.
+        :rtype: tuple[:class:`numpy.ndarray`, int]
+        """
+
         if self._mesh is None:
             vertices, faces = self.local_mesh()
             packed, count = _utils.compute_normals(vertices, faces)
@@ -585,21 +766,46 @@ class _PegBody:
     @property
     @_check_types.do
     def vertices(self) -> np.ndarray:
+        """
+        Vertex data of the local mesh.
+
+        :returns: The first ``vertex_count * 3`` values of the packed mesh data.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         packed, count = self._build_mesh()
         return packed[:count * 3]
 
     @property
     @_check_types.do
     def vertex_count(self) -> int:
+        """
+        Number of vertices in the local mesh.
+
+        :returns: Vertex count.
+        :rtype: int
+        """
+
         return self._build_mesh()[1]
 
     @property
     @_check_types.do
     def faces(self) -> None:
+        """
+        Always None; the local mesh is not indexed.
+
+        :returns: None.
+        :rtype: None
+        """
+
         return None
 
     @_check_types.do
     def _compute_local_bounds(self) -> None:
+        """
+        Recompute the local bounding boxes from the local mesh.
+        """
+
         if self.vertex_count == 0:
             self.local_aabb = np.zeros((2, 3), dtype=np.float32)
             self.local_obb = np.zeros((8, 3), dtype=np.float32)
@@ -614,7 +820,32 @@ class _PegBody:
                angle: "_angle.Angle", scale: "_point.Point", smooth: bool | None = True,
                material: _materials.GLMaterial | None = None,
                branch_materials: dict | None = None) -> None:
-        """See ``objects_3d.transition._Body.render``'s own docstring."""
+        """
+        Draw the body mesh and every branch.
+
+        :param shaders: Faces shader program.
+        :type shaders: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param position: World position used for the body mesh.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: World angle used for the body mesh.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param scale: Scale used for the body mesh.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param smooth: True for smooth shading.
+        :type smooth: bool | None
+
+        :param material: Normal material, restored after a branch that was drawn with
+                         an override.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial` | None
+
+        :param branch_materials: Override materials keyed by branch index.
+        :type branch_materials: dict | None
+        """
+
         overrides = branch_materials or {}
         current_override = None
 
@@ -638,27 +869,16 @@ class _PegBody:
 @capturable()
 class Transition(_base_pegboard.BasePegboard):
     """
-    Peg Board Editor representation of a transition -- own independent
-    ``_PegBody`` PYTHON OBJECT, never the 3D view's own (see
-    ``_PegBody``'s own docstring for why the two can't be shared), but
-    the bulb body MESH it wraps IS the exact same pooled VBO the 3D
-    view uses (again, see ``_PegBody``'s own docstring).
+    Peg board view of a transition.
 
-    Renders correctly flat on the peg-board with no per-branch/per-piece
-    transform anywhere in this file (2026-09-29, corrected from an
-    earlier pass that baked a fixed rotation into local branch data and
-    a separate whole-body rotation) -- instead,
-    ``pjt_transitions.angle_pegboard``/``quat_pegboard`` DEFAULT to a
-    -90-degree-about-X rotation at the schema level (see
-    ``database/create_database/transitions.py``), not identity like
-    every other pegboard-placed table's own default. Every branch is
-    positioned by the exact same ``update_position``/``update_angle``/
-    ``_refresh_world`` pipeline the 3D view uses, fed whatever
-    ``angle_pegboard`` actually holds -- since that default already IS
-    the needed rotation from the moment a transition is first placed,
-    nothing here needs to compute or apply it separately. The
-    peg-board's own rotation control only ever writes Y (never X), so
-    this default is never overwritten once set.
+    It has its own :class:`_PegBody` object, never the 3D view's, while the bulb
+    mesh inside it is the same pooled VBO.
+
+    No branch or body is transformed specially to lie flat: the schema default of
+    ``pjt_transitions.angle_pegboard`` / ``quat_pegboard`` is -90 degrees about X,
+    unlike the identity default of the other peg board tables (see
+    ``database/create_database/transitions.py``), and the board's rotation control
+    only writes Y, so that default is never overwritten.
     """
 
     __dump_schema__ = (
@@ -670,13 +890,21 @@ class Transition(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_transition.Transition",
                  db_obj: "_pjt_transition.PJTTransition"):
-        """Initialise the :class:`Transition` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_transition.Transition`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_transition.PJTTransition`
         """
+        Build the body from the branch rows and place it on the board.
+
+        Scale is identity, since no single size is stored for a transition, and the
+        material is built from the part's color; neither is borrowed from ``obj3d``.
+        A transition whose board point is still at X = Z = 0 takes the X and Z of its
+        3D point.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.transition.Transition`
+
+        :param db_obj: Project database row of the transition.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
+        """
+
         self._part = db_obj.part
         branch_count = self._part.branch_count
 
@@ -745,15 +973,24 @@ class Transition(_base_pegboard.BasePegboard):
     @dump_property(severity=2)
     @_check_types.do
     def branches(self) -> list:
-        """See ``objects_3d.transition.Transition.branches``'s own
-        docstring -- this view's OWN ``_PegBranch`` objects, not the 3D
-        view's."""
+        """
+        This view's own branch objects.
+
+        :returns: One :class:`_PegBranch` per catalog branch.
+        :rtype: list
+        """
+
         return self._body.branches
 
     @_check_types.do
     def _render_geometry(self, program: "_shader_program.FacesProgram") -> None:
-        """See ``objects_3d.transition.Transition._render_geometry``'s
-        own docstring."""
+        """
+        Draw the body with this object's material and any branch highlights.
+
+        :param program: Active faces shader program.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+        """
+
         if self._vbo is None:
             return
 
@@ -765,14 +1002,33 @@ class Transition(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def branch_fits(self, branch: "_PegBranch", diameter: float) -> bool:
-        """See ``objects_3d.transition.Transition.branch_fits``'s own
-        docstring."""
+        """
+        Test whether a diameter is within a branch's catalog range.
+
+        :param branch: Branch to test.
+        :type branch: :class:`_PegBranch`
+
+        :param diameter: Diameter to fit.
+        :type diameter: float
+
+        :returns: True if it fits, limits included.
+        :rtype: bool
+        """
+
         return branch.min_diameter <= diameter <= branch.max_diameter
 
     @_check_types.do
     def hit_test_branch(self, point: "_point.Point") -> _Union["_PegBranch", None]:
-        """See ``objects_3d.transition.Transition.hit_test_branch``'s own
-        docstring."""
+        """
+        Find the branch whose tip sphere contains a point.
+
+        :param point: World position to test.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The branch with the closest tip, or None.
+        :rtype: :class:`_PegBranch` | None
+        """
+
         best = None
         best_dist_sq = None
 
@@ -788,8 +1044,19 @@ class Transition(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def hit_test_branch_ray(self, origin: np.ndarray, direc: np.ndarray) -> _Union["_PegBranch", None]:
-        """See ``objects_3d.transition.Transition.hit_test_branch_ray``'s
-        own docstring."""
+        """
+        Find the first branch tip sphere a ray hits.
+
+        :param origin: Ray origin.
+        :type origin: :class:`numpy.ndarray`
+
+        :param direc: Unit direction of the ray.
+        :type direc: :class:`numpy.ndarray`
+
+        :returns: The branch hit nearest along the ray, or None.
+        :rtype: :class:`_PegBranch` | None
+        """
+
         best = None
         best_t = None
 
@@ -821,30 +1088,48 @@ class Transition(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def highlight_branch(self, branch: "_PegBranch", material: "_materials.GLMaterial") -> None:
-        """See ``objects_3d.transition.Transition.highlight_branch``'s
-        own docstring."""
+        """
+        Draw a branch with another material until the highlight is cleared.
+
+        :param branch: Branch to highlight.
+        :type branch: :class:`_PegBranch`
+
+        :param material: Material to draw it with.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial`
+        """
+
         self._branch_materials[branch.idx] = material
 
     @_check_types.do
     def clear_branch_highlight(self, branch: "_PegBranch") -> None:
-        """See ``objects_3d.transition.Transition.clear_branch_highlight``'s
-        own docstring."""
+        """
+        Remove the highlight of one branch.
+
+        :param branch: Branch to restore.
+        :type branch: :class:`_PegBranch`
+        """
+
         self._branch_materials.pop(branch.idx, None)
 
     @_check_types.do
     def clear_branch_highlights(self) -> None:
-        """See
-        ``objects_3d.transition.Transition.clear_branch_highlights``'s
-        own docstring."""
+        """
+        Remove every branch highlight.
+        """
+
         self._branch_materials.clear()
 
     @_check_types.do
     def refresh_branch_diameter(self, branch_db_obj: "_pjt_transition_branch.PJTTransitionBranch") -> None:
-        """Resize this view's own branch for *branch_db_obj* to the diameter
-        stored in that row, along with this object's own aabb/obb.
+        """
+        Resize this view's branch for a row to the diameter stored in it.
+
+        The bounding boxes are recomputed and the board redrawn.
 
         :param branch_db_obj: The branch row whose diameter changed.
+        :type branch_db_obj: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
         """
+
         for branch in self._body.branches:
             if branch.db_obj is branch_db_obj:
                 branch.update_diameter(branch_db_obj.diameter)
@@ -860,9 +1145,22 @@ class Transition(_base_pegboard.BasePegboard):
         no_fit_material: "_materials.GLMaterial",
         exclude: _Union["_PegBranch", None] = None
     ) -> None:
-        """See
-        ``objects_3d.transition.Transition.highlight_branches_for_diameter``'s
-        own docstring."""
+        """
+        Highlight every branch by whether a diameter fits it.
+
+        :param diameter: Diameter to fit.
+        :type diameter: float
+
+        :param fit_material: Material for branches that fit.
+        :type fit_material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param no_fit_material: Material for branches that do not.
+        :type no_fit_material: :class:`~harness_designer.gl.materials.GLMaterial`
+
+        :param exclude: Branch to leave as it is, or None.
+        :type exclude: :class:`_PegBranch` | None
+        """
+
         for branch in self._body.branches:
             if branch is exclude:
                 continue
@@ -872,27 +1170,39 @@ class Transition(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _update_angle(self, angle: "_angle.Angle") -> None:
+        """
+        Turn the branches, save their tips, then update as the base class does.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self._body.apply_transform(self._position, angle)
         self._body.write_tips_to_db(force=True)
         super()._update_angle(angle)
 
     @_check_types.do
     def _update_position(self, position: "_point.Point") -> None:
+        """
+        Move the branches, save their tips, then update as the base class does.
+
+        :param position: The position Point that moved.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._body.apply_transform(position, self._angle)
         self._body.write_tips_to_db(force=True)
         super()._update_position(position)
 
     @_check_types.do
     def build(self) -> None:
-        """See ``objects_3d.transition.Transition.build``'s own docstring
-        -- replaces the earlier ``rebuild()`` (renamed for consistency;
-        it had no callers of its own before this, per its own previous
-        docstring, so nothing else needed updating for the rename).
-        Rebuilds this view's OWN branches directly from
-        ``db_obj.branch1..branch6`` -- no longer fed from the 3D view's
-        own branch list at all (each view is now fully independent, per
-        ``_PegBody``'s own docstring).
         """
+        Rebuild the body from the rows ``branch1`` to ``branch6``.
+
+        The branch tips are saved again. This view builds from the rows itself and
+        takes nothing from the 3D view's branches.
+        """
+
         db_obj = self.db_obj
         branch_count = self._part.branch_count
 
@@ -918,6 +1228,16 @@ class Transition(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the transition is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_transitions`` setting when the
+        row has no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_transitions
@@ -927,6 +1247,13 @@ class Transition(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -936,17 +1263,38 @@ class Transition(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def get_context_menu(self) -> "TransitionMenu":
-        """Return this transition's own right-click context menu (see
-        ``ui/mainframe.py``'s ``_on_obj_right_click_pegboard``).
         """
+        Build the right click menu for this transition.
+
+        :returns: New menu for this transition.
+        :rtype: :class:`TransitionMenu`
+        """
+
         return TransitionMenu(self.pegboard.editor, self)
 
 
 class TransitionMenu(QtWidgets.QMenu):
-    """Right-click menu for a pegboard Transition."""
+    """
+    Right click menu of a transition on the peg board.
+
+    Offers Show Table, Show Concentric Section, Re-pack Concentric (with and
+    without AI), Select, Delete and Properties. A concentric belongs to a branch,
+    so with several branches those entries are submenus naming each branch by its
+    ``branch_id``, as the wire table's Branch column does.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_pegboard.EditorPegboardPanel", selected: "Transition"):
+        """
+        Build the menu actions.
+
+        :param canvas: Peg board canvas the menu is shown on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param selected: Transition view the menu acts on.
+        :type selected: :class:`Transition`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -1010,16 +1358,26 @@ class TransitionMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_show_table(self) -> None:
-        """Show this transition's own peg-board wire table -- creating
-        it the first time, or just re-showing it (see
-        ``BasePegboard.show_table``).
         """
+        Show this transition's wire table, creating it the first time.
+        """
+
         self.selected.show_table()
 
     @_check_types.do
     def _section_visible(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> bool:
-        """Whether *branch*'s concentric section widget is already showing
-        (its own concentric, or its bundle's), without making a concentric."""
+        """
+        Test whether a branch's concentric section is already showing.
+
+        The branch's own concentric or its bundle's counts. No concentric is made.
+
+        :param branch: Branch row.
+        :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+
+        :returns: True if the section is visible.
+        :rtype: bool
+        """
+
         from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
 
         return self.selected.concentric_section_visible(
@@ -1027,10 +1385,16 @@ class TransitionMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_show_concentric_section(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> None:
-        """Show *branch*'s concentric section widget -- making the concentric
-        and the widget's row the first time (at the nearest free spot to this
-        transition), re-showing a closed one otherwise (see
-        ``BasePegboard.show_concentric_section``)."""
+        """
+        Show a branch's concentric section widget.
+
+        The concentric and the widget's row are made the first time, at the free spot
+        nearest this transition; a closed widget is shown again.
+
+        :param branch: Branch row.
+        :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+        """
+
         from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
 
         concentric = _concentric_handler.concentric_for_branch(
@@ -1040,14 +1404,31 @@ class TransitionMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def _concentric_of(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> _Union["_pjt_concentric.PJTConcentric", None]:
-        """The concentric *branch* uses (its own, or its bundle's), without making one."""
+        """
+        Get the concentric a branch uses, its own or its bundle's.
+
+        No concentric is made.
+
+        :param branch: Branch row.
+        :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+
+        :returns: The concentric, or None.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric` | None
+        """
+
         from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
 
         return _concentric_handler.find_concentric_for_branch(branch)
 
     @_check_types.do
     def on_repack_concentric(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> None:
-        """Lay *branch*'s concentric out again with the layer rules (``ui.dialogs.concentric_layout_dialog``)."""
+        """
+        Lay a branch's concentric out again with the layer rules.
+
+        :param branch: Branch row.
+        :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+        """
+
         from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
 
         concentric = self._concentric_of(branch)
@@ -1057,7 +1438,13 @@ class TransitionMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_repack_concentric_ai(self, branch: "_pjt_transition_branch.PJTTransitionBranch") -> None:
-        """Lay *branch*'s concentric out again, with an AI recommendation (``ui.dialogs.concentric_layout_dialog``)."""
+        """
+        Lay a branch's concentric out again with an AI recommendation.
+
+        :param branch: Branch row.
+        :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+        """
+
         from ...ui.dialogs import concentric_layout_dialog as _layout_dialog  # NOQA -- avoid a cycle at import time
 
         concentric = self._concentric_of(branch)
@@ -1067,18 +1454,27 @@ class TransitionMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this transition the active selection."""
+        """
+        Make this transition the active selection.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.select_object_for_object(self.selected.parent.mainframe, self.selected.parent)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this transition from the project."""
+        """
+        Delete this transition from the project.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this transition's properties in the object editor."""
+        """
+        Show this transition's properties in the object editor.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.show_properties_for_object(self.selected.parent.mainframe, self.selected.parent)

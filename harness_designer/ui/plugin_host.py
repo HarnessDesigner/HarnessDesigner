@@ -1,13 +1,15 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Builds the application's real UI from what plugins described. See plugins/PLUGIN_DESIGN.md.
+"""
+Builds the application's real UI from what plugins described.
 
-``PluginHost`` is the one place that touches Qt on behalf of plugins: it lists the plugins at
-start-up, activates the ones the user turned on (on a worker thread, through
-``plugins.PluginManager``) and, on the GUI thread, turns each activated plugin's
-``RegisterPlugin`` slots into menu entries, a toolbar, right-click entries and a page of the
-Preferences dialog. Every plugin callback is wrapped so a failing plugin is logged and never
-reaches the event loop.
+See plugins/PLUGIN_DESIGN.md. ``PluginHost`` is the one place that touches Qt on
+behalf of plugins: it lists the plugins at start-up, activates the ones the user
+turned on (on a worker thread, through ``plugins.PluginManager``) and, on the
+GUI thread, turns each activated plugin's ``RegisterPlugin`` slots into menu
+entries, a toolbar, right-click entries and a page of the Preferences dialog.
+Every plugin callback is wrapped so a failing plugin is logged and never reaches
+the event loop.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -31,10 +33,24 @@ if TYPE_CHECKING:
 
 
 class PluginHost:
-    """Owns the plugin manager and everything built from the plugins' descriptions."""
+    """
+    Owns the plugin manager and everything built from plugin descriptions.
+
+    Public attributes:
+
+    * mainframe: The main window the plugin UI is added to.
+    * manager: The plugin manager.
+    """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
+        """
+        Create the plugin manager; nothing is listed or activated yet.
+
+        :param mainframe: Main window the plugin UI is added to.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         self.mainframe = mainframe
         self.manager = _plugins.PluginManager(_app.CallAfter, self._on_progress)
 
@@ -45,16 +61,25 @@ class PluginHost:
 
     @_check_types.do
     def start(self) -> None:
-        """List the plugins (nothing is installed) and start activating the ones that are turned on."""
+        """
+        List the plugins and start activating the ones that are turned on.
+
+        Listing them installs nothing.
+        """
 
         self.manager.discover()
         self.manager.activate(self.manager.enabled_containers(), self._on_activated)
 
     @_check_types.do
     def apply_selection(self, plugin_ids: list[str]) -> None:
-        """Save the user's choice from the Plugins dialog and activate the plugins that were just turned on.
+        """
+        Save the user's plugin choice and activate the newly turned on plugins.
 
-        A plugin that is already active cannot be unloaded: turning it off takes effect after a restart.
+        A plugin that is already active cannot be unloaded: turning it off takes effect
+        after a restart, and a message box says which ones stay loaded.
+
+        :param plugin_ids: Ids of the plugins ticked in the Plugins dialog.
+        :type plugin_ids: list[str]
         """
 
         self.manager.set_enabled(plugin_ids)
@@ -75,7 +100,13 @@ class PluginHost:
 
     @_check_types.do
     def settings_pages(self) -> list[tuple[_plugins.PluginContainer, _plugins.PluginSettingsPage]]:
-        """The Preferences page of every active plugin that has one."""
+        """
+        The Preferences page of every active plugin that has one.
+
+        :returns: ``(container, page)`` pairs.
+        :rtype: list[tuple[:class:`~harness_designer.plugins.PluginContainer`,
+                :class:`~harness_designer.plugins.PluginSettingsPage`]]
+        """
 
         pages = []
 
@@ -89,7 +120,22 @@ class PluginHost:
 
     @_check_types.do
     def extend_context_menu(self, menu: QtWidgets.QMenu, obj: "_object_base.ObjectBase", view: int) -> None:
-        """Add the active plugins' entries for ``obj`` to its right-click menu, about to be shown in ``view``."""
+        """
+        Add the active plugins' entries for an object to its right-click menu.
+
+        A separator precedes the first entry added. Nothing is added for an object of a
+        kind plugins cannot add to.
+
+        :param menu: Menu that is about to be shown.
+        :type menu: :class:`~PySide6.QtWidgets.QMenu`
+
+        :param obj: Object that was right-clicked.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param view: View flag of the view the menu is shown in, one of the
+                     ``VIEW_*`` constants of :mod:`harness_designer.plugins`.
+        :type view: int
+        """
 
         target = self._target_of(obj)
 
@@ -111,11 +157,27 @@ class PluginHost:
 
     @_check_types.do
     def _on_progress(self, message: str) -> None:
+        """
+        Show a plugin manager progress message in the status bar.
+
+        :param message: Message to show.
+        :type message: str
+        """
+
         self.mainframe.statusBar().showMessage(message, 15000)
 
     @_check_types.do
     def _on_activated(self, container: _plugins.PluginContainer) -> None:
-        """A plugin finished activating (on the GUI thread): say so, or build its UI."""
+        """
+        Report the result of a plugin's activation and build its UI.
+
+        This runs on the GUI thread. A failed activation gets a status bar message and
+        a warning dialog; an error while building the UI is logged and reported in the
+        status bar.
+
+        :param container: The plugin that finished activating.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+        """
 
         if container.error is not None:
             self.mainframe.statusBar().showMessage(f'Plugin {container.plugin_id} failed: {container.error}', 15000)
@@ -135,6 +197,13 @@ class PluginHost:
 
     @_check_types.do
     def _build(self, container: _plugins.PluginContainer) -> None:
+        """
+        Add a plugin's menu entries and toolbar to the main window.
+
+        :param container: An activated plugin.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+        """
+
         registration = container.registration
 
         for entry in registration.ui_menus:
@@ -145,6 +214,17 @@ class PluginHost:
 
     @_check_types.do
     def _add_menu(self, entry: _plugins.PluginMenu) -> None:
+        """
+        Add a plugin's entries to a built-in menu or a menu of its own.
+
+        A built-in menu gets one separator before the first plugin entries. An unknown
+        menu name becomes a new top-level menu in front of Window, shared by every
+        plugin that asks for the same name.
+
+        :param entry: The menu name and its items.
+        :type entry: :class:`~harness_designer.plugins.PluginMenu`
+        """
+
         bar = self.mainframe.system_menu
 
         builtin = {
@@ -175,6 +255,18 @@ class PluginHost:
 
     @_check_types.do
     def _add_toolbar(self, container: _plugins.PluginContainer, toolbar: _plugins.PluginToolbar) -> None:
+        """
+        Create a plugin's toolbar and add its toggle to the View menu.
+
+        The toolbar gets the same icon size and button style as the application's own.
+
+        :param container: The plugin the toolbar belongs to.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+
+        :param toolbar: Description of the toolbar.
+        :type toolbar: :class:`~harness_designer.plugins.PluginToolbar`
+        """
+
         bar = QtWidgets.QToolBar(toolbar.title, self.mainframe)
         bar.setObjectName('plugin_toolbar_' + container.plugin_id)
 
@@ -187,6 +279,17 @@ class PluginHost:
 
     @_check_types.do
     def _add_items(self, target: QtWidgets.QMenu | QtWidgets.QToolBar, items: list) -> None:
+        """
+        Add described separators, submenus and actions to a menu or toolbar.
+
+        :param target: Widget to add to.
+        :type target: :class:`~PySide6.QtWidgets.QMenu` or
+                      :class:`~PySide6.QtWidgets.QToolBar`
+
+        :param items: Item descriptions; submenus are filled recursively.
+        :type items: list
+        """
+
         for item in items:
             if isinstance(item, _plugins.PluginSeparator):
                 target.addSeparator()
@@ -204,6 +307,19 @@ class PluginHost:
 
     @_check_types.do
     def _action(self, item: _plugins.PluginAction, parent: QtWidgets.QWidget) -> QtGui.QAction:
+        """
+        Make a ``QAction`` from a plugin's action description.
+
+        :param item: Description of the action.
+        :type item: :class:`~harness_designer.plugins.PluginAction`
+
+        :param parent: Qt parent of the action.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :returns: The action, with its callback connected.
+        :rtype: :class:`~PySide6.QtGui.QAction`
+        """
+
         action = QtGui.QAction(item.text, parent)
         icon = self._icon(item.icon)
 
@@ -225,9 +341,23 @@ class PluginHost:
 
         if item.checkable:
             def triggered(checked: bool = False) -> None:
+                """
+                Run the plugin's callback for a checkable action.
+
+                :param checked: The action's new checked state, passed to the callback.
+                :type checked: bool
+                """
+
                 self._call(callback, checked)
         else:
             def triggered(checked: bool = False) -> None:
+                """
+                Run the plugin's callback for an action that is not checkable.
+
+                :param checked: Ignored.
+                :type checked: bool
+                """
+
                 self._call(callback)
 
         action.triggered.connect(triggered)
@@ -236,7 +366,17 @@ class PluginHost:
     @staticmethod
     @_check_types.do
     def _call(callback: Callable, *args: tuple[Any]) -> None:
-        """Run a plugin's callback; whatever it raises is logged, it must not reach the event loop."""
+        """
+        Run a plugin's callback, logging whatever it raises.
+
+        The exception must not reach the event loop.
+
+        :param callback: The plugin's callable.
+        :type callback: Callable
+
+        :param args: Positional arguments for ``callback``.
+        :type args: tuple[Any]
+        """
 
         try:
             callback(*args)
@@ -246,7 +386,17 @@ class PluginHost:
     @staticmethod
     @_check_types.do
     def _icon(name: str | None) -> QtGui.QIcon | None:
-        """An icon file of the plugin, or the name of one of the application's own icons."""
+        """
+        Load the icon a plugin asked for.
+
+        :param name: Path of an icon file of the plugin, or the name of one of the
+                     application's own icons.
+        :type name: str or None
+
+        :returns: The icon, or ``None`` if none was asked for or the name is unknown
+                  (which is logged).
+        :rtype: :class:`~PySide6.QtGui.QIcon` or None
+        """
 
         if name is None:
             return None
@@ -265,7 +415,15 @@ class PluginHost:
     @staticmethod
     @_check_types.do
     def _target_of(obj: "_object_base.ObjectBase") -> str | None:
-        """The ``CONTEXT_TARGETS`` key of ``obj``, or ``None`` for an object plugins cannot add to."""
+        """
+        The ``CONTEXT_TARGETS`` key of an object.
+
+        :param obj: A project object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :returns: The kind of the object, or ``None`` for one plugins cannot add to.
+        :rtype: str or None
+        """
 
         if obj.is_boot:
             return 'boot'

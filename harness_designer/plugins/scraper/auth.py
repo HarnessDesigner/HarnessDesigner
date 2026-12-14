@@ -22,7 +22,13 @@ SERVICE = 'HarnessDesigner'
 
 @dataclasses.dataclass(frozen=True)
 class CredentialField:
-    """One value the user types to sign in."""
+    """
+    One value the user types to sign in.
+
+    * name: Key the value is stored under.
+    * label: Text shown to the user.
+    * secret: Whether the value is shown masked.
+    """
 
     name: str
     label: str
@@ -31,16 +37,36 @@ class CredentialField:
 
 
 class CredentialStore:
-    """A provider's credentials in the system credential store."""
+    """
+    A provider's credentials in the system credential store.
+    """
 
     @_check_types.do
     def __init__(self, provider_id: str, backend: Any = None):
-        """:param backend: Something with ``keyring``'s functions; ``keyring`` itself when ``None``."""
+        """
+        Choose the entry the credentials are kept under.
+
+        :param provider_id: The provider's id.
+        :type provider_id: str
+
+        :param backend: Something with ``keyring``'s functions; ``keyring``
+                        itself when ``None``.
+        :type backend: Any
+        """
+
         self._name = f'parts_provider:{provider_id}'
         self._backend = backend
 
     @_check_types.do
     def _keyring(self) -> Any:
+        """
+        Return the backend, importing ``keyring`` on first use if none was
+        given.
+
+        :returns: The backend.
+        :rtype: Any
+        """
+
         if self._backend is None:
             import keyring
 
@@ -50,7 +76,16 @@ class CredentialStore:
 
     @_check_types.do
     def load(self) -> dict[str, str]:
-        """The saved values, empty when there are none."""
+        """
+        Return the saved values.
+
+        :returns: The values, empty when there are none.
+        :rtype: dict[str, str]
+
+        :raises harness_designer.plugins.scraper.data.AuthenticationError:
+            If the store or the saved text cannot be read.
+        """
+
         try:
             text = self._keyring().get_password(SERVICE, self._name)
 
@@ -63,6 +98,16 @@ class CredentialStore:
 
     @_check_types.do
     def save(self, values: dict[str, str]) -> None:
+        """
+        Save the values, replacing what was there.
+
+        :param values: Credential values by field name.
+        :type values: dict[str, str]
+
+        :raises harness_designer.plugins.scraper.data.AuthenticationError:
+            If they cannot be saved.
+        """
+
         try:
             self._keyring().set_password(SERVICE, self._name, json.dumps(values))
         except Exception as err:  # NOQA
@@ -70,6 +115,13 @@ class CredentialStore:
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Remove the saved values; does nothing when there are none.
+
+        :raises harness_designer.plugins.scraper.data.AuthenticationError:
+            If they cannot be read or removed.
+        """
+
         if not self.load():
             return
 
@@ -80,7 +132,11 @@ class CredentialStore:
 
 
 class Authenticator(_components.Component):
-    """Subclass for a site that needs a sign in."""
+    """
+    Base class for a site that needs a sign in.
+
+    * fields: The :class:`CredentialField` values the user is asked for.
+    """
 
     #: what the user is asked for
     fields: tuple[CredentialField, ...] = ()
@@ -88,29 +144,60 @@ class Authenticator(_components.Component):
     @_check_types.do
     def login(self, credentials: dict[str, str]) -> None:
         """
-        Sign in with ``self.session`` (cookies the site sets are kept by it).
-        Raise :class:`~.data.AuthenticationError` when the site says no.
+        Sign in with ``self.session``; subclasses implement this.
+
+        Cookies the site sets are kept by the session.
+
+        :param credentials: Credential values by field name.
+        :type credentials: dict[str, str]
+
+        :raises NotImplementedError: Unless overridden.
+        :raises harness_designer.plugins.scraper.data.AuthenticationError:
+            Raised by an implementation when the site says no.
         """
+
         raise NotImplementedError
 
     @_check_types.do
     def headers(self, credentials: dict[str, str]) -> dict[str, str]:
-        """Headers sent with every request to the provider's hosts."""
+        """
+        Return the headers sent with every request to the provider's hosts.
+
+        :param credentials: Credential values by field name.
+        :type credentials: dict[str, str]
+
+        :returns: No headers, unless overridden.
+        :rtype: dict[str, str]
+        """
+
         return {}
 
     @_check_types.do
     def logout(self) -> None:
+        """
+        Sign out by dropping the web session and its cookies.
+        """
+
         self.session.reset()
 
 
 class PasswordAuthenticator(Authenticator):
-    """A user name and password. Subclass it and write :meth:`Authenticator.login`."""
+    """
+    A user name and password.
+
+    Subclass it and write :meth:`Authenticator.login`.
+    """
 
     fields = (CredentialField('username', 'User Name'), CredentialField('password', 'Password', True))
 
 
 class ApiKeyAuthenticator(Authenticator):
-    """A key sent in a header with every request; there is nothing to log in to."""
+    """
+    A key sent in a header with every request; there is nothing to log in to.
+
+    * header: The header the key goes in.
+    * prefix: What is written in front of the key.
+    """
 
     fields = (CredentialField('api_key', 'API Key', True),)
 
@@ -120,11 +207,31 @@ class ApiKeyAuthenticator(Authenticator):
 
     @_check_types.do
     def login(self, credentials: dict[str, str]) -> None:
+        """
+        Check that there is a key.
+
+        :param credentials: Credential values by field name.
+        :type credentials: dict[str, str]
+
+        :raises harness_designer.plugins.scraper.data.AuthenticationError:
+            If there is no ``api_key``.
+        """
+
         if not credentials.get('api_key'):
             raise _data.AuthenticationError('There is no API key.')
 
     @_check_types.do
     def headers(self, credentials: dict[str, str]) -> dict[str, str]:
+        """
+        Return the header that carries the key.
+
+        :param credentials: Credential values by field name.
+        :type credentials: dict[str, str]
+
+        :returns: The header, or nothing when there is no key.
+        :rtype: dict[str, str]
+        """
+
         key = credentials.get('api_key')
 
         if not key:

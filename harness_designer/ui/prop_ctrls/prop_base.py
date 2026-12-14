@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Base widget for composite and custom property controls.
+"""
+
 from PySide6 import QtCore, QtWidgets
 
 from . import events as _events
@@ -7,9 +11,16 @@ from ... import check_types as _check_types
 
 
 class Property(QtWidgets.QWidget):
-    """Represent a property in :mod:`harness_designer.ui.prop_ctrls.prop_base`.
+    """
+    Base property widget, optionally drawn as a titled group.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Used directly to group related controls and subclassed by controls that
+    combine several of them.
+
+    Public attributes:
+
+    * propertyChanged: Signal carrying a
+                       :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`.
     """
 
     propertyChanged = QtCore.Signal(object)
@@ -17,17 +28,22 @@ class Property(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str,
                  orientation: str | None = None):
-        """Initialise the :class:`Property` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
-        :param orientation: Value for ``orientation``.
-        :type orientation: UNKNOWN
         """
+        Set up the widget and its layout.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Caption; the group title when *orientation* is given.
+        :type label: str
+
+        :param orientation: ``None`` for a plain vertical layout,
+                            ``'vertical'`` for a titled group stacked
+                            vertically, any other string for a titled group
+                            laid out horizontally.
+        :type orientation: str | None
+        """
+
         QtWidgets.QWidget.__init__(self, parent)
 
         self._label = label
@@ -66,6 +82,15 @@ class Property(QtWidgets.QWidget):
 
     @_check_types.do
     def addWidget(self, widget: QtWidgets.QWidget) -> None:
+        """
+        Add a child control to this property's layout.
+
+        In a vertical layout the widget gets a stretch factor of 1.
+
+        :param widget: Widget to add.
+        :type widget: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         if isinstance(self._sizer, QtWidgets.QHBoxLayout):
             self._sizer.addWidget(widget)
         else:
@@ -73,13 +98,16 @@ class Property(QtWidgets.QWidget):
 
     @_check_types.do
     def SetToolTip(self, text: str) -> None:
-        """Execute the set tool tip operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param text: Text value.
-        :type text: UNKNOWN
         """
+        Set the tooltip of the property.
+
+        It is put on the caption label if there is one, and on the input control,
+        or on this widget itself when there is no input control.
+
+        :param text: Tooltip text.
+        :type text: str
+        """
+
         if self._st is not None:
             self._st.setToolTip(text)
         if self._ctrl is not None:
@@ -89,24 +117,27 @@ class Property(QtWidgets.QWidget):
 
     @_check_types.do
     def GetLabel(self) -> str:
-        """Execute the get label operation.
+        """
+        Return the caption of the property.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The caption.
         :rtype: str
         """
+
         return self._label
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
-        """Execute the set label operation.
+        """
+        Change the caption of the property.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The group title is updated for a grouped property; otherwise the caption
+        label, if there is one, is set with a colon added.
 
-        :param value: Value to store or process.
+        :param value: New caption.
         :type value: str
         """
+
         self._label = value
         if self._static_box is not None:
             self._static_box.setTitle(value)
@@ -115,15 +146,16 @@ class Property(QtWidgets.QWidget):
 
     @_check_types.do
     def _send_changed_event(self, value_type: type, value: "_events.PropertyValue") -> None:
-        """Execute the send changed event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value_type: Value for ``value_type``.
-        :type value_type: UNKNOWN
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Emit ``propertyChanged`` for a new value.
+
+        :param value_type: Python type of the property value.
+        :type value_type: type
+
+        :param value: The new value.
+        :type value: :data:`~harness_designer.ui.prop_ctrls.events.PropertyValue`
+        """
+
         evt = _events.PropertyEvent()
         evt.SetValue(value)
         evt.SetPropertyType(value_type)

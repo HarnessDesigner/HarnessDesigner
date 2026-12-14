@@ -1,6 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Scene assembly helpers for preparing geometry and lighting for ray tracing."""
+"""
+Scene assembly: gather geometry, materials and lights for ray tracing.
+"""
 
 from typing import TYPE_CHECKING, Protocol
 from dataclasses import dataclass
@@ -36,7 +38,8 @@ GENERATED_ENVIRONMENT_SIZE = (1024, 512)
 @_check_types.do
 def visible_field_of_view(canvas_size: tuple[int, int], window_size: tuple[int, int],
                           fov: float) -> tuple[float, float]:
-    """Work out what part of the 3D canvas the user can actually see.
+    """
+    Work out what part of the 3D canvas the user can actually see.
 
     The canvas is a fixed, oversized GL surface whose projection has a vertical
     field of view of ``fov`` over its whole height; the window around it is
@@ -45,13 +48,18 @@ def visible_field_of_view(canvas_size: tuple[int, int], window_size: tuple[int, 
 
     :param canvas_size: ``(width, height)`` of the canvas, the "virtual size".
     :type canvas_size: tuple[int, int]
+
     :param window_size: ``(width, height)`` of the window that shows it.
     :type window_size: tuple[int, int]
+
     :param fov: Vertical field of view of the whole canvas, degrees.
     :type fov: float
-    :returns: ``(vertical field of view in degrees, width / height)`` of the visible crop.
+
+    :returns: ``(vertical field of view in degrees, width / height)`` of the
+              visible crop.
     :rtype: tuple[float, float]
     """
+
     canvas_w, canvas_h = canvas_size
     window_w, window_h = window_size
 
@@ -68,7 +76,8 @@ def visible_field_of_view(canvas_size: tuple[int, int], window_size: tuple[int, 
 
 @_check_types.do
 def fit_field_of_view(fov: float, view_aspect: float | None, image_aspect: float) -> float:
-    """Widen a vertical field of view so an image shows all of a view.
+    """
+    Widen a vertical field of view so an image shows all of a view.
 
     ``fov`` frames a view of aspect ``view_aspect`` top to bottom. An image at
     least as wide as the view keeps that, and shows a bit more at the sides. A
@@ -77,13 +86,17 @@ def fit_field_of_view(fov: float, view_aspect: float | None, image_aspect: float
 
     :param fov: Vertical field of view of the view, degrees.
     :type fov: float
+
     :param view_aspect: Width / height of the view, or ``None`` when unknown.
     :type view_aspect: float | None
+
     :param image_aspect: Width / height of the image being rendered.
     :type image_aspect: float
+
     :returns: Vertical field of view for the image, degrees.
     :rtype: float
     """
+
     if view_aspect is None or image_aspect <= 0 or image_aspect >= view_aspect:
         return fov
 
@@ -92,7 +105,20 @@ def fit_field_of_view(fov: float, view_aspect: float | None, image_aspect: float
 
 
 class SceneObject(Protocol):
-    """What :meth:`Scene.add_object` reads from each object added to a scene."""
+    """
+    What :meth:`Scene.add_object` reads from each object added to a scene.
+
+    Public attributes:
+
+    * vbo: VBO handler holding the local-space mesh, or ``None``.
+    * position: World position of the placement.
+    * angle: Orientation of the placement.
+    * scale: Scale applied to the mesh.
+    * material: Material the mesh is rendered with.
+
+    An object may also provide ``ray_trace_meshes()``, which replaces the single
+    placement described by these attributes.
+    """
 
     vbo: "_vbo.VBOHandlerBase | None"
     position: "_point.Point"
@@ -108,7 +134,23 @@ class SceneObject(Protocol):
 
 @dataclass
 class SceneData:
-    """The flattened arrays :class:`~.renderer.Renderer` uploads to the GPU."""
+    """
+    The flattened arrays :class:`~.renderer.Renderer` uploads to the GPU.
+
+    Public attributes:
+
+    * vertices: ``(N, 3)`` float32 world-space vertices.
+    * faces: ``(M, 3)`` int32 vertex indices.
+    * vertex_normals: ``(N, 3)`` float32 world-space normals, zero for a vertex
+                      without one; ``None`` if nothing is smooth.
+    * bvh_bounds: float32 node bounds, 6 per node.
+    * bvh_structure: int32 node structure, 4 per node.
+    * bvh_indices: int32 triangle order used by the leaves.
+    * object_ids: ``(M,)`` int32 row of ``materials`` for each face.
+    * materials: ``(K, 12)`` float32.
+    * lights: ``(L, 7)`` float32.
+    * environment_map: ``(H, W, 3)`` uint8 image, or ``None``.
+    """
 
     vertices: np.ndarray        # (N, 3) float32, world space
     faces: np.ndarray           # (M, 3) int32
@@ -124,28 +166,47 @@ class SceneData:
 
 class Scene:
 
-    """Collect camera state, scene objects, materials, and lighting for the ray-tracing renderer.
+    """
+    Collect the camera, objects, materials and lights for the ray tracer.
 
     Objects are read in :meth:`add_object` (on the GUI thread, where it is safe
     to touch them) and :meth:`build` does the rest, so it can run on a worker
     thread.
+
+    Public attributes:
+
+    * settings: Snapshot of the render settings.
+    * width: Image width in pixels.
+    * height: Image height in pixels.
+    * camera_origin: Camera position.
+    * camera_target: Point the camera looks at.
+    * camera_up: Camera up vector.
+    * fov: Vertical field of view of the image, degrees.
     """
+
     @_check_types.do
     def __init__(self, settings: "_settings.RenderSettings", camera: "_camera.Camera",
                  canvas_size: tuple[int, int] | None = None, window_size: tuple[int, int] | None = None):
-        """Initialize the object and capture the state required for later interaction.
+        """
+        Capture the camera and settings for one render.
 
         :param settings: Snapshot of the render settings.
-        :type settings: RenderSettings
-        :param camera: Active 3D camera used to resolve the view.
-        :type camera: "_camera.Camera"
-        :param canvas_size: ``(width, height)`` of the 3D canvas's fixed virtual surface.
+        :type settings: :class:`~harness_designer.ray_tracing.settings.RenderSettings`
+
+        :param camera: Active 3D camera that the view is taken from.
+        :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera`
+
+        :param canvas_size: ``(width, height)`` of the 3D canvas's fixed virtual
+                            surface.
         :type canvas_size: tuple[int, int] | None
-        :param window_size: ``(width, height)`` of the window showing that surface. With both sizes
-            the render frames only what the window shows (see :func:`visible_field_of_view`);
-            without them, the camera's whole field of view.
+
+        :param window_size: ``(width, height)`` of the window showing that surface.
+                            With both sizes the render frames only what the window
+                            shows (see :func:`visible_field_of_view`); without them,
+                            the camera's whole field of view.
         :type window_size: tuple[int, int] | None
         """
+
         self.settings = settings
         self.width = settings.width
         self.height = settings.height
@@ -174,35 +235,47 @@ class Scene:
     @property
     @_check_types.do
     def object_count(self) -> int:
-        """Number of objects that contributed geometry.
+        """
+        The number of meshes that have been added.
 
+        An object that makes several meshes (a wire and its stripe) counts once per
+        mesh.
+
+        :returns: Mesh count.
         :rtype: int
         """
+
         return len(self._vertices)
 
     @_check_types.do
     def add_object(self, obj: "SceneObject") -> bool:
-        """Copy an object's mesh into world space and keep it for :meth:`build`.
+        """
+        Copy an object's mesh into world space and keep it for :meth:`build`.
 
-        The mesh is read from the object's VBO handler, which holds it in
-        local space as a triangle soup (three vertices per triangle, no index
-        buffer); position, angle and scale are applied here the same way
-        ``BaseVar._compute_aabb`` applies them. An object the viewport draws
-        smooth (its ``smooth`` is true) also keeps the VBO's per-vertex smooth
-        normals, so the renderer shades it the way the viewport does instead of
-        showing the facets of a curved low-poly surface.
+        The mesh is read from the object's VBO handler, which holds it in local space
+        as a triangle soup (three vertices per triangle, no index buffer); position,
+        angle and scale are applied here the same way ``BaseVar._compute_aabb``
+        applies them. An object the viewport draws smooth (its ``smooth`` is true)
+        also keeps the VBO's per-vertex smooth normals, so the renderer shades it the
+        way the viewport does instead of showing the facets of a curved low-poly
+        surface.
 
-        A wire, a cable or a bundle is not one placement of a mesh: it is tubes along a path whose corners are
-        rounded, twisted and striped, made by the viewport's shader. Those objects make the same triangles on the CPU
-        (``ray_trace_meshes()``, from ``ray_tracing/tube_mesh.py``), already in world space with their smooth normals, and
-        each ``(vertices, normals, material)`` they yield is added as it is. An object whose ``ray_trace_meshes()`` yields
+        A wire, a cable or a bundle is not one placement of a mesh: it is tubes along
+        a path whose corners are rounded, twisted and striped, made by the viewport's
+        shader. Those objects make the same triangles on the CPU
+        (``ray_trace_meshes()``, from ``ray_tracing/tube_mesh.py``), already in world
+        space with their smooth normals, and each ``(vertices, normals, material)``
+        they yield is added as it is. An object whose ``ray_trace_meshes()`` yields
         nothing adds nothing.
 
         :param obj: Object to include in the render.
-        :type obj: SceneObject
-        :returns: ``False`` when the object has no triangles to render.
+        :type obj: :class:`SceneObject`
+
+        :returns: ``False`` when nothing was added (the object is hidden or has no
+                  triangles).
         :rtype: bool
         """
+
         # What the viewport does not draw (hidden objects, snap probes) is not rendered either.
         if not getattr(obj, 'is_visible', True):
             return False
@@ -255,14 +328,18 @@ class Scene:
     @staticmethod
     @_check_types.do
     def _local_mesh(vbo: "_vbo.VBOHandlerBase | None") -> tuple[np.ndarray, np.ndarray] | None:
-        """Return a VBO's local-space triangle soup and its smooth normals, each ``(N, 3)`` float32.
+        """
+        Return a VBO's local-space triangle soup and its smooth normals.
 
         :param vbo: The VBO handler.
-        :type vbo: VBOHandlerBase | None
-        :returns: ``(vertices, smooth_normals)``, or ``None`` when there are no whole triangles. A mesh
-            that has fewer normals than vertices gets zero vectors for the missing ones.
+        :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase` | None
+
+        :returns: ``(vertices, smooth_normals)``, each ``(N, 3)`` float32, or
+                  ``None`` when there are no whole triangles. A mesh that has fewer
+                  normals than vertices gets zero vectors for the missing ones.
         :rtype: tuple[numpy.ndarray, numpy.ndarray] | None
         """
+
         data = getattr(vbo, 'vertices', None)
         if data is None:
             return None
@@ -285,21 +362,27 @@ class Scene:
     @staticmethod
     @_check_types.do
     def _world_normals(normals: np.ndarray, scale: np.ndarray, angle: "_angle.Angle") -> np.ndarray:
-        """Carry local-space normals into world space the way the faces vertex shader does.
+        """
+        Carry local-space normals into world space as the faces vertex shader does.
 
-        A normal is divided by the scale (not multiplied, as a position is) so that it stays
-        perpendicular to a surface that was stretched unevenly, then rotated and made unit
-        length again. A zero vector, the mark of a vertex without a normal, stays zero.
+        A normal is divided by the scale (not multiplied, as a position is) so that
+        it stays perpendicular to a surface that was stretched unevenly, then rotated
+        and made unit length again. A zero vector, the mark of a vertex without a
+        normal, stays zero.
 
         :param normals: ``(N, 3)`` local-space normals.
-        :type normals: numpy.ndarray
+        :type normals: :class:`numpy.ndarray`
+
         :param scale: ``(3,)`` scale applied to the mesh.
-        :type scale: numpy.ndarray
+        :type scale: :class:`numpy.ndarray`
+
         :param angle: Orientation of the placement.
-        :type angle: Angle
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
         :returns: ``(N, 3)`` float32 unit normals (or zero vectors).
-        :rtype: numpy.ndarray
+        :rtype: :class:`numpy.ndarray`
         """
+
         divisor = np.where(scale == 0.0, 1.0, scale).astype(np.float32)
 
         world = (normals / divisor).astype(np.float32)
@@ -311,10 +394,17 @@ class Scene:
 
     @_check_types.do
     def _environment_map(self) -> np.ndarray | None:
-        """Return the environment map the settings ask for, if any.
-
-        :rtype: numpy.ndarray | None
         """
+        Return the environment map the settings ask for.
+
+        A sky is generated when the settings say to or give no path, otherwise the
+        image at the path is loaded.
+
+        :returns: ``(H, W, 3)`` uint8 image, or ``None`` when environment maps are
+                  disabled.
+        :rtype: :class:`numpy.ndarray` | None
+        """
+
         settings = self.settings
 
         if not settings.enable_environment_map:
@@ -328,26 +418,32 @@ class Scene:
     @staticmethod
     @_check_types.do
     def load_environment_map(image_path: str) -> np.ndarray:
-        """Load an environment map image.
-
-        :param image_path: Path to the image file that should be loaded.
-        :type image_path: str
-        :returns: ``(H, W, 3)`` uint8 equirectangular image.
-        :rtype: numpy.ndarray
         """
+        Load an environment map image as RGB.
+
+        :param image_path: Path of the image file.
+        :type image_path: str
+
+        :returns: ``(H, W, 3)`` uint8 equirectangular image.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         with Image.open(image_path) as img:
             return np.ascontiguousarray(img.convert('RGB'), dtype=np.uint8)
 
     @staticmethod
     @_check_types.do
     def generate_environment(size: tuple[int, int]) -> np.ndarray:
-        """Generate a simple sky gradient, light blue overhead fading to white.
-
-        :param size: Requested image size as ``(width, height)``.
-        :type size: tuple[int, int]
-        :returns: ``(H, W, 3)`` uint8 equirectangular image.
-        :rtype: numpy.ndarray
         """
+        Generate a simple sky gradient, light blue overhead fading to white.
+
+        :param size: Image size as ``(width, height)``.
+        :type size: tuple[int, int]
+
+        :returns: ``(H, W, 3)`` uint8 equirectangular image.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         width, height = size
 
         top = np.array((135, 206, 235), dtype=np.float32)
@@ -361,12 +457,18 @@ class Scene:
 
     @_check_types.do
     def build(self) -> SceneData:
-        """Merge every object into one mesh and build its BVH, materials and lights.
+        """
+        Merge every mesh into one and build its BVH, materials and lights.
+
+        A white light is added at the camera when the settings ask for one, or when
+        no lights are configured.
 
         :returns: The arrays the renderer needs.
-        :rtype: SceneData
-        :raises ValueError: When no object contributed geometry.
+        :rtype: :class:`SceneData`
+
+        :raises ValueError: No object contributed geometry.
         """
+
         if not self._vertices:
             raise ValueError('There is nothing to render')
 

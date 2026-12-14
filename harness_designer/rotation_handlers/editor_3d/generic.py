@@ -44,8 +44,14 @@ if TYPE_CHECKING:
 
 
 class Rings3D(_base_3d.Base3D):
-    """Own three per-axis :class:`~.rotation_ring.RotationRing` gizmos
-    (torus + protractor) built around a selected object.
+    """
+    The 3D rotation gizmo built around a selected object.
+
+    Owns one :class:`~.rotation_ring.RotationRing` (torus plus protractor) per
+    axis and handles picking, activating, dragging and snapping them. Subclasses
+    change its behaviour through the hook methods (:meth:`_ring_axes`,
+    :meth:`_make_center`, :meth:`_make_ring_angle`, :meth:`_ring_material`,
+    :meth:`_bind_object`, :meth:`_unbind_object`) and ``_HAS_TORUS``.
     """
 
     _pick_priority = -1
@@ -60,12 +66,19 @@ class Rings3D(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_rotation_rings.RotationRings", selected: "_objects.ObjectBase",
                  mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`Rings3D` instance.
-
-        :param parent: Parent :class:`~..rotation_rings.RotationRings` wrapper.
-        :param selected: The object being rotated.
-        :param mainframe: MainFrame reference.
         """
+        Build the rings around the selected object and start following it.
+
+        :param parent: The wrapping gizmo.
+        :type parent: :class:`~harness_designer.rotation_handlers.rotation_rings.RotationRings`
+
+        :param selected: The object being rotated.
+        :type selected: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param mainframe: The application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         obj3d = selected.obj3d
 
         # Needed below (begin_inner_drag/end_inner_drag) for the rotate
@@ -150,7 +163,10 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _build_colors(self) -> None:
-        """(Re)build the per-axis colors from config."""
+        """
+        Build the per-axis colours and the outer ring colour from the config.
+        """
+
         ring_config = Config.rotation_handler
         self._colors = {
             axis: _color.Color(*_axis.axis_color(ring_config, axis))
@@ -161,7 +177,13 @@ class Rings3D(_base_3d.Base3D):
     @staticmethod
     @_check_types.do
     def _current_config_sig() -> tuple:
-        """Return a comparable snapshot of the gizmo-affecting config."""
+        """
+        Return a comparable snapshot of the settings that affect the gizmo.
+
+        :returns: Diameter scales and ring colours.
+        :rtype: tuple
+        """
+
         ring_config = Config.rotation_handler
         return (
             float(ring_config.diameter_scale),
@@ -174,7 +196,13 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _refresh_from_config(self) -> None:
-        """Re-apply config-driven properties after a config change."""
+        """
+        React to a change of the gizmo settings.
+
+        Rebuilds the torus meshes when the tube diameter changed, then recomputes the
+        ring size.
+        """
+
         old_sig = self._config_sig
         self._config_sig = self._current_config_sig()
 
@@ -191,25 +219,34 @@ class Rings3D(_base_3d.Base3D):
     @property
     @_check_types.do
     def _context(self) -> "_gl_context.GLContext":
+        """
+        The 3D editor's GL context.
+
+        :returns: The context.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         return self.editor3d.context
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Track gizmo position changes WITHOUT Base3D's world-space logic.
-
-        The base implementation re-applies the floor lock (which would bump
-        the gizmo off-center — its local mesh always dips below ground) and
-        shifts ``_data`` by the position delta (the legacy world-space
-        client-array semantics). The gizmo's mesh is local space with the
-        transform done in uniforms, so neither applies. The sub-rings need
-        no update of their own position here — they all hold the same shared
-        Point instance and read it live. What they do need is a re-bake of
-        their ticks and labels, which are placed in world space from the
-        center when the ring's orientation changes (see
-        ``ProtractorRingBase.reposition_all``): a center that moves without
-        the orientation changing, as a wire service loop's does under a
-        collision roll, would otherwise leave them behind.
         """
+        Follow a position change without ``Base3D``'s world-space handling.
+
+        The base implementation re-applies the floor lock (which would push the gizmo
+        off centre, since its mesh always dips below ground) and shifts ``_data`` by
+        the position delta. The gizmo's mesh is in local space with the transform
+        done in uniforms, so neither applies. The sub-rings share the same ``Point``
+        and read it live, but their ticks and labels are placed in world space from
+        the centre, so they are re-baked here (see
+        ``ProtractorRingBase.reposition_all``). A centre that moves without the
+        orientation changing, as a wire service loop's does under a collision roll,
+        would otherwise leave them behind.
+
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._o_position = position.copy()
         self.numpy_position[:] = position.as_numpy
 
@@ -220,12 +257,15 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """Mirror the tracked object's AABB.
-
-        The culling rows hold live views of ``self._aabb``, so keeping it
-        identical to the object's box links the gizmo's view culling to the
-        object: the rings are culled if and only if the object is.
         """
+        Copy the tracked object's AABB.
+
+        The culling rows hold live views of ``self._aabb``, so keeping it the same as
+        the object's box culls the rings exactly when the object is culled. During
+        ``Base3D.__init__`` the bottom is also held at or above the ground plane so
+        the floor-lock check cannot move the shared object position.
+        """
+
         obj_aabb = self._obj3d.aabb
 
         for i in range(2):
@@ -242,12 +282,18 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """Mirror the tracked object's OBB (culling linked to the object)."""
+        """
+        Copy the tracked object's OBB, so culling follows the object.
+        """
+
         self._obb = np.array(self._obj3d.obb, dtype=np.float32, copy=True)
 
     @_check_types.do
     def detach(self) -> None:
-        """Unbind from the tracked object and free the GL buffers."""
+        """
+        Unbind from the tracked object and free the rings' GL buffers.
+        """
+
         # the position is the object's own Point instance — Base3D bound our
         # _update_position to it, so it must be released explicitly
         self._position.unbind(self._update_position)
@@ -264,21 +310,20 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _compute_radius_values(self) -> tuple[float, float]:
-        """Derive (radius, object_radius) from the object's AABB space
-        diagonal -- a pure computation, no side effects on
-        ``self._radius``/``self._object_radius`` -- so it's safe to call
-        before either exists (see ``__init__``, which uses this directly
-        instead of ever assigning a placeholder value that would need a
-        later call to overwrite before anything reads it).
-
-        All gizmo sizing derives from the AABB space diagonal (the largest
-        distance between two points of the box) so the rings always clear
-        the object regardless of its proportions.
-
-        For housings the sizing additionally encompasses all attached parts
-        (cover, seal, boot, TPA/CPA locks) so the rings wrap the full
-        assembly rather than just the housing body.
         """
+        Derive the gizmo sizes from the object's bounding box.
+
+        Nothing is stored, so it can be called before the attributes exist. Sizing
+        uses the AABB space diagonal so the rings clear the object whatever its
+        proportions. For a housing the attached parts (cover, seal, boot, TPA and CPA
+        locks) are included, measured as the greatest distance from the housing
+        position, so the rings wrap the whole assembly.
+
+        :returns: ``(radius, object_radius)``: the ring radius and the object's own
+                  reach, each at least 0.001.
+        :rtype: tuple[float, float]
+        """
+
         aabb = self._obj3d.aabb
 
         ring_config = Config.rotation_handler
@@ -331,9 +376,10 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _compute_size(self) -> None:
-        """Recompute size and propagate it to every already-built ring --
-        call whenever the tracked object's own scale/AABB changes.
         """
+        Recompute the gizmo sizes and pass them on to every ring that exists.
+        """
+
         self._radius, self._object_radius = self._compute_radius_values()
 
         # Guard: nothing to propagate to yet the first time this ever
@@ -346,15 +392,19 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def apply_drag_angle(self, axis: str, value: float) -> None:
-        """Write a drag-driven Euler value without re-triggering ourselves.
+        """
+        Write a dragged or snapped Euler value without re-triggering the gizmo.
 
-        The angle callback is unbound around the write (the same pattern the
-        UI property controls use) so the rings do not respond to their own
-        updates; the ring geometry is refreshed explicitly afterwards.
+        The angle callback is unbound around the write (the same pattern the property
+        controls use) and the rings are refreshed explicitly afterwards.
 
         :param axis: ``'x'``, ``'y'`` or ``'z'``.
+        :type axis: str
+
         :param value: New Euler value in degrees.
+        :type value: float
         """
+
         self._obj_angle.unbind(self._on_obj_angle)
         try:
             _axis.set_axis(self._obj_angle, axis, value)
@@ -365,19 +415,22 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def pick(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> str | None:
-        """Return the axis whose torus ring is under the mouse, if any.
+        """
+        Return the axis whose torus ring is under the mouse.
 
-        Only currently-pickable torus rings are considered — a dimmed
-        sibling (a protractor is active on another axis) or the active
-        axis's own torus (superseded by its protractor bands while
-        shown) never hit.
+        Only pickable torus rings count: a dimmed one, or the active axis's own torus
+        (replaced by its protractor while shown), never hits.
 
         :param mouse_pos: Mouse position in screen coordinates.
-        :type mouse_pos: :class:`_point.Point`
-        :param camera: Canvas camera used for projection.
-        :returns: ``'x'``, ``'y'`` or ``'z'`` when a ring is hit, else ``None``.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: ``'x'``, ``'y'`` or ``'z'``, or ``None`` when nothing is hit.
         :rtype: str | None
         """
+
         for axis in self._axes:
             if self._rings[axis].hit_test_torus(mouse_pos, camera):
                 return axis
@@ -385,14 +438,17 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def activate(self, axis: str) -> None:
-        """Show *axis*'s protractor and dim the other two torus rings.
-
-        Switching directly from one axis's protractor to another's (a
-        dimmed sibling torus is still pickable -- see ``RotationRing.
-        set_dimmed``) has to explicitly deactivate the old one first --
-        a plain ``set_dimmed(True)`` only fades its torus back in, it
-        never hides that axis's own inner/outer protractor bands.
         """
+        Show one axis's protractor and dim the other torus rings.
+
+        Switching directly from one axis to another (a dimmed torus is still
+        pickable) deactivates the old one first, because dimming alone would not hide
+        its protractor bands.
+
+        :param axis: ``'x'``, ``'y'`` or ``'z'``.
+        :type axis: str
+        """
+
         if self._active_axis is not None and self._active_axis != axis:
             self._rings[self._active_axis].deactivate()
 
@@ -410,7 +466,10 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def deactivate(self) -> None:
-        """Hide any active protractor and restore normal torus picking."""
+        """
+        Hide any active protractor and restore normal torus picking.
+        """
+
         for ring in self._rings.values():
             ring.deactivate()
             ring.set_dimmed(False)
@@ -420,17 +479,28 @@ class Rings3D(_base_3d.Base3D):
     @property
     @_check_types.do
     def active_axis(self) -> str | None:
+        """
+        The axis whose protractor is showing.
+
+        :returns: ``'x'``, ``'y'``, ``'z'`` or ``None``.
+        :rtype: str | None
+        """
+
         return self._active_axis
 
     @property
     @_check_types.do
     def is_inner_dragging(self) -> bool:
-        """Whether the active axis's inner (free-rotation) band currently
-        has a drag in progress -- lets a caller distinguish "advance the
-        free-rotation drag" (:meth:`update_inner_drag`) from "just update
-        the outer ring's nearest-tick hover" (:meth:`update_outer_hover`)
-        on the same mouse-move event.
         """
+        Whether a free-rotation drag is in progress on the inner band.
+
+        It lets a caller choose between :meth:`update_inner_drag` and
+        :meth:`update_outer_hover` for the same mouse move.
+
+        :returns: ``True`` while dragging.
+        :rtype: bool
+        """
+
         if self._active_axis is None:
             return False
 
@@ -438,10 +508,14 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def drag_reading(self) -> tuple | None:
-        """What the mouse pointer shows while the inner band is dragged: ``(degrees, direction, rgba)``, ``None`` when it is not.
-
-        *direction* is ``InnerRing.drag_sign``.
         """
+        Return what the mouse pointer shows while the inner band is dragged.
+
+        :returns: ``(degrees, direction, rgba)``, where *direction* is
+                  ``InnerRing.drag_sign``; ``None`` when nothing is being dragged.
+        :rtype: tuple | None
+        """
+
         if not self.is_inner_dragging:
             return None
 
@@ -452,11 +526,21 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def begin_inner_drag(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> bool:
-        """Start a free-rotation drag if *mouse_pos* is on the active
-        axis's inner (object-space) protractor band.
-
-        :returns: Whether a drag was started.
         """
+        Start a free-rotation drag on the active axis's inner band.
+
+        A project write gesture is opened before the drag begins.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: ``True`` when the mouse was on the band and a drag started.
+        :rtype: bool
+        """
+
         if self._active_axis is None:
             return False
 
@@ -478,7 +562,13 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def update_inner_drag(self, mouse_pos: _point.Point) -> None:
-        """Advance the active axis's free-rotation drag, if any."""
+        """
+        Advance the active axis's free-rotation drag, if any.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._active_axis is None:
             return
 
@@ -488,6 +578,13 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def end_inner_drag(self) -> None:
+        """
+        End the free-rotation drag and close the project write gesture.
+
+        Does nothing when no axis is active. The gesture is closed even when ending
+        the drag raises, otherwise every later write would stay deferred.
+        """
+
         if self._active_axis is None:
             return
 
@@ -502,7 +599,16 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def update_outer_hover(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> None:
-        """Update the active axis's nearest-tick hover highlight."""
+        """
+        Update the active axis's nearest-tick hover highlight.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+        """
+
         if self._active_axis is None:
             return
 
@@ -510,13 +616,14 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def click_outer_snap(self) -> bool:
-        """Snap the active axis's Euler value to the currently-hovered
-        outer-ring tick, if any.
-
-        :returns: Whether a tick was actually hovered (and so a snap
-            happened) -- lets the caller tell a real gizmo interaction
-            apart from a click that missed it entirely.
         """
+        Snap the active axis to the hovered outer-ring tick.
+
+        :returns: ``True`` when a tick was hovered and the snap happened, which lets
+                  the caller tell a gizmo click from a miss.
+        :rtype: bool
+        """
+
         if self._active_axis is None:
             return False
 
@@ -529,15 +636,16 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _on_obj_angle(self, _: _Union["_angle.Angle", None]) -> None:
-        """Update every ring's orientation when the tracked object rotates.
-
-        The rings' own sizes/offsets are fixed for this gizmo's whole
-        lifetime (the tracked object can't resize while it's up -- see
-        _compute_radius_values), but this wrapper's own culling bounds
-        (_aabb/_obb, mirrored from the tracked object) genuinely are
-        angle-dependent -- the object's own bounding box changes shape as
-        it rotates -- so those still need refreshing here, every time.
         """
+        Follow a rotation of the tracked object.
+
+        Re-centres on the centroid for a wire service loop, refreshes the rings and
+        recomputes the culling bounds, whose shape changes with the angle.
+
+        :param _: The changed angle; not used.
+        :type _: :class:`~harness_designer.geometry.angle.Angle` | None
+        """
+
         if self._tracks_centroid:
             self._sync_center()
 
@@ -548,28 +656,46 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _on_obj_scale(self, _: "_point.Point") -> None:
-        """Resize the gizmo when the tracked object's scale changes.
-
-        Base3D's own scale callback was bound first, so the object's AABB
-        has already been recomputed by the time this runs.
         """
+        Resize the gizmo when the tracked object's scale changes.
+
+        ``Base3D``'s scale callback was bound first, so the object's AABB is already
+        recomputed when this runs.
+
+        :param _: The changed scale; not used.
+        :type _: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._compute_size()
 
     @_check_types.do
     def _ring_axes(self) -> tuple:
-        """The axes this gizmo has a ring for."""
+        """
+        Return the axes this gizmo has a ring for.
+
+        :returns: Axis names.
+        :rtype: tuple
+        """
+
         return AXES
 
     @_check_types.do
     def _make_center(self, obj3d: "_base_3d.Base3D") -> _point.Point:
-        """The Point every ring is centered on.
-
-        An ordinary object's own position Point, shared (never copied), so the
-        rings stay exactly on the object with nothing to keep in step. A wire
-        service loop turns about its centroid, which is not its position, so
-        it gets a Point of its own, kept on the centroid by
-        :meth:`_sync_center`.
         """
+        Return the Point every ring is centered on.
+
+        An ordinary object's own position Point, shared and never copied, so the
+        rings stay on the object with nothing to keep in step. A wire service loop
+        turns about its centroid, which is not its position, so its ``centroid`` is
+        used and kept current by :meth:`_sync_center`.
+
+        :param obj3d: The tracked object's 3D view.
+        :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+
+        :returns: The centre point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._tracks_centroid:
             return obj3d.centroid
 
@@ -577,23 +703,45 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _make_ring_angle(self, obj3d: "_base_3d.Base3D") -> _angle.Angle:
-        """The Angle every ring reads its orientation from: the object's own,
-        shared (never copied).
         """
+        Return the Angle every ring reads its orientation from.
+
+        This is the object's own Angle, shared and never copied.
+
+        :param obj3d: The tracked object's 3D view.
+        :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+
+        :returns: The angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         return obj3d.angle
 
     @_check_types.do
     def _ring_material(self) -> "_materials.GLMaterial":
-        """The material Base3D.__init__ is handed. render() never uses it
-        (see __init__), so the first torus's will do.
         """
+        Return the material handed to ``Base3D.__init__``.
+
+        :meth:`render` never uses it, so the last axis's torus material is reused.
+
+        :returns: The material.
+        :rtype: :class:`~harness_designer.gl.materials.GLMaterial`
+        """
+
         return self._rings[self._axes[-1]].torus.material
 
     @_check_types.do
     def _bind_object(self, obj3d: "_base_3d.Base3D") -> None:
-        """Follow the tracked object's angle and scale (and, for a wire
-        service loop, its position, since its centroid moves with it).
         """
+        Follow the tracked object's angle and scale.
+
+        For a wire service loop its position is followed too, since the centroid
+        moves with it.
+
+        :param obj3d: The tracked object's 3D view.
+        :type obj3d: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+        """
+
         obj_angle = obj3d.angle
         obj_scale = obj3d.scale
 
@@ -608,7 +756,10 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _unbind_object(self) -> None:
-        """Undo :meth:`_bind_object`."""
+        """
+        Undo :meth:`_bind_object`.
+        """
+
         self._obj_angle.unbind(self._on_obj_angle)
         self._obj_scale.unbind(self._on_obj_scale)
 
@@ -617,12 +768,14 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _sync_center(self) -> None:
-        """Move the centroid Point the rings are centered on to wherever the
-        wire service loop's centroid now is -- a no-op when it has not moved,
-        which is the case under every ordinary rotation (the loop turns about
-        the centroid, so the rings stay put, and only the rings' own plane
-        changes).
         """
+        Move the rings' centre to the wire service loop's current centroid.
+
+        Nothing happens when the centroid has not moved, which is the case under
+        every ordinary rotation: the loop turns about the centroid, so only the
+        rings' planes change.
+        """
+
         centroid = self._obj3d.centroid
 
         if np.array_equal(centroid.as_numpy, self._center.as_numpy):
@@ -632,20 +785,38 @@ class Rings3D(_base_3d.Base3D):
 
     @_check_types.do
     def _on_loop_moved(self, _: _point.Point) -> None:
-        """The loop's position moved: its centroid may have, so follow it."""
+        """
+        Follow the loop's centroid after its position moved.
+
+        :param _: The changed position; not used.
+        :type _: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._sync_center()
 
     @_check_types.do
     def _refresh_rings(self) -> None:
-        """Re-derive every ring's orientation, and re-bake its ticks and labels
-        around the current center, from the current angle and center.
         """
+        Re-orient every ring and re-bake its ticks and labels around the centre.
+        """
+
         for ring in self._rings.values():
             ring.on_object_angle_changed()
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render all three axis gizmos."""
+        """
+        Draw every axis's ring.
+
+        The gizmo settings are checked each frame so edits apply live. Floor
+        reflection is turned off while the gizmo is drawn and restored afterwards,
+        and the stripe clip window is reset because another draw in the same frame
+        can leave it set.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         # Live config tracking: rebuild sizing/mesh/colors when any of the
         # gizmo settings changed since the last frame
         if self._config_sig != self._current_config_sig():

@@ -1,5 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a single line string.
+"""
 
 from PySide6 import QtCore, QtWidgets
 from PySide6 import QtWidgets
@@ -9,8 +12,12 @@ from ... import check_types as _check_types
 
 class StringProperty(QtWidgets.QWidget):
     """
-    Represent a string property in
-    :mod:`harness_designer.ui.prop_ctrls.string_prop`.
+    Captioned single line text entry.
+
+    ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the user presses Enter
+    on changed text.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
@@ -19,18 +26,23 @@ class StringProperty(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget, label: str, style: int = 0,
                  units: str | None = None, read_only: bool = False):
         """
-        Initialise the :class:`StringProperty` instance.
+        Build the caption, entry and unit label.
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: `str`
-        :param style: Value for ``style``.
-        :type style: `int`
-        :param units: Value for ``units``.
-        :type units: `str | None`
-        :param read_only: Value for ``read_only``.
-        :type read_only: `bool`
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Caption shown beside the control.
+        :type label: str
+
+        :param style: Legacy wx style flags from unconverted call sites; only 16
+                      (``wx.TE_READONLY``) has an effect and makes the entry read only.
+        :type style: int
+
+        :param units: Unit text shown after the entry, or ``None``.
+        :type units: str | None
+
+        :param read_only: Make the entry read only.
+        :type read_only: bool
         """
 
         super().__init__(parent)
@@ -69,10 +81,10 @@ class StringProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> str:
         """
-        Execute the get value operation.
+        Return the last committed or assigned text.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: `str`
+        :returns: The text.
+        :rtype: str
         """
 
         return self._value
@@ -80,10 +92,10 @@ class StringProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: str) -> None:
         """
-        Execute the set value operation.
+        Show a text without emitting ``propertyChanged``.
 
-        :param value: Value to store or process.
-        :type value: `str`
+        :param value: New text.
+        :type value: str
         """
 
         self._value = value
@@ -96,8 +108,9 @@ class StringProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_enter(self) -> None:
         """
-        Handle the enter event.
+        Commit changed text and emit ``propertyChanged``.
         """
+
         value = self._ctrl.text()
         if value == self._value:
             return
@@ -112,9 +125,25 @@ class StringProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

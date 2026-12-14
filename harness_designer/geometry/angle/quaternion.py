@@ -25,26 +25,47 @@ TWO = _d(2.0)
 
 
 class Quaternion:
-    """Represent a normalized quaternion used for 3D rotations."""
+    """
+    A normalised quaternion used for 3D rotations.
+
+    The components are held as ``(w, x, y, z)`` in :attr:`as_numpy`. It is normalised
+    when created and when a ``with`` block on it is left. ``a + b`` composes
+    rotations as ``b ⊗ a`` and ``a - b`` as ``a ⊗ b⁻¹``, and ``@`` rotates points and
+    vectors.
+    """
 
     @_check_types.do
     def __array_ufunc__(self, func: np.ufunc, _: str, inputs: _Union["_point.Point", "_angle.Angle", "_line.Line", "Quaternion", np.ndarray, tuple, list, float, int, None],
                         instance: _Union["_point.Point", "_angle.Angle", "_line.Line", "Quaternion", np.ndarray, tuple, list, float, int, None], out: tuple[np.ndarray, ...] | None = None,
                         **__: dict[str, Any]) -> _Union[np.ndarray, "Quaternion"]:
         """
-        Handle selected NumPy ufuncs for quaternion operations.
+        Handle NumPy ``matmul``, ``add`` and ``subtract`` with a quaternion on the right.
 
-        :param func: NumPy ufunc being invoked.
-        :type func: object
-        :param inputs: Left-hand NumPy input.
-        :type inputs: :class:`numpy.ndarray` | None
-        :param instance: Operand instance chosen by NumPy dispatch.
-        :type instance: :class:`numpy.ndarray` | None
-        :param out: Optional output array.
-        :type out: tuple[:class:`numpy.ndarray`] | None
-        :returns: Quaternion or array result for the supported ufunc.
-        :rtype: :class:`Quaternion` | :class:`numpy.ndarray`
-        :raises RuntimeError: If the ufunc is unsupported.
+        ``matmul`` rotates the left array (in place when ``out`` is given). ``add`` and
+        ``subtract`` treat a left array of shape ``(4,)`` as a quaternion.
+
+        :param func: The ufunc being invoked.
+        :type func: :class:`numpy.ufunc`
+
+        :param _: Name of the ufunc method. Not used.
+        :type _: str
+
+        :param inputs: The ufunc's first input.
+        :type inputs: :class:`~harness_designer.geometry.point.Point` | :class:`~harness_designer.geometry.angle.angle.Angle` | :class:`~harness_designer.geometry.line.Line` | :class:`Quaternion` | :class:`numpy.ndarray` | tuple | list | float | int | None
+
+        :param instance: The ufunc's second input; has to be a :class:`Quaternion`.
+        :type instance: :class:`~harness_designer.geometry.point.Point` | :class:`~harness_designer.geometry.angle.angle.Angle` | :class:`~harness_designer.geometry.line.Line` | :class:`Quaternion` | :class:`numpy.ndarray` | tuple | list | float | int | None
+
+        :param out: Output arrays supplied by NumPy.
+        :type out: tuple[:class:`numpy.ndarray`, ...] | None
+
+        :param __: Other ufunc keyword arguments. Not used.
+        :type __: dict[str, Any]
+
+        :returns: The result array.
+        :rtype: :class:`numpy.ndarray` | :class:`Quaternion`
+
+        :raises RuntimeError: The ufunc or the operands are not handled.
         """
 
         if func == np.matmul:
@@ -122,10 +143,7 @@ class Quaternion:
     @_check_types.do
     def __normalize(self) -> None:
         """
-        Normalize the quaternion data in place.
-
-        :returns: ``None``
-        :rtype: None
+        Scale the components in place to unit length.
         """
 
         norm = _d(np.linalg.norm(self._data))
@@ -145,9 +163,9 @@ class Quaternion:
     @_check_types.do
     def __enter__(self) -> _Self:
         """
-        Enter a mutation block before re-normalization.
+        Enter a block that changes several components before re-normalising.
 
-        :returns: This quaternion instance.
+        :returns: This quaternion.
         :rtype: :class:`Quaternion`
         """
 
@@ -157,16 +175,16 @@ class Quaternion:
     def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None,
                  exc_tb: types.TracebackType | None) -> None:
         """
-        Normalize the quaternion when leaving a mutation block.
+        Normalise the quaternion on leaving the block.
 
-        :param exc_type: Exception type, if any.
-        :type exc_type: type | None
-        :param exc_val: Exception instance, if any.
+        :param exc_type: Type of an exception raised in the block, if any.
+        :type exc_type: type[BaseException] | None
+
+        :param exc_val: The exception, if any.
         :type exc_val: BaseException | None
-        :param exc_tb: Traceback, if any.
-        :type exc_tb: object
-        :returns: ``None``
-        :rtype: None
+
+        :param exc_tb: Its traceback, if any.
+        :type exc_tb: :class:`types.TracebackType` | None
         """
 
         self.__normalize()
@@ -175,17 +193,24 @@ class Quaternion:
     def __init__(self, w: float | _d | None = None, x: float | _d | None = None, y: float | _d | None = None,
                  z: float | _d | None = None, q: np.ndarray | None = None):
         """
-        Create and normalize a quaternion.
+        Create a quaternion and normalise it.
 
-        :param w: Scalar component when ``q`` is not supplied.
-        :type w: float | None
-        :param x: X component when ``q`` is not supplied.
-        :type x: float | None
-        :param y: Y component when ``q`` is not supplied.
-        :type y: float | None
-        :param z: Z component when ``q`` is not supplied.
-        :type z: float | None
-        :param q: Existing quaternion array to wrap.
+        Give either the four components or an existing array. A supplied array is not
+        copied: it becomes the storage and is normalised in place.
+
+        :param w: Scalar component, used when ``q`` is not given.
+        :type w: float | :class:`~harness_designer.geometry.decimal.Decimal` | None
+
+        :param x: X component, used when ``q`` is not given.
+        :type x: float | :class:`~harness_designer.geometry.decimal.Decimal` | None
+
+        :param y: Y component, used when ``q`` is not given.
+        :type y: float | :class:`~harness_designer.geometry.decimal.Decimal` | None
+
+        :param z: Z component, used when ``q`` is not given.
+        :type z: float | :class:`~harness_designer.geometry.decimal.Decimal` | None
+
+        :param q: ``(w, x, y, z)`` array to wrap.
         :type q: :class:`numpy.ndarray` | None
         """
 
@@ -200,9 +225,9 @@ class Quaternion:
     @_check_types.do
     def w(self) -> float:
         """
-        Return the scalar component.
+        The scalar component.
 
-        :returns: ``w`` component.
+        :returns: ``w``.
         :rtype: float
         """
 
@@ -212,12 +237,10 @@ class Quaternion:
     @_check_types.do
     def w(self, value: float | _d) -> None:
         """
-        Set the scalar component.
+        Set the scalar component. Does not re-normalise.
 
-        :param value: New ``w`` value.
+        :param value: New ``w``.
         :type value: float | :class:`~harness_designer.geometry.decimal.Decimal`
-        :returns: ``None``
-        :rtype: None
         """
 
         self._data[0] = value
@@ -226,9 +249,9 @@ class Quaternion:
     @_check_types.do
     def x(self) -> float:
         """
-        Return the X vector component.
+        The X component of the vector part.
 
-        :returns: ``x`` component.
+        :returns: ``x``.
         :rtype: float
         """
 
@@ -238,12 +261,10 @@ class Quaternion:
     @_check_types.do
     def x(self, value: float | _d) -> None:
         """
-        Set the X vector component.
+        Set the X component. Does not re-normalise.
 
-        :param value: New ``x`` value.
+        :param value: New ``x``.
         :type value: float | :class:`~harness_designer.geometry.decimal.Decimal`
-        :returns: ``None``
-        :rtype: None
         """
 
         self._data[1] = value
@@ -252,9 +273,9 @@ class Quaternion:
     @_check_types.do
     def y(self) -> float:
         """
-        Return the Y vector component.
+        The Y component of the vector part.
 
-        :returns: ``y`` component.
+        :returns: ``y``.
         :rtype: float
         """
 
@@ -264,12 +285,10 @@ class Quaternion:
     @_check_types.do
     def y(self, value: float | _d) -> None:
         """
-        Set the Y vector component.
+        Set the Y component. Does not re-normalise.
 
-        :param value: New ``y`` value.
+        :param value: New ``y``.
         :type value: float | :class:`~harness_designer.geometry.decimal.Decimal`
-        :returns: ``None``
-        :rtype: None
         """
 
         self._data[2] = value
@@ -278,9 +297,9 @@ class Quaternion:
     @_check_types.do
     def z(self) -> float:
         """
-        Return the Z vector component.
+        The Z component of the vector part.
 
-        :returns: ``z`` component.
+        :returns: ``z``.
         :rtype: float
         """
 
@@ -290,12 +309,10 @@ class Quaternion:
     @_check_types.do
     def z(self, value: float | _d) -> None:
         """
-        Set the Z vector component.
+        Set the Z component. Does not re-normalise.
 
-        :param value: New ``z`` value.
+        :param value: New ``z``.
         :type value: float | :class:`~harness_designer.geometry.decimal.Decimal`
-        :returns: ``None``
-        :rtype: None
         """
 
         self._data[3] = value
@@ -304,9 +321,9 @@ class Quaternion:
     @_check_types.do
     def as_numpy(self) -> np.ndarray:
         """
-        Return the underlying quaternion array.
+        The underlying ``(w, x, y, z)`` array itself, not a copy.
 
-        :returns: Raw quaternion data.
+        :returns: The component array.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -316,9 +333,9 @@ class Quaternion:
     @_check_types.do
     def as_float(self) -> list[float]:
         """
-        Return the quaternion components as floats.
+        The components as floats.
 
-        :returns: ``[w, x, y, z]`` values.
+        :returns: ``[w, x, y, z]``.
         :rtype: list[float]
         """
 
@@ -328,13 +345,10 @@ class Quaternion:
     @_check_types.do
     def as_decimal(self) -> tuple[_d, _d, _d, _d]:
         """
-        Return the quaternion components as decimals.
+        The components as decimals.
 
-        :returns: Decimal ``(w, x, y, z)`` values.
-        :rtype: tuple[:class:`~harness_designer.geometry.decimal.Decimal`,
-                      :class:`~harness_designer.geometry.decimal.Decimal`,
-                      :class:`~harness_designer.geometry.decimal.Decimal`,
-                      :class:`~harness_designer.geometry.decimal.Decimal`]
+        :returns: ``(w, x, y, z)``.
+        :rtype: tuple[:class:`~harness_designer.geometry.decimal.Decimal`, :class:`~harness_designer.geometry.decimal.Decimal`, :class:`~harness_designer.geometry.decimal.Decimal`, :class:`~harness_designer.geometry.decimal.Decimal`]
         """
 
         w, x, y, z = self.as_float
@@ -343,13 +357,15 @@ class Quaternion:
     @_check_types.do
     def __isub__(self, other: "Quaternion") -> _Self:
         """
-        Subtract ``other`` from this quaternion in place.
+        Replace this quaternion, in place, by ``self - other``.
 
-        :param other: Quaternion to subtract.
+        :param other: Quaternion to remove.
         :type other: :class:`Quaternion`
-        :returns: This quaternion instance.
-        :rtype: Self
-        :raises TypeError: If ``other`` is not a :class:`Quaternion`.
+
+        :returns: This quaternion.
+        :rtype: :class:`Quaternion`
+
+        :raises TypeError: ``other`` is not a :class:`Quaternion`.
         """
 
         if not isinstance(other, Quaternion):
@@ -367,13 +383,15 @@ class Quaternion:
     @_check_types.do
     def __sub__(self, other: "Quaternion") -> "Quaternion":
         """
-        Return ``self`` combined with the inverse of ``other``.
+        Return the difference ``self ⊗ other⁻¹``.
 
-        :param other: Quaternion to subtract.
+        :param other: Quaternion to remove.
         :type other: :class:`Quaternion`
-        :returns: Quaternion difference.
+
+        :returns: The difference.
         :rtype: :class:`Quaternion`
-        :raises TypeError: If ``other`` is not a :class:`Quaternion`.
+
+        :raises TypeError: ``other`` is not a :class:`Quaternion`.
         """
 
         if not isinstance(other, Quaternion):
@@ -385,13 +403,15 @@ class Quaternion:
     @_check_types.do
     def __mul(qa: "Quaternion", qb: "Quaternion") -> "Quaternion":
         """
-        Multiply two quaternions.
+        Return the Hamilton product ``qb ⊗ qa``.
 
-        :param qa: Left quaternion operand.
+        :param qa: The operand applied on the right of the product.
         :type qa: :class:`Quaternion`
-        :param qb: Right quaternion operand.
+
+        :param qb: The operand on the left of the product.
         :type qb: :class:`Quaternion`
-        :returns: Quaternion product.
+
+        :returns: The normalised product.
         :rtype: :class:`Quaternion`
         """
 
@@ -407,13 +427,15 @@ class Quaternion:
     @_check_types.do
     def __iadd__(self, other: "Quaternion") -> _Self:
         """
-        Compose this quaternion with ``other`` in place.
+        Compose this quaternion with another in place.
 
         :param other: Quaternion to add.
         :type other: :class:`Quaternion`
-        :returns: This quaternion instance.
-        :rtype: Self
-        :raises TypeError: If ``other`` is not a :class:`Quaternion`.
+
+        :returns: This quaternion.
+        :rtype: :class:`Quaternion`
+
+        :raises TypeError: ``other`` is not a :class:`Quaternion`.
         """
 
         if not isinstance(other, Quaternion):
@@ -432,16 +454,18 @@ class Quaternion:
     @_check_types.do
     def __add__(self, other: "Quaternion") -> "Quaternion":
         """
-        Compose this quaternion with ``other`` (``other ⊗ self``).
+        Compose this quaternion with another, as ``other ⊗ self``.
 
-        Defined so that ``a + (b - a) == b``, where ``b - a == b ⊗ a⁻¹``.
-        Applying ``other`` in world space before ``self``'s local rotation.
+        Defined so that ``a + (b - a) == b``, where ``b - a == b ⊗ a⁻¹``: ``other`` is
+        applied in world space before ``self``'s local rotation.
 
         :param other: Quaternion to add.
         :type other: :class:`Quaternion`
-        :returns: Combined quaternion (``other ⊗ self``).
+
+        :returns: The combined quaternion.
         :rtype: :class:`Quaternion`
-        :raises TypeError: If ``other`` is not a :class:`Quaternion`.
+
+        :raises TypeError: ``other`` is not a :class:`Quaternion`.
         """
 
         if not isinstance(other, Quaternion):
@@ -452,13 +476,15 @@ class Quaternion:
     @_check_types.do
     def __itruediv__(self, other: "Quaternion") -> _Self:
         """
-        Divide quaternion components in place.
+        Divide the components in place, one by one, then re-normalise.
 
-        :param other: Scalar or quaternion divisor.
+        :param other: A number, used for all four components, or a quaternion.
         :type other: :class:`Quaternion` | int | float
-        :returns: This quaternion instance.
-        :rtype: Self
-        :raises TypeError: If ``other`` is an unsupported type.
+
+        :returns: This quaternion.
+        :rtype: :class:`Quaternion`
+
+        :raises TypeError: ``other`` is of an unsupported type.
         """
 
         if isinstance(other, (int, float)):
@@ -476,13 +502,15 @@ class Quaternion:
         @_check_types.do
         def _div(v1: _d, v2: _d) -> _d | float:
             """
-            Safely divide two scalar values.
+            Divide two components, giving ``0.0`` on a :class:`ZeroDivisionError`.
 
             :param v1: Dividend.
             :type v1: :class:`~harness_designer.geometry.decimal.Decimal`
+
             :param v2: Divisor.
             :type v2: :class:`~harness_designer.geometry.decimal.Decimal`
-            :returns: Quotient or ``0.0`` when dividing by zero.
+
+            :returns: The quotient.
             :rtype: :class:`~harness_designer.geometry.decimal.Decimal` | float
             """
 
@@ -502,13 +530,15 @@ class Quaternion:
     @_check_types.do
     def __truediv__(self, other: _Union["Quaternion", int, float]) -> "Quaternion":
         """
-        Return a component-wise divided quaternion.
+        Return a new quaternion from the component-wise quotient, normalised.
 
-        :param other: Scalar or quaternion divisor.
+        :param other: A number, used for all four components, or a quaternion.
         :type other: :class:`Quaternion` | int | float
-        :returns: New quaternion containing the divided components.
+
+        :returns: The new quaternion.
         :rtype: :class:`Quaternion`
-        :raises TypeError: If ``other`` is an unsupported type.
+
+        :raises TypeError: ``other`` is of an unsupported type.
         """
 
         if isinstance(other, (int, float)):
@@ -524,13 +554,15 @@ class Quaternion:
         @_check_types.do
         def _div(v1: _d, v2: _d) -> _d | float:
             """
-            Safely divide two scalar values.
+            Divide two components, giving ``0.0`` on a :class:`ZeroDivisionError`.
 
             :param v1: Dividend.
             :type v1: :class:`~harness_designer.geometry.decimal.Decimal`
+
             :param v2: Divisor.
             :type v2: :class:`~harness_designer.geometry.decimal.Decimal`
-            :returns: Quotient or ``0.0`` when dividing by zero.
+
+            :returns: The quotient.
             :rtype: :class:`~harness_designer.geometry.decimal.Decimal` | float
             """
 
@@ -553,14 +585,13 @@ class Quaternion:
     ) -> _point.Point | np.ndarray:
 
         """
-        Return ``other`` rotated by this quaternion.
+        Return a rotated copy of a point or vector.
 
-        :param other: Point or vector to rotate.
-        :type other: :class:`~harness_designer.geometry.point.Point` |
-                     :class:`numpy.ndarray`
-        :returns: Rotated copy of ``other``.
-        :rtype: :class:`~harness_designer.geometry.point.Point` |
-                :class:`numpy.ndarray`
+        :param other: Point or vectors to rotate.
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
+
+        :returns: A new point or array.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
         """
 
         w, x, y, z = self.as_float
@@ -587,14 +618,15 @@ class Quaternion:
     ) -> _point.Point | np.ndarray:
 
         """
-        Rotate ``other`` in place when possible.
+        Rotate the left operand of ``@`` in place.
 
-        :param other: Point or vector to rotate.
-        :type other: :class:`~harness_designer.geometry.point.Point` |
-                     :class:`numpy.ndarray`
-        :returns: Mutated operand.
-        :rtype: :class:`~harness_designer.geometry.point.Point` |
-                :class:`numpy.ndarray`
+        A point has its callbacks fired once, after all three components are set.
+
+        :param other: Point or vectors to rotate.
+        :type other: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
+
+        :returns: The same object, now rotated.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | :class:`numpy.ndarray`
         """
 
         w, x, y, z = self.as_float
@@ -623,9 +655,9 @@ class Quaternion:
     @_check_types.do
     def __iter__(self) -> Iterable[float]:
         """
-        Iterate over ``w, x, y, z``.
+        Iterate over ``w``, ``x``, ``y`` and ``z``.
 
-        :returns: Iterator over quaternion components.
+        :returns: Iterator over the components.
         :rtype: collections.abc.Iterable[float]
         """
 
@@ -634,9 +666,9 @@ class Quaternion:
     @_check_types.do
     def conj(self) -> "Quaternion":
         """
-        Return the quaternion conjugate.
+        Return the conjugate, ``(w, -x, -y, -z)``.
 
-        :returns: Conjugated quaternion.
+        :returns: The conjugated quaternion.
         :rtype: :class:`Quaternion`
         """
 
@@ -646,43 +678,34 @@ class Quaternion:
     @_check_types.do
     def __neg__(self) -> "Quaternion":
         """
-        Return the multiplicative inverse quaternion -- ``q⁻¹``.
+        Return the multiplicative inverse, ``q⁻¹``.
 
-        This is a COMPOSITIONAL operation: ``q⁻¹`` is the rotation that,
-        composed with ``q``, gives the identity (no net rotation) --
-        ``q ∘ q⁻¹ == identity``. Concretely, if you've applied ``q`` to
-        something and want to undo just that -- get back to where you
-        were before ``q`` was applied -- composing with ``-q`` is how
-        you do it. For a unit quaternion (every quaternion this class
-        produces), the inverse equals the conjugate: ``q⁻¹ = conj(q) =
-        (w, -x, -y, -z)`` -- ``w`` unchanged, only the vector part
-        flips.
+        This is a COMPOSITIONAL operation: ``q⁻¹`` is the rotation that, composed with
+        ``q``, gives the identity (``q ∘ q⁻¹ == identity``). If ``q`` has been applied to
+        something and you want to undo just that, composing with ``-q`` is how. For a
+        unit quaternion (every quaternion this class produces) the inverse equals the
+        conjugate, ``(w, -x, -y, -z)``: ``w`` unchanged, only the vector part flips.
 
-        This is genuinely different from :attr:`negation`, even though
-        both involve flipping some signs and the results can look
-        superficially similar:
+        This is genuinely different from :attr:`negation`, though both flip signs and the
+        results can look alike:
 
-        - ``-q`` (this method) keeps ``w`` the same, flips ``x/y/z`` --
-          a DIFFERENT rotation from ``q`` (its inverse), used to REMOVE
-          a rotation via composition.
-        - :attr:`negation` flips all four components including ``w`` --
-          the SAME rotation as ``q`` (quaternions double-cover
-          rotations: ``q`` and ``-q`` in that sense both map to the
-          identical rotation matrix), used only to relabel which of the
-          two equivalent quaternions you're holding, never to undo
-          anything.
+        * ``-q`` (this method): keeps ``w`` and flips ``x``, ``y``, ``z``. It is a
+          DIFFERENT rotation from ``q`` (its inverse), used to REMOVE a rotation by
+          composition.
+        * :attr:`negation`: flips all four components including ``w``. It is the SAME
+          rotation as ``q`` (quaternions double-cover rotations, so ``q`` and its full
+          negation give the identical rotation matrix), used only to relabel which of the
+          two equivalent quaternions you hold, never to undo anything.
 
-        Reaching for the wrong one is an easy, quiet mistake: swapping
-        in :attr:`negation` where the true inverse was needed silently
-        produces "the same rotation" instead of "no rotation" once
-        composed; swapping in ``-q`` where a plain sign-flip was needed
-        (e.g. canonicalizing a freshly-extracted quaternion's sign, see
-        ``Angle.from_matrix``) silently produces the INVERSE rotation
-        instead of an equivalent relabeling of the intended one -- both
-        errors pass basic sanity checks (the result is always a valid
-        unit quaternion) and only show up as a wrong final orientation.
+        Reaching for the wrong one is an easy, quiet mistake: using :attr:`negation`
+        where the inverse was needed silently gives "the same rotation" instead of "no
+        rotation" once composed, and using ``-q`` where a plain sign flip was needed (for
+        example canonicalising the sign of a quaternion just extracted from a matrix, see
+        ``Angle.from_matrix``) silently gives the INVERSE rotation. Both pass basic
+        sanity checks (the result is always a valid unit quaternion) and only show up as
+        a wrong final orientation.
 
-        :returns: Inverse quaternion.
+        :returns: The inverse quaternion.
         :rtype: :class:`Quaternion`
         """
 
@@ -694,30 +717,23 @@ class Quaternion:
     @_check_types.do
     def negation(self) -> "Quaternion":
         """
-        Return this quaternion with all four components negated --
-        ``(-w, -x, -y, -z)``.
+        This quaternion with all four components negated, ``(-w, -x, -y, -z)``.
 
-        This is NOT a compositional operation and has nothing to do
-        with undoing or removing a rotation -- it represents the exact
-        SAME rotation as this quaternion. Quaternions double-cover
-        rotations: for any unit quaternion ``q``, both ``q`` and its
-        full negation map to the identical 3x3 rotation matrix (this is
-        why :meth:`~harness_designer.geometry.angle.Angle.from_matrix`
-        can always find a positive-``w`` representative of whatever
-        rotation it was given -- there are always exactly two
-        quaternions for it, differing only by this negation, and either
-        is equally valid). Use this only when a rotation is already
-        fully determined and you need the OTHER valid quaternion for
-        that same rotation -- e.g. canonicalizing which sign convention
-        to keep after extracting one from a matrix -- never to undo,
-        remove, or compose away a rotation.
+        This is NOT a compositional operation and has nothing to do with undoing or
+        removing a rotation: it represents the exact SAME rotation. Quaternions
+        double-cover rotations: for any unit quaternion ``q``, ``q`` and its full
+        negation map to the identical 3x3 rotation matrix (which is why
+        :meth:`~harness_designer.geometry.angle.angle.Angle.from_matrix` can always find a
+        positive-``w`` representative: there are exactly two quaternions for a rotation,
+        differing only by this negation, and either is valid). Use this only when the
+        rotation is already fully determined and you need the OTHER quaternion for it,
+        for example to canonicalise the sign convention after extracting one from a
+        matrix, never to undo, remove or compose away a rotation.
 
-        See :meth:`__neg__`'s own docstring for the full contrast with
-        the (compositional) inverse -- that one keeps ``w`` and flips
-        ``x/y/z`` to get a genuinely DIFFERENT rotation; this one flips
-        all four to stay on the SAME rotation.
+        See :meth:`__neg__` for the full contrast with the (compositional) inverse, which
+        keeps ``w`` and flips ``x``, ``y``, ``z`` to get a genuinely DIFFERENT rotation.
 
-        :returns: Negated quaternion.
+        :returns: The negated quaternion.
         :rtype: :class:`Quaternion`
         """
 
@@ -728,15 +744,20 @@ class Quaternion:
     @_check_types.do
     def from_euler(cls, x: float | np.float32, y: float | np.float32, z: float | np.float32) -> "Quaternion":
         """
-        Build a quaternion from Euler rotation angles in degrees.
+        Build a quaternion from Euler angles in degrees.
+
+        The rotations are combined as ``qy ⊗ qx ⊗ qz``.
 
         :param x: Rotation about the X axis.
-        :type x: float
+        :type x: float | :class:`numpy.float32`
+
         :param y: Rotation about the Y axis.
-        :type y: float
+        :type y: float | :class:`numpy.float32`
+
         :param z: Rotation about the Z axis.
-        :type z: float
-        :returns: Quaternion representing the rotation.
+        :type z: float | :class:`numpy.float32`
+
+        :returns: The rotation.
         :rtype: :class:`Quaternion`
         """
 
@@ -752,9 +773,10 @@ class Quaternion:
     @_check_types.do
     def as_euler(self) -> tuple[float, float, float]:
         """
-        Return the quaternion as Euler angles in degrees.
+        The rotation as Euler angles in degrees, in the order used by
+        :meth:`from_euler`.
 
-        :returns: ``(x, y, z)`` Euler angles.
+        :returns: ``(x, y, z)``.
         :rtype: tuple[float, float, float]
         """
 
@@ -788,9 +810,9 @@ class Quaternion:
     @_check_types.do
     def as_matrix(self) -> np.ndarray:
         """
-        Return the quaternion as a ``3 x 3`` rotation matrix.
+        The rotation as a ``3 x 3`` column-vector matrix.
 
-        :returns: Rotation matrix.
+        :returns: A new float32 matrix.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -813,16 +835,17 @@ class Quaternion:
     @_check_types.do
     def from_axis_angle(cls, axis: list[float] | np.ndarray, angle: float) -> "Quaternion":
         """
-        Create quaternion from axis-angle representation
+        Build a quaternion from a rotation axis and an angle.
 
+        The axis is normalised first; an axis of (near) zero length gives the identity.
 
-        :param axis: Rotation axis.
-        :type axis: list[int | float, int | float, int | float] |
-                    :class:`numpy.ndarray`
+        :param axis: Rotation axis, three components.
+        :type axis: list[float] | :class:`numpy.ndarray`
+
         :param angle: Rotation angle in radians.
         :type angle: float
 
-        :returns: Quaternion representing the rotation.
+        :returns: The rotation.
         :rtype: :class:`Quaternion`
         """
 

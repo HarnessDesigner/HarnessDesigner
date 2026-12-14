@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a TPA lock, which is never drawn.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_pegboard as _base_pegboard
@@ -13,24 +17,26 @@ if TYPE_CHECKING:
 
 
 class TPALock(_base_pegboard.BasePegboard):
-    """Represent a TPA lock in :mod:`harness_designer.objects.objects_pegboard.tpa_lock`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Peg board view of a TPA (terminal position assurance) lock.
+
+    It has no rendering presence on the board.
+    """
+
     _parent: "_tpa_lock.TPALock" = None
     db_obj: "_pjt_tpa_lock.PJTTPALock"
 
     @_check_types.do
     def __init__(self, parent: "_tpa_lock.TPALock",
                  db_obj: "_pjt_tpa_lock.PJTTPALock"):
-        """Initialise the :class:`TPALock` instance.
+        """
+        Build the placeholder view with no VBO, position or material.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.tpa_lock.TPALock`
 
-        :param parent: Parent object.
-        :type parent: :class:`_tpa_lock.TPALock`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_tpa_lock.PJTTPALock`
+        :param db_obj: Project database row of the TPA lock.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_tpa_lock.PJTTPALock`
         """
 
         super().__init__(parent, db_obj, None, None,
@@ -38,4 +44,11 @@ class TPALock(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing.
+
+        :param shaders: Shader program, not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass

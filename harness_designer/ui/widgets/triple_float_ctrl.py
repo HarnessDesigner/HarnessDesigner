@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Three linked number controls for the X, Y and Z of a point or an angle.
+"""
+
 from PySide6 import QtWidgets
 
 from . import float_ctrl as _float_ctrl
@@ -10,28 +14,41 @@ from ... import check_types as _check_types
 
 
 class TripleFloatCtrl(QtWidgets.QWidget):
-    """Represent a triple float ctrl in :mod:`harness_designer.ui.dialogs.housing_editor.triple_float_ctrl`.
+    """
+    X, Y and Z float controls bound to a point or an angle.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A change to the bound object is shown in the controls, and (when events are
+    registered) a change in a control is written to the object. The range is -250
+    to 250 for a point and -180 to 180 otherwise.
+
+    Public attributes:
+
+    * x, y, z: The three :class:`~.float_ctrl.FloatCtrl` controls.
+    * position_or_angle: The bound object, or ``None``.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, position_or_angle: _point.Point | _angle.Angle | None,
                  color: _color.Color | None = None, register_events: bool = True, label: str | None = None):
-        """Initialise the :class:`TripleFloatCtrl` instance.
+        """
+        Build the three controls and bind them to an object.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param position_or_angle: Value for ``position_or_angle``.
-        :type position_or_angle: _point.Point | _angle.Angle
-        :param color: Value for ``color``.
-        :type color: _color.Color | None
-        :param register_events: Value for ``register_events``.
+        :param position_or_angle: Object to edit; ``None`` leaves the controls
+                                  disabled.
+        :type position_or_angle: :class:`~harness_designer.geometry.point.Point` | :class:`~harness_designer.geometry.angle.Angle` | None
+
+        :param color: Colour of a thin strip above the controls; ``None`` leaves a
+                      gap instead.
+        :type color: :class:`~harness_designer.color.Color` | None
+
+        :param register_events: ``True`` to write control changes back to the object.
         :type register_events: bool
-        :param label: set a label to create a boxed group
-        :type label: None | str
+
+        :param label: Title of a group box around the controls; ``None`` for no box.
+        :type label: str | None
         """
 
         super().__init__(parent)
@@ -107,6 +124,15 @@ class TripleFloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def set_obj(self, position_or_angle: _point.Point | _angle.Angle | None) -> None:
+        """
+        Bind the controls to another object, or to none.
+
+        The old object is unbound, the ranges are set for the new object's kind and its
+        values are shown.
+
+        :param position_or_angle: The new object; ``None`` disables the controls.
+        :type position_or_angle: :class:`~harness_designer.geometry.point.Point` | :class:`~harness_designer.geometry.angle.Angle` | None
+        """
 
         if self.position_or_angle is not None:
             self.position_or_angle.unbind(self.on_position_or_angle)
@@ -149,13 +175,13 @@ class TripleFloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def on_position_or_angle(self, p: _point.Point | _angle.Angle) -> None:
-        """Handle the position or angle event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param p: Value for ``p``.
-        :type p: UNKNOWN
         """
+        Show the new values after the bound object changed.
+
+        :param p: The changed object.
+        :type p: :class:`~harness_designer.geometry.point.Point` | :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self.x.SetValue(p.x)
         self.y.SetValue(p.y)
         self.z.SetValue(p.z)
@@ -166,65 +192,71 @@ class TripleFloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def on_x(self, value: float) -> None:
-        """Handle the x event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Write the X control's value to the object.
+
+        The object is unbound meanwhile, so the control is not fed back to itself.
+
+        :param value: The new value.
+        :type value: float
+        """
+
         self.position_or_angle.unbind(self.on_position_or_angle)
         self.position_or_angle.x = value
         self.position_or_angle.bind(self.on_position_or_angle)
 
     @_check_types.do
     def on_y(self, value: float) -> None:
-        """Handle the y event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Write the Y control's value to the object.
+
+        The object is unbound meanwhile, so the control is not fed back to itself.
+
+        :param value: The new value.
+        :type value: float
+        """
+
         self.position_or_angle.unbind(self.on_position_or_angle)
         self.position_or_angle.y = value
         self.position_or_angle.bind(self.on_position_or_angle)
 
     @_check_types.do
     def on_z(self, value: float) -> None:
-        """Handle the z event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Write the Z control's value to the object.
+
+        The object is unbound meanwhile, so the control is not fed back to itself.
+
+        :param value: The new value.
+        :type value: float
+        """
+
         self.position_or_angle.unbind(self.on_position_or_angle)
         self.position_or_angle.z = value
         self.position_or_angle.bind(self.on_position_or_angle)
 
     @_check_types.do
     def setEnabled(self, flag: bool) -> None:
-        """Execute the set enabled operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
-        :type flag: UNKNOWN
         """
+        Enable or disable the three controls.
+
+        :param flag: ``True`` to enable, ``False`` to disable.
+        :type flag: bool
+        """
+
         self.x.Enable(flag)
         self.y.Enable(flag)
         self.z.Enable(flag)
 
     @_check_types.do
     def setToolTip(self, tip: str) -> None:
-        """Execute the set tool tip operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param tip: Value for ``tip``.
-        :type tip: UNKNOWN
         """
+        Set the same tooltip on the three controls.
+
+        :param tip: Tooltip text.
+        :type tip: str
+        """
+
         self.x.SetToolTip(tip)
         self.y.SetToolTip(tip)
         self.z.SetToolTip(tip)

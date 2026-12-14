@@ -56,11 +56,24 @@ Config = _config.Config.bundle
 
 @_check_types.do
 def _wires_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float | None:
-    """The diameter *bundle_db_obj*'s own wires need, or ``None`` if it
-    has no wires at all -- an empty/skeleton bundle has no wire-driven
-    floor, only whatever an attached branch's own minimum dictates (see
-    :func:`effective_diameter`).
     """
+    Get the diameter that a bundle's own wires need.
+
+    When the bundle has a concentric with at least one layer, the outermost
+    layer's diameter is used. Otherwise the figure is the "unorganized packing"
+    estimate: ``sqrt(sum(od ** 2))`` over the wires' outside diameters, scaled by
+    ``Config.unorganized_pack_fudge_factor``.
+
+    :param bundle_db_obj: Database row of the bundle.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :returns: The diameter in millimetres, or ``None`` if the bundle has no
+              concentric layer and no wires. Such an empty (skeleton) bundle has
+              no wire-driven floor, only whatever an attached branch's own minimum
+              dictates (see :func:`effective_diameter`).
+    :rtype: float | None
+    """
+
     concentric = bundle_db_obj.concentric
     if concentric is not None:
         layers = concentric.layers
@@ -77,12 +90,22 @@ def _wires_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float | None:
 
 @_check_types.do
 def wires_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float | None:
-    """The diameter *bundle_db_obj*'s own wires need, in millimetres, or ``None`` if it has no wires.
-
-    :func:`_wires_diameter` for readers outside this module, such as the circuit solver, which
-    needs the bundle's size and must not change anything: unlike :func:`effective_diameter`, this
-    never grows a transition branch.
     """
+    Get the diameter in millimetres that a bundle's own wires need.
+
+    The public form of :func:`_wires_diameter` for readers outside this module,
+    such as the circuit solver, which needs the bundle's size and must not change
+    anything: unlike :func:`effective_diameter`, this never grows a transition
+    branch.
+
+    :param bundle_db_obj: Database row of the bundle.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :returns: The diameter in millimetres, or ``None`` if the bundle has no
+              concentric layer and no wires.
+    :rtype: float | None
+    """
+
     return _wires_diameter(bundle_db_obj)
 
 
@@ -90,14 +113,24 @@ def wires_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float | None:
 def _attached_branches(
     bundle_db_obj: "_pjt_bundle.PJTBundle"
 ) -> list["_pjt_transition_branch.PJTTransitionBranch"]:
-    """Every transition branch *bundle_db_obj*'s own start or stop end
-    plugs into directly -- a bundle's trunk end can only ever attach to
-    a Transition, specifically one of its branches, whose own 3D point
-    the bundle's own start/stop point id then IS (BUNDLE_PLACEMENT.md's
-    anchor model), so matching on that point id finds it with no
-    dependency on the (weakref-based, object-graph-only, not always
-    live) ``objects.bundle.Bundle.start_sibling``/``stop_sibling``.
     """
+    Find the transition branches a bundle's start and stop ends plug into.
+
+    A bundle's trunk end can only ever attach to a transition, specifically one of
+    its branches, and the bundle's start / stop point id then IS that branch's own
+    3D point (the anchor model in BUNDLE_PLACEMENT.md). Matching on the point id
+    finds the branch with no dependency on the weakref-based
+    ``objects.bundle.Bundle.start_sibling`` / ``stop_sibling``, which live only in
+    the object graph and are not always set.
+
+    :param bundle_db_obj: Database row of the bundle.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :returns: The branch rows found, the start end's before the stop end's; empty
+              when neither end is plugged into a transition.
+    :rtype: list[PJTTransitionBranch]
+    """
+
     branches_table = bundle_db_obj.table.db.pjt_transition_branches_table
 
     branches = []
@@ -113,18 +146,32 @@ def _attached_branches(
 
 @_check_types.do
 def _wires_diameter_including(bundle_db_obj: "_pjt_bundle.PJTBundle", extra_od: float | None) -> float:
-    """The same unorganized-pack area-sum estimate as :func:`_wires_diameter`,
-    but as if a wire of *extra_od* (or no extra wire at all, if ``None``)
-    were in the bundle in ADDITION to its real current wires.
-
-    Always uses the unorganized area-sum formula for this hypothetical
-    total, even for an otherwise concentric-packed bundle -- simulating a
-    real concentric repack just to answer "would a new wire fit" is out
-    of scope (concentric twisting is itself being redesigned project-
-    wide, BUNDLE_DESIGN.md/MEMORY.md "Wire bundle packing requirements").
-    This is a deliberately conservative estimate for a fit CHECK, not the
-    bundle's own currently-rendered diameter -- see :func:`wire_fits_bundle`.
     """
+    Estimate a bundle's diameter as if one more wire were in it.
+
+    The same unorganized-packing area-sum estimate as :func:`_wires_diameter`, but
+    with a wire of ``extra_od`` added to the wires really in the bundle.
+
+    The unorganized formula is always used for this hypothetical total, even for a
+    concentric-packed bundle: simulating a real concentric repack just to answer
+    "would a new wire fit" is out of scope (concentric twisting is itself being
+    redesigned project-wide, see BUNDLE_DESIGN.md and MEMORY.md "Wire bundle
+    packing requirements"). The result is a deliberately conservative estimate for
+    a fit CHECK, not the diameter the bundle is rendered at (see
+    :func:`wire_fits_bundle`).
+
+    :param bundle_db_obj: Database row of the bundle.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :param extra_od: Outside diameter of the hypothetical extra wire in
+                     millimetres, or ``None`` to add no wire.
+    :type extra_od: float | None
+
+    :returns: The estimated diameter in millimetres, 0.0 when there is no wire at
+              all.
+    :rtype: float
+    """
+
     ods = [wire.part.od_mm for wire in bundle_db_obj.wires]
     if extra_od is not None:
         ods.append(extra_od)
@@ -138,17 +185,28 @@ def _wires_diameter_including(bundle_db_obj: "_pjt_bundle.PJTBundle", extra_od: 
 
 @_check_types.do
 def wire_fits_bundle(wire_od: float, bundle_db_obj: "_pjt_bundle.PJTBundle") -> bool:
-    """Whether a wire of *wire_od* can be routed into *bundle_db_obj* --
-    the drag-and-drop eligibility check (BUNDLE_PLACEMENT.md section 12,
-    user 2026-10-03): the ceiling is the bundle's own catalog
-    ``part.max_dia``, further narrowed to the smallest ``part.max_dia``
-    of EVERY transition branch attached to either of the bundle's own
-    two ends (not just the end nearest the drop) -- a bundle whose far
-    end is already plugged into a tight transition can refuse a wire
-    even though the near end has plenty of room. The bundle's own
-    hypothetical packed diameter with this wire added (see
-    :func:`_wires_diameter_including`) must stay within that ceiling.
     """
+    Check whether a wire can be routed into a bundle.
+
+    The drag-and-drop eligibility check (BUNDLE_PLACEMENT.md section 12, user,
+    2026-10-03). The ceiling is the bundle's own catalog ``part.max_dia``, further
+    narrowed to the smallest ``part.max_dia`` of EVERY transition branch attached
+    to either of the bundle's two ends (not just the end nearest the drop): a
+    bundle whose far end is already plugged into a tight transition can refuse a
+    wire even though the near end has plenty of room. The bundle's hypothetical
+    packed diameter with the wire added (see :func:`_wires_diameter_including`)
+    must stay within that ceiling.
+
+    :param wire_od: Outside diameter of the wire in millimetres.
+    :type wire_od: float
+
+    :param bundle_db_obj: Database row of the bundle.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :returns: ``True`` if the wire fits.
+    :rtype: bool
+    """
+
     ceiling = bundle_db_obj.part.max_dia
     for branch in _attached_branches(bundle_db_obj):
         ceiling = min(ceiling, branch.part.max_dia)
@@ -158,21 +216,46 @@ def wire_fits_bundle(wire_od: float, bundle_db_obj: "_pjt_bundle.PJTBundle") -> 
 
 @_check_types.do
 def wire_fits_branch(wire_od: float, branch_db_obj: "_pjt_transition_branch.PJTTransitionBranch") -> bool:
-    """Whether a wire of *wire_od* can be routed directly into
-    *branch_db_obj* with no bundle attached (BUNDLE_PLACEMENT.md section
-    12) -- just the branch's own catalog ``part.max_dia`` ceiling, since
-    there is no existing bundle content to add it to.
     """
+    Check whether a wire can be routed into a branch that has no bundle.
+
+    The case of routing a wire directly into a transition branch
+    (BUNDLE_PLACEMENT.md section 12). There is no existing bundle content to add
+    the wire to, so only the branch's own catalog ``part.max_dia`` applies.
+
+    :param wire_od: Outside diameter of the wire in millimetres.
+    :type wire_od: float
+
+    :param branch_db_obj: Database row of the transition branch.
+    :type branch_db_obj: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+
+    :returns: ``True`` if the wire fits.
+    :rtype: bool
+    """
+
     return wire_od <= branch_db_obj.part.max_dia
 
 
 @_check_types.do
 def effective_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float:
-    """The diameter to render *bundle_db_obj* at right now -- see the
-    module docstring for the rule. Growing an attached branch's own
-    ``diameter`` to match, when the wires need more room than its own
-    minimum allows, is a side effect of calling this.
     """
+    Get the diameter a bundle is to be rendered at right now.
+
+    See the module docstring for the rule. Calling this has a side effect: the
+    ``diameter`` of every transition branch attached to the bundle is set to the
+    result, so a branch grows when the wires need more room than its own minimum
+    allows and shrinks back when they no longer do.
+
+    A bundle with no wire-driven diameter takes the largest ``part.min_dia`` of its
+    attached branches, or its own ``part.min_dia`` when nothing is attached.
+
+    :param bundle_db_obj: Database row of the bundle.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :returns: The diameter in millimetres.
+    :rtype: float
+    """
+
     branches = _attached_branches(bundle_db_obj)
     branch_floor = max((branch.part.min_dia for branch in branches), default=0.0)
 
@@ -191,16 +274,23 @@ def effective_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float:
 
 @_check_types.do
 def refresh_diameter(bundle_obj: "_bundle_obj.Bundle") -> None:
-    """Recompute *bundle_obj*'s own effective diameter and apply it to
-    both view facades -- call after anything that could change either
-    its wire content or which branch(es) it's attached to (a merge, a
-    concentric repack, attaching/detaching a transition; see
-    :meth:`objects.bundle.Bundle.set_sibling`). Each view's own
-    ``refresh_diameter()`` independently calls :func:`effective_diameter`
-    (a harmless, idempotent re-run of the same branch-growth side
-    effect) and recomputes its own geometry -- mirrors every other
-    view-pair refresh in this codebase (e.g. ``refresh_waypoints()``),
-    which has no single cross-view entry point either.
     """
+    Recompute a bundle's diameter in both the 3D and peg-board views.
+
+    Call after anything that could change either the bundle's wire content or
+    which branches it is attached to (a merge, a concentric repack, attaching or
+    detaching a transition; see
+    :meth:`~harness_designer.objects.bundle.Bundle.set_sibling`).
+
+    Each view's own ``refresh_diameter()`` independently calls
+    :func:`effective_diameter` (a harmless, idempotent re-run of the same
+    branch-growth side effect) and recomputes its geometry. This mirrors the other
+    view-pair refreshes in the codebase (e.g. ``refresh_waypoints()``), which have
+    no single cross-view entry point either.
+
+    :param bundle_obj: The bundle object whose views are refreshed.
+    :type bundle_obj: :class:`~harness_designer.objects.bundle.Bundle`
+    """
+
     bundle_obj.obj3d.refresh_diameter()
     bundle_obj.objpegboard.refresh_diameter()

@@ -103,12 +103,22 @@ _PRINT_MAX_PIXELS = 36_000_000
 
 
 def print_factor(size: QtCore.QSize, wanted: int) -> int:
-    """The whole-number pixel multiple a table of *size* may be captured at.
-
-    :param size: The hosted sub-window's size, logical pixels.
-    :param wanted: The multiple the print would like.
-    :returns: *wanted*, lowered until the capture fits (never below 1).
     """
+    The whole-number pixel multiple a table of a given size may be captured at.
+
+    The result keeps the capture within ``_PRINT_MAX_SIDE`` pixels on its longer
+    side and within ``_PRINT_MAX_PIXELS`` pixels in total.
+
+    :param size: The hosted sub-window's size in logical pixels.
+    :type size: :class:`~PySide6.QtCore.QSize`
+
+    :param wanted: The multiple the print would like.
+    :type wanted: int
+
+    :returns: *wanted*, lowered until the capture fits (never below 1).
+    :rtype: int
+    """
+
     width = max(1, size.width())
     height = max(1, size.height())
 
@@ -117,16 +127,26 @@ def print_factor(size: QtCore.QSize, wanted: int) -> int:
 
 
 def grab_scaled(widget: QtWidgets.QWidget, rect: QtCore.QRect, factor: int) -> QtGui.QImage:
-    """``widget.grab(rect)`` with *factor* times as many pixels each way.
+    """
+    Capture part of a widget with several times as many pixels each way.
 
-    The widget is not laid out again; it is painted onto a bigger device, so
+    Equivalent to ``widget.grab(rect)`` with *factor* times as many pixels each
+    way. The widget is not laid out again; it is painted onto a bigger device, so
     text and lines are drawn sharp at the finer density instead of enlarged.
 
     :param widget: Widget to capture.
-    :param rect: The part of it to capture, logical pixels.
+    :type widget: :class:`~PySide6.QtWidgets.QWidget`
+
+    :param rect: The part of it to capture, in logical pixels.
+    :type rect: :class:`~PySide6.QtCore.QRect`
+
     :param factor: Pixel multiple.
+    :type factor: int
+
     :returns: A premultiplied ARGB image, transparent where nothing is drawn.
+    :rtype: :class:`~PySide6.QtGui.QImage`
     """
+
     ratio = widget.devicePixelRatio() * factor
     image = QtGui.QImage(
         QtCore.QSize(round(rect.width() * ratio), round(rect.height() * ratio)),
@@ -139,29 +159,35 @@ def grab_scaled(widget: QtWidgets.QWidget, rect: QtCore.QRect, factor: int) -> Q
 
 
 class _CursorAndCloseFilter(QtCore.QObject):
-    """Installed on a widget from outside (see module docstring for why)
-    to observe two events that otherwise have no way to reach code
-    outside that widget for something that's never actually shown on a
-    real screen:
+    """
+    Event filter reporting a hidden widget's cursor changes and close requests.
 
-    - ``QEvent.CursorChange`` -- ``QWidget.setCursor()`` is a plain
-      (non-virtual) C++ method, so a widget's internal C++ code calling
-      ``this->setCursor(...)`` on itself (e.g. ``QHeaderView`` showing a
-      resize cursor, ``QMdiSubWindow`` showing one at its own resize
-      edges) never dispatches through a Python-level ``setCursor``
-      override -- confirmed empirically while prototyping this. The
-      CursorChange event Qt sends through its normal event-dispatch path
-      whenever the effective cursor changes, no matter what triggered
-      it, is what this actually observes -- re-emitted as
-      :attr:`cursor_changed` so whatever real on-screen widget is
-      compositing this one's captured pixels can mirror it.
-    - ``QEvent.Close`` -- filtered and ignored (returning True stops the
-      event reaching the sub-window's own closeEvent at all, so Qt never
-      actually destroys it) and re-emitted as :attr:`close_requested`
-      instead, so the underlying WireTable/sub-window stays alive and
-      the caller just stops drawing/dispatching to it -- matching how
-      every other peg-board object's ``is_visible_pegboard`` already
-      works, rather than needing to tear down and rebuild anything.
+    It is installed on a widget from outside (see the module docstring for why)
+    to observe two events that otherwise have no way to reach code outside that
+    widget for something that is never actually shown on a real screen:
+
+    * ``QEvent.CursorChange``: ``QWidget.setCursor()`` is a plain (non-virtual)
+                               C++ method, so a widget's internal C++ code calling
+                               ``this->setCursor(...)`` on itself (for example
+                               ``QHeaderView`` showing a resize cursor, or
+                               ``QMdiSubWindow`` showing one at its own resize
+                               edges) never dispatches through a Python-level
+                               ``setCursor`` override; this was confirmed
+                               empirically while prototyping. The CursorChange
+                               event Qt sends through its normal event dispatch
+                               whenever the effective cursor changes, whatever
+                               triggered it, is what is observed here. It is
+                               re-emitted as ``cursor_changed`` so the real
+                               on-screen widget compositing the captured pixels
+                               can mirror it.
+    * ``QEvent.Close``: Filtered and ignored (returning True stops the event
+                        reaching the sub-window's own ``closeEvent``, so Qt never
+                        actually destroys it) and re-emitted as
+                        ``close_requested``. The underlying table and sub-window
+                        stay alive and the caller just stops drawing and
+                        dispatching to them, matching how every other peg board
+                        object's ``is_visible_pegboard`` works, rather than
+                        needing to tear down and rebuild anything.
     """
 
     cursor_changed = QtCore.Signal(QtGui.QCursor)
@@ -169,6 +195,20 @@ class _CursorAndCloseFilter(QtCore.QObject):
 
     @_check_types.do
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """
+        Re-emit cursor changes and swallow close events of the watched widget.
+
+        :param watched: The widget the filter is installed on.
+        :type watched: :class:`~PySide6.QtCore.QObject`
+
+        :param event: The event delivered to that widget.
+        :type event: :class:`~PySide6.QtCore.QEvent`
+
+        :returns: ``True`` for a close event (which is ignored and not delivered),
+                  otherwise ``False``.
+        :rtype: bool
+        """
+
         if event.type() == QtCore.QEvent.Type.CursorChange:
             self.cursor_changed.emit(watched.cursor())
             return False
@@ -182,14 +222,23 @@ class _CursorAndCloseFilter(QtCore.QObject):
 
 
 class PegboardTableHost(QtWidgets.QMdiArea):
-    """Hidden ``QMdiArea`` hosting one real :class:`WireTable` in a
-    ``QMdiSubWindow`` -- title bar, close button, drag-to-move, drag-to-
-    resize all real Qt widget behavior (not OS-native chrome, so it
-    still composites correctly via :meth:`grab` even though this is
-    never shown on a real screen), and all fully native/interactive when
-    driven with synthetic events (see :meth:`objects_pegboard.
-    table.Table`'s own dispatch code for the "why" on
-    exactly how those need to be sequenced).
+    """
+    Hidden ``QMdiArea`` hosting one real wire table in a ``QMdiSubWindow``.
+
+    The title bar, close button, drag-to-move and drag-to-resize are all real Qt
+    widget behavior (not OS-native chrome, so it still composites correctly
+    through :meth:`grab_rgba` even though this is never shown on a real screen),
+    and all of it works when driven with synthetic events. The dispatch code of
+    :class:`~harness_designer.objects.objects_pegboard.table.Table` explains how
+    those events need to be sequenced.
+
+    Public attributes:
+
+    * table: The hosted :class:`~harness_designer.ui.pegboard_table.wire_table.WireTable`.
+    * sub_window: The ``QMdiSubWindow`` holding the table.
+    * close_requested: Signal emitted when the sub-window is asked to close.
+    * cursor_changed: Signal carrying the new cursor of the header or the
+                      sub-window.
     """
 
     close_requested = QtCore.Signal()
@@ -198,17 +247,22 @@ class PegboardTableHost(QtWidgets.QMdiArea):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", title: str,
                  pegboard_table: "_pjt_pegboard_table.PJTPegboardTable"):
-        """Initialise the :class:`PegboardTableHost` instance.
+        """
+        Build the hidden MDI area, the wire table and its sub-window.
 
         :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param title: Title bar text for the hosted sub-window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param title: Title bar text for the hosted sub-window, also used as the
+                      table's label.
         :type title: str
-        :param pegboard_table: The DB row backing this table's column
-            selection/size -- passed straight through to
-            :class:`WireTable`.
-        :type pegboard_table: :class:`_pjt_pegboard_table.PJTPegboardTable`
+
+        :param pegboard_table: The DB row holding this table's column selection and
+                               size; it is passed on to
+                               :class:`~harness_designer.ui.pegboard_table.wire_table.WireTable`.
+        :type pegboard_table: :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTable`
         """
+
         super().__init__()
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         # Without this, Qt paints into an OPAQUE backing store
@@ -295,57 +349,60 @@ class PegboardTableHost(QtWidgets.QMdiArea):
 
     @_check_types.do
     def sub_window_moved(self) -> QtCore.QPoint:
-        """Return how far the sub-window has drifted from
-        :data:`_SUB_WINDOW_REST_POINT` -- a nonzero result means the
-        user just dragged its title bar or an edge/corner. The caller
-        (:class:`~..objects.objects_pegboard.table.Table`) is responsible for folding this into
-        its own world-space position and calling
-        :meth:`reset_sub_window_position` to zero it back out; kept
-        separate from that reset so the caller can choose its own
-        world-space scale/axis convention rather than this module
-        assuming one.
-
-        :returns: The sub-window's current position, relative to
-            :data:`_SUB_WINDOW_REST_POINT`.
-        :rtype: :class:`QtCore.QPoint`
         """
+        Return how far the sub-window has moved from its rest point.
+
+        A nonzero result means the user just dragged its title bar or an edge or
+        corner. The caller
+        (:class:`~harness_designer.objects.objects_pegboard.table.Table`) is
+        responsible for folding this into its own world space position and calling
+        :meth:`reset_sub_window_position` to zero it back out. The reset is kept
+        separate so the caller can choose its own world space scale and axis
+        convention rather than this module assuming one.
+
+        :returns: The sub-window's current position relative to
+                  ``_SUB_WINDOW_REST_POINT``.
+        :rtype: :class:`~PySide6.QtCore.QPoint`
+        """
+
         return self.sub_window.pos() - _SUB_WINDOW_REST_POINT
 
     @_check_types.do
     def reset_sub_window_position(self) -> None:
-        """Snap the sub-window's local position back to
-        :data:`_SUB_WINDOW_REST_POINT` -- see :meth:`sub_window_moved`.
         """
+        Snap the sub-window back to its rest point inside the MDI area.
+
+        See :meth:`sub_window_moved`.
+        """
+
         self.sub_window.move(_SUB_WINDOW_REST_POINT)
 
     @_check_types.do
     def grab_rgba(self, factor: int = 1) -> tuple[bytes, int, int]:
-        """Capture the sub-window's current appearance.
+        """
+        Capture the sub-window's current appearance as raw RGBA pixels.
 
-        Grabs only the sub-window's own rectangle out of the (much
-        larger, see :data:`_MDI_AREA_SIZE`) ``QMdiArea`` -- the
-        sub-window is always kept at :data:`SUB_WINDOW_ANCHOR` by the
-        caller via :meth:`reset_sub_window_position`.
+        Only the sub-window's own rectangle is grabbed out of the (much larger, see
+        ``_MDI_AREA_SIZE``) ``QMdiArea``. The caller keeps the sub-window at
+        ``SUB_WINDOW_ANCHOR`` with :meth:`reset_sub_window_position`.
 
-        The capture rect's SIZE comes from ``self.sub_window.size()``
-        -- correct and current the instant it's read (``resize()``
-        updates it synchronously), but what actually matters is whether
-        the PAINTED content ``grab()`` captures has caught up with any
-        pending layout/style work Qt deferred to the next event-loop
-        pass, not the size value itself. Flushing the event queue
-        immediately before every capture (not just once, right after
-        construction, which is what an earlier version of this did) is
-        what actually guarantees that -- confirmed 2026-09-16 against
-        the title bar/font-weight bug this was originally written for,
-        and matches an identical finding from this feature's own
-        scratch prototype.
+        The capture rect's size comes from ``self.sub_window.size()``, which is
+        correct the instant it is read (``resize()`` updates it synchronously). What
+        matters is whether the painted content has caught up with any layout or style
+        work Qt deferred to the next event loop pass. Flushing the event queue
+        immediately before every capture (not just once after construction, as an
+        earlier version did) is what guarantees that; this was confirmed on
+        2026-09-16 against a title bar font weight bug, and matches an identical
+        finding from the feature's scratch prototype.
 
-        :param factor: Pixel multiple; 1 is the normal capture, more is for
-            printing (see :func:`grab_scaled`).
-        :returns: Raw RGBA8888 bytes, width, height -- ready for
-            ``glTexImage2D``.
+        :param factor: Pixel multiple; 1 is the normal capture, more is for printing
+                       (see :func:`grab_scaled`).
+        :type factor: int
+
+        :returns: Raw RGBA8888 bytes, width and height, ready for ``glTexImage2D``.
         :rtype: tuple[bytes, int, int]
         """
+
         QtWidgets.QApplication.processEvents()
 
         rect = QtCore.QRect(SUB_WINDOW_ANCHOR, self.sub_window.size())

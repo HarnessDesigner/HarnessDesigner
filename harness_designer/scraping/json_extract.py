@@ -34,11 +34,22 @@ Path = tuple[PathStep, ...]
 
 @_check_types.do
 def format_path_access(path: Path, root_name: str) -> str:
-    """Render *path* as a Python subscript expression off *root_name*.
-
-    :Example: ``format_path_access(('items', 0, 'price'), 'data')`` ->
-        ``"data['items'][0]['price']"``
     """
+    Render a path as a Python subscript expression.
+
+    For example, ``format_path_access(('items', 0, 'price'), 'data')`` gives
+    ``"data['items'][0]['price']"``.
+
+    :param path: Keys and list indexes from the top.
+    :type path: tuple[str | int, ...]
+
+    :param root_name: Variable the expression starts from.
+    :type root_name: str
+
+    :returns: The expression.
+    :rtype: str
+    """
+
     expr = root_name
     for step in path:
         if isinstance(step, int):
@@ -50,10 +61,20 @@ def format_path_access(path: Path, root_name: str) -> str:
 
 @_check_types.do
 def suggest_name(path: Path) -> str:
-    """A variable name for the value at *path*: its last key, made into a
-    valid Python identifier (``unit-price`` -> ``unit_price``). A path that
-    ends in an index is named after the key above it (``tags[2]`` ->
-    ``tags_item``)."""
+    """
+    Suggest a variable name for the value at a path.
+
+    It is the last key, made into a valid Python identifier (``unit-price`` gives
+    ``unit_price``). A path that ends in an index is named after the key above it
+    (``tags[2]`` gives ``tags_item``).
+
+    :param path: Keys and list indexes from the top.
+    :type path: tuple[str | int, ...]
+
+    :returns: The name; ``'value'`` when no key can be used.
+    :rtype: str
+    """
+
     suffix = ''
     steps = list(path)
     while steps and isinstance(steps[-1], int):
@@ -80,16 +101,30 @@ def suggest_name(path: Path) -> str:
 @_check_types.do
 def generate_extraction_code(paths_with_names: list[tuple[Path, str]], root_name: str = 'data',
                              every_item: bool = False) -> str:
-    """Python code extracting each named path from *root_name*.
-
-    Paths that share a common array ancestor are pulled out inside one
-    ``for`` loop over that array instead of as separate indexed lines.
-    With *every_item* the values are taken from every element of the array
-    that holds them, even when only one path was given.
-
-    :raises ValueError: *every_item* was asked for but the paths do not all
-        sit inside the same array.
     """
+    Write Python code that extracts each named path from a variable.
+
+    Paths that share a common array are pulled out inside one ``for`` loop over
+    that array instead of as separate indexed lines. With *every_item* the values
+    are taken from every element of the array that holds them, even when only one
+    path was given.
+
+    :param paths_with_names: ``(path, variable name)`` for each selected value.
+    :type paths_with_names: list[tuple[tuple[str | int, ...], str]]
+
+    :param root_name: Variable holding the parsed JSON.
+    :type root_name: str
+
+    :param every_item: Extract from every element of the shared array.
+    :type every_item: bool
+
+    :returns: The code; ``''`` when there are no paths.
+    :rtype: str
+
+    :raises ValueError: *every_item* was asked for but the paths do not all sit
+                        inside the same array.
+    """
+
     if not paths_with_names:
         return ''
 
@@ -114,23 +149,48 @@ def generate_extraction_code(paths_with_names: list[tuple[Path, str]], root_name
 
 @_check_types.do
 def has_array_step(path: Path) -> bool:
-    """True when *path* goes through an array element, i.e. an "every
-    item" extraction makes sense for it."""
+    """
+    Tell whether an "every item" extraction makes sense for a path.
+
+    :param path: Keys and list indexes from the top.
+    :type path: tuple[str | int, ...]
+
+    :returns: ``True`` when the path goes through an array element.
+    :rtype: bool
+    """
+
     return any(isinstance(step, int) for step in path)
 
 
 @_check_types.do
-def describe(json_sample: object, description: str, root_name: str = 'data',
+def describe(json_sample, description: str, root_name: str = 'data',
              client: _claude.ClaudeClient | None = None) -> str:
-    """Ask Claude to write extraction code for *description* against
-    *json_sample* (bound to *root_name* at runtime) -- for shapes a
-    handful of clicks can't express cleanly (optional fields, light
-    transforms, records nested differently from one another).
+    """
+    Ask Claude to write extraction code for a plain-language request.
 
-    :param client: The client to use; default is a new one on the
-        application's settings and the user's stored key.
+    For shapes a handful of clicks cannot express cleanly: optional fields, light
+    transforms, records nested differently from one another. Only the first 4000
+    characters of the sample are sent.
+
+    :param json_sample: Parsed sample of the JSON.
+    :type json_sample: 
+
+    :param description: What to extract.
+    :type description: str
+
+    :param root_name: Variable the sample is bound to at runtime.
+    :type root_name: str
+
+    :param client: The client to use; the default is a new one on the
+                   application's settings and the user's stored key.
+    :type client: :class:`~harness_designer.plugins.plugins.claude_ai.ClaudeClient` | None
+
+    :returns: The code, without markdown fences.
+    :rtype: str
+
     :raises ClaudeError: The call failed (no key, rate limit, ...).
     """
+
     system = (
         'You write minimal, correct Python code that extracts specific '
         'fields from an already-parsed JSON value. Respond with ONLY the '
@@ -152,7 +212,25 @@ def describe(json_sample: object, description: str, root_name: str = 'data',
 @_check_types.do
 def snippet_for(paths_with_names: list[tuple[Path, str]], root_name: str = 'data',
                 every_item: bool = False) -> _snippets.Snippet:
-    """:func:`generate_extraction_code` as a :class:`~.snippets.Snippet`."""
+    """
+    Return :func:`generate_extraction_code` as a snippet.
+
+    :param paths_with_names: ``(path, variable name)`` for each selected value.
+    :type paths_with_names: list[tuple[tuple[str | int, ...], str]]
+
+    :param root_name: Variable holding the parsed JSON.
+    :type root_name: str
+
+    :param every_item: Extract from every element of the shared array.
+    :type every_item: bool
+
+    :returns: The snippet; its result name is the first selected name.
+    :rtype: :class:`~harness_designer.scraping.snippets.Snippet`
+
+    :raises ValueError: *every_item* was asked for but the paths do not all sit
+                        inside the same array.
+    """
+
     code = generate_extraction_code(paths_with_names, root_name, every_item)
     count = len(paths_with_names)
 
@@ -166,17 +244,23 @@ def snippet_for(paths_with_names: list[tuple[Path, str]], root_name: str = 'data
 
 @_check_types.do
 def _common_array_ancestor(paths: list[Path]) -> Path | None:
-    """The path prefix, shared by every path in *paths*, that ends just
-    before an integer (array index) step -- the array all of them live
-    inside, if they share one at all.
-
-    Two paths that differ only in WHICH index they use at some position
-    (``items[0].price`` vs. ``items[1].price``) still share that array --
-    an index mismatch is itself array-boundary evidence, not just a plain
-    divergence, so the forward scan has to count one more step past it
-    before stopping (the backward walk below needs that index step
-    present to recognize it).
     """
+    Return the array that all of two or more paths live inside.
+
+    This is the shared path prefix that ends just before an index step. Paths that
+    differ only in which index they use at some position (``items[0].price`` and
+    ``items[1].price``) still share that array: an index mismatch is itself
+    evidence of an array boundary, so the forward scan counts that step before
+    stopping (the backward walk needs it present to recognize it).
+
+    :param paths: The selected paths.
+    :type paths: list[tuple[str | int, ...]]
+
+    :returns: The array's path, or ``None`` when they share no array or there are
+              fewer than two paths.
+    :rtype: tuple[str | int, ...] | None
+    """
+
     if len(paths) < 2:
         return None
 
@@ -200,8 +284,16 @@ def _common_array_ancestor(paths: list[Path]) -> Path | None:
 
 @_check_types.do
 def _shared_array(paths: list[Path]) -> Path | None:
-    """The array holding every path, taking the innermost array step of
-    each; ``None`` when they are not all in the same one."""
+    """
+    Return the array holding every path, by the innermost index step of each.
+
+    :param paths: The selected paths.
+    :type paths: list[tuple[str | int, ...]]
+
+    :returns: The array's path, or ``None`` when they are not all in the same one.
+    :rtype: tuple[str | int, ...] | None
+    """
+
     prefixes: set[Path] = set()
     for path in paths:
         cut = -1
@@ -222,12 +314,41 @@ def _shared_array(paths: list[Path]) -> Path | None:
 
 @_check_types.do
 def _generate_flat_lines(paths_with_names: list[tuple[Path, str]], root_name: str) -> str:
+    """
+    Write one assignment line for each path.
+
+    :param paths_with_names: ``(path, variable name)`` for each selected value.
+    :type paths_with_names: list[tuple[tuple[str | int, ...], str]]
+
+    :param root_name: Variable holding the parsed JSON.
+    :type root_name: str
+
+    :returns: The code.
+    :rtype: str
+    """
+
     lines = [f'{name} = {format_path_access(path, root_name)}' for path, name in paths_with_names]
     return '\n'.join(lines)
 
 
 @_check_types.do
 def _generate_loop(paths_with_names: list[tuple[Path, str]], root_name: str, array_path: Path) -> str:
+    """
+    Write a loop over an array that collects one dict per element in ``results``.
+
+    :param paths_with_names: ``(path, variable name)`` for each selected value.
+    :type paths_with_names: list[tuple[tuple[str | int, ...], str]]
+
+    :param root_name: Variable holding the parsed JSON.
+    :type root_name: str
+
+    :param array_path: Path of the array to loop over.
+    :type array_path: tuple[str | int, ...]
+
+    :returns: The code.
+    :rtype: str
+    """
+
     array_expr = format_path_access(array_path, root_name)
     array_depth = len(array_path) + 1  # +1 to also skip the index step itself
 
@@ -245,6 +366,22 @@ def _generate_loop(paths_with_names: list[tuple[Path, str]], root_name: str, arr
 
 @_check_types.do
 def _generate_comprehension(path_with_name: tuple[Path, str], root_name: str, array_path: Path) -> str:
+    """
+    Write a list comprehension that takes one value from every element.
+
+    :param path_with_name: ``(path, variable name)`` of the value.
+    :type path_with_name: tuple[tuple[str | int, ...], str]
+
+    :param root_name: Variable holding the parsed JSON.
+    :type root_name: str
+
+    :param array_path: Path of the array to walk.
+    :type array_path: tuple[str | int, ...]
+
+    :returns: One line assigning ``<name>_values``.
+    :rtype: str
+    """
+
     path, name = path_with_name
     array_expr = format_path_access(array_path, root_name)
     access = format_path_access(path[len(array_path) + 1:], 'item')
@@ -253,6 +390,16 @@ def _generate_comprehension(path_with_name: tuple[Path, str], root_name: str, ar
 
 @_check_types.do
 def _strip_code_fence(text: str) -> str:
+    """
+    Remove a surrounding markdown code fence from a reply.
+
+    :param text: The reply.
+    :type text: str
+
+    :returns: The code, stripped of surrounding white space.
+    :rtype: str
+    """
+
     stripped = text.strip()
     if not stripped.startswith('```'):
         return stripped

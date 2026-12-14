@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Dialog that ray traces the 3D editor's view and shows the image as it renders.
+"""
+
 from typing import TYPE_CHECKING
 
 import os
@@ -37,15 +41,19 @@ IMAGE_FILTERS = ';;'.join((
 
 
 class _PreviewView(QtWidgets.QWidget):
-    """Shows the render so far, scaled to fit and keeping its aspect ratio."""
+    """
+    Shows the render so far, scaled to fit and keeping its aspect ratio.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`_PreviewView` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Create the view with no image.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         super().__init__(parent)
         self.setMinimumSize(480, 270)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding,
@@ -62,28 +70,35 @@ class _PreviewView(QtWidgets.QWidget):
 
     @_check_types.do
     def set_image(self, image: QtGui.QImage | None) -> None:
-        """Show a different image (or none).
-
-        :param image: Image to display. It is shown as is, not copied, so the
-            owner can keep writing into its pixels and call :meth:`refresh`.
-        :type image: :class:`QtGui.QImage` | None
         """
+        Show a different image, or none.
+
+        :param image: Image to display. It is shown as is, not copied, so the owner can
+                      keep writing into its pixels and call :meth:`refresh`.
+        :type image: QtGui.QImage | None
+        """
+
         self._image = image
         self.update()
 
     @_check_types.do
     def refresh(self) -> None:
-        """Repaint soon, at most once per refresh interval."""
+        """
+        Repaint soon, at most once per refresh interval.
+        """
+
         if not self._timer.isActive():
             self._timer.start()
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        """Paint the image centred, scaled down or up to fit.
-
-        :param event: Event object.
-        :type event: :class:`QtGui.QPaintEvent`
         """
+        Paint the image centred, scaled down or up to fit.
+
+        :param event: The paint event.
+        :type event: QtGui.QPaintEvent
+        """
+
         painter = QtGui.QPainter(self)
         painter.fillRect(self.rect(), QtGui.QColor(PREVIEW_BACKGROUND))
 
@@ -99,16 +114,24 @@ class _PreviewView(QtWidgets.QWidget):
 
 
 class RayTracingDialog(_dialog_base.BaseDialog):
-    """Ray tracing settings, plus the image as it renders.
+    """
+    Ray tracing settings, plus the image as it renders.
 
     The settings are the same controls as
     :class:`~harness_designer.ui.dialogs.render_setings.RenderSettingsDialog`.
-    Pressing Render takes a snapshot of what the 3D editor is showing (camera
-    and visible objects) and renders it on a worker thread; the image fills in
-    a band of rows at a time. Settings are saved when a render starts.
+    Pressing Render takes a snapshot of what the 3D editor is showing (camera and
+    visible objects) and renders it on a worker thread; the image fills in a band
+    of rows at a time. Settings are saved when a render starts.
 
-    Closing the dialog cancels a render in progress and only hides it, so the
-    main window keeps one instance (:meth:`MainFrame.show_ray_tracing`).
+    Closing the dialog cancels a render in progress and only hides it, so the main
+    window keeps one instance (:meth:`MainFrame.show_ray_tracing`).
+
+    Signals, emitted from the render thread. The leading int is the run the signal
+    belongs to, so a cancelled render's late results can be ignored:
+
+    * chunk_ready: Run, top row, pixels of the band and percent complete.
+    * render_finished: Run and whether it was cancelled.
+    * render_failed: Run and traceback text.
     """
 
     # Emitted from the render thread. The leading int is the run the signal
@@ -119,11 +142,13 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`RayTracingDialog` instance.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
         """
+        Build the settings panel, preview, progress bar and buttons.
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(
             mainframe, 'Ray Tracing', size=(1400, 800),
             button_ids=QtWidgets.QDialogButtonBox.StandardButton.Close)
@@ -186,24 +211,32 @@ class RayTracingDialog(_dialog_base.BaseDialog):
     @property
     @_check_types.do
     def is_rendering(self) -> bool:
-        """Whether a render is in progress.
+        """
+        Whether a render is in progress.
 
+        :returns: ``True`` while there is a renderer.
         :rtype: bool
         """
+
         return self._renderer is not None
 
     @_check_types.do
     def get_image(self) -> QtGui.QImage | None:
-        """Return the most recent render.
+        """
+        Get the most recent render.
 
         :returns: The image, or ``None`` when nothing has been rendered.
-        :rtype: :class:`QtGui.QImage` | None
+        :rtype: QtGui.QImage | None
         """
+
         return self._image
 
     @_check_types.do
     def on_render(self) -> None:
-        """Start a render, or cancel the one in progress."""
+        """
+        Start a render, or cancel the one in progress.
+        """
+
         if self.is_rendering:
             self._cancel_render()
             self._set_rendering(False)
@@ -213,7 +246,10 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def on_save(self) -> None:
-        """Ask for a file name and save the image."""
+        """
+        Ask for a file name and save the image.
+        """
+
         if self._image is None:
             return
 
@@ -230,14 +266,23 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def reject(self) -> None:
-        """Cancel any render and hide the dialog."""
+        """
+        Cancel any render and hide the dialog.
+        """
+
         self._cancel_render()
         self._set_rendering(False)
         super().reject()
 
     @_check_types.do
     def _start_render(self) -> None:
-        """Snapshot the 3D editor and start rendering it."""
+        """
+        Take a snapshot of the 3D editor and start rendering it.
+
+        The settings are saved first. A missing ray tracing dependency, an empty scene
+        or a renderer that cannot be created is reported in an error dialog.
+        """
+
         self.settings_panel.apply()
 
         try:
@@ -314,7 +359,10 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _cancel_render(self) -> None:
-        """Stop the running render and ignore anything it still reports."""
+        """
+        Stop the running render and ignore anything it still reports.
+        """
+
         if self._renderer is None:
             return
 
@@ -324,28 +372,35 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _set_rendering(self, rendering: bool) -> None:
-        """Switch the controls between rendering and idle.
+        """
+        Switch the controls between rendering and idle.
 
         :param rendering: ``True`` while a render is running.
         :type rendering: bool
         """
+
         self.render_btn.setText('Cancel' if rendering else 'Render')
         self.settings_panel.setEnabled(not rendering)
         self.save_btn.setEnabled(not rendering and self._image is not None)
 
     @_check_types.do
     def _on_chunk(self, run_id: int, start_y: int, rgb: np.ndarray, progress: float) -> None:
-        """Copy a finished band of rows into the image.
+        """
+        Copy a finished band of rows into the image and its thinned preview.
 
         :param run_id: The render this belongs to.
         :type run_id: int
+
         :param start_y: Top row of the band.
         :type start_y: int
+
         :param rgb: ``(rows, width, 3)`` uint8 pixels.
         :type rgb: numpy.ndarray
+
         :param progress: Percent of the render complete.
         :type progress: float
         """
+
         if run_id != self._run_id:
             return
 
@@ -366,13 +421,16 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_finished(self, run_id: int, cancelled: bool) -> None:
-        """Handle the render thread ending without an error.
+        """
+        Handle the render thread ending without an error.
 
         :param run_id: The render this belongs to.
         :type run_id: int
+
         :param cancelled: Whether it stopped early because it was cancelled.
         :type cancelled: bool
         """
+
         if run_id != self._run_id:
             return
 
@@ -383,13 +441,16 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_failed(self, run_id: int, details: str) -> None:
-        """Handle the render thread failing.
+        """
+        Handle the render thread failing.
 
         :param run_id: The render this belongs to.
         :type run_id: int
+
         :param details: Traceback of the failure.
         :type details: str
         """
+
         if run_id != self._run_id:
             return
 
@@ -400,13 +461,16 @@ class RayTracingDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _show_error(self, message: str, details: str = '') -> None:
-        """Tell the user something went wrong.
+        """
+        Tell the user something went wrong.
 
         :param message: What went wrong.
         :type message: str
+
         :param details: Traceback or other technical detail.
         :type details: str
         """
+
         widgets = []
 
         if details:

@@ -47,6 +47,18 @@ _CAVITY_LOCKS = {
 
 @_check_types.do
 def manufacturer(brand: str | None) -> str:
+    """
+    Return the catalog's manufacturer name for a TE brand.
+
+    Each TE brand (Raychem, AMP, Deutsch ...) is a manufacturer of its own.
+
+    :param brand: The brand TE gives.
+    :type brand: str | None
+
+    :returns: The manufacturer name, ``TE Connectivity`` when there is no brand.
+    :rtype: str
+    """
+
     if not brand or not brand.strip():
         return MFG
 
@@ -55,6 +67,17 @@ def manufacturer(brand: str | None) -> str:
 
 @_check_types.do
 def color(name: str | None) -> str | None:
+    """
+    Return the name the colors table uses for one of TE's color names.
+
+    :param name: TE's color name.
+    :type name: str | None
+
+    :returns: The catalog name, the name itself when no translation is listed,
+              or ``None`` for no name and for names that are not a color.
+    :rtype: str | None
+    """
+
     if not name:
         return None
 
@@ -63,7 +86,17 @@ def color(name: str | None) -> str | None:
 
 @_check_types.do
 def temperatures(record: _record.Record) -> tuple[int | None, int | None]:
-    """The minimum and maximum operating temperature in °C."""
+    """
+    Return the minimum and maximum operating temperature of a part.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: ``(minimum, maximum)`` in degrees Celsius, rounded; either is
+              ``None`` when TE does not give it.
+    :rtype: tuple[int | None, int | None]
+    """
+
     span = record.span('Operating Temperature Range')
 
     if span is not None:
@@ -83,7 +116,23 @@ def temperatures(record: _record.Record) -> tuple[int | None, int | None]:
 
 @_check_types.do
 def identity(record: _record.Record, color_labels: tuple[str, ...] = ('Primary Product Color',)) -> dict[str, Any]:
-    """The fields every part type has."""
+    """
+    Return the fields every part type has.
+
+    When TE gives no product family, a brand whose name does not contain ``TE``
+    is used as the family.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :param color_labels: Feature labels to take the color from, in order.
+    :type color_labels: tuple[str, ...]
+
+    :returns: Part number, description, manufacturer, family, series, color,
+              image, data sheet, drawing and temperatures.
+    :rtype: dict[str, Any]
+    """
+
     family = record.family
     brand = record.brand
 
@@ -99,7 +148,18 @@ def identity(record: _record.Record, color_labels: tuple[str, ...] = ('Primary P
 
 @_check_types.do
 def size(record: _record.Record) -> dict[str, Any]:
-    """length, width, height in mm and weight in g."""
+    """
+    Return the dimensions and weight of a part.
+
+    A product diameter, when given, is used for both the width and the height.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: ``length``, ``width`` and ``height`` in mm and ``weight`` in g.
+    :rtype: dict[str, Any]
+    """
+
     width = record.number('Connector Width', 'Product Width', to='mm')
     height = record.number('Connector Height', 'Product Height', to='mm')
     diameter = record.number('Product Diameter', to='mm')
@@ -114,40 +174,119 @@ def size(record: _record.Record) -> dict[str, Any]:
 
 @_check_types.do
 def awg_dia(awg: int) -> float:
+    """
+    Return the diameter of an AWG size.
+
+    :param awg: The AWG number.
+    :type awg: int
+
+    :returns: Diameter in mm.
+    :rtype: float
+    """
+
     return round(0.127 * 92 ** ((36 - awg) / 39), 4)
 
 
 @_check_types.do
 def awg_cross(awg: int) -> float:
+    """
+    Return the cross section of an AWG size.
+
+    :param awg: The AWG number.
+    :type awg: int
+
+    :returns: Area in mm².
+    :rtype: float
+    """
+
     return round(math.pi / 4 * awg_dia(awg) ** 2, 4)
 
 
 @_check_types.do
 def cross_dia(cross: float) -> float:
+    """
+    Return the diameter of a round conductor with a given cross section.
+
+    :param cross: Area in mm².
+    :type cross: float
+
+    :returns: Diameter in mm.
+    :rtype: float
+    """
+
     return round(2 * math.sqrt(cross / math.pi), 4)
 
 
 @_check_types.do
 def awg_of_cross(cross: float) -> int:
+    """
+    Return the nearest AWG size for a cross section.
+
+    :param cross: Area in mm²; must be positive.
+    :type cross: float
+
+    :returns: The AWG number.
+    :rtype: int
+    """
+
     d_in = 2 * math.sqrt(cross / math.pi) / 25.4
     return int(round(36 - 39 * math.log(d_in / 0.005, 92)))
 
 
 @_check_types.do
 def awg_values(record: _record.Record) -> list[int]:
-    """The plain AWG sizes (a ``2/0`` is not a number of the series the column holds)."""
+    """
+    Return the plain AWG sizes of a part.
+
+    A size such as ``2/0`` is left out, because it is not a number of the series
+    the column holds.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: The AWG numbers.
+    :rtype: list[int]
+    """
+
     return [int(float(v)) for v in record.values('Wire Size', 'AWG') if re.fullmatch(r'\d+(\.0+)?', v.strip())]
 
 
 @_check_types.do
 def _cross_sizes(low: float, high: float) -> dict[str, Any]:
+    """
+    Return the wire size fields for a range of cross sections.
+
+    :param low: Smallest area, mm².
+    :type low: float
+
+    :param high: Largest area, mm².
+    :type high: float
+
+    :returns: The ``wire_size_cross_*`` and ``wire_size_dia_*`` fields.
+    :rtype: dict[str, Any]
+    """
+
     return dict(wire_size_cross_min=low, wire_size_cross_max=high, wire_size_dia_min=cross_dia(low),
                 wire_size_dia_max=cross_dia(high))
 
 
 @_check_types.do
 def wire_size_range(record: _record.Record) -> dict[str, Any]:
-    """The ``wire_size_*`` fields of a terminal, splice or seal (the range of wire it takes)."""
+    """
+    Return the range of wire a terminal, splice or seal takes.
+
+    The range comes from the ``Wire Size`` features, or for power cable parts
+    from the compatible conductor cross section range.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: The ``wire_size_*`` fields, empty when TE gives no usable size.
+              The AWG fields are left out when the smallest AWG number is
+              negative.
+    :rtype: dict[str, Any]
+    """
+
     cross = record.numbers('Wire Size', 'mm²')
     awg = awg_values(record)
 
@@ -182,6 +321,17 @@ def wire_size_range(record: _record.Record) -> dict[str, Any]:
 
 @_check_types.do
 def plating(text: str | None) -> str | None:
+    """
+    Return the catalog name of a plating material.
+
+    :param text: TE's description of the plating.
+    :type text: str | None
+
+    :returns: The metal's name, the text itself when no known metal is in it, or
+              ``None`` for no text and for unplated parts.
+    :rtype: str | None
+    """
+
     if not text:
         return None
 
@@ -199,6 +349,17 @@ def plating(text: str | None) -> str | None:
 
 @_check_types.do
 def gender(text: str | None) -> str | None:
+    """
+    Return ``Male`` or ``Female`` for one of TE's connector or contact types.
+
+    :param text: TE's type name.
+    :type text: str | None
+
+    :returns: The gender, or ``None`` when the type is not one of the known
+              ones.
+    :rtype: str | None
+    """
+
     if not text:
         return None
 
@@ -215,6 +376,16 @@ def gender(text: str | None) -> str | None:
 
 @_check_types.do
 def direction(text: str | None) -> str | None:
+    """
+    Return the catalog name of a cable exit or body orientation.
+
+    :param text: TE's orientation.
+    :type text: str | None
+
+    :returns: ``Straight``, ``90°`` or ``None``.
+    :rtype: str | None
+    """
+
     if not text:
         return None
 
@@ -231,11 +402,31 @@ def direction(text: str | None) -> str | None:
 
 @_check_types.do
 def cavity_lock(text: str | None) -> str | None:
+    """
+    Return the catalog name of a terminal locking feature.
+
+    :param text: TE's locking feature.
+    :type text: str | None
+
+    :returns: The catalog name, or ``None`` when it is not a known one.
+    :rtype: str | None
+    """
+
     return _CAVITY_LOCKS.get((text or '').lower())
 
 
 @_check_types.do
 def seal_type(text: str | None) -> str | None:
+    """
+    Return a seal type with its parenthesised remarks removed.
+
+    :param text: TE's seal type.
+    :type text: str | None
+
+    :returns: The type, or ``None`` when there is no text.
+    :rtype: str | None
+    """
+
     if not text:
         return None
 
@@ -244,6 +435,16 @@ def seal_type(text: str | None) -> str | None:
 
 @_check_types.do
 def whole(value: float | None) -> int | None:
+    """
+    Truncate a number to an integer, keeping ``None``.
+
+    :param value: The number.
+    :type value: float | None
+
+    :returns: The integer part, or ``None``.
+    :rtype: int | None
+    """
+
     if value is None:
         return None
 

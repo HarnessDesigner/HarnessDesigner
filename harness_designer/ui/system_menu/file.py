@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "File" menu of the menu bar.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -12,16 +16,20 @@ if TYPE_CHECKING:
 
 class FileMenu(QtWidgets.QMenu):
     """
-    Represent a file menu in :mod:`harness_designer.ui.system_menu.file`.
+    Menu to load a project, edit its plugins and print the peg board.
+
+    Public attributes:
+
+    * mainframe: The main application window.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialise the :class:`FileMenu` instance.
+        Build the menu entries.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__('File', mainframe)
@@ -35,7 +43,7 @@ class FileMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_load_project(self) -> None:
         """
-        Handle the load project action.
+        Start loading a project.
         """
 
         self.mainframe.load_project()
@@ -43,8 +51,9 @@ class FileMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_project_plugins(self) -> None:
         """
-        Handle the project plugins action: edit the plugins the open project lists.
+        Edit the plugins the open project lists.
         """
+
         from ..dialogs import project_plugins_dialog as _project_plugins_dialog  # NOQA -- avoid a cycle at import time
 
         _project_plugins_dialog.edit_project_plugins(self.mainframe)
@@ -52,7 +61,7 @@ class FileMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_print_pegboard(self) -> None:
         """
-        Handle the print peg board action.
+        Open the peg board printing window.
         """
 
         self.mainframe.show_pegboard_print()

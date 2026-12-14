@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a TPA lock, an inert placeholder.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_schematic as _base_schematic
@@ -13,24 +17,28 @@ if TYPE_CHECKING:
 
 
 class TPALock(_base_schematic.BaseSchematic):
-    """Represent a TPA lock in :mod:`harness_designer.objects.objects_schematic.tpa_lock`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Inert schematic view of a TPA lock.
+
+    TPA locks are mechanical accessories, which a wiring schematic does not
+    show. The view exists so that the part
+    has one in every editor.
+    """
+
     _parent: "_tpa_lock.TPALock" = None
     db_obj: "_pjt_tpa_lock.PJTTPALock"
 
     @_check_types.do
     def __init__(self, parent: "_tpa_lock.TPALock",
                  db_obj: "_pjt_tpa_lock.PJTTPALock"):
-        """Initialise the :class:`TPALock` instance.
+        """
+        Create the placeholder with no mesh, transform or material.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.tpa_lock.TPALock`
 
-        :param parent: Parent object.
-        :type parent: :class:`_tpa_lock.TPALock`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_tpa_lock.PJTTPALock`
+        :param db_obj: Project database row of the part.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_tpa_lock.PJTTPALock`
         """
 
         super().__init__(parent, db_obj, None, None,
@@ -38,4 +46,11 @@ class TPALock(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing: a TPA lock has no schematic presence.
+
+        :param shaders: The canvas's compiled shader programs. Not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass

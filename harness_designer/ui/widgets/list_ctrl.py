@@ -1,23 +1,20 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-ListCtrl — A reusable PySide6 widget for managing a list of items.
+A widget for managing a short list of values.
 
-Signals:
-    itemAdded(index: int, value: str | int | float)
-    itemRemoved(index: int, value: str | int | float)
-    itemChanged(index: int, new_value: str | int | float, old_value: str | int | float)
+:class:`ListCtrl` is a compact scrollable list, one item per row, with:
 
-Features:
-    - Compact scrollable list (one item per row)
-    - Inline QLineEdit bar (disabled until Add / Edit is active)
-    - Live preview of edits in the list as the user types
-    - OK / Cancel to confirm or revert; signals only fire on OK
-    - Double-click a row to enter Edit mode
-    - Right-click context menu: Add | Edit | Remove
-    - Optional exact (case-sensitive) uniqueness (programmatic only)
-    - Typed values via item_type: signals emit int/float/str, not raw strings
-    - Input validated against item_type before OK is enabled
+* An inline edit bar, disabled until Add or Edit is active.
+* A live preview in the list while an existing item is being edited.
+* OK / Cancel to confirm or revert; signals for the user's edits are emitted
+  only on OK and on Remove.
+* Double-click on a row to edit it.
+* A right-click menu: Add, Edit and Remove.
+* Optional exact (case-sensitive) uniqueness of the values.
+* Typed values through ``item_type``: signals carry ``int``, ``float`` or
+  ``str``, not the raw text, and input is validated against the type before OK
+  is enabled.
 """
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -27,10 +24,16 @@ from ... import check_types as _check_types
 
 
 class ListCtrl(QtWidgets.QWidget):
-    """Represent a list ctrl in :mod:`harness_designer.ui.widgets.list_ctrl`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A list of values the user can add to, edit and remove from.
+
+    Public attributes:
+
+    * itemAdded: Signal (index, value).
+    * itemRemoved: Signal (index, value).
+    * itemChanged: Signal (index, new value, old value).
+    """
+
     itemAdded: QtCore.SignalInstance = QtCore.Signal(int, object)
     itemRemoved: QtCore.SignalInstance = QtCore.Signal(int, object)
     itemChanged: QtCore.SignalInstance = QtCore.Signal(int, object, object)
@@ -47,19 +50,22 @@ class ListCtrl(QtWidgets.QWidget):
         unique: bool = False,
         item_type: type[str | int | float] = str,
     ):
-        """Initialise the :class:`ListCtrl` instance.
+        """
+        Build the list, the edit bar and the buttons and fill the list.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: :class:`QWidget`
-        :param items: Collection of items to process.
+        :param items: Initial values, shown in sorted order; ``None`` for none.
         :type items: list[str | float | int] | None
-        :param unique: Value for ``unique``.
+
+        :param unique: ``True`` to refuse a value that is already in the list.
         :type unique: bool
-        :param item_type: Value for ``item_type``.
+
+        :param item_type: Type every value is converted to.
         :type item_type: type[str | int | float]
         """
+
         super().__init__(parent)
 
         self._item_type = item_type
@@ -153,15 +159,17 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _validate(self, value: str) -> tuple[bool, float | str | None]:
-        """Execute the validate operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Convert a text to the item type.
+
+        :param value: The text.
+        :type value: str
+
+        :returns: ``(True, converted value)``, or ``(False, None)`` when the text is
+                  empty or cannot be converted.
+        :rtype: tuple[bool, float | str | None]
+        """
+
         if value == '':
             return False, None
 
@@ -173,15 +181,16 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _existing_values(self, exclude_row: int = -1) -> set[str]:
-        """Execute the existing values operation.
+        """
+        The texts of the items in the list.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param exclude_row: Value for ``exclude_row``.
+        :param exclude_row: Row to leave out, ``-1`` for none.
         :type exclude_row: int
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The texts.
         :rtype: set[str]
         """
+
         return {
             self._list.item(i).text()
             for i in range(self._list.count())
@@ -190,25 +199,27 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _is_duplicate(self, text: str, exclude_row: int = -1) -> bool:
-        """Return whether the duplicate is available.
+        """
+        Whether a text is refused because the list must be unique.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param text: Text value.
+        :param text: The text.
         :type text: str
-        :param exclude_row: Value for ``exclude_row``.
+
+        :param exclude_row: Row not to compare against, ``-1`` for none.
         :type exclude_row: int
-        :returns: Return value. UNKNOWN details.
+
+        :returns: ``True`` when uniqueness is on and another row has the text.
         :rtype: bool
         """
+
         return self._unique and text in self._existing_values(exclude_row)
 
     @_check_types.do
     def _enter_add_mode(self) -> None:
-        """Execute the enter add mode operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Open the edit bar empty, ready for a new value.
+        """
+
         self._mode = self._MODE_ADD
         self._edit_row = -1
         self._edit_original = ""
@@ -222,13 +233,14 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _enter_edit_mode(self, row: int | None = None) -> None:
-        """Execute the enter edit mode operation.
+        """
+        Open the edit bar on an existing item.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row: Value for ``row``.
+        :param row: Row to edit; ``None`` means the selected one. Nothing happens when
+                    there is no such item.
         :type row: int | None
         """
+
         if row is None:
             sel = self._list.selectedItems()
             if not sel:
@@ -256,7 +268,9 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _exit_edit_mode(self) -> None:
-        """Revert any live preview and disable the edit bar."""
+        """
+        Revert any live preview and disable the edit bar.
+        """
 
         if self._mode == self._MODE_EDIT and self._edit_row >= 0:
             item = self._list.item(self._edit_row)
@@ -275,13 +289,16 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _set_main_buttons_enabled(self, enabled: bool) -> None:
-        """Set the main buttons enabled.
+        """
+        Enable or disable the Add button.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When disabling, Edit and Remove are disabled too; they are enabled again by
+        :meth:`_on_selection_changed`.
 
-        :param enabled: Value for ``enabled``.
+        :param enabled: ``True`` to enable Add.
         :type enabled: bool
         """
+
         self._btn_add.setEnabled(enabled)
         if not enabled:
             self._btn_edit.setEnabled(False)
@@ -289,13 +306,17 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_text_changed(self, text: str) -> None:
-        """Handle the text changed event.
+        """
+        Validate the typed text and preview it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Invalid or duplicate text is shown in red. In edit mode the item being edited
+        shows the value as it would be committed. OK is enabled only for a valid,
+        non-duplicate and changed value.
 
-        :param text: Text value.
+        :param text: The text in the edit bar.
         :type text: str
         """
+
         stripped = text.strip()
         is_valid_type, typed = self._validate(stripped)
 
@@ -340,10 +361,13 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_ok(self) -> None:
-        """Handle the ok event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Commit the value in the edit bar.
+
+        A new value is appended and ``itemAdded`` is emitted; an edit emits
+        ``itemChanged``. Does nothing while OK is disabled.
+        """
+
         if not self._btn_ok.isEnabled():
             return
 
@@ -374,18 +398,20 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_cancel(self) -> None:
-        """Handle the cancel event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Leave the add or edit mode without committing.
+        """
+
         self._exit_edit_mode()
 
     @_check_types.do
     def _on_selection_changed(self) -> None:
-        """Handle the selection changed event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Enable Edit and Remove only while an item is selected.
+
+        Ignored while adding or editing.
+        """
+
         if self._mode != self._MODE_NONE:
             return
 
@@ -395,13 +421,13 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _do_remove(self, row: int | None = None) -> None:
-        """Execute the do remove operation.
+        """
+        Remove an item and emit ``itemRemoved``.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row: Value for ``row``.
+        :param row: Row to remove; ``None`` means the selected one.
         :type row: int | None
         """
+
         if row is None:
             sel = self._list.selectedItems()
             if not sel:
@@ -415,13 +441,16 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _show_context_menu(self, pos: QtCore.QPoint) -> None:
-        """Show the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: UNKNOWN
         """
+        Show the Add / Edit / Remove menu.
+
+        Edit and Remove act on the item under the pointer and are disabled when there
+        is none. No menu is shown while adding or editing.
+
+        :param pos: Position of the request within the list.
+        :type pos: :class:`~PySide6.QtCore.QPoint`
+        """
+
         if self._mode != self._MODE_NONE:
             return
 
@@ -453,42 +482,50 @@ class ListCtrl(QtWidgets.QWidget):
     @property
     @_check_types.do
     def unique(self) -> bool:
-        """Return the unique.
+        """
+        Whether duplicate values are refused.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: ``True`` when values must be unique.
         :rtype: bool
         """
+
         return self._unique
 
     @unique.setter
     @_check_types.do
     def unique(self, value: bool) -> None:
-        """Set the unique.
+        """
+        Turn the uniqueness check on or off; existing items are not re-checked.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: ``True`` to refuse duplicates.
         :type value: bool
         """
+
         self._unique = value
 
     @property
     @_check_types.do
     def item_type(self) -> type:
-        """Return the item type.
+        """
+        The type the values are converted to.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The type.
         :rtype: type
         """
+
         return self._item_type
 
     @_check_types.do
     def add_item(self, value: str | int | float) -> bool:
-        """Append programmatically; returns False if blocked by uniqueness."""
+        """
+        Append a value from code and emit ``itemAdded``.
+
+        :param value: The value.
+        :type value: str | int | float
+
+        :returns: ``False`` when uniqueness blocks it.
+        :rtype: bool
+        """
 
         text = str(value)
         if self._is_duplicate(text):
@@ -503,7 +540,14 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def remove_item(self, index: int) -> None:
-        """Remove by index programmatically."""
+        """
+        Remove an item from code and emit ``itemRemoved``.
+
+        An index out of range is ignored.
+
+        :param index: Row to remove.
+        :type index: int
+        """
 
         if 0 <= index < self._list.count():
             item = self._list.takeItem(index)
@@ -512,7 +556,18 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def set_item(self, index: int, value: str | int | float) -> bool:
-        """Replace item at index programmatically; returns False if blocked."""
+        """
+        Replace an item from code and emit ``itemChanged``.
+
+        :param index: Row to replace.
+        :type index: int
+
+        :param value: The new value.
+        :type value: str | int | float
+
+        :returns: ``False`` when there is no such row or uniqueness blocks the value.
+        :rtype: bool
+        """
 
         text = str(value)
 
@@ -532,7 +587,13 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> list[str | int | float]:
-        """Return all current values cast to item_type."""
+        """
+        All the values, converted to the item type.
+
+        :returns: The values in list order; texts that do not convert are left out.
+        :rtype: list[str | int | float]
+        """
+
         res = []
 
         for i in range(self._list.count()):
@@ -546,17 +607,19 @@ class ListCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def clear(self) -> None:
-        """Remove all items without emitting signals."""
+        """
+        Remove all items without emitting signals.
+        """
 
         self._list.clear()
 
     @_check_types.do
     def count(self) -> int:
-        """Execute the count operation.
+        """
+        The number of items.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Item count.
         :rtype: int
         """
+
         return self._list.count()

@@ -37,6 +37,16 @@ _PRODUCT_PATH = re.compile(r'/product-([^/]+?)\.html$', re.IGNORECASE)
 
 
 class TEParts(harness_designer.plugins.Plugin, harness_designer.plugins.ScraperPlugin):
+    """
+    TE Connectivity as a parts provider.
+
+    * provider_id: The plugin's GUID.
+    * name: Name shown for the provider.
+    * hosts: Web hosts the provider handles.
+    * headers: Request headers; the client names itself.
+    * request_delay: Pause between requests, seconds.
+    * refusal_wait: Wait after a refused request, seconds.
+    """
 
     provider_id = PLUGIN_ID
     name = 'TE Connectivity'
@@ -48,6 +58,11 @@ class TEParts(harness_designer.plugins.Plugin, harness_designer.plugins.ScraperP
 
     @_check_types.do
     def __init__(self):
+        """
+        Register the part search, the document search and one reader per part
+        type.
+        """
+
         super().__init__()
 
         self.register(
@@ -67,6 +82,17 @@ class TEParts(harness_designer.plugins.Plugin, harness_designer.plugins.ScraperP
 
     @_check_types.do
     def part_number_from_url(self, url: str) -> str | None:
+        """
+        Return the part number in the address of a TE product page.
+
+        :param url: A web address.
+        :type url: str
+
+        :returns: The part number, or ``None`` when it is not a product page
+                  address.
+        :rtype: str | None
+        """
+
         match = _PRODUCT_PATH.search(_urlparse.urlsplit(url).path)
 
         if match is None:
@@ -76,10 +102,34 @@ class TEParts(harness_designer.plugins.Plugin, harness_designer.plugins.ScraperP
 
     @_check_types.do
     def page_url(self, part_number: str) -> str:
+        """
+        Return the address of a part's TE product page.
+
+        :param part_number: The part number.
+        :type part_number: str
+
+        :returns: The address.
+        :rtype: str
+        """
+
         return f'https://www.te.com/en/product-{_urlparse.quote(part_number)}.html'
 
     @_check_types.do
     def read(self, data: _scraper.PartData, table: str) -> _scraper.Reading:
+        """
+        Read a found part, noting when TE gives no specifications for it.
+
+        :param data: The part as the search returned it.
+        :type data: :class:`~harness_designer.plugins.scraper.data.PartData`
+
+        :param table: Catalog table to read it as.
+        :type table: str
+
+        :returns: The reading, with an added note when the record has no
+                  features.
+        :rtype: :class:`~harness_designer.plugins.scraper.data.Reading`
+        """
+
         reading = super().read(data, table)
 
         if not data.record.get('primaryFeatures') and not data.record.get('featureGroups'):

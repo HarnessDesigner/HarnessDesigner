@@ -1,5 +1,10 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The schematic start and stop positions of a project row and their control.
+
+Defines :class:`StartStopPosition2DMixin` and :class:`StartStopPosition2DControl`.
+"""
 
 from typing import TYPE_CHECKING
 
@@ -15,9 +20,10 @@ if TYPE_CHECKING:
 
 
 class StartStopPosition2DMixin(BaseMixin):
-    """Represent a start stop position 2dmixin in :mod:`harness_designer.database.project_db.mixins.start_stop_position2d`.
+    """
+    The two schematic end positions of a row that runs from a start to a stop.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Each end is a row in ``pjt_points2d``.
     """
 
     _stored_start_position2d: _pjt_point2d.PJTPoint2D | DefaultStoredValueType | None = DefaultStoredValue
@@ -25,12 +31,15 @@ class StartStopPosition2DMixin(BaseMixin):
     @property
     @_check_types.do
     def start_position2d(self) -> _point.Point:
-        """Return the start position 2D.
+        """
+        The schematic start position of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`start_position2d_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_start_position2d is DefaultStoredValue:
@@ -54,13 +63,16 @@ class StartStopPosition2DMixin(BaseMixin):
     @property
     @_check_types.do
     def start_position2d_id(self) -> bytes:
-        """Return the start position 2D ID.
+        """
+        Row id of the point holding the schematic start position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``start_point2d_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('start_point2d_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -75,13 +87,13 @@ class StartStopPosition2DMixin(BaseMixin):
     @start_position2d_id.setter
     @_check_types.do
     def start_position2d_id(self, value: bytes) -> None:
-        """Set the start position 2D ID.
+        """
+        Point the schematic start position at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_start_position2d = DefaultStoredValue
 
         self._table.update(self._db_id, start_point2d_id=value)
@@ -92,12 +104,15 @@ class StartStopPosition2DMixin(BaseMixin):
     @property
     @_check_types.do
     def stop_position2d(self) -> _point.Point:
-        """Return the stop position 2D.
+        """
+        The schematic stop position of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`stop_position2d_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_stop_position2d is DefaultStoredValue:
@@ -121,13 +136,16 @@ class StartStopPosition2DMixin(BaseMixin):
     @property
     @_check_types.do
     def stop_position2d_id(self) -> bytes:
-        """Return the stop position 2D ID.
+        """
+        Row id of the point holding the schematic stop position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``stop_point2d_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('stop_point2d_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -142,13 +160,13 @@ class StartStopPosition2DMixin(BaseMixin):
     @stop_position2d_id.setter
     @_check_types.do
     def stop_position2d_id(self, value: bytes) -> None:
-        """Set the stop position 2D ID.
+        """
+        Point the schematic stop position at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_stop_position2d = DefaultStoredValue
 
         self._table.update(self._db_id, stop_point2d_id=value)
@@ -156,20 +174,24 @@ class StartStopPosition2DMixin(BaseMixin):
 
 
 class StartStopPosition2DControl(_prop_ctrls.Property):
-    """Represent a start stop position 2dcontrol in :mod:`harness_designer.database.project_db.mixins.start_stop_position2d`.
+    """
+    A "Schematic Positions" group with a start and a stop position editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Both edit X and Z. Public attributes:
+
+    * start_ctrl: Editor of the start position.
+    * stop_ctrl: Editor of the stop position.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`StartStopPosition2DControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Schematic Positions" editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: StartStopPosition2DMixin | None = None
 
         super().__init__(parent, 'Schematic Positions', orientation='vertical')
@@ -182,13 +204,13 @@ class StartStopPosition2DControl(_prop_ctrls.Property):
 
     @_check_types.do
     def set_obj(self, db_obj: StartStopPosition2DMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`StartStopPosition2DMixin`
         """
+        Show the schematic start and stop positions of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`StartStopPosition2DMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:

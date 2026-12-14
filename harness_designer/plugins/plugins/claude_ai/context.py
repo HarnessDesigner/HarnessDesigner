@@ -22,10 +22,11 @@ from .... import check_types as _check_types
 
 @dataclass(frozen=True)
 class ContextBlock:
-    """One titled piece of background.
+    """
+    One titled piece of background.
 
-    :ivar title: Short heading Claude sees above the text.
-    :ivar text: The background itself.
+    * title: Short heading Claude sees above the text.
+    * text: The background itself.
     """
 
     title: str
@@ -33,44 +34,99 @@ class ContextBlock:
 
 
 class ContextProvider:
-    """Base class for something that can say what Claude should know."""
+    """
+    Base class for something that can say what Claude should know.
+    """
 
     @property
     @_check_types.do
     def name(self) -> str:
-        """For logs and error messages."""
+        """
+        Name of the provider, for logs and error messages.
+
+        :returns: The class name.
+        :rtype: str
+        """
+
         return type(self).__name__
 
     @_check_types.do
     def blocks(self, topic: str) -> list[ContextBlock]:
-        """The background relevant to *topic* (free text describing what the
-        conversation is about; providers may ignore it).
-
-        Must be deterministic for a given state: the result is part of the
-        cached prompt prefix.
         """
+        Return the background relevant to a topic; subclasses implement this.
+
+        The result must be deterministic for a given state, because it is part
+        of the cached prompt prefix.
+
+        :param topic: Free text describing what the conversation is about;
+                      providers may ignore it.
+        :type topic: str
+
+        :returns: The blocks of background.
+        :rtype: list[:class:`ContextBlock`]
+
+        :raises NotImplementedError: Unless overridden.
+        """
+
         raise NotImplementedError
 
 
 class StaticContext(ContextProvider):
-    """Fixed background text, for the simple cases (and for tests)."""
+    """
+    Fixed background text, for the simple cases (and for tests).
+    """
 
     @_check_types.do
     def __init__(self, title: str, text: str):
+        """
+        Store the one block of text this provider supplies.
+
+        :param title: Heading of the block.
+        :type title: str
+
+        :param text: The background itself.
+        :type text: str
+        """
+
         self._block = ContextBlock(title, text)
 
     @_check_types.do
     def blocks(self, topic: str) -> list[ContextBlock]:
+        """
+        Return the stored block, whatever the topic.
+
+        :param topic: Ignored.
+        :type topic: str
+
+        :returns: A list holding the one block.
+        :rtype: list[:class:`ContextBlock`]
+        """
+
         return [self._block]
 
 
 @_check_types.do
 def compose_system(system: str | None, providers: list[ContextProvider], topic: str) -> str | None:
-    """The frozen system prompt: *system*, then every provider's blocks in
-    the order the providers were given.
-
-    Returns ``None`` when there is nothing to say.
     """
+    Build the frozen system prompt of a conversation.
+
+    It is *system* followed by every provider's blocks, under a "Background"
+    heading, in the order the providers were given. Blocks with blank text are
+    left out.
+
+    :param system: The base system prompt.
+    :type system: str | None
+
+    :param providers: Sources of background, each asked once.
+    :type providers: list[:class:`ContextProvider`]
+
+    :param topic: What the conversation is about, passed to every provider.
+    :type topic: str
+
+    :returns: The prompt, or ``None`` when there is nothing to say.
+    :rtype: str | None
+    """
+
     parts: list[str] = []
     if system and system.strip():
         parts.append(system.strip())

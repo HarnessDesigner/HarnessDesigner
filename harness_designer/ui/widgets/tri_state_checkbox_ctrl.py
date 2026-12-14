@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A check box with three states (empty, checked and X) and its labelled form.
+"""
+
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6 import QtCore
 from PySide6 import QtGui
@@ -16,19 +20,24 @@ RADIUS = 5
 @_check_types.do
 def _palette() -> dict:
     """
-    Build a colour dict from the current QApplication palette so the widget
-    automatically matches the system/platform theme (light, dark, high-contrast).
+    Build the check box colours from the application palette.
 
-    QPalette roles used:
-      Base             — standard input-widget background (white / dark surface)
-      Text             — foreground text colour
-      Highlight        — accent/selection colour  → checked border & fill
-      HighlightedText  — text drawn on top of Highlight → mark colour (✓ / ✗)
-      Mid              — mid-tone between Base and Dark → idle border
-      Shadow           — darkest shade → hover border
-      BrightText       — high-contrast text; used as the X colour when reddish,
-                         otherwise falls back to a standard red.
+    The widget then matches the system theme (light, dark, high contrast). The
+    ``QPalette`` roles used are:
+
+    * Base: Input widget background.
+    * Text: Foreground text colour.
+    * Highlight: Selection colour, used for the checked border and fill.
+    * HighlightedText: Text on top of Highlight, used for the mark.
+    * Mid: Idle border.
+    * Shadow: Hover border.
+    * BrightText: Used as the X colour when it is reddish, otherwise a fixed red is
+                  used.
+
+    :returns: Colours keyed by use, plus the ``radius`` and ``box_size`` values.
+    :rtype: dict
     """
+
     qp: QtGui.QPalette = QtWidgets.QApplication.palette()
 
     base = qp.color(QtGui.QPalette.ColorRole.Base)
@@ -64,8 +73,16 @@ def _palette() -> dict:
 
 class _TriStateCheckBox(QtWidgets.QWidget):
     """
-    Cycles Empty → Checked → X → Empty on each click.
-    Emits stateChanged(int) whenever the state changes.
+    A box that cycles empty, checked, X and back to empty on each click.
+
+    The state is held as 0 (X), 1 (checked) or 2 (empty).
+
+    Public attributes:
+
+    * stateChanged: Signal carrying ``True`` (checked), ``False`` (X) or ``None``
+                    (empty) whenever the state changes.
+    * STATE_NAMES: Readable name of each state.
+    * animProgress: Qt property driving the mark's appearing animation.
     """
 
     stateChanged: QtCore.SignalInstance = QtCore.Signal(object)
@@ -75,6 +92,13 @@ class _TriStateCheckBox(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
+        """
+        Create the box in the empty state with its mark animation.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         super().__init__(parent)
 
         # 0=x, 1=check, 2=empty
@@ -101,10 +125,24 @@ class _TriStateCheckBox(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _get_anim_progress(self) -> float:
+        """
+        Getter of the ``animProgress`` property.
+
+        :returns: Animation progress, 0 to about 1.
+        :rtype: float
+        """
+
         return self._anim_progress
 
     @_check_types.do
     def _set_anim_progress(self, v: float) -> None:
+        """
+        Setter of the ``animProgress`` property; repaints the box.
+
+        :param v: Animation progress.
+        :type v: float
+        """
+
         self._anim_progress = v
         self.update()
 
@@ -116,12 +154,26 @@ class _TriStateCheckBox(QtWidgets.QWidget):
     @property
     @_check_types.do
     def state(self) -> int:
+        """
+        The raw state number.
+
+        :returns: 0 (X), 1 (checked) or 2 (empty).
+        :rtype: int
+        """
+
         return self._state
 
     @_check_types.do
     def setState(self, state: bool | int | None) -> None:
         """
-        Set state (0=X, 1=checked, 2=empty) programmatically.
+        Set the state from code.
+
+        ``None`` gives the empty state. Any other value is taken as a truth value:
+        true is checked and false is X. ``stateChanged`` is emitted if the state
+        changes.
+
+        :param state: The new state.
+        :type state: bool | int | None
         """
 
         if state is None:
@@ -139,6 +191,13 @@ class _TriStateCheckBox(QtWidgets.QWidget):
 
     @_check_types.do
     def getState(self) -> bool | None:
+        """
+        The state as a value.
+
+        :returns: ``True`` for checked, ``False`` for X, ``None`` for empty.
+        :rtype: bool | None
+        """
+
         if self._state == 2:
             return None
 
@@ -146,6 +205,13 @@ class _TriStateCheckBox(QtWidgets.QWidget):
 
     @_check_types.do
     def stateName(self) -> str:
+        """
+        The readable name of the state.
+
+        :returns: ``"x"``, ``"checked"`` or ``"empty"``.
+        :rtype: str
+        """
+
         return self.STATE_NAMES[self._state]
 
     # ------------------------------------------------------------------
@@ -153,12 +219,23 @@ class _TriStateCheckBox(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _update_size_hint(self) -> None:
+        """
+        Set the minimum size from the box size and the label font height.
+        """
+
         w = BOX_SIZE
         h = max(BOX_SIZE, self._label_font_height()) + 4
         self.setMinimumSize(w, h)
 
     @_check_types.do
     def sizeHint(self) -> QtCore.QSize:
+        """
+        The size the widget asks its layout for.
+
+        :returns: The minimum size.
+        :rtype: :class:`~PySide6.QtCore.QSize`
+        """
+
         self._update_size_hint()
         return self.minimumSize()
 
@@ -167,12 +244,26 @@ class _TriStateCheckBox(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Advance the state on a left click.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             self._focus_from_mouse = True
             self._cycle()
 
     @_check_types.do
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        """
+        Advance the state on Space or Enter.
+
+        :param event: The key event.
+        :type event: :class:`~PySide6.QtGui.QKeyEvent`
+        """
+
         if event.key() in (
             QtCore.Qt.Key.Key_Space,
             QtCore.Qt.Key.Key_Return,
@@ -185,6 +276,13 @@ class _TriStateCheckBox(QtWidgets.QWidget):
 
     @_check_types.do
     def focusInEvent(self, event: QtGui.QFocusEvent) -> None:
+        """
+        Note how focus arrived; the focus ring is shown only for keyboard focus.
+
+        :param event: The focus event.
+        :type event: :class:`~PySide6.QtGui.QFocusEvent`
+        """
+
         # Tab/Shift-Tab → show ring; mouse click → suppress ring
         if event.reason() == QtCore.Qt.FocusReason.MouseFocusReason:
             self._focus_from_mouse = True
@@ -196,16 +294,34 @@ class _TriStateCheckBox(QtWidgets.QWidget):
 
     @_check_types.do
     def enterEvent(self, event: QtGui.QEnterEvent) -> None:
+        """
+        Mark the box as hovered and repaint.
+
+        :param event: The enter event.
+        :type event: :class:`~PySide6.QtGui.QEnterEvent`
+        """
+
         self._hovered = True
         self.update()
 
     @_check_types.do
     def leaveEvent(self, event: QtCore.QEvent) -> None:
+        """
+        Clear the hovered mark and repaint.
+
+        :param event: The leave event.
+        :type event: :class:`~PySide6.QtCore.QEvent`
+        """
+
         self._hovered = False
         self.update()
 
     @_check_types.do
     def _cycle(self) -> None:
+        """
+        Go to the next state and emit ``stateChanged``.
+        """
+
         self._state = (self._state + 1) % 3
         self._play_anim()
         self.stateChanged.emit(self.getState())
@@ -213,6 +329,10 @@ class _TriStateCheckBox(QtWidgets.QWidget):
 
     @_check_types.do
     def _play_anim(self) -> None:
+        """
+        Restart the animation of the mark appearing.
+        """
+
         self._anim.stop()
         self._anim_progress = 0.0
         self._anim.setStartValue(0.0)
@@ -224,6 +344,13 @@ class _TriStateCheckBox(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        """
+        Draw the box, the keyboard focus ring and the mark.
+
+        :param event: The paint event.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         pal = _palette()  # fresh from QApplication each paint
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
@@ -270,6 +397,19 @@ class _TriStateCheckBox(QtWidgets.QWidget):
 
     @_check_types.do
     def _draw_mark(self, p: QtGui.QPainter, rect: QtCore.QRect, pal: dict) -> None:
+        """
+        Draw the check mark or the X inside the box.
+
+        :param p: Painter to draw with.
+        :type p: :class:`~PySide6.QtGui.QPainter`
+
+        :param rect: Rectangle of the box.
+        :type rect: :class:`~PySide6.QtCore.QRect`
+
+        :param pal: Colours from :func:`_palette`.
+        :type pal: dict
+        """
+
         pen = QtGui.QPen(
             pal["mark_color"], 2.2,
             QtCore.Qt.PenStyle.SolidLine,
@@ -295,36 +435,51 @@ class _TriStateCheckBox(QtWidgets.QWidget):
     @staticmethod
     @_check_types.do
     def _label_font() -> QtGui.QFont:
+        """
+        The font whose height helps size the widget.
+
+        :returns: The default font at 10 points.
+        :rtype: :class:`~PySide6.QtGui.QFont`
+        """
+
         f = QtGui.QFont()
         f.setPointSize(10)
         return f
 
     @_check_types.do
     def _label_font_height(self) -> int:
+        """
+        The height of the label font.
+
+        :returns: Height in pixels.
+        :rtype: int
+        """
+
         return QtGui.QFontMetrics(self._label_font()).height()
 
 
 class TriStateCheckboxCtrl(QtWidgets.QWidget):
     """
-    Label + checkbox composite widget.
+    Label and three-state check box composite widget.
 
-    The original was a wx.BoxSizer subclass, which made it behave like a
-    layout object.  In Qt the composite is a proper QWidget so it can be
-    inserted into any layout with addWidget().  All public methods from the
-    original are preserved.
+    Public attributes:
+
+    * st: The label.
+    * ctrl: The :class:`_TriStateCheckBox`.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None, label: str = ''):
-        """Initialise the :class:`CheckboxCtrl` instance.
+        """
+        Create the label and the box side by side.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
+        :param label: Text of the label.
         :type label: str
         """
+
         super().__init__(parent)
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -337,10 +492,24 @@ class TriStateCheckboxCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the label text.
+
+        :param value: The text.
+        :type value: str
+        """
+
         self.st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        The label text.
+
+        :returns: The text.
+        :rtype: str
+        """
+
         return self.st.text()
 
     # ------------------------------------------------------------------
@@ -349,26 +518,26 @@ class TriStateCheckboxCtrl(QtWidgets.QWidget):
     @_check_types.do
     def Enable(self, flag: bool = True) -> None:
         """
-        Execute the enable operation.
+        Enable or disable both the label and the box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to enable, ``False`` to disable.
         :type flag: bool
         """
+
         self.ctrl.setEnabled(flag)
         self.st.setEnabled(flag)
 
     @_check_types.do
     def SetToolTip(self, text: str) -> None:
         """
-        Execute the set tool tip operation.
+        Set the tooltip on both the label and the box.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        ``SetToolTipString`` is an alias, kept for call site compatibility.
 
-        :param text: Text value.
+        :param text: Tooltip text.
         :type text: str
         """
+
         self.ctrl.setToolTip(text)
         self.st.setToolTip(text)
 
@@ -378,26 +547,25 @@ class TriStateCheckboxCtrl(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: bool | None) -> None:
         """
-        Execute the set value operation.
+        Set the state without emitting the box's signals.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: bool
+        :param value: ``True`` for checked, ``False`` for X, ``None`` for empty.
+        :type value: bool | None
         """
+
         self.ctrl.blockSignals(True)
         self.ctrl.setState(value)
         self.ctrl.blockSignals(False)
 
     @_check_types.do
     def GetValue(self) -> bool | None:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: bool
         """
+        The state of the box.
+
+        :returns: ``True`` for checked, ``False`` for X, ``None`` for empty.
+        :rtype: bool | None
+        """
+
         return self.ctrl.getState()
 
     # Expose the inner checkbox's signals so callers can do
@@ -406,11 +574,11 @@ class TriStateCheckboxCtrl(QtWidgets.QWidget):
     @property
     @_check_types.do
     def checkStateChanged(self) -> QtCore.SignalInstance:
-        """Return the check state changed.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The box's ``stateChanged`` signal.
+
+        :returns: The signal of the inner box.
+        :rtype: :class:`~PySide6.QtCore.SignalInstance`
+        """
+
         return self.ctrl.stateChanged

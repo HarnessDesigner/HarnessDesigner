@@ -1,5 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Mouse handling for the Peg Board Editor canvas.
+"""
 
 from typing import TYPE_CHECKING
 
@@ -13,8 +16,23 @@ if TYPE_CHECKING:
 
 
 class MouseHandler(_mouse_handler_base.MouseHandlerBase):
+    """
+    Peg board version of the shared mouse handler.
+
+    Only selects which view of an object is picked and dragged.
+    """
 
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_var.BaseVar":
+        """
+        Get the view of an object that mouse interaction works on.
+
+        :param obj: Project object.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+
+        :returns: The object's peg board view.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+        """
+
         return obj.objpegboard

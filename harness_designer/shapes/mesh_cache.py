@@ -33,23 +33,42 @@ from .. import check_types as _check_types
 
 @_check_types.do
 def path(name: str) -> str:
-    """Return the on-disk path for cache *name* (no extension needed --
-    always ``<appdata>/<name>.hdm``)."""
+    """
+    The on-disk path of a named mesh cache.
+
+    :param name: Cache name, without an extension.
+    :type name: str
+
+    :returns: ``<appdata>/<name>.hdm``.
+    :rtype: str
+    """
+
     return os.path.join(_utils.get_appdata(), f'{name}{_utils.HDM_EXTENSION}')
 
 
 @_check_types.do
 def load(name: str, version: int) -> tuple[np.ndarray, int, np.ndarray, np.ndarray, np.ndarray | None] | None:
-    """Return ``(packed, count, aabb, obb, extra)`` cached on disk for
-    *name*, or ``None`` if there's no cache file yet, it's unreadable,
-    or it was written by a different *version*.
-
-    *extra* is whatever small ``float64`` array the caller passed to
-    :func:`save` (``None`` if it passed none) -- e.g.
-    shapes/cylinder_helix.py uses it to remember ``create_vbo()``'s own
-    extra connection-point coordinate, which isn't part of the mesh
-    itself.
     """
+    Load a cached mesh from disk.
+
+    A cache file written before the ``.hdm`` format is upgraded in place first.
+
+    :param name: Cache name.
+    :type name: str
+
+    :param version: Cache version the caller expects.
+    :type version: int
+
+    :returns: ``(packed, count, aabb, obb, extra)``, or ``None`` if there is no
+              cache file yet, it is unreadable, or it was written by a different
+              version. ``extra`` is whatever small array was passed to
+              :func:`save` (``None`` if none was) -- e.g.
+              ``shapes/cylinder_helix.py`` uses it to remember the extra
+              connection point of its mesh, which is not part of the mesh itself.
+    :rtype: tuple[:class:`numpy.ndarray`, int, :class:`numpy.ndarray`,
+            :class:`numpy.ndarray`, :class:`numpy.ndarray` or None] or None
+    """
+
     cache_path = path(name)
 
     try:
@@ -73,13 +92,35 @@ def load(name: str, version: int) -> tuple[np.ndarray, int, np.ndarray, np.ndarr
 @_check_types.do
 def save(name: str, version: int, packed: np.ndarray, count: int,
          aabb: np.ndarray, obb: np.ndarray, extra: np.ndarray | None = None) -> None:
-    """Write *packed*/*count*/*aabb*/*obb* (plus optional small *extra*
-    float array) to disk for cache *name*, so the next app launch can
-    :func:`load` it back instead of rebuilding. Written to a temp file
-    and moved into place with ``os.replace`` so a run interrupted
-    mid-save never leaves a corrupt/partial cache file behind for the
-    next launch to trip over.
     """
+    Write a mesh to disk so the next launch can load it instead of rebuilding.
+
+    The file is written to a temporary file and moved into place with
+    ``os.replace``, so a run interrupted mid-save never leaves a corrupt or
+    partial cache file behind for the next launch to trip over.
+
+    :param name: Cache name.
+    :type name: str
+
+    :param version: Cache version stored with the mesh.
+    :type version: int
+
+    :param packed: Vertex data: positions, smooth normals and face normals.
+    :type packed: :class:`numpy.ndarray`
+
+    :param count: Number of vertices.
+    :type count: int
+
+    :param aabb: Axis-aligned bounding box of the mesh.
+    :type aabb: :class:`numpy.ndarray`
+
+    :param obb: Oriented bounding box of the mesh.
+    :type obb: :class:`numpy.ndarray`
+
+    :param extra: Optional small array stored alongside, as ``float64``.
+    :type extra: :class:`numpy.ndarray` or None
+    """
+
     arrays = {
         'version': np.array([version], dtype=np.int64),
         'packed': packed,

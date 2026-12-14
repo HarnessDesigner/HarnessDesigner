@@ -49,14 +49,10 @@ _LABEL_COLOR = (0.4, 0.4, 0.4, 1.0)
 
 class OuterRing(ProtractorRingBase):
     """
-    One axis's world-space, fixed-spin protractor ring.
+    One axis's world-space protractor ring, whose own spin is held fixed.
 
-    :param axis: ``'x'``, ``'y'`` or ``'z'`` -- which Euler slot this
-                 ring displays a snap target for.
-
-    :param obj_angle: The tracked object's own :class:`Angle` instance,
-                      read (not written) to keep this ring's plane nested
-                      under the other two axes' current values.
+    Hovering a tick highlights it and clicking it snaps the object's Euler value
+    for this axis to that angle.
     """
 
     _HOVER_COLOR = _HOVER_TICK_COLOR
@@ -67,6 +63,43 @@ class OuterRing(ProtractorRingBase):
                  obj_angle: _angle.Angle, context: "_gl_context.GLContext",
                  camera: _Union["_camera_base.CameraBase", None] = None,
                  local_tilt: _angle.Angle | None = None):
+        """
+        Build the ring, place it and start following the camera.
+
+        :param axis: ``'x'``, ``'y'`` or ``'z'``: the Euler slot snapped.
+        :type axis: str
+
+        :param center: Shared world-space centre.
+        :type center: :class:`~harness_designer.geometry.point.Point`
+
+        :param inner_radius: Inner radius (ID).
+        :type inner_radius: float
+
+        :param outer_radius: Outer radius (OD).
+        :type outer_radius: float
+
+        :param depth: Thickness along the ring's normal.
+        :type depth: float
+
+        :param material: Washer material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+
+        :param label_size: Font size of the degree labels.
+        :type label_size: float
+
+        :param obj_angle: The tracked object's own angle, read but not written, to
+                          nest the plane under the other two axes.
+        :type obj_angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+
+        :param camera: Camera the labels face, or ``None`` for the 2D views.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase` | None
+
+        :param local_tilt: Fixed label tilt, or ``None``.
+        :type local_tilt: :class:`~harness_designer.geometry.angle.Angle` | None
+        """
 
         self._obj_angle = obj_angle
 
@@ -82,10 +115,27 @@ class OuterRing(ProtractorRingBase):
 
     @_check_types.do
     def _get_label_color(self) -> tuple[float, float, float, float]:
+        """
+        Return the label colour of the outer ring.
+
+        :returns: RGBA colour.
+        :rtype: tuple[float, float, float, float]
+        """
+
         return _LABEL_COLOR
 
     @_check_types.do
     def _disc_rotation(self) -> _angle.Angle:
+        """
+        Return the ring orientation with this axis's own Euler value zeroed.
+
+        The plane still nests under the other two axes, so the ``0`` tick does not
+        move while the object spins about this axis.
+
+        :returns: The orientation.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         ex, ey, ez = self._obj_angle.as_euler_float
 
         if self.axis == 'x':
@@ -100,9 +150,7 @@ class OuterRing(ProtractorRingBase):
     @_check_types.do
     def on_object_angle_changed(self) -> None:
         """
-        Refresh the label placement when either of the *other* two
-        axes changes (this ring's own axis never moves it -- see
-        :meth:`_disc_rotation`).
+        Re-place the ring after the object's angle changed.
         """
 
         self.reposition_all(self._disc_rotation())
@@ -111,26 +159,30 @@ class OuterRing(ProtractorRingBase):
     def pick_tick_index(self, mouse_pos: _point.Point,
                         camera: _camera_base.CameraBase) -> int | None:
         """
-        Ray-cast *mouse_pos* against every tick's oriented box and return
-        the index (degrees / :data:`~._protractor_base.TICK_STEP_DEGREES`) of
-        the nearest tick the ray passes through, or ``None``.
+        Return the tick the mouse ray passes through.
 
-        The boxes live in the ring's own frame as three arrays (see
-        ``_box_centre_l`` / ``_box_axes_l`` / ``_box_half`` in
-        :class:`._protractor_base.ProtractorRingBase`); here they are carried
-        to the world with the ring's current rotation and centre (one matmul
-        each) and the ray is tested against all 360 with the slab method,
-        vectorised: for each box, along each of its three axes the ray enters
-        and leaves the slab between ``(e -+ half) / f`` (``e`` = the box
-        centre's offset from the ray origin along the axis, ``f`` = the ray
-        direction along it); the ray hits the box when the latest entry is not
-        after the earliest exit and that exit is not behind the origin. A ray
-        parallel to a slab either stays inside it (no constraint) or is outside
-        it (a miss). The same test as ``gl.object_picker._ray_intersect_obb``,
-        over arrays (checked against it on random rays).
+        The boxes live in the ring's own frame as three arrays (``_box_centre_l``,
+        ``_box_axes_l``, ``_box_half``); here they are carried to the world with the
+        ring's current rotation and centre and the ray is tested against all 360 with
+        the vectorised slab method: along each of a box's three axes the ray enters
+        and leaves the slab between ``(e -+ half) / f`` (``e`` the box centre's offset
+        from the ray origin along the axis, ``f`` the ray direction along it); the box
+        is hit when the latest entry is not after the earliest exit and that exit is
+        not behind the origin. A ray parallel to a slab either stays inside it (no
+        constraint) or is outside it (a miss). It is the same test as
+        ``gl.object_picker._ray_intersect_obb``, over arrays (checked against it on
+        random rays).
 
-        :returns: The hit tick nearest the ray origin, or ``None`` if the ray
-            misses every tick or this ring is not visible.
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera the ray is built from.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: Index (degrees / ``TICK_STEP_DEGREES``) of the hit tick nearest the
+                  ray origin, or ``None`` when the ray misses every tick, cannot be
+                  built, or the ring is hidden.
+        :rtype: int | None
         """
 
         if not self.is_visible:
@@ -177,10 +229,16 @@ class OuterRing(ProtractorRingBase):
                      camera: _camera_base.CameraBase) -> bool:
 
         """
-        Find the tick under *mouse_pos* and mark it hovered, clearing
-        the hover if none is under it.
+        Mark the tick under the mouse as hovered, or clear the hover.
 
-        :returns: Whether a tick is now hovered.
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used to build the ray.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: ``True`` when a tick is now hovered.
+        :rtype: bool
         """
 
         self._hovered_index = self.pick_tick_index(mouse_pos, camera)
@@ -189,11 +247,12 @@ class OuterRing(ProtractorRingBase):
     @_check_types.do
     def click_hovered(self) -> float | None:
         """
-        Return the Euler value the hovered tick snaps this axis to,
-        or ``None`` if nothing is currently hovered. The caller writes
-        the value back to ``obj_angle`` (same reasoning as
-        :meth:`.inner_ring.InnerRing.update_drag` -- this class only
-        computes, the assembler owns the write/unbind-rebind).
+        Return the Euler value the hovered tick snaps this axis to.
+
+        The caller writes it to the object's angle.
+
+        :returns: The wrapped value in degrees, or ``None`` when nothing is hovered.
+        :rtype: float | None
         """
 
         if self._hovered_index is None:
@@ -204,6 +263,13 @@ class OuterRing(ProtractorRingBase):
     @property
     @_check_types.do
     def hovered_degrees(self) -> float | None:
+        """
+        The angle of the hovered tick.
+
+        :returns: Degrees from 0 to 359, or ``None``.
+        :rtype: float | None
+        """
+
         if self._hovered_index is None:
             return None
 
@@ -211,8 +277,19 @@ class OuterRing(ProtractorRingBase):
 
     @_check_types.do
     def clear_hover(self) -> None:
+        """
+        Remove the hover highlight.
+        """
+
         self._hovered_index = None
 
     @_check_types.do
     def delete(self, context: "_gl_context.GLContext") -> None:
+        """
+        Release the ring's GL buffers.
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         super().delete(context)

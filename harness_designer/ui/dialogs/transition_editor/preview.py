@@ -39,12 +39,29 @@ if TYPE_CHECKING:
 
 
 class PreviewTransition(_ObjectBase):
-    """Non-selectable wrapper for the transition preview, matching
-    ``part_orientation.py``'s ``PartModel``'s own role exactly."""
+    """
+    Non-selectable scene wrapper of the transition preview.
+
+    It plays the same role as ``PartModel`` in ``part_orientation.py``.
+
+    * obj3d: The :class:`PreviewTransition3D` that is drawn.
+    * dialog: The owning dialog.
+    """
+
     obj3d: "PreviewTransition3D" = None
 
     @_check_types.do
     def __init__(self, dialog: "_dialog.TransitionEditorDialog", part: "_g_transition.Transition"):
+        """
+        Create the 3D preview and add it to the dialog's scene.
+
+        :param dialog: Dialog that owns the scene.
+        :type dialog: :class:`~harness_designer.ui.dialogs.transition_editor.dialog.TransitionEditorDialog`
+
+        :param part: Catalog transition to show.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         super().__init__(dialog, None)
         self.dialog = dialog
         self.obj3d = PreviewTransition3D(self, part)
@@ -53,25 +70,59 @@ class PreviewTransition(_ObjectBase):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Ignore selection requests, the preview cannot be selected.
+
+        :param flag: Requested selection state, not used.
+        :type flag: bool
+        """
+
         pass
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing, the preview has no project data to delete.
+        """
+
         pass
 
     @_check_types.do
     def close(self) -> None:
+        """
+        Do nothing.
+        """
+
         pass
 
 
 class PreviewTransition3D(_transition_3d.Transition):
-    """See module docstring. Built directly from a catalog
-    ``Transition``/its ``TransitionBranch`` rows -- never a
-    ``PJTTransition``.
+    """
+    3D view of a catalog transition.
+
+    Built directly from a catalog ``Transition`` and its ``TransitionBranch``
+    rows, never from a ``PJTTransition``.  It subclasses the real 3D transition
+    and overrides only what differs, so building, rendering and hit testing are
+    inherited.
     """
 
     @_check_types.do
     def __init__(self, parent: PreviewTransition, part: "_g_transition.Transition"):
+        """
+        Build the transition body at the origin from a catalog part.
+
+        No ``PJTTransitionBranch`` rows exist: each branch starts at the
+        catalog's own minimum diameter, the same default the branches of a newly
+        placed transition start at.  ``Transition.__init__`` is specific to
+        ``PJTTransition``, so ``Base3D.__init__`` is called directly instead.
+
+        :param parent: The owning preview wrapper.
+        :type parent: :class:`PreviewTransition`
+
+        :param part: Catalog transition to show.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         self._part = part
         self.branch_count = part.branch_count
 
@@ -109,55 +160,82 @@ class PreviewTransition3D(_transition_3d.Transition):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Ignore selection requests.
+
+        :param flag: Requested selection state, not used.
+        :type flag: bool
+        """
+
         pass
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Do nothing, the preview has no project data to delete.
+        """
+
         pass
 
     @_check_types.do
     def handle_interaction(
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
-        interaction_type: "_interaction.MouseInteraction", clicked_object: object | None
+        interaction_type: "_interaction.MouseInteraction", clicked_object | None
     ) -> bool:
-        """Never draggable/rotatable by a click in the dialog's own canvas
-        -- unlike a real placed Transition, this preview always sits at
-        the origin; the dialog's own camera controls are how a user looks
-        at it from a different angle. (Branch-level drag interaction --
-        TRANSITION_EDITOR_DIALOG.md stage 6 -- is a separate, later
-        concern from this whole-object drag Base3D would otherwise offer.)
         """
+        Refuse all mouse interaction.
+
+        The preview is never dragged or rotated by a click in the dialog's
+        canvas: it always sits at the origin and the camera is how it is looked
+        at from other angles.  Branch level drag interaction
+        (``TRANSITION_EDITOR_DIALOG.md`` stage 6) is a separate, later concern
+        from the whole object drag that ``Base3D`` would otherwise offer.
+
+        :param last_pos: Previous mouse position, not used.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position, not used.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved, not used.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of interaction, not used.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, not used.
+        :type clicked_object:  | None
+
+        :returns: Always ``False``.
+        :rtype: bool
+        """
+
         return False
 
     @_check_types.do
     def rebuild(self, part: "_g_transition.Transition") -> None:
-        """Rebuild from *part*'s current branch data -- called by the
-        dialog whenever a branch field changes, whenever ``branch_count``
-        changes, or whenever a different transition is loaded (in which
-        case *part* is the new one).
-
-        A thin wrapper around the inherited ``build()``: when the branch
-        COUNT changed, ``self._body.branches`` is the wrong length and
-        must be rebuilt from scratch first (``build()`` itself only ever
-        repositions/re-diameters the branches it's already holding,
-        matching what a real placed Transition needs -- its own
-        ``branch_count`` can't change after placement -- but this
-        dialog's very purpose is editing ``branch_count``, so this
-        preview has to tolerate it changing under it). ``build()`` right
-        after this redoes the same rebuild once more (harmless, cheap,
-        simpler than duplicating its own extraction logic here) --
-        exactly the shape ``build()`` already expects: a plain list of
-        each branch's own ``db_obj`` (``None`` for every branch here).
-
-        Also evicts *part*'s own shared body VBO (see ``objects_3d.
-        transition._Body._build_body_model``) from the pool before
-        rebuilding -- unlike a real placed ``PJTTransition``, THIS dialog
-        is the one place a catalog part's own bulb geometry (offset/
-        angle/bulb_length/bulb_offset/max_dia) can actually change under
-        an unchanged ``part_number``, and ``_build_body_model`` would
-        otherwise keep reusing the pre-edit mesh it already cached under
-        that same id. Harmless if nothing was cached yet.
         """
+        Rebuild the mesh from the part's current branch data.
+
+        When the branch count changed, ``self._body.branches`` has the wrong
+        length and is rebuilt from scratch first: ``build()`` only repositions
+        and resizes the branches it already holds, which is all a placed
+        transition needs since its branch count cannot change, but editing
+        ``branch_count`` is one of this dialog's purposes.  ``build()`` then
+        redoes the same work once more, which is harmless and simpler than
+        duplicating its extraction logic here.
+
+        The part's shared body VBO is evicted from the pool first.  Unlike with
+        a placed ``PJTTransition``, this dialog is the one place where a catalog
+        part's bulb geometry (offset, angle, bulb length, bulb offset, maximum
+        diameter) can change under an unchanged ``part_number``, and the cached
+        mesh would otherwise be reused.  Evicting is harmless if nothing was
+        cached.
+
+        :param part: Transition to rebuild from.
+        :type part: :class:`~harness_designer.database.global_db.transition.Transition`
+        """
+
         self._part = part
         _vbo.PooledVBOHandler.evict(part.part_number + ':transition')
 

@@ -12,6 +12,17 @@ from . import record as _record
 
 @_check_types.do
 def _read(record: _record.Record) -> dict[str, Any]:
+    """
+    Read the ``bundle_covers`` fields from a TE record.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: Field values by name, diameters in mm and weight in g; ``None``
+              where TE did not say.
+    :rtype: dict[str, Any]
+    """
+
     return dict(
         **_common.identity(record),
         material=record.first('Primary Product Material'),
@@ -25,8 +36,22 @@ def _read(record: _record.Record) -> dict[str, Any]:
 
 
 class BundleCoverReader(_scraper.PartReader):
+    """
+    Read TE records that belong in the ``bundle_covers`` table.
+    """
+
     table = 'bundle_covers'
 
     @_check_types.do
     def read(self, record: dict) -> dict[str, Any]:
+        """
+        Read one record as a ``bundle_covers`` part.
+
+        :param record: TE's raw product record.
+        :type record: dict
+
+        :returns: Field values by name.
+        :rtype: dict[str, Any]
+        """
+
         return _read(_record.Record(record))

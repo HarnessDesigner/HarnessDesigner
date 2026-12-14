@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+View independent base class of every renderable object.
+
+:class:`BaseVar` holds the behaviour the 3D, schematic and peg board views
+share: transform bindings, bounding boxes, ray hit testing, selection, drag
+and rotate dispatch and the generic render passes.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -36,6 +44,28 @@ _debug_config = _config.Config.debug.rendering3d
 
 @capturable(severity=2)
 class BaseVar:
+    """
+    Common ancestor of the 3D, schematic and peg board view objects.
+
+    ``Base3D``, ``BaseSchematic`` and ``BasePegboard`` subclass it directly. It
+    owns the position, angle and scale bindings, the OBB and AABB slots and the
+    ray hit test pipeline, selection and materials, the drag, rotate and wheel
+    entry points and the generic render passes.
+
+    Subclasses must set ``_aabb_manager`` and ``_obb_manager`` before calling
+    ``__init__``, and must implement :attr:`is_visible`, :attr:`editor` and
+    ``_selected_color``. ``_pick_priority`` breaks ties when several boxes are hit
+    by one ray (the higher value wins, a negative one is never pickable) and
+    ``_bounds_tag`` is the category the AABB slot is filed under.
+
+    Public attributes:
+
+    * ``parent``: The :class:`~harness_designer.objects.object_base.ObjectBase`
+                  this view belongs to.
+    * ``db_obj``: The database entry the object shows, or None.
+    * ``numpy_position``: ``(3,)`` array kept equal to :attr:`position`, or None
+                          when the object has no position.
+    """
 
     __dump_schema__ = (
         Attr('parent', severity=2),
@@ -88,6 +118,42 @@ class BaseVar:
                  vbo: _vbo_base.VBOHandlerBase | _text.Text | None,
                  angle: _angle.Angle | None, position: _point.Point | None,
                  scale: _point.Point | None, material: _materials.GLMaterial | None):
+        """
+        Store the object's parts, bind their change callbacks and take box slots.
+
+        The position, angle and scale objects are kept by reference and bound, so a
+        later change to any of them updates the object by itself. The AABB and OBB
+        slots are taken from the view's pools and the boxes computed when there is
+        enough geometry to do so. The ``smooth`` setting is read from *db_obj* and
+        followed, and is True when *db_obj* is None or has no such setting.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param db_obj: Database entry the object shows, or None.
+        :type db_obj: :class:`~harness_designer.database.global_db.bases.EntryBase` |
+                      :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase` |
+                      None
+
+        :param vbo: Mesh (or text) handler that draws the object. None for a
+                    placeholder with no geometry.
+        :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase` |
+                   :class:`~harness_designer.shapes.text.Text` | None
+
+        :param angle: Orientation of the object, or None.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle` | None
+
+        :param position: World position of the object, or None.
+        :type position: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param scale: Per axis scale applied to the mesh, or None.
+        :type scale: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param material: Material the object is drawn with while not selected, or
+                         None.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial` |
+                        None
+        """
 
         self._is_selected = False
         self._is_visible = False
@@ -161,11 +227,26 @@ class BaseVar:
 
     @_check_types.do
     def __update_smooth(self, *_, **__) -> None:
+        """
+        Re-read the ``smooth`` setting after it changed in the database.
+
+        :param _: Ignored callback arguments.
+
+        :param __: Ignored callback keyword arguments.
+        """
+
         self._smooth = self.db_obj.smooth  # NOQA
 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the object is drawn with smooth shading.
+
+        :returns: The stored setting, or True when none is stored.
+        :rtype: bool
+        """
+
         if self._smooth is None:
             return True
 
@@ -174,6 +255,13 @@ class BaseVar:
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database entry if it can be.
+
+        :param value: True for smooth shading. None falls back to smooth.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -184,43 +272,89 @@ class BaseVar:
     @property
     @_check_types.do
     def _selected_color(self) -> _color.Color:
+        """
+        Color of the object's selected material, supplied by each view base class.
+
+        :returns: The selection color.
+        :rtype: :class:`~harness_designer.color.Color`
+
+        :raises NotImplementedError: Always, in this class.
+        """
+
         raise NotImplementedError
 
     @property
     @_check_types.do
     def selected_material(self) -> _materials.GLMaterial:
-        """This object's own "selected" material -- exposed publicly so
-        other objects can identify() themselves with it (e.g. a Wire
-        showing its own WireLayouts in the selected color while the
-        layouts themselves aren't the true selection; see
-        objects.wire.Wire.set_selected)."""
+        """
+        The material this object is drawn with while selected.
+
+        It is public so that other objects can :meth:`identify` themselves with it,
+        for example a wire showing its own wire layouts in the selected color while
+        the layouts themselves are not the true selection.
+
+        :returns: The selected material.
+        :rtype: :class:`~harness_designer.gl.materials.material.GLMaterial`
+        """
+
         return self._selected_material
 
     @property
     @_check_types.do
     def vbo(self):
+        """
+        The mesh (or text) handler that draws this object.
+
+        :returns: The handler, or None for a placeholder with no geometry.
+        :rtype: :class:`~harness_designer.gl.vbo.VBOHandlerBase` |
+                :class:`~harness_designer.shapes.text.Text` | None
+        """
+
         return self._vbo
 
     @property
     @_check_types.do
     def editor(self) -> _Union["_editor_3d.Editor3D", "_editor_schematic.EditorSchematic", "_editor_pegboard.EditorPegboard"]:
+        """
+        The editor this view object is shown in, supplied by each view base class.
+
+        :returns: The 3D, schematic or peg board editor.
+        :rtype: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3D` |
+                :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematic` |
+                :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboard`
+
+        :raises NotImplementedError: Always, in this class.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _is_visible_callback(self, *_, **__) -> None:
+        """
+        Callback for a visibility change, to be supplied by the view base class.
+
+        :param _: Ignored callback arguments.
+
+        :param __: Ignored callback keyword arguments.
+
+        :raises NotImplementedError: Always, in this class.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _release_bounds(self) -> None:
-        """Hand this object's AABB/OBB slots back to their pools -- called
-        once, from each view's ``_delete``. Without it a deleted object's
-        last box stays in the pool and keeps satisfying hit tests and
-        wire-routing obstacle queries.
-
-        Any later ``_compute_*`` is blocked by ``_is_deleted`` (see
-        below), so nothing writes into a slot after it may have been
-        reused by another object.
         """
+        Hand this object's AABB and OBB slots back to their pools.
+
+        Called once, from each view's ``_delete``. Without it a deleted object's last
+        box stays in the pool and keeps satisfying hit tests and wire routing obstacle
+        queries.
+
+        Any later ``_compute_*`` call is blocked by ``_is_deleted``, so nothing writes
+        into a slot after it may have been reused by another object.
+        """
+
         self._is_deleted = True
 
         if self._aabb_manager is None or self._obb_manager is None:
@@ -232,6 +366,18 @@ class BaseVar:
 
     @_check_types.do
     def _compute_obb(self) -> None:
+        """
+        Rebuild the oriented bounding box from the mesh and the current transform.
+
+        Nothing happens when the object is deleted or has no mesh, position, scale or
+        angle. The first computation binds ``_obb`` to the pool slot (until then None
+        means "no geometry at all"). Every later one writes into that same array, so
+        anything holding a view of it stays connected.
+
+        A pure position change does not come through here, see
+        :meth:`_update_position`.
+        """
+
         if self._is_deleted:
             return
 
@@ -272,6 +418,14 @@ class BaseVar:
 
     @_check_types.do
     def _compute_aabb(self) -> None:
+        """
+        Rebuild the axis aligned bounding box from the current transform.
+
+        The corners of the mesh's local AABB are scaled, rotated and translated and
+        the box around them is written into the object's pool slot. Nothing happens
+        when the object is deleted or has no mesh, position, scale or angle.
+        """
+
         if self._is_deleted:
             return
 
@@ -310,10 +464,18 @@ class BaseVar:
     @_check_types.do
     def hit_test_step1(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
         """
-        Stage 1: Test against cached AABB
+        Test a ray against the cached AABB, the cheapest hit test stage.
 
-        Super fast - just uses pre-calculated bbox_min/max
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_direction: ``(3,)`` world space direction of the ray.
+        :type ray_direction: :class:`numpy.ndarray`
+
+        :returns: True when the ray passes through the box.
+        :rtype: bool
         """
+
         inv_dir = 1.0 / (ray_direction + 1e-8)
         t = (self._aabb - ray_origin) * inv_dir
         tmin = np.minimum(t[0], t[1])
@@ -324,10 +486,23 @@ class BaseVar:
     @_check_types.do
     def hit_test_step2(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
         """
-        Stage 2: Test against cached OBB
+        Test a ray against the object's oriented box, the second hit test stage.
 
-        Fast - uses pre-calculated rotation_inverse
+        The ray is rotated into the object's frame with the cached inverse angle and
+        tested against the mesh's local AABB. The object's scale is not applied to
+        that box.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_direction: ``(3,)`` world space direction of the ray.
+        :type ray_direction: :class:`numpy.ndarray`
+
+        :returns: True when the ray passes through the box, False otherwise or when
+                  there is no mesh.
+        :rtype: bool
         """
+
         if self._vbo is None:
             return False
 
@@ -346,11 +521,23 @@ class BaseVar:
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
         """
-        Stage 3: Vectorized ray-mesh intersection
+        Test a ray against every triangle of the mesh, the exact hit test stage.
 
-        Uses NumPy broadcasting to test ray against ALL triangles at once
-        Much faster than looping through triangles one by one
+        A text backed object (such as a note) is picked by its bounding box, not by
+        glyph triangles: a user judges "did I click the label" by its box, and a
+        camera tracked 3D note is drawn with a billboard angle this mesh test does not
+        use. Such an object, and one with an empty mesh, therefore always passes.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: ``(3,)`` world space direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True when the ray hits the object.
+        :rtype: bool
         """
+
         if self._vbo is None:
             return False
 
@@ -385,23 +572,29 @@ class BaseVar:
         max_t: float | None = None) -> bool:  # NOQA
 
         """
-        Vectorized Möller-Trumbore ray-triangle intersection
+        Vectorized Moller-Trumbore intersection of one ray with many triangles.
 
-        Tests ray against MANY triangles at once using NumPy broadcasting
+        All triangles are tested at once with NumPy broadcasting.
 
-        Args:
-            ray_origin: (3,) array
-            ray_dir: (3,) array
-            vertices: (N, 3, 3) array - N triangles, each with 3 vertices of 3 coords
-            max_t: optional upper bound on the hit distance -- pass the
-                edge's own length (with ray_dir as the unnormalized edge
-                vector, i.e. t=1 reaches the far endpoint) to test a finite
-                segment instead of an infinite ray. None (default) preserves
-                the original unbounded-ray behavior used for picking.
+        :param ray_origin: ``(3,)`` start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
 
-        Returns:
-            True if the ray hits any of the triangles, otherwise False.
+        :param ray_dir: ``(3,)`` direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :param vertices: ``(N, 3, 3)`` array, ``N`` triangles of three vertices each.
+        :type vertices: :class:`numpy.ndarray`
+
+        :param max_t: Optional upper bound on the hit distance. Pass 1 with *ray_dir*
+                      as an unnormalized edge vector to test a finite segment instead
+                      of an infinite ray. None keeps the unbounded ray used for
+                      picking.
+        :type max_t: float | None
+
+        :returns: True when the ray hits any of the triangles.
+        :rtype: bool
         """
+
         num_triangles = vertices.shape[0]  # NOQA
 
         # Extract vertices
@@ -466,25 +659,22 @@ class BaseVar:
         """
         Temporarily override this object's own display material.
 
-        Handler classes use this to highlight objects compatible with
-        whatever is currently being added/placed (see e.g.
-        handlers.bundle_handler._highlight_compatible_wires), and
-        objects.wire.Wire.set_selected uses it to show a wire's own
-        WireLayouts in the selected color while the layouts themselves
-        aren't the true selection (mainframe only ever tracks one true
-        selected object at a time).
+        Handler classes use this to highlight the objects that are compatible with
+        whatever is being added or placed (see for example
+        ``handlers.bundle_handler``), and a selected wire uses it to show its own wire
+        layouts in the selected color while the layouts themselves are not the true
+        selection (the mainframe only tracks one selected object at a time).
 
-        An object is only ever identified with one material or the
-        other, never both -- passing a new one simply replaces whatever
-        is currently showing, independent of is_selected; passing None
-        clears the override and falls back to whatever is_selected
-        would normally show (see set_selected, whose own _material/
-        _is_opaque assignment this mirrors).
+        An object is only ever identified with one material: passing a new one
+        replaces whatever is showing, independent of :attr:`is_selected`, and passing
+        None falls back to what :attr:`is_selected` would normally show.
 
-        :param material: The material to display this object as, or
-            None to clear the override.
-        :type material: :class:`_materials.GLMaterial` | None
+        :param material: Material to display this object as, or None to clear the
+                         override.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial` |
+                        None
         """
+
         if material is not None:
             self._material = material
         elif self._is_selected:
@@ -500,24 +690,21 @@ class BaseVar:
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
         """
-        Update the position.
+        Move the cached boxes after the bound position changed.
 
-        Internal Use.
+        A pure position change never touches rotation or scale, so whatever rotation
+        is already baked into ``_obb`` and ``_aabb`` (this object's own angle, or the
+        live billboard angle of a camera tracking
+        :class:`~harness_designer.shapes.text.Text`, which this class knows nothing
+        about) stays valid. Translating the existing boxes by the distance moved is
+        identical to, and far cheaper than, rebuilding them with
+        :meth:`_compute_obb` and :meth:`_compute_aabb`, which are still used for a
+        real angle or scale change.
 
-        A pure position change never touches rotation or scale, so
-        whatever rotation is already baked into ``_obb``/``_aabb`` --
-        this object's own real angle, or (for a camera-tracking
-        ``shapes.text.Text``) its own live billboard angle, entirely
-        unknown to this class and not something it needs to know about
-        -- stays exactly as valid as it already was. Translating the
-        existing box by the same delta this position just moved by is
-        mathematically identical to (and far cheaper than) rebuilding it
-        from scratch via ``_compute_obb``/``_compute_aabb``'s own
-        rotation-matrix multiply -- those two are still used for a real
-        angle/scale change, where a fresh rebuild is unavoidable.
-
-        :type position: :class:`_point.Point`
+        :param position: The position that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
         """
+
         with self.editor.context:
             delta = position.as_numpy - self._o_position.as_numpy
 
@@ -534,11 +721,12 @@ class BaseVar:
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
         """
-        Update the angle.
+        Rebuild the boxes and redraw after the bound angle changed.
 
-        Internal Use.
+        The cached angle and inverse angle used for hit testing are refreshed too.
 
-        :type angle: :class:`_angle.Angle`
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
         """
 
         with self.editor.context:
@@ -553,11 +741,10 @@ class BaseVar:
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
         """
-        Update the scale.
+        Rebuild the boxes and redraw after the bound scale changed.
 
-        Internal Use.
-
-        :type scale: :class:`_point.Point`
+        :param scale: The scale that changed.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
         """
 
         with self.editor.context:
@@ -572,22 +759,27 @@ class BaseVar:
     @_check_types.do
     def position(self) -> _point.Point | None:
         """
-        Get the position.
+        World position of the object.
 
-        :rtype: :class:`_point.Point`
+        :returns: The bound position, or None.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
+
         return self._position
 
     @position.setter
     @_check_types.do
     def position(self, value: _point.Point) -> None:
         """
-        Set the position.
+        Accept only the object's own position back.
 
-        This is added so a left hand operator (+=, -=, etc...) is able to be used.
+        The setter exists so an in place operator (``+=``, ``-=`` and so on) can be
+        used on the property. The position is modified, never replaced.
 
-        :type value: :class:`_point.Point`
-        :raises AttributeError: Raised when the operation cannot be completed.
+        :param value: Must be the current position object.
+        :type value: :class:`~harness_designer.geometry.point.Point`
+
+        :raises AttributeError: If *value* is a different object.
         """
 
         if value is not self._position:
@@ -599,9 +791,10 @@ class BaseVar:
     @_check_types.do
     def angle(self) -> _angle.Angle:
         """
-        Get the angle.
+        Orientation of the object.
 
-        :rtype: :class:`_angle.Angle`
+        :returns: The bound angle, or None for an object without one.
+        :rtype: :class:`~harness_designer.geometry.angle.angle.Angle`
         """
 
         return self._angle
@@ -610,12 +803,15 @@ class BaseVar:
     @_check_types.do
     def angle(self, value: _angle.Angle) -> None:
         """
-        Set the angle.
+        Accept only the object's own angle back.
 
-        This is added so a left hand operator (+=, -=, etc...) is able to be used.
+        The setter exists so an in place operator (``+=``, ``-=`` and so on) can be
+        used on the property. The angle is modified, never replaced.
 
-        :type value: :class:`_angle.Angle`
-        :raises AttributeError: Raised when the operation cannot be completed.
+        :param value: Must be the current angle object.
+        :type value: :class:`~harness_designer.geometry.angle.angle.Angle`
+
+        :raises AttributeError: If *value* is a different object.
         """
 
         if value is not self._angle:
@@ -627,9 +823,10 @@ class BaseVar:
     @_check_types.do
     def scale(self) -> _point.Point:
         """
-        Get the scale.
+        Per axis scale of the object.
 
-        :rtype: :class:`_point.Point`
+        :returns: The bound scale, or None for an object without one.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         return self._scale
@@ -638,12 +835,15 @@ class BaseVar:
     @_check_types.do
     def scale(self, value: _point.Point) -> None:
         """
-        Set the scale.
+        Accept only the object's own scale back.
 
-        This is added so a left hand operator (+=, -=, etc...) is able to be used.
+        The setter exists so an in place operator (``+=``, ``-=`` and so on) can be
+        used on the property. The scale is modified, never replaced.
 
-        :type value: :class:`_point.Point`
-        :raises AttributeError: Raised when the operation cannot be completed.
+        :param value: Must be the current scale object.
+        :type value: :class:`~harness_designer.geometry.point.Point`
+
+        :raises AttributeError: If *value* is a different object.
         """
 
         if value is not self._scale:
@@ -655,9 +855,10 @@ class BaseVar:
     @_check_types.do
     def obb(self) -> np.ndarray:
         """
-        Return the OBB.
+        Oriented bounding box of the object.
 
-        :rtype: :class:`np.ndarray`
+        :returns: The ``(8, 3)`` box corners, or None when the object has no geometry.
+        :rtype: :class:`numpy.ndarray`
         """
 
         return self._obb
@@ -666,9 +867,10 @@ class BaseVar:
     @_check_types.do
     def aabb(self) -> np.ndarray:
         """
-        Return the AABB.
+        Axis aligned bounding box of the object.
 
-        :rtype: :class:`np.ndarray`
+        :returns: ``(2, 3)`` array of the minimum and maximum corners.
+        :rtype: :class:`numpy.ndarray`
         """
 
         return self._aabb
@@ -676,15 +878,15 @@ class BaseVar:
     @_check_types.do
     def get_bounds(self) -> tuple[float, float, float, float] | None:
         """
-        Get the world-space bounding box from the OBB/AABB ``BaseVar``
-        already computes for any VBO-backed object -- generic for every
-        such subclass (Housing2D, Cavity2D, Terminal2D, ...); legacy
-        (``vbo is None``) subclasses have no ``_aabb`` and fall through
-        to ``None``.
+        Get the world space footprint of the object on the X/Z plane.
 
-        Returns:
-            tuple: (min_x, min_z, max_x, max_z) or None
+        It comes from the AABB every mesh backed object already computes, so it works
+        for any such subclass.
+
+        :returns: ``(min_x, min_z, max_x, max_z)``, or None without an AABB.
+        :rtype: tuple[float, float, float, float] | None
         """
+
         if self._aabb is None:
             return None
 
@@ -694,20 +896,25 @@ class BaseVar:
     @property
     @_check_types.do
     def is_in_view(self) -> bool:
-        """Whether this object was drawn in its own view's current pass.
-
-        Read from that view's pools (the same ones that hold its bounds), not
-        from camera geometry.
         """
+        Whether this object was drawn in its own view's current pass.
+
+        Read from that view's pools (the same ones that hold its bounds), not from
+        camera geometry.
+
+        :returns: True when the object's AABB slot is marked visible.
+        :rtype: bool
+        """
+
         return self._aabb_manager.is_visible(self._aabb_index)
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
         """
-        Get if the object is selected.
+        Whether the object is selected.
 
-        :returns: True if selected else False
+        :returns: True when selected.
         :rtype: bool
         """
 
@@ -716,9 +923,15 @@ class BaseVar:
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
         """
-        Set if the object is selected.
+        Select or deselect the object and swap its material to match.
 
-        :param flag: True if selected else False
+        Deselecting also deletes an armed handler and clears it from the canvas. An
+        armed handler (mainly the rotation gizmo) only renders while its object is
+        selected, so leaving it armed made it invisible but still live: it kept
+        swallowing clicks over its ring area and reappeared the next time the object
+        was selected.
+
+        :param flag: True to select.
         :type flag: bool
         """
 
@@ -751,11 +964,11 @@ class BaseVar:
     @_check_types.do
     def delete(self) -> None:
         """
-        Execute the delete operation.
+        Delete the whole part this view belongs to.
 
-        Row deletion and canvas de-registration are handled once, centrally,
-        by :meth:`ObjectBase.delete`. Subclasses override this as their hook
-        for view-local teardown.
+        The call is forwarded to the parent facade, where row deletion and canvas
+        deregistration are handled once and centrally. View local teardown belongs in
+        :meth:`_delete`.
         """
 
         self.parent.delete()
@@ -763,8 +976,11 @@ class BaseVar:
     @_check_types.do
     def _delete(self) -> None:
         """
-        Any object specific taredown should occur in this function
+        Tear down this view: drop its handler, free its boxes and redraw.
+
+        Subclasses extend this for any object specific teardown.
         """
+
         if self._active_handler is not None:
             self._active_handler.delete()
             self._active_handler = None
@@ -776,9 +992,10 @@ class BaseVar:
     @_check_types.do
     def material(self) -> _materials.GLMaterial:
         """
-        Gets the current GL material being used
+        The GL material the object is currently drawn with.
 
-        :rtype: `_materials.GLMaterial`
+        :returns: The selected material while selected, otherwise the current one.
+        :rtype: :class:`~harness_designer.gl.materials.material.GLMaterial`
         """
 
         if self._is_selected:
@@ -790,10 +1007,10 @@ class BaseVar:
     @_check_types.do
     def is_opaque(self) -> np.ndarray:
         """
-        Get the objects opacity
+        Opacity flag of the material the object is drawn with.
 
-        :returns: True if object is 100% opaque
-        :rtype: `np.ndarray`
+        :returns: A one element ``uint8`` array, 1 when fully opaque.
+        :rtype: :class:`numpy.ndarray`
         """
 
         return self._is_opaque
@@ -801,9 +1018,10 @@ class BaseVar:
     @_check_types.do
     def get_context_menu(self):  # NOQA
         """
-        Get the context menu.
+        Get the right click menu of the object. The base has none.
 
-        :returns: Context menu or None
+        :returns: None.
+        :rtype: None
         """
 
         return None
@@ -812,9 +1030,12 @@ class BaseVar:
     @_check_types.do
     def is_visible(self) -> bool:
         """
-        Get object visibility
+        Whether the object is shown in its view.
 
+        :returns: True when visible.
         :rtype: bool
+
+        :raises NotImplementedError: Always, in this class.
         """
 
         raise NotImplementedError
@@ -823,9 +1044,12 @@ class BaseVar:
     @_check_types.do
     def is_visible(self, value: bool) -> None:
         """
-        Set object visibility.
+        Show or hide the object in its view.
 
+        :param value: True to show the object.
         :type value: bool
+
+        :raises NotImplementedError: Always, in this class.
         """
 
         raise NotImplementedError
@@ -833,103 +1057,91 @@ class BaseVar:
     @_check_types.do
     def touching_budgets(self) -> list[tuple[float, float, float]]:
         """
-        Return every ``(neighbor_x, neighbor_z, max_length_mm)`` length
-        budget constraining how far this object can move, in whichever
-        view enforces such a thing (currently only the peg-board view --
-        see ``objects.objects_pegboard.chain_edges``).
+        Get the length budgets that limit how far this object can be moved.
 
-        Default: no constraints. Overridden by whichever peg-board object
-        types actually sit on a wire/bundle chain (anchors touching one
-        end, wire-layout/bundle-layout waypoints touching two) -- a
-        drag handler clamps its candidate position against every entry
-        this returns, independently, never moving anything else (see
-        ``drag_handlers.editor_pegboard``'s "it will not pull the things
-        that are at the other ends" rule).
+        Only the peg board enforces such a thing (see
+        ``objects_pegboard.chain_edges``). The default is no constraints. The peg
+        board object types that sit on a wire or bundle chain override it (anchors
+        touching one end, wire and bundle layout waypoints touching two), and a drag
+        handler clamps its candidate position against every entry independently,
+        never moving anything else (nothing pulls the things at the other ends).
 
-        Guaranteed to exist on every object in every view.
+        It exists on every object in every view.
 
+        :returns: One ``(neighbor_x, neighbor_z, max_length_mm)`` per budget.
         :rtype: list[tuple[float, float, float]]
         """
+
         return []
 
     @_check_types.do
     def can_drag(self) -> bool:
         """
-        Return whether this object can currently be dragged via the mouse
-        in this view.
+        Whether this object can currently be dragged with the mouse in this view.
 
-        Default: True whenever this object has a real position (a
-        rendering-presence-only object with ``position is None`` can
-        never be dragged). Override to reject dragging outright for a
-        specific object type/view (return False -- e.g. a seal, which
-        can never be moved by mouse in any view), or to gate on runtime
-        state (e.g. a terminal currently seated in a cavity).
+        The default is True whenever the object has a position. Override it to reject
+        dragging for an object type or view (a seal can never be moved by mouse), or
+        to gate on runtime state (a terminal seated in a cavity). Canvas level drag
+        dispatch calls it unconditionally on every object.
 
-        Guaranteed to exist on every object in every view -- canvas-level
-        drag dispatch calls this unconditionally, never checking
-        ``hasattr``/type first.
-
+        :returns: True when the object can be dragged.
         :rtype: bool
         """
+
         return self._position is not None
 
     @_check_types.do
     def drag(self, delta: _point.Point) -> None:
         """
-        Apply a world-space drag *delta*.
+        Apply a world space drag step.
 
-        Default: translate this object's own position directly
-        (``self._position += delta``). Override for object-specific
-        movement that isn't a plain translation (e.g. a splice/wire-
-        marker/wire-service-loop that must follow along a wire instead
-        of moving freely -- see the object-type drag rules), or make
-        this a no-op when :meth:`can_drag` returns False for this
-        type/view combination (the default no-op below already covers
-        that case as long as :meth:`can_drag` is also overridden to
-        match -- callers are expected to check :meth:`can_drag` first,
-        but this stays safe to call unconditionally regardless).
+        The default translates the object's own position. Override it for movement
+        that is not a plain translation (a splice, wire marker or service loop that
+        must follow along a wire). Callers are expected to check :meth:`can_drag`
+        first, but calling this is always safe.
 
-        :param delta: World-space delta to apply this frame.
-        :type delta: :class:`_point.Point`
+        :param delta: World space distance to move this step.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
         """
+
         if self._position is not None:
             self._position += delta
 
     @_check_types.do
     def can_rotate(self) -> bool:
         """
-        Return whether this object can currently be rotated via the
-        rotation-ring gizmo in this view.
+        Whether this object can be rotated with the rotation ring gizmo.
 
-        Default: True whenever this object has a real angle. Override to
-        reject rotation outright for a specific object type/view, or to
-        gate on runtime state, mirroring :meth:`can_drag`.
+        The default is True whenever the object has an angle. Override it to reject
+        rotation for an object type or view, or to gate on runtime state, the same
+        way as :meth:`can_drag`. It exists on every object in every view.
 
-        Guaranteed to exist on every object in every view.
-
+        :returns: True when the object can be rotated.
         :rtype: bool
         """
+
         return self._angle is not None
 
     @_check_types.do
     def rotate(self, axis: str, value: float) -> None:
         """
-        Apply a rotation-drag angle *value* (degrees) to Euler *axis*.
+        Set one Euler axis of the object's angle from a rotation drag.
 
-        Default: write straight through to the live
-        :class:`~harness_designer.geometry.angle.Angle` (``setattr``) --
-        its own bound callbacks already handle everything else (DB
-        write, cascades, geometry refresh). Override as a no-op (or to
-        reject/clamp) when this view/type combination doesn't support
-        rotation the way the generic default assumes -- pair with a
-        matching :meth:`can_rotate` override so the gizmo is never even
-        offered in the first place.
+        The default writes straight to the live
+        :class:`~harness_designer.geometry.angle.angle.Angle`, whose bound callbacks
+        handle the database write, cascades and geometry refresh. Override it (along
+        with :meth:`can_rotate`, so the gizmo is never offered) where rotation does
+        not work that way. Nothing happens for an object without an angle.
 
         :param axis: ``'x'``, ``'y'`` or ``'z'``.
         :type axis: str
+
         :param value: New Euler value in degrees.
         :type value: float
+
+        :raises ValueError: If *axis* is not one of the three.
         """
+
         if self._angle is not None:
             if axis == 'x':
                 self._angle.x = value
@@ -969,91 +1181,109 @@ class BaseVar:
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Entry point ``MouseHandlerBase`` calls on whichever view object
-        is either already armed (``canvas.active_handler_obj``) or was just
-        freshly picked, for every mouse event on this object's own canvas.
-
-        Default: always ``False`` -- no handler applies. Every view class
-        that supports being dragged/rotated/added overrides this outright
-        (not by overriding some smaller decision hook) to decide, given
-        *interaction_type*/*clicked_object*, whether to construct and arm
-        its own handler on :attr:`_active_handler`, then forward the event
-        to it. Where the same behavior genuinely applies to several object
-        types in one view (e.g. plain single-position dragging), that
-        shared implementation belongs on that view's own base class
-        (``Base3D``/``BaseSchematic``/``BasePegboard``) instead of being
-        repeated per type -- only object types needing bespoke handling
-        (e.g. Wire's path-constrained drag) override it again on top of
-        that.
-
-        Callers never need to know which kind of handler (add/drag/
-        rotation) is active, or whether one is active at all here versus
-        about to become active on this exact call -- add/drag/rotation
-        handlers all share this same call signature, so this method just
-        forwards to whatever :attr:`_active_handler` turns out to be.
-
-        :returns: True if this call was consumed by a handler (armed just
-            now or already active) -- the caller stops further default
-            processing for this event. False otherwise.
         """
+        Handle a mouse event for this object; the base handles none.
+
+        ``MouseHandlerBase`` calls this on whichever view object is already armed
+        (``canvas.active_handler_obj``) or was just picked, for every mouse event on
+        the object's own canvas. View classes that support dragging, rotating or
+        adding override it to build and arm their own handler on
+        ``_active_handler`` and forward the event to it. Behaviour shared by several
+        object types of one view belongs on that view's base class.
+
+        Callers never need to know which kind of handler is active, or whether one is
+        about to become active on this call, because add, drag and rotation handlers
+        share this call signature.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when a handler consumed the event, so the caller stops its
+                  default processing. Always False here.
+        :rtype: bool
+        """
+
         return False
 
     @_check_types.do
     def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: '_event_records.WheelEvent', clicked_object: _Union["_ObjectBase", None]) -> bool:
-        """Entry point ``MouseHandlerBase.on_mouse_wheel`` calls on
-        whichever view object is either already armed
-        (``canvas.active_handler_obj``) or was just freshly picked.
-
-        Default: always ``False`` -- same "no-op unless overridden"
-        contract as :meth:`handle_interaction`, kept as its own separate
-        method rather than folded into that one: a wheel event carries a
-        delta (and, for a listener that wants to forward the real event
-        on rather than just a direction, the full pixelDelta/angleDelta/
-        phase/source/modifiers too) that :meth:`handle_interaction`'s
-        fixed 5-argument signature -- already overridden by every object
-        type across all three canvases -- has no room for. Passing the
-        raw Qt wheel event (rather than pre-reducing it to a +1/-1 the
-        way the default camera-zoom handling does) keeps that full
-        fidelity available to whatever DOES override this.
-
-        :param mouse_pos: Cursor position in canvas-local pixels.
-        :type mouse_pos: _point.Point
-        :param qt_wheel_event: A copy of the Qt wheel event (the Qt event itself is gone once its handler
-            has returned); ``qt_wheel_event.to_qt(local_pos, global_pos)`` builds a new Qt one to send on.
-        :type qt_wheel_event: :class:`harness_designer.event_records.WheelEvent`
-        :param clicked_object: The freshly picked facade at *mouse_pos*,
-            or ``None``.
-        :type clicked_object: UNKNOWN
-        :returns: True if this call was consumed -- the caller stops
-            further default processing (camera zoom) for this event.
-            False otherwise.
         """
+        Handle a mouse wheel event for this object; the base handles none.
+
+        ``MouseHandlerBase.on_mouse_wheel`` calls this on the armed or freshly picked
+        view object. It is separate from :meth:`handle_interaction` because a wheel
+        event carries a delta (and pixel delta, angle delta, phase, source and
+        modifiers for a listener that wants to forward the real event) that the fixed
+        signature of that method has no room for. That is why the event is passed
+        whole and not reduced to +1 / -1 as the default camera zoom does.
+
+        :param mouse_pos: Cursor position in canvas local pixels.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param qt_wheel_event: A copy of the Qt wheel event (the Qt event itself is
+                               gone once its handler has returned).
+                               ``qt_wheel_event.to_qt(local_pos, global_pos)`` builds
+                               a new Qt event to send on.
+        :type qt_wheel_event: :class:`~harness_designer.event_records.WheelEvent`
+
+        :param clicked_object: Freshly picked facade at *mouse_pos*, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed, so the caller skips the camera
+                  zoom. Always False here.
+        :rtype: bool
+        """
+
         return False
 
     @property
     @_check_types.do
     def is_handler_active(self) -> bool:
-        """Whether this view object still has a live handler after the
-        last :meth:`handle_interaction` call returned True.
-
-        Checked by ``MouseHandlerBase`` immediately after a True return, to
-        decide whether to clear ``canvas.active_handler_obj`` back to
-        ``None`` (handler finished/cancelled itself during that same call)
-        or leave it pointing here for the next event.
         """
+        Whether this view object still has a live handler.
+
+        ``MouseHandlerBase`` reads it right after :meth:`handle_interaction` returned
+        True, to decide whether to clear ``canvas.active_handler_obj`` (the handler
+        finished or cancelled itself during that call) or to leave it pointing here
+        for the next event.
+
+        :returns: True when a handler is armed.
+        :rtype: bool
+        """
+
         return self._active_handler is not None
 
     @_check_types.do
     def _render_geometry(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.TextureProgram"]) -> None:
-        """Render the object geometry using the active shader program.
+        """
+        Draw the object's mesh with the given shader program.
 
-        Called by render() for each rendering pass (faces, edges, normals, vertices).
-        This object's own transform (position/rotation/scale) and the
-        program to set them on are handed straight to the VBO's own
-        render() -- the VBO owns setting those uniforms (and, for a compound
-        handler like shapes/text.py's Text, deriving whatever per-piece
-        values it actually needs from this single transform) rather than
-        this method setting them itself before an argument-less draw call.
+        :meth:`render` calls it for each pass. The position, angle, scale and smooth
+        flag are handed to the VBO handler's own ``render``, which sets the uniforms
+        itself (a compound handler such as
+        :class:`~harness_designer.shapes.text.Text` derives its per piece values from
+        this one transform). The handler may substitute the angle through its
+        ``render_angle``. Nothing is drawn without a mesh.
+
+        :param program: The active shader program of the current pass.
+        :type program: :class:`~harness_designer.gl.shaders.program.FacesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.EdgesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.VerticesProgram` |
+                       :class:`~harness_designer.gl.shaders.program.TextureProgram`
         """
 
         if self._vbo is None:
@@ -1066,40 +1296,70 @@ class BaseVar:
 
     @_check_types.do
     def render_selected_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw this object's selection debug overlay (AABB/OBB boxes,
-        floor projection, etc. -- see the ``Base3D`` override for the
-        actual 3D implementation; the base default is a no-op for object
-        hierarchies, e.g. schematic/pegboard, that don't have one).
-
-        NOT called automatically from ``render()`` -- called directly,
-        once per frame, by ``canvas_base.py::_render_selected_overlay``,
-        deliberately as the very last thing drawn each frame (after the
-        floor). See that method's own docstring for the full reasoning;
-        in short, this overlay's translucent fill needs the floor (and
-        every other object) already sitting in the color buffer for
-        normal alpha blending to show them through it -- which folding
-        this into ``render()``'s own ``if self.is_selected: ...`` tail
-        call (the way it used to work) could never do, since ``render()``
-        always runs before the floor, not after it.
         """
+        Draw the selection overlay of this object; the base draws nothing.
+
+        ``Base3D`` overrides it with the debug overlay (AABB and OBB boxes, floor
+        projection and so on).
+
+        It is not called from :meth:`render`. The canvas calls it once per frame as
+        the very last thing drawn, after the floor, because the translucent fill can
+        only blend over things already in the color buffer, and :meth:`render` always
+        runs before the floor.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass
 
     @_check_types.do
     def render_handler(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw the armed add, drag or rotation handler; the base draws nothing.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass
 
     @_check_types.do
     def try_pick_cavity(self, x: int, y: int) -> _Union["_cavity3d.Cavity", None]:
+        """
+        Find the cavity of this object under a pixel; the base has none.
+
+        Only the 3D housing view overrides it. The mouse handler calls it on a
+        selected housing to resolve a click to one of its cavities.
+
+        :param x: Horizontal pixel position in the canvas.
+        :type x: int
+
+        :param y: Vertical pixel position in the canvas.
+        :type y: int
+
+        :returns: The cavity view that was hit, or None. Always None here.
+        :rtype: :class:`~harness_designer.objects.objects_3d.cavity.Cavity` | None
+        """
+
         return None
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """
-        Execute the render operation.
+        Draw the object's faces, edges, normals and vertices passes.
 
-        :param shaders: This canvas's own `ShaderProgram`, holding every
-            compiled program (`.faces`/`.edges`/`.vertices`/etc.) -- handed
-            down from the canvas rather than looked up here.
+        The boxes are recomputed first when the VBO handler reports itself dirty, and
+        the object's box slots are marked visible for this frame. Which passes run is
+        set by the ``debug.rendering3d`` configuration.
+
+        A hidden object draws nothing, except that a hidden snap probe is still marked
+        visible: picking only considers slots marked visible this frame, so without
+        that the probe could not be picked.
+
+        :param shaders: This canvas's own shader programs (``faces``, ``edges``,
+                        ``vertices`` and so on), handed down from the canvas.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
         """
 
         if not self.is_visible:

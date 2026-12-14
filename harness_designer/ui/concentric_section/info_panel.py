@@ -1,7 +1,7 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The right-hand information pane: what is known about the wire selected in
-the cross-section.
+"""
+The right-hand information pane for the wire selected in the cross-section.
 
 An enlarged drawing of the selected wire on top, then its colour, size, part
 number, length (straight, and calculated along its helix), the current through
@@ -29,10 +29,19 @@ _WARNING_STYLE = 'color: rgb(220, 70, 50);'
 
 
 class CablePreview(QtWidgets.QWidget):
-    """A large drawing of the one selected cable, centred."""
+    """
+    A large drawing of the one selected cable, centred.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Create an empty preview.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` or None
+        """
+
         super().__init__(parent)
 
         self._cable: _section_model.CableSpec | None = None
@@ -40,11 +49,26 @@ class CablePreview(QtWidgets.QWidget):
 
     @_check_types.do
     def set_cable(self, cable: _section_model.CableSpec | None) -> None:
+        """
+        Set the cable to draw and repaint.
+
+        :param cable: The cable, or ``None`` to draw nothing.
+        :type cable: :class:`~harness_designer.ui.concentric_section.section_model.CableSpec`
+                     or None
+        """
+
         self._cable = cable
         self.update()
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        """
+        Draw the cable scaled to fit the widget.
+
+        :param event: The Qt paint event; unused.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         if self._cable is None:
             return
 
@@ -59,13 +83,32 @@ class CablePreview(QtWidgets.QWidget):
 
 @_check_types.do
 def format_length(length_mm: float) -> str:
-    """``mm  /  m  /  ft``, the way the circuit editor shows a wire's length."""
+    """
+    A length as ``mm  /  m  /  ft``, the way the circuit editor shows it.
+
+    :param length_mm: Length in millimetres.
+    :type length_mm: float
+
+    :returns: The formatted text.
+    :rtype: str
+    """
+
     metres = length_mm / 1000.0
     return f'{length_mm:.1f} mm  /  {metres:.4f} m  /  {metres * _FEET_PER_METRE:.4f} ft'
 
 
 @_check_types.do
 def format_current(current_a: float | None) -> str:
+    """
+    A current in amps, without its sign.
+
+    :param current_a: Current in amps, or ``None`` if unknown.
+    :type current_a: float or None
+
+    :returns: The formatted text, or "not available" for ``None``.
+    :rtype: str
+    """
+
     if current_a is None:
         return _NOT_AVAILABLE
 
@@ -74,6 +117,23 @@ def format_current(current_a: float | None) -> str:
 
 @_check_types.do
 def format_temperature(max_temp_c: float | None, over_temp: bool, runaway: bool) -> str:
+    """
+    A wire temperature in degrees Celsius, with any warning.
+
+    :param max_temp_c: Approximate maximum temperature, or ``None`` if unknown.
+    :type max_temp_c: float or None
+
+    :param over_temp: Whether it exceeds the wire's rating.
+    :type over_temp: bool
+
+    :param runaway: Whether the wire is in thermal runaway; this note takes the
+                    place of the over-rating one.
+    :type runaway: bool
+
+    :returns: The formatted text, or "not available" for ``None``.
+    :rtype: str
+    """
+
     if max_temp_c is None:
         return _NOT_AVAILABLE
 
@@ -87,7 +147,11 @@ def format_temperature(max_temp_c: float | None, over_temp: bool, runaway: bool)
 
 
 class WireInfoPanel(QtWidgets.QWidget):
-    """The pane itself. :meth:`show_wire` fills it, :meth:`clear` empties it."""
+    """
+    The information pane about the selected wire.
+
+    :meth:`show_wire` fills it, :meth:`clear` empties it.
+    """
 
     # what matters most first (colour, size, part number, calculated length,
     # current, temperature), the construction details after it
@@ -100,6 +164,13 @@ class WireInfoPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the title, preview and value rows inside a scroll area.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` or None
+        """
+
         super().__init__(parent)
 
         # The content sits in a scroll area: a QSplitter does not pass
@@ -144,7 +215,10 @@ class WireInfoPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def clear(self) -> None:
-        """Nothing selected."""
+        """
+        Empty the pane, as when nothing is selected.
+        """
+
         self._title.setText('Select a wire')
         self._preview.set_cable(None)
 
@@ -155,13 +229,25 @@ class WireInfoPanel(QtWidgets.QWidget):
     @_check_types.do
     def show_wire(self, detail: _section_model.WireDetail, cable: _section_model.CableSpec,
                   straight_length_mm: float, helix_length_mm: float) -> None:
-        """Fill the pane for one wire.
+        """
+        Fill the pane for one wire.
+
+        The temperature is styled as a warning when the wire is over its rating or in
+        thermal runaway.
 
         :param detail: What is known about the wire.
+        :type detail: :class:`~harness_designer.ui.concentric_section.section_model.WireDetail`
+
         :param cable: The wire as drawn (for the enlarged picture and its OD).
+        :type cable: :class:`~harness_designer.ui.concentric_section.section_model.CableSpec`
+
         :param straight_length_mm: The length of bundle it runs through.
+        :type straight_length_mm: float
+
         :param helix_length_mm: The wire's own length following its helix.
+        :type helix_length_mm: float
         """
+
         self._title.setText(detail.name or 'Wire')
         self._preview.set_cable(cable)
 

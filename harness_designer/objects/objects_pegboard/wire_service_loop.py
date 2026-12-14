@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a wire service loop, which is a single undrawn point.
+"""
+
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -36,26 +40,17 @@ _HOUSING_OFFSET_MM = 25.0
 @capturable()
 class WireServiceLoop(_base_pegboard.BasePegboard):
     """
-    Peg Board Editor representation of a wire service loop -- reuses the
-    real helix mesh the 3D editor's own ``shapes.cylinder_helix`` shape
-    family uses (see ``objects.objects_3d.wire_service_loop.
-    WireServiceLoop``), but with its own independently-built scale/
-    material (never borrowed from ``obj3d`` -- see
-    ``base_pegboard.BasePegboard.__init__``'s own docstring).
+    Peg board view of a wire service loop.
 
-    Like the 3D version, only the start point is the render pivot
-    (``BaseVar``/``BasePegboard`` know about that one ``Point`` alone);
-    the stop point is this class's own concern. :meth:`_update_position`
-    and :meth:`_update_angle` are overridden so that whenever the start
-    point moves or the loop rotates -- from the object editor, a drag or
-    the DB layer -- the derived stop point is recomputed to match, and a
-    rotation pivots around the loop's own centroid rather than its start
-    point.
+    A loop is one point on the board and is not drawn: the length it adds to its
+    wire is counted in the wire's length
+    (``handlers.rope_pull_handler._pinned_info``), and its start and stop points are
+    kept on one spot, where the two wires on either side of it meet (2026-11-11).
+    The helix mesh of the 3D loop (``shapes.cylinder_helix``) is still made only
+    because ``BasePegboard`` leaves the position unbound without one.
 
-    No collision avoidance/roll-slide resolution here yet (unlike the 3D
-    version's extensive ``_resolve_collision`` machinery). Wire rendering
-    in the peg-board view (so a loop's own attached wires show where they
-    connect) is a separate, later piece of work.
+    ``point3d_id`` holds the start point's peg board id, which the canvas uses to
+    match it to the bundle graph.
     """
 
     __dump_schema__ = (
@@ -70,12 +65,18 @@ class WireServiceLoop(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_wire_service_loop.WireServiceLoop",
                  db_obj: "_pjt_wire_service_loop.PJTWireServiceLoop"):
-        """Initialise the :class:`WireServiceLoop` instance.
+        """
+        Build the loop, put its stop point on its start point and seed it.
 
-        :param parent: Parent object.
-        :type parent: :class:`_wire_service_loop.WireServiceLoop`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_service_loop.PJTWireServiceLoop`
+        A loop still at the new row default position (0, 0) is moved next to the
+        housing its terminal is seated in. No seed rotation is applied to
+        ``angle_pegboard``; the helix has no obvious natural orientation on the board.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+
+        :param db_obj: Project database row of the service loop.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoop`
         """
 
         # Y axis is honored -- start_position_pegboard already stores a
@@ -146,6 +147,14 @@ class WireServiceLoop(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the loop is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for wires when it has
+                  none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -155,6 +164,13 @@ class WireServiceLoop(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -164,40 +180,59 @@ class WireServiceLoop(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _world_centroid(self) -> np.ndarray:
-        """Where the loop is: its one point (there is no mesh, see ``__init__``)."""
+        """
+        Get where the loop is, which is its position since it has no drawn mesh.
+
+        :returns: A copy of the position as ``(x, y, z)``.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._position.as_numpy.copy()
 
     @_check_types.do
     def _sync_stop_position(self) -> None:
-        """Put the stop point on the start point: the loop is one point on the board (see ``__init__``)."""
+        """
+        Move the stop point onto the start point.
+        """
+
         self._p2 += self._position - self._p2
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """A loop is not drawn on the board (see ``__init__``)."""
+        """
+        Draw nothing: a loop is not drawn on the board.
+
+        :param shaders: The canvas's compiled shader programs. Not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Keep the derived stop point in step with the start point, and
-        the centroid baseline used by :meth:`_update_angle` current.
         """
+        Keep the stop point and centroid baseline in step with the start point.
+
+        :param position: The position that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
         self._sync_stop_position()
         self._last_centroid = self._world_centroid()
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Rotate the loop around its own centroid, not its start point.
-
-        The rendering pivot is always the start point, so pivoting around
-        the centroid means compensating the start position by however far
-        the centroid would otherwise move under the new angle -- applied
-        *before* the base bookkeeping (OBB/AABB) runs against the corrected
-        position. Only this object's own ``_update_position`` listener is
-        unbound for that one write (so it isn't re-entered); anything else
-        sharing this same ``Point`` (e.g. an attached wire's endpoint)
-        still sees the move normally.
         """
+        Apply a rotation about the loop's centroid rather than its start point.
+
+        The start position is shifted by however far the centroid would otherwise have
+        moved, before the base class updates the boxes. Only this object's own position
+        listener is unbound for that write, so others sharing the point, such as an
+        attached wire end, still see the move.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         if self._last_centroid is not None:
             # Where the centroid would land if the position stayed put,
             # under the angle that was just applied.
@@ -219,17 +254,15 @@ class WireServiceLoop(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _seed_position_near_housing(self) -> None:
-        """Offset this loop's peg-board position a fixed margin
-        (:data:`_HOUSING_OFFSET_MM`) from its terminal's housing's own
-        peg-board anchor -- see the module docstring for why this is a
-        simple placeholder rather than real footprint-aware placement.
-
-        No-op if this loop's terminal can't be resolved (``db_obj.
-        terminal`` -- matched via the 3D-side ``wire_point3d_id``, the
-        terminal object itself is the same regardless of view) or that
-        terminal isn't seated in a housing (a bare terminal has no
-        housing to sit near).
         """
+        Place the loop a fixed margin from its terminal's housing.
+
+        The margin is ``_HOUSING_OFFSET_MM`` along X from the housing's peg board
+        position. It is a simple placeholder, not derived from the housing's real
+        footprint, which is not available yet. Nothing happens when the terminal cannot
+        be found or is not seated in a housing.
+        """
+
         terminal = self.db_obj.terminal
         if terminal is None:
             return

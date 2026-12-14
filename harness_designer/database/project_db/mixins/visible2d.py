@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The schematic visibility flag of a project row and its checkbox control.
+
+Defines :class:`Visible2DMixin` and :class:`Visible2DControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,21 +19,20 @@ if TYPE_CHECKING:
 
 
 class Visible2DMixin(BaseMixin):
-    """Represent a visible 2dmixin in :mod:`harness_designer.database.project_db.mixins.visible2d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Whether a row is shown in the schematic view (``is_visible2d``).
     """
     
     @property
     @_check_types.do
     def is_visible2d(self) -> bool:
-        """Return the is visible 2D.
+        """
+        Whether this object is shown in the schematic view.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The stored flag, ``None`` when the row cannot be found.
         :rtype: bool
         """
+
         _rows = self._table.select('is_visible2d', id=self._db_id)
         return bool(_rows[0][0]) if _rows else None
 
@@ -35,11 +40,10 @@ class Visible2DMixin(BaseMixin):
     @is_visible2d.setter
     @_check_types.do
     def is_visible2d(self, value: bool) -> None:
-        """Set the is visible 2D.
+        """
+        Show or hide this object in the schematic view.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new flag.
         :type value: bool
         """
         
@@ -48,20 +52,19 @@ class Visible2DMixin(BaseMixin):
 
 
 class Visible2DControl(_prop_ctrls.BoolProperty):
-    """Represent a visible 2dcontrol in :mod:`harness_designer.database.project_db.mixins.visible2d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    The "Is Visible 2D" checkbox for :attr:`Visible2DMixin.is_visible2d`.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`Visible2DControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Is Visible 2D" editor and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Visible2DMixin | None = None
 
         super().__init__(parent, 'Is Visible 2D')
@@ -70,25 +73,27 @@ class Visible2DControl(_prop_ctrls.BoolProperty):
 
     @_check_types.do
     def _on_visible2d(self, evt: "_prop_events.PropertyEvent") -> None:
-        """Handle the visible 2D event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Store the checkbox value on the object.
+
+        :param evt: Property event carrying the new value.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         value = evt.GetValue()
         self.db_obj.is_visible2d = value
 
     @_check_types.do
     def set_obj(self, db_obj: Visible2DMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Visible2DMixin`
         """
+        Show the schematic visibility of an object.
+
+        With no object the checkbox is cleared and disabled.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`Visible2DMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:

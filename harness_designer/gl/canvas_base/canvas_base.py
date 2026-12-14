@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The OpenGL widget and render pipeline shared by the three editor canvases.
+"""
+
 from typing import Any
 from typing import Union as _Union
 from typing import Self as _Self, TYPE_CHECKING
@@ -73,20 +77,23 @@ _CULL_LOCK = threading.Lock()
 
 
 class CanvasEventFilter(QtCore.QObject):
-    """Represent a canvas event filter in :mod:`harness_designer.gl.canvas3d.canvas`.
+    """
+    Event filter that feeds a canvas's mouse and key handlers.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Qt events are taken from here instead of by overriding the widget's event
+    methods. It also notes that the user has taken over the camera and releases
+    held keys when the canvas loses focus.
     """
 
     @_check_types.do
     def __init__(self, canvas: "CanvasBase"):
-        """Initialise the :class:`CanvasEventFilter` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
         """
+        Install the filter on a canvas.
+
+        :param canvas: The canvas to watch.
+        :type canvas: :class:`CanvasBase`
+        """
+
         self.canvas = canvas  # Qt: install event filter instead of canvas.Bind()
 
         super().__init__()
@@ -94,17 +101,26 @@ class CanvasEventFilter(QtCore.QObject):
 
     @_check_types.do
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
-        """Execute the event filter operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
-        :param event: Event object.
-        :type event: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Route one event of the canvas.
+
+        Mouse and wheel events go to ``MouseHandlerBase.queue_event``, key events to
+        the key handler. A press, double click or wheel turn sets the canvas's
+        user-input flag. On focus out the held keys are cleared: the ``KeyRelease``
+        that would clear them goes to whichever widget has focus now, so without this
+        the camera would keep moving on its own.
+
+        :param obj: The object the event is for; only the canvas itself is handled.
+        :type obj: PySide6.QtCore.QObject
+
+        :param event: The event.
+        :type event: PySide6.QtCore.QEvent
+
+        :returns: ``False`` for other objects, else what ``QObject.eventFilter``
+                  returns, so the event is not consumed.
+        :rtype: bool
+        """
+
         if obj != self.canvas:
             return False
 
@@ -306,30 +322,39 @@ class CanvasEventFilter(QtCore.QObject):
 
 class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     """
-    3D GL Engine — wx.glcanvas.GLCanvas → QOpenGLWidget
+    The ``QOpenGLWidget`` all three editor canvases are built on.
 
-    All PyOpenGL rendering code (shaders, VBOs, materials, camera) is
-    completely unchanged.  Only the canvas lifecycle changes:
+    It owns the render pipeline, the lists of objects to draw, the selection, the
+    camera movement entry points and the GL event signals. It was ported from a wx
+    ``GLCanvas``; the lifecycle maps as follows::
 
         wx                          Qt
-        ──────────────────────────  ────────────────────────────────────
+        --------------------------  --------------------------------------
         GLCanvas.__init__           QOpenGLWidget.__init__
         glcanvas.GLContext          managed by QOpenGLWidget internally
-        SetCurrent(context)         makeCurrent()  (in GLContext.acquire)
-        SwapBuffers()               automatically done by QOpenGLWidget
-        EVT_PAINT → _on_paint       paintGL() override
-        EVT_SIZE  → _on_size        resizeGL(w, h) override
+        SetCurrent(context)         makeCurrent()  (in GLContext._acquire)
+        SwapBuffers()               done automatically by QOpenGLWidget
+        EVT_PAINT -> _on_paint      paintGL() override
+        EVT_SIZE  -> _on_size       resizeGL(w, h) override
         EVT_ERASE_BACKGROUND        not needed
         wx.PaintDC(self)            not needed
         wx.CallAfter(fn)            QTimer.singleShot(0, fn)
-        GetSize() → wx.Size         self.width(), self.height()
+        GetSize() -> wx.Size        self.width(), self.height()
         GetContentScaleFactor()     self.devicePixelRatio()
 
-    Signals replace wx custom events (EVT_GL_*).  Each signal carries a
-    single GL event data object (GLEvent / GLObjectEvent / GLKeyEvent /
-    GLCaptureLostEvent) — all wx-free plain Python objects.
+    Qt signals replace the wx ``EVT_GL_*`` custom events; each carries a single
+    plain Python GL event object (``GLEvent``, ``GLObjectEvent``, ``GLKeyEvent``
+    or ``GLCaptureLostEvent``).
 
-    The mouse/key handlers and all object-management code are unchanged.
+    The canvas of a dialog is drawn on the main thread. The others are drawn by a
+    :class:`~harness_designer.gl.canvas_base.render_thread.RenderThread`.
+
+    A subclass has to provide ``camera``, ``_mouse_handler``, ``_editor_name``,
+    ``bounds_manager``, ``_floor`` (created in its ``initializeGL`` before calling
+    this class's), :meth:`_get_view_object` and :meth:`_set_view`.
+
+    Entering the canvas (``with canvas:``) makes :meth:`Refresh` do nothing until
+    the block is left.
     """
 
     # ------------------------------------------------------------------
@@ -408,15 +433,21 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def __init__(self, mainframe: _Union["_ui.MainFrame", "_part_orientation.PartOrientationDialog", "_housing_editor.HousingEditorDialog", "_transition_editor.TransitionEditorDialog"], config: _config.ConfigEditorBaseType, size: QtCore.QSize | None = None):
         """
-        Initialise the :class:`CanvasBase` instance.
+        Set up the widget, its object lists and its handlers.
 
-        :param mainframe: Parent object.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: The main window, or the dialog the canvas is part of.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame` |
+            :class:`~harness_designer.ui.dialogs.part_orientation.PartOrientationDialog` |
+            :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog` |
+            :class:`~harness_designer.ui.dialogs.transition_editor.dialog.TransitionEditorDialog`
 
-        :param config: Config settings.
+        :param config: The editor's config section.
+        :type config: :class:`~harness_designer.config.Config.editor_3d` |
+                      :class:`~harness_designer.config.Config.editor_schematic` |
+                      :class:`~harness_designer.config.Config.editor_pegboard`
 
-        :param size: Size of virtual canvas.
-        :type size: :class:`QtCore.QSize` | `None`
+        :param size: Initial widget size.
+        :type size: PySide6.QtCore.QSize | None
         """
 
         super().__init__(None)
@@ -596,17 +627,17 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def light_position(self) -> np.ndarray:
         """
-        World-space position ``SceneLight.render()`` uploads as
-        ``light_position``.
+        World position uploaded as ``light_position`` by the scene light.
 
-        Defaults to the camera's own eye position -- a light that moves
-        with the camera, which is what the free-orbit 3D camera wants
-        (paired with its own separate camera-mounted ``Headlight`` for
-        specular). Overridden by the permanently top-down canvases
-        (pegboard, schematic): a light coincident with a camera that's
-        always looking straight down means every surface is lit from
-        the same angle it's viewed from, which gives no shading
-        gradient to read shape by -- see their own overrides.
+        Defaults to the camera's eye: a light that moves with the camera, which is what
+        the free-orbit 3D camera wants (paired with its camera-mounted headlight for
+        specular). The permanently top-down canvases (peg board, schematic) override
+        it: a light at a camera that always looks straight down lights every surface
+        from the angle it is viewed from, which gives no shading gradient to read shape
+        by.
+
+        :returns: ``(x, y, z)``.
+        :rtype: numpy.ndarray
         """
 
         return self.camera.position.as_numpy
@@ -615,30 +646,26 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def view_position(self) -> np.ndarray:
         """
-        World-space position ``_set_shader_programs`` uploads as
-        ``viewPosition`` -- ``faces.py``'s fragment shader uses this for
-        ``viewDir = normalize(viewPosition - fragPositionGeom)``, driving
+        World position uploaded as ``viewPosition`` to the faces program.
+
+        The fragment shader uses it for
+        ``viewDir = normalize(viewPosition - fragPositionGeom)``, which drives the
         specular highlight direction and the emissive rim term.
 
-        Defaults to the camera's own eye position -- correct for the
-        free-orbit 3D camera, where that's a genuine, meaningfully-far
-        perspective eye point. Overridden by the permanently top-down,
-        orthographic canvases (pegboard, schematic -- see ``Camera.
-        distance``/``position.y`` on those cameras): there, ``camera.
-        position`` is only ever ``focal_position`` offset by the CURRENT
-        ZOOM distance, which can be as little as the camera's own
-        ``_min_distance`` (10 world units) -- a ``viewPosition`` that
-        close to the geometry makes ``viewDir`` swing sharply across
-        even a modest-length surface (a wire segment, say), instead of
-        the near-constant direction a true orthographic "eye at infinity"
-        would give. Confirmed 2026-09-13 as the actual mechanism behind a
-        live bug report: a peg-board wire's cylinder appeared to taper to
-        a point at each end when zoomed in -- not a geometry bug at all,
-        a specular falloff artifact from treating a zoom-close camera
-        point as if it were a real, far perspective eye. ``light_position``
-        already gets this same zoom-independence treatment for the exact
-        same reason (see its own docstring) -- this is the same fix
-        applied to the other camera-position-driven lighting uniform.
+        Defaults to the camera's eye, which is right for the free-orbit 3D camera, a
+        genuine and meaningfully far perspective eye point. The top-down orthographic
+        canvases (peg board, schematic) override it: there ``camera.position`` is only
+        the focal position offset by the current zoom distance, which can be as little
+        as the camera's ``_min_distance`` (10 world units). A view position that close
+        makes ``viewDir`` swing sharply across even a modest surface (a wire segment),
+        instead of the near constant direction of a true orthographic "eye at
+        infinity". Confirmed 2026-09-13 as the cause of a reported bug where a peg
+        board wire appeared to taper to a point at each end when zoomed in: a specular
+        falloff artifact, not a geometry bug. :attr:`light_position` gets the same
+        zoom independent treatment for the same reason.
+
+        :returns: ``(x, y, z)``.
+        :rtype: numpy.ndarray
         """
 
         return self.camera.position.as_numpy
@@ -646,9 +673,9 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def set_mode(self, mode: int) -> None:
         """
-        Set the mode.
+        Store the canvas's mode value.
 
-        :param mode: Value for ``mode``.
+        :param mode: Mode number.
         :type mode: int
         """
 
@@ -661,9 +688,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the selected.
+        Set which object is drawn as selected.
 
-        :param obj: Object instance to operate on.
+        :param obj: The object, or ``None`` for no selection.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         self._selected = obj
@@ -671,7 +699,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def get_selected(self) -> _Union["_objects.ObjectBase", None]:
         """
-        Return the selected.
+        Get the selected object.
+
+        :returns: The object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         return self._selected
@@ -680,14 +711,14 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def active_handler_obj(self) -> _Union["_base_var.BaseVar", None]:
         """
-        The view object currently armed with an add/drag/rotation
-        handler on this canvas, or ``None`` if nothing is armed.
+        The view object armed with an add, drag or rotation handler on this canvas.
 
-        Set by a view object's own ``handle_interaction`` override the
-        moment it decides to arm one (see ``objectsvar.base_var.BaseVar.
-        handle_interaction``); cleared by ``MouseHandlerBase`` once that
-        same object's ``is_handler_active`` goes False after a dispatched
-        call.
+        A view object's ``handle_interaction`` sets it when it decides to arm one;
+        ``MouseHandlerBase`` clears it once that object's ``is_handler_active`` goes
+        ``False`` after a dispatched call.
+
+        :returns: The view object, or ``None`` if nothing is armed.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar` | None
         """
 
         return self._active_handler_obj
@@ -695,14 +726,27 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @active_handler_obj.setter
     @_check_types.do
     def active_handler_obj(self, value: _Union["_base_var.BaseVar", None]) -> None:
+        """
+        Set the armed view object.
+
+        :param value: The view object, or ``None``.
+        :type value: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar` | None
+        """
+
         self._active_handler_obj = value
 
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Add an object.
+        Register an object to be culled and drawn by this canvas.
 
-        :param obj: Object instance to operate on.
+        Nothing is registered if this canvas's view of the object is not assigned yet
+        (reachable mid construction; the construction in progress adds it later) or has
+        no position (an inert placeholder for an object that has no content in this
+        view). The canvas keeps a strong reference to the object.
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         # This canvas's own view of *obj* (obj3d/objschematic/
@@ -764,7 +808,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def __remove_obj_ref(self, ref: weakref.ref) -> None:
         """
-        Remove the obj ref.
+        Weak reference callback: forget the reference of a dead object.
+
+        :param ref: The dead weak reference.
+        :type ref: weakref.ref
         """
 
         with self._scene_lock:
@@ -776,9 +823,12 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Remove the object.
+        Stop drawing an object and repaint.
 
-        :param obj: Object instance to operate on.
+        An object that was never added is ignored.
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         try:
@@ -807,12 +857,14 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _dump_visible_objects(self) -> None:
-        """Snapshot every object this canvas actually drew last frame --
-        see ``key_handler.KeyHandler.handle_event``'s Ctrl+Shift+D
-        shortcut. ``view_obj.is_in_view`` reflects whatever the most
-        recently completed render pass marked visible, so this needs no
-        fresh render of its own.
         """
+        Write out every object this canvas drew in the last frame.
+
+        Run by the Ctrl+Shift+D shortcut (``key_handler.KeyHandler.handle_event``).
+        ``view_obj.is_in_view`` reflects what the last completed render marked visible,
+        so no fresh render is needed.
+        """
+
         visible_view_objs = []
         for obj in self._objects:
             view_obj = self._get_view_object(obj)
@@ -826,11 +878,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         """
         Drop every scene object in bulk, without touching the database.
 
-        Used when tearing down the current project so a different one can
-        load in its place (see ``ui.mainframe.MainFrame.unload``) --
-        resets the same tracking structures :meth:`remove_object` does,
-        but in one shot instead of one O(n) scan per object, since a
-        project can hold thousands of objects.
+        Used when the current project is torn down so another can load (see
+        ``ui.mainframe.MainFrame.unload``). It resets what :meth:`remove_object`
+        maintains in one shot instead of one O(n) scan per object, as a project can
+        hold thousands. The selection is cleared too.
         """
 
         with self._scene_lock:
@@ -849,6 +900,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def __enter__(self) -> _Self:
+        """
+        Start a batch during which :meth:`Refresh` does nothing; it nests.
+
+        :returns: This canvas.
+        :rtype: :class:`CanvasBase`
+        """
+
         with self._ref_lock:
             self._ref_count += 1
 
@@ -856,6 +914,19 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: types.TracebackType | None) -> None:
+        """
+        End one level of the batch. No repaint is made by this.
+
+        :param exc_type: Class of an exception raised in the block, or ``None``.
+        :type exc_type: type[BaseException] | None
+
+        :param exc_val: The exception raised in the block, or ``None``.
+        :type exc_val: BaseException | None
+
+        :param exc_tb: Traceback of that exception, or ``None``.
+        :type exc_tb: types.TracebackType | None
+        """
+
         with self._ref_lock:
             self._ref_count -= 1
 
@@ -871,6 +942,17 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
+        """
+        Ask for a repaint, unless inside a ``with canvas:`` batch.
+
+        May be called from any thread. From another thread the :meth:`update` is queued
+        with ``app.CallLater``, so the caller does not wait.
+
+        :param _: Ignored, for compatibility with the wx signature.
+
+        :param __: Ignored.
+        """
+
         if self._ref_count:
             return
 
@@ -881,7 +963,17 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def update(self, *args: Any) -> None:
-        """``QWidget.update``, on the main thread whichever thread asks."""
+        """
+        ``QWidget.update``, on the main thread whichever thread asks.
+
+        From another thread it goes through ``app.CallAfter``. Inside
+        ``scene_gate.one_redraw()`` the redraw is held back and made once when that
+        ends.
+
+        :param args: Passed to ``QWidget.update``.
+        :type args: Any
+        """
+
         if threading.current_thread() is not threading.main_thread():
             _app.CallAfter(self.update, *args)
             return
@@ -897,16 +989,18 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def repaint(self) -> None:
         """
-        ``QWidget.repaint`` timed for the frame rate HUD, on the main thread whichever thread asks.
+        ``QWidget.repaint``, timed for the frame rate HUD, on the main thread.
 
-        Called from another thread it waits for the repaint if it is the controlling worker (``CallAfter`` waits there),
-        so the caller sees the same "painted when this returns" it always had. A synchronous
-        repaint covers ``paintGL`` plus the FBO resolve and the window
-        flush that follow it, so ``Repaint`` minus ``Paint`` is the cost of
-        Qt compositing the GL widgets, and the frame interval minus
-        ``Repaint`` is time spent outside the repaint (mouse handling,
-        event delivery).
+        Called from another thread it goes through ``app.CallAfter``; the controlling
+        worker waits there, so it still sees "painted when this returns". Inside
+        ``scene_gate.one_redraw()`` it is held back like :meth:`update`.
+
+        A synchronous repaint covers ``paintGL`` plus the FBO resolve and the window
+        flush that follow, so ``Repaint`` minus ``Paint`` is the cost of Qt
+        compositing the GL widgets, and the frame interval minus ``Repaint`` is time
+        spent outside the repaint (mouse handling, event delivery).
         """
+
         if threading.current_thread() is not threading.main_thread():
             _app.CallAfter(self.repaint)
             return
@@ -923,20 +1017,25 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @property
     @_check_types.do
     def user_input_seen(self) -> bool:
-        """True if a mouse button was pressed or the wheel turned on this
-        canvas since the last :meth:`clear_user_input`.
+        """
+        Whether the user has used the mouse buttons or wheel on this canvas.
 
-        A project load keeps pumping the event loop, so the user can move
-        the camera while it runs; the automatic fit-to-project framing
-        applied when the load finishes checks this so it doesn't yank the
-        camera away from where they put it.
+        True after a press or wheel turn since the last :meth:`clear_user_input`. A
+        project load keeps pumping the event loop, so the user can move the camera
+        while it runs; the automatic fit-to-project at the end of the load checks this
+        so it does not pull the camera away from where they put it.
+
+        :returns: ``True`` if such input was seen.
+        :rtype: bool
         """
 
         return self._user_input_seen
 
     @_check_types.do
     def clear_user_input(self) -> None:
-        """Forget any mouse button press / wheel turn seen so far."""
+        """
+        Forget any mouse button press or wheel turn seen so far.
+        """
 
         self._user_input_seen = False
 
@@ -948,12 +1047,15 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def TruckPedestal(self, dx: float, dy: float) -> None:
         """
-        Execute the truck pedestal operation.
+        Move the camera sideways and up or down from user input.
 
-        :param dx: Value for ``dx``.
+        The axis reversal flags and sensitivity of the ``truck_pedestal`` input config
+        are applied. Does nothing if that has no mouse setting.
+
+        :param dx: Sideways input.
         :type dx: float
 
-        :param dy: Value for ``dy``.
+        :param dy: Vertical input.
         :type dy: float
         """
 
@@ -973,12 +1075,15 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def Zoom(self, dx: float, _: None = None) -> None:
         """
-        Execute the zoom operation.
+        Zoom the camera, scaled by the configured sensitivity.
 
-        :param dx: Value for ``dx``.
+        Does nothing if zoom has no sensitivity set.
+
+        :param dx: Zoom input.
         :type dx: float
 
-        :param _:
+        :param _: Ignored.
+        :type _: None
         """
 
         if self.config.input.zoom.sensitivity is None:
@@ -989,17 +1094,26 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def Dolly(self, distance: float) -> None:
+        """
+        Dolly the camera.
+
+        :param distance: Signed distance; positive moves toward the focal point.
+        :type distance: float
+        """
+
         self.camera.Dolly(distance)
 
     @_check_types.do
     def Rotate(self, dx: float, dy: float) -> None:
         """
-        Execute the rotate operation.
+        Orbit the camera, scaled by the configured sensitivity.
 
-        :param dx: Value for ``dx``.
+        Does nothing if rotation has no sensitivity set.
+
+        :param dx: Horizontal input.
         :type dx: float
 
-        :param dy: Value for ``dy``.
+        :param dy: Vertical input.
         :type dy: float
         """
 
@@ -1013,12 +1127,15 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def Walk(self, dx: float, dy: float) -> None:
         """
-        Execute the walk operation.
+        Walk the camera.
 
-        :param dx: Value for ``dx``.
+        With *dy* of 0 it only turns (pans by ``dx * 6``). Otherwise the camera walks
+        with the configured sensitivity and speed and turns by ``dx * 2`` as well.
+
+        :param dx: Sideways (turning) input.
         :type dx: float
 
-        :param dy: Value for ``dy``.
+        :param dy: Forward input.
         :type dy: float
         """
 
@@ -1034,12 +1151,14 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def PanTilt(self, dx: float, dy: float) -> None:
         """
-        Execute the pan tilt operation.
+        Pan and tilt the camera, scaled by the configured sensitivity.
 
-        :param dx: Value for ``dx``.
+        Does nothing if pan/tilt has no sensitivity set.
+
+        :param dx: Pan input.
         :type dx: float
 
-        :param dy: Value for ``dy``.
+        :param dy: Tilt input.
         :type dy: float
         """
 
@@ -1058,8 +1177,11 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def initializeGL(self) -> None:
         """
-        Called once by Qt after the GL context is created.
-        Qt guarantees the context is already current here — no makeCurrent needed.
+        Set up GL state, shaders, viewport, light and floor.
+
+        Qt calls this with the context current, and again if the widget gets a new
+        context, which is why any running render thread (it shared the old context) is
+        stopped first. A subclass creates ``self._floor`` before calling this.
         """
 
         # Qt calls this again when the widget gets a new context; the render thread shared the old one
@@ -1101,7 +1223,12 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _apply_gl_state(self) -> None:
-        """The GL state a frame starts from. It belongs to the context, so the render thread's context needs it too."""
+        """
+        Set the GL state a frame starts from.
+
+        The state belongs to the context, so the render thread's context needs it too.
+        """
+
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glDepthFunc(GL.GL_LESS)
         GL.glEnable(GL.GL_BLEND)
@@ -1120,10 +1247,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _attach_debug_logger(self) -> None:
         """
-        With ``Config.debug.opengl.debug_context`` on (the context was made
-        a debug context, see ``gl/surface_format.py``), send the driver's own
-        messages to the application log. The context is current here.
+        Send the OpenGL driver's own messages to the application log.
+
+        Only with ``Config.debug.opengl.debug_context`` on (the context was then made a
+        debug context, see ``gl/surface_format.py``). Logs one warning if the context
+        has no debug output. The context is current here.
         """
+
         if not _opengl_config.debug_context:
             return
 
@@ -1146,7 +1276,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _on_gl_debug_message(self, message: QtOpenGL.QOpenGLDebugMessage) -> None:
-        """A message from the OpenGL driver (see :meth:`_attach_debug_logger`)."""
+        """
+        Log one message from the OpenGL driver, at a level matching its severity.
+
+        :param message: The driver's message.
+        :type message: PySide6.QtOpenGL.QOpenGLDebugMessage
+        """
+
         severity = message.severity()
         severities = QtOpenGL.QOpenGLDebugMessage.Severity
 
@@ -1164,15 +1300,19 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def notify_virtual_size_changed(self, width: int, height: int) -> None:
         """
-        Called by Canvas3D.set_virtual_size() (and on first initialisation)
-        to update the GL viewport and camera projection for a new virtual
-        canvas size.
+        Apply a new virtual (render) canvas size to the viewport and repaint.
 
-        This is the Qt equivalent of wx EVT_SIZE triggered by SetVirtualSize.
-        Unlike resizeGL — which Qt calls automatically whenever the widget's
-        widget geometry changes — this method is only called when the *render*
-        size genuinely changes, so the aspect ratio is never distorted by a
-        passive parent-panel resize.
+        Called by ``CanvasWindowBase.set_virtual_size``. This is the equivalent of wx
+        ``EVT_SIZE`` triggered by ``SetVirtualSize``. Unlike :meth:`resizeGL`, which
+        Qt calls whenever the widget geometry changes, this is only called when the
+        render size really changes, so a passive resize of the parent panel never
+        distorts the aspect ratio.
+
+        :param width: Width in device independent pixels.
+        :type width: int
+
+        :param height: Height in device independent pixels.
+        :type height: int
         """
 
         dpr = self.devicePixelRatio()
@@ -1190,20 +1330,20 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def resizeGL(self, width: int, height: int) -> None:
         """
-        Called by Qt whenever the *widget geometry* changes.
+        Record the first size; later geometry changes are ignored.
 
-        wx behaviour: the canvas had a fixed virtual size set via
-        SetVirtualSize().  Resizing the surrounding panel did NOT fire an
-        EVT_SIZE on the canvas and therefore never changed the GL viewport.
+        A wx canvas with a virtual size got no ``EVT_SIZE`` when the surrounding panel
+        was resized, so its viewport never changed. Qt calls ``resizeGL`` for every
+        geometry change, including passive ones from layout managers, so those are
+        ignored here and the viewport only changes through
+        :meth:`notify_virtual_size_changed`. The exception is the first call, before
+        initialization, whose size ``initializeGL`` uses for the viewport.
 
-        Qt equivalent: resizeGL fires for every geometry change, including
-        passive ones caused by layout managers.  We ignore those here —
-        viewport updates only happen through notify_virtual_size_changed(),
-        which is triggered only when the virtual size is intentionally changed.
+        :param width: Widget width in device independent pixels.
+        :type width: int
 
-        The only exception is the very first call (before _init is set),
-        which we use to record the initial size so the viewport is set up
-        correctly when initializeGL runs.
+        :param height: Widget height in device independent pixels.
+        :type height: int
         """
 
         if not self._init:
@@ -1216,7 +1356,11 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def paintGL(self) -> None:
         """
-        Called by Qt to render a frame. Context is already current here.
+        Render a frame; Qt has already made the context current.
+
+        A canvas that is not threaded draws the scene here. A threaded one asks its
+        render thread for a new picture if something changed, and shows the newest
+        finished one.
         """
 
         if not self._threaded:
@@ -1247,7 +1391,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _start_render_thread(self) -> None:
-        """Main thread, with the canvas's context current."""
+        """
+        Create and start this canvas's render thread.
+
+        Main thread, with the canvas's context current. A failure is logged once and
+        the canvas stays blank.
+        """
+
         try:
             # the shaders and buffers made in this context have to be on the GPU before the thread's context uses them
             GL.glFinish()
@@ -1268,6 +1418,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _stop_render_thread(self) -> None:
+        """
+        Stop the render thread, if one is running.
+        """
+
         thread = self._render_thread
 
         if thread is not None:
@@ -1276,7 +1430,12 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _show_frame(self) -> None:
-        """The render thread has a new picture: paint, without asking it for another."""
+        """
+        Paint the render thread's new picture, without asking it for another.
+
+        Nothing happens if :meth:`show_picture` showed it already.
+        """
+
         thread = self._render_thread
 
         # show_picture may have shown it already
@@ -1285,10 +1444,16 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def request_picture(self) -> int | None:
-        """Main thread: ask the render thread for a picture of the scene as it is now, to be waited for.
-
-        :returns: What to give :meth:`wait_for_picture`; ``None`` if this canvas is not drawn by a render thread.
         """
+        Ask the render thread for a picture of the scene as it is now.
+
+        Main thread.
+
+        :returns: The number to give :meth:`wait_for_picture`, or ``None`` if this
+                  canvas is not drawn by a render thread.
+        :rtype: int | None
+        """
+
         thread = self._render_thread
 
         if thread is None or self.size is None:
@@ -1300,7 +1465,16 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def wait_for_picture(self, number: int) -> None:
-        """Controlling worker: sleep until the picture :meth:`request_picture` asked for is drawn."""
+        """
+        Sleep until a requested picture is drawn.
+
+        Controlling worker. It gives up after half a second, so a drag goes on when the
+        render thread is held up (a print being rendered).
+
+        :param number: What :meth:`request_picture` returned.
+        :type number: int
+        """
+
         thread = self._render_thread
 
         # the limit is for a render thread that is held up (a print being rendered): the drag goes on without it
@@ -1309,7 +1483,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def show_picture(self) -> None:
-        """Main thread: put the finished picture on the screen now. A posted paint would wait behind the next drag step."""
+        """
+        Put the finished picture on the screen now.
+
+        Main thread. A posted paint would wait behind the next drag step. Does nothing
+        if there is no new picture.
+        """
+
         thread = self._render_thread
 
         if thread is not None and thread.has_new():
@@ -1320,7 +1500,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def draw_frame(self) -> None:
-        """Draw the scene into the bound framebuffer. Render thread."""
+        """
+        Draw the scene into the bound framebuffer, on the render thread.
+
+        The camera is marked dirty first: it can move while a frame is being drawn, and
+        clearing the mark afterwards would lose that move.
+        """
+
         self._apply_gl_state()
 
         # The camera can move while a frame is being drawn, and clearing the dirty mark afterwards would lose that move.
@@ -1331,6 +1517,12 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _draw_drag_pointer(self) -> None:
+        """
+        Draw the drag pointer into the picture, if one is set.
+
+        An exception is logged, not raised.
+        """
+
         pointer = self._drag_pointer
 
         if pointer is None:
@@ -1344,15 +1536,28 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @property
     @_check_types.do
     def has_drag_pointer(self) -> bool:
+        """
+        Whether a drag pointer is being drawn.
+
+        :returns: ``True`` if one is set.
+        :rtype: bool
+        """
+
         return self._drag_pointer is not None
 
     @_check_types.do
     def set_drag_pointer(self, pointer: _Union[_drag_pointer.Pointer, None]) -> None:
-        """Main thread: the pointer to draw into the pictures, ``None`` for the system's own.
-
-        The system pointer is hidden only while the mouse is over what can be seen of the canvas, so that a drag taken outside it
-        still shows where the mouse is.
         """
+        Set the pointer drawn into the pictures while dragging.
+
+        Main thread. The system pointer is hidden only while the mouse is over the part
+        of the canvas that can be seen, so that a drag taken outside it still shows
+        where the mouse is. Removing the pointer asks for a new picture without it.
+
+        :param pointer: The pointer, or ``None`` for the system's own.
+        :type pointer: :class:`~harness_designer.gl.canvas_base.drag_pointer.Pointer` | None
+        """
+
         previous = self._drag_pointer
         self._drag_pointer = pointer
 
@@ -1373,14 +1578,17 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _update_stats(self, paint_start: float) -> None:
         """
-        Frame rate and object count HUD. Called at the end of every
-        ``paintGL`` with the time that paint began.
+        Feed the frame rate and object count HUD at the end of a paint.
 
-        The rate is the number of paints over a half second window, so it
-        is the time from one paint to the next, everything a frame costs,
-        not just the time spent in ``_on_draw``. ``perf_counter`` is used
-        rather than ``time.time``: on Windows ``time.time`` only ticks every
-        ~15 ms, which is a visible error on a 60 fps frame.
+        The rate is the number of paints over a half second window, so it is the time
+        from one paint to the next, everything a frame costs, not just the time in
+        ``_on_draw``. A gap of more than a second between paints restarts the window.
+        ``perf_counter`` is used rather than ``time.time``, which on Windows only ticks
+        every ~15 ms, a visible error on a 60 fps frame. It also applies the saved
+        ``profile_events`` setting, whether or not the HUD is shown.
+
+        :param paint_start: ``time.perf_counter()`` value at which the paint began.
+        :type paint_start: float
         """
 
         # Time spent inside paintGL itself (the CPU side of the draw). When
@@ -1493,20 +1701,27 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def event_signal(self, event_type: str) -> QtCore.SignalInstance:
-        """Return the Qt signal that carries a GL event of *event_type*.
-
-        *event_type* is the event's own type name (its ``GetType()`` string,
-        the same as the matching ``EVT_GL_*`` constant), looked up in the
-        table built in ``__init__``. An unknown name raises ``KeyError``.
         """
+        Get the Qt signal that carries a GL event of a type.
+
+        :param event_type: The event's type name (its ``GetType()`` string, the same as
+                           the matching ``EVT_GL_*`` constant).
+        :type event_type: str
+
+        :returns: The bound signal.
+        :rtype: PySide6.QtCore.SignalInstance
+
+        :raises KeyError: If the name is unknown.
+        """
+
         return self._event_signals[event_type]
 
     @_check_types.do
     def set_draw_floor(self, flag: bool) -> None:
         """
-        Set the draw grid.
+        Turn the floor on or off. A failure is logged, not raised.
 
-        :param flag: Value for ``flag``.
+        :param flag: Whether to draw the floor.
         :type flag: bool
         """
 
@@ -1517,6 +1732,14 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _set_shader_programs(self) -> None:
+        """
+        Upload the camera matrices and view settings to the shader programs.
+
+        The matrices are the camera's own row-major ones, not read from the legacy
+        fixed-function matrix stack. The faces, edges, vertices and texture programs
+        all need them every frame.
+        """
+
         # Camera's own locally-computed matrices (row-major, for
         # matrix @ column_vector) -- transpose=GL_TRUE converts them to
         # the column-major layout the shaders expect, instead of reading
@@ -1562,7 +1785,13 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _flush_wire_batch(self) -> None:
-        """Draw the wires the objects have handed in (``gl/wire_batch.py``) with one call. An exception must not leave paintGL."""
+        """
+        Draw the wires the objects have handed in with one call.
+
+        See ``gl/wire_batch.py``. An exception is logged, as it must not leave
+        ``paintGL``.
+        """
+
         try:
             _wire_batch.BATCH.flush(self._shaders.faces)
         except Exception as err:  # NOQA
@@ -1571,6 +1800,21 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_debug.logfunc
     @_check_types.do
     def _draw_scene(self, obj_data: np.ndarray | list[list[int | np.ndarray]]) -> None:
+        """
+        Draw the culled objects, the selected one last.
+
+        Objects other than the selected one are drawn first, then the batched wires,
+        then the selected object's active handler and the selected object. A
+        translucent selected object is drawn without depth writes, followed by a depth
+        only pass so that the floor does not draw over it. An error in one object is
+        logged and the others are still drawn. Rows of dead objects are removed.
+
+        :param obj_data: The rows returned by culling,
+                         ``[aabb min, aabb max, position, is opaque,
+                         weak reference address]``.
+        :type obj_data: numpy.ndarray | list[list[int | numpy.ndarray]]
+        """
+
         _wire_batch.BATCH.begin()
 
         removed_objects = []
@@ -1756,6 +2000,18 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_var.BaseVar":
+        """
+        Get this canvas's view of an object. Subclasses must implement this.
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :returns: ``obj.obj3d``, ``obj.objschematic`` or ``obj.objpegboard``.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
+        :raises NotImplementedError: Always, here.
+        """
+
         raise NotImplementedError
 
     # (editor name, object class name) pairs already reported by _report_view_less_selection
@@ -1763,12 +2019,15 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _report_view_less_selection(self) -> None:
-        """The selected object has no view in this canvas, so there is nothing to draw for it.
-
-        Every object that can be selected is supposed to have a view in every canvas, an inert placeholder if it has nothing
-        to show (see ``objects.objects_3d.circuit``). The missing view is reported once per canvas and object class, not
-        every frame.
         """
+        Log that the selected object has no view in this canvas.
+
+        There is then nothing to draw for it. Every object that can be selected is
+        supposed to have a view in every canvas, an inert placeholder if it has nothing
+        to show (see ``objects.objects_3d.circuit``). It is reported once per canvas
+        and object class, not every frame.
+        """
+
         key = (str(self._editor_name), type(self._selected).__name__)
 
         if key in self._reported_view_less:
@@ -1781,19 +2040,41 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def _set_view(self) -> None:
+        """
+        Build this view's matrices for a frame. Subclasses must implement this.
+
+        :raises NotImplementedError: Always, here.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _render_floor_before(self) -> None:
+        """
+        Hook for a floor drawn before the objects; does nothing here.
+        """
+
         pass
 
     @_check_types.do
     def _render_floor_after(self) -> None:
+        """
+        Hook for a floor drawn after the objects; does nothing here.
+        """
+
         pass
 
     @_debug.logfunc
     @_check_types.do
     def _on_draw(self) -> None:
+        """
+        Draw one frame of the scene.
+
+        Clears the buffers, updates the camera and shader programs, culls the objects
+        and draws, in this order: floor "before" hook, objects, floor "after" hook,
+        selected object overlay. The order matters, see the comment in the code.
+        """
+
         # Every real frame must clear both buffers unconditionally, not
         # just when _set_view() actually rebuilds the projection --
         # schematic/pegboard's own _set_view() is dirty-gated (skips on
@@ -1868,35 +2149,20 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _render_selected_overlay(self) -> None:
         """
-        Draw the selected object's AABB/OBB/floor-projection debug
-        overlay -- deliberately the very last thing drawn each frame,
-        after the floor (unlike everything else, which draws before it;
-        see ``canvas_3d/canvas.py``'s own ``_render_floor_after`` for why
-        the 3D floor specifically has to stay last relative to real
-        object geometry: its own translucent surface needs to composite
-        OVER each reflective object's mirrored geometry-shader duplicate
-        to read as a believable tinted reflection, which only works if
-        the floor draws after that geometry).
+        Draw the selected object's AABB, OBB and floor projection overlay.
 
-        The debug overlay has no such constraint -- it never emits a
-        reflected duplicate of itself -- so there's nothing forcing it to
-        draw before the floor the way real geometry is forced to. Drawing
-        it after instead means its own translucent fill is blending on
-        top of a framebuffer that already has the floor's (and every
-        other object's) real color in it, which is what actually lets the
-        floor and any other geometry show through the box rather than the
-        box either erasing the floor or the floor erasing the box --
-        neither of which alpha blending can produce correctly no matter
-        how depth writes for the box are juggled if the floor hasn't been
-        drawn yet when the box blends.
+        It is deliberately the very last thing drawn each frame, after the floor. The 3D
+        floor has to be drawn after the real object geometry so its translucent surface
+        composites over each reflective object's mirrored duplicate and reads as a
+        tinted reflection. The overlay emits no reflected duplicate, and drawn after
+        the floor its translucent fill blends on top of the real floor and object
+        colors, which is what lets them show through the box. Drawn earlier, either the
+        box would erase the floor or the floor the box, however depth writes were
+        juggled.
 
-        No special depth-mask handling is needed here either: with
-        nothing left to draw afterward in the frame, the overlay doesn't
-        need to write its own depth for anything downstream to respect
-        (see ``Base3D._render_overlay_group``'s own docstring for why it
-        still disables depth writes -- that's purely so the AABB and OBB
-        boxes, drawn in the same pass, don't occlude each other, not
-        anything to do with the floor).
+        No special depth mask handling is needed, as nothing is drawn afterwards (see
+        ``Base3D._render_overlay_group`` for why it still disables depth writes: so the
+        AABB and OBB boxes do not occlude each other).
         """
 
         if self._selected is None:
@@ -1916,9 +2182,14 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def take_snapshot(self) -> QtGui.QImage:
         """
-        Execute the take snapshot operation.
+        Get the canvas's picture as an image.
 
-        :rtype: :class:`QtGui.QImage`
+        ``grabFramebuffer()`` is used because it resolves the multisampled widget
+        framebuffer into a plain image; raw ``glReadPixels`` would be invalid against
+        it.
+
+        :returns: The picture, in RGB888.
+        :rtype: PySide6.QtGui.QImage
         """
 
         # grabFramebuffer() renders a frame and resolves the (multisampled)
@@ -1930,7 +2201,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def cleanup(self) -> None:
         """
-        Clean up GL resources before widget destruction.
+        Release GL resources before the widget is destroyed.
+
+        Currently does nothing: Qt cleans the shaders and programs up when the context
+        is destroyed.
         """
 
         # Currently no explicit cleanup needed - shaders/programs are

@@ -1,10 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Putting a :class:`~.snippets.Snippet` into a script.
+"""
+Putting a :class:`~harness_designer.scraping.snippets.Snippet` into a script.
 
-Plain text in, plain text out -- no Qt -- so the rules (where imports go,
-how warnings are written) are tested without a widget. The editor applies
-the result as ordinary edits, which keeps the user's undo history intact.
+Plain text in, plain text out, with no Qt, so the rules (where imports go, how
+warnings are written) are tested without a widget. The editor applies the
+result as ordinary edits, which keeps the user's undo history intact.
 """
 
 import re
@@ -21,8 +22,19 @@ _COMMENT_WIDTH = 100
 
 @_check_types.do
 def snippet_block(snippet: _snippets.Snippet) -> str:
-    """The text to insert for *snippet*: its warnings as ``# NOTE:`` comment
-    lines, then its code. No trailing newline."""
+    """
+    Make the text to insert for a snippet.
+
+    Its warnings come first as ``# NOTE:`` comment lines, then its code. There is
+    no trailing newline.
+
+    :param snippet: The snippet.
+    :type snippet: :class:`~harness_designer.scraping.snippets.Snippet`
+
+    :returns: The text.
+    :rtype: str
+    """
+
     lines: list[str] = []
 
     for warning in snippet.warnings:
@@ -39,8 +51,19 @@ def snippet_block(snippet: _snippets.Snippet) -> str:
 
 @_check_types.do
 def missing_imports(script: str, imports: list[str]) -> list[str]:
-    """The lines of *imports* the script does not already contain, in the
-    order given and without repeats."""
+    """
+    Return the import lines a script does not already contain.
+
+    :param script: The script.
+    :type script: str
+
+    :param imports: Import lines wanted.
+    :type imports: list[str]
+
+    :returns: The missing lines, in the order given and without repeats.
+    :rtype: list[str]
+    """
+
     present = {line.strip() for line in script.split('\n')}
     missing: list[str] = []
 
@@ -53,9 +76,19 @@ def missing_imports(script: str, imports: list[str]) -> list[str]:
 
 @_check_types.do
 def import_position(script: str) -> int:
-    """The line index (0-based) at which new imports belong: right after
-    the script's last leading import, or if it has none, after the opening
-    comments and docstring."""
+    """
+    Return the line at which new imports belong.
+
+    That is right after the script's last leading import or, if it has none, after
+    the opening comments and docstring.
+
+    :param script: The script.
+    :type script: str
+
+    :returns: The 0-based line index.
+    :rtype: int
+    """
+
     if not script.strip():
         return 0
 
@@ -81,9 +114,22 @@ def import_position(script: str) -> int:
 
 @_check_types.do
 def import_text(script: str, imports: list[str]) -> str:
-    """Text to insert at :func:`import_position` to add the missing
-    *imports* (empty when there is nothing to add). Ends with a newline and,
-    when the script has no imports yet, a blank line to set them off."""
+    """
+    Make the text to insert at :func:`import_position` to add missing imports.
+
+    It ends with a newline and, when the script has no imports yet, a blank line to
+    set them off.
+
+    :param script: The script.
+    :type script: str
+
+    :param imports: Import lines wanted.
+    :type imports: list[str]
+
+    :returns: The text, empty when there is nothing to add.
+    :rtype: str
+    """
+
     wanted = missing_imports(script, imports)
     if not wanted:
         return ''
@@ -103,8 +149,17 @@ def import_text(script: str, imports: list[str]) -> str:
 
 @_check_types.do
 def _skip_header(lines: list[str]) -> int:
-    """Index of the first line after any shebang, leading comments and
-    module docstring."""
+    """
+    Return the first line after any shebang, leading comments and module
+    docstring.
+
+    :param lines: The script's lines.
+    :type lines: list[str]
+
+    :returns: The 0-based line index.
+    :rtype: int
+    """
+
     index = 0
     while index < len(lines):
         stripped = lines[index].strip()

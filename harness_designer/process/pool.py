@@ -21,8 +21,11 @@ IDLE_EXPIRY = 120.0
 
 def max_threads() -> int:
     """
-    The most threads one pool may run: one less than the logical processors,
-    so a processor stays free for the main thread. Never less than one.
+    Return the most threads one pool may run.
+
+    This is one less than the number of logical processors, so that a processor
+    stays free for the main thread, and never less than one. On Python 3.13 and
+    newer the CPU affinity of the process is honoured.
 
     :returns: The thread limit.
     :rtype: int
@@ -43,18 +46,26 @@ def max_threads() -> int:
 class Job:
     """
     One piece of work for a pool.
+
+    Public attributes:
+
+    * key: The database object the work is for.
+    * resource: The resource state row that records how the work is going.
+    * priority: Lower numbers are done first.
+    * data: Plain values the handler needs and error reports carry.
     """
 
     def __init__(self, key: Any, resource: Any, priority: int,
                  data: dict[str, Any]):
 
         """
-        :param key: The database object the work is for. A pool holds one
-                    job per key.
+        Store what one job needs.
+
+        :param key: The database object the work is for. A pool holds one job
+                    per key.
         :type key: Any
 
-        :param resource: The resource state row that records how the work
-                         is going.
+        :param resource: The resource state row that records how the work is going.
         :type resource: Any
 
         :param priority: Lower numbers are done first.
@@ -72,51 +83,67 @@ class Job:
 
 class Handler:
     """
-    What a pool does with its jobs. One handler serves all of a pool's
-    threads, so anything it keeps has to be safe to share.
+    What a pool does with its jobs.
+
+    One handler serves all of a pool's threads, so anything it keeps has to be
+    safe to share. Per-thread objects belong in the state that :func:`open`
+    returns. Subclasses implement all four methods.
     """
 
     def open(self) -> Any:
         """
-        Called on a thread when it starts. Whatever it returns is handed to
-        that thread's ``run`` calls and to ``close``.
+        Set up one thread when it starts.
+
+        Called on the new thread. Whatever it returns is handed to that thread's
+        :func:`run` calls and to :func:`close`.
 
         :returns: This thread's state.
         :rtype: Any
+
+        :raises NotImplementedError: Always; subclasses must override this.
         """
 
         raise NotImplementedError
 
     def close(self, state: Any) -> None:
         """
-        Called on a thread when it ends.
+        Release one thread's state when the thread ends.
 
-        :param state: What ``open`` returned on this thread.
+        Called on the thread that is ending.
+
+        :param state: What :func:`open` returned on this thread.
         :type state: Any
+
+        :raises NotImplementedError: Always; subclasses must override this.
         """
 
         raise NotImplementedError
 
     def run(self, state: Any, job: Job) -> None:
         """
-        Do one job. Reports its own progress and errors.
+        Do one job.
 
-        :param state: What ``open`` returned on this thread.
+        The implementation reports its own progress and errors.
+
+        :param state: What :func:`open` returned on this thread.
         :type state: Any
 
         :param job: The job to do.
-        :type job: Job
+        :type job: :class:`Job`
+
+        :raises NotImplementedError: Always; subclasses must override this.
         """
 
         raise NotImplementedError
 
     def fail(self, job: Job, err_no: int, err_msg: str, trace: str) -> None:
         """
-        Report a job that could not be done at all: ``run`` raised, or the
-        thread could not start.
+        Report a job that could not be done at all.
+
+        Used when :func:`run` raised, or when the thread could not start.
 
         :param job: The job that failed.
-        :type job: Job
+        :type job: :class:`Job`
 
         :param err_no: Error number.
         :type err_no: int
@@ -126,6 +153,8 @@ class Handler:
 
         :param trace: The traceback text, or an empty string.
         :type trace: str
+
+        :raises NotImplementedError: Always; subclasses must override this.
         """
 
         raise NotImplementedError
@@ -133,11 +162,25 @@ class Handler:
 
 class _Worker(threading.Thread):
     """
-    A pool thread with a queue of its own. Everything a worker shares with
-    the pool is guarded by the pool's lock.
+    A pool thread with a queue of its own.
+
+    Everything a worker shares with the pool is guarded by the pool's lock, and
+    the worker sleeps on a condition made on that same lock.
     """
 
     def __init__(self, pool: "WorkerPool", name: str):
+        """
+        Create the thread without starting it.
+
+        The thread is a daemon thread.
+
+        :param pool: The pool the thread belongs to.
+        :type pool: :class:`WorkerPool`
+
+        :param name: The thread name.
+        :type name: str
+        """
+
         self.pool = pool
         self.queue: list[Job] = []
         self.running: Job | None = None
@@ -149,7 +192,12 @@ class _Worker(threading.Thread):
     @property
     def pending(self) -> int:
         """
-        The jobs this thread still has to finish, the one it is on included.
+        The number of jobs this thread still has to finish.
+
+        The job being worked on is included.
+
+        :returns: Queued jobs, plus one when a job is running.
+        :rtype: int
         """
 
         if self.running is None:
@@ -159,11 +207,12 @@ class _Worker(threading.Thread):
 
     def enqueue(self, job: Job) -> None:
         """
-        Queue a job behind those of the same or better priority. Called with
-        the pool's lock held.
+        Queue a job behind those of the same or better priority.
+
+        Must be called with the pool's lock held. Wakes the thread.
 
         :param job: The job to queue.
-        :type job: Job
+        :type job: :class:`Job`
         """
 
         index = len(self.queue)
@@ -176,11 +225,18 @@ class _Worker(threading.Thread):
 
     def _next_job(self) -> Job | None:
         """
-        Wait for the next job. Returns ``None`` when the thread is to end:
-        the pool is stopping, or it was started for a busy spell and nothing
-        was queued for ``IDLE_EXPIRY`` seconds. The thread is taken out of
-        the pool's list in the same locked step, so no job can be queued to
-        a thread that is about to end.
+        Wait for the next job.
+
+        ``None`` means the thread is to end: either the pool is stopping, or the
+        thread was started for a busy spell and nothing was queued for
+        :data:`IDLE_EXPIRY` seconds. The first thread of the pool never expires.
+
+        The thread is taken out of the pool's list in the same locked step that
+        decides it is ending, so no job can be queued to a thread that is about to
+        end.
+
+        :returns: The next job, now marked as running, or ``None``.
+        :rtype: :class:`Job` | None
         """
 
         pool = self.pool
@@ -214,7 +270,16 @@ class _Worker(threading.Thread):
 
     def _give_up(self, err_msg: str, trace: str) -> None:
         """
-        This thread cannot work: fail everything queued to it.
+        Fail everything queued to this thread because it cannot work.
+
+        The thread is removed from the pool first, then each of its queued jobs is
+        reported through :func:`Handler.fail` with error number -20000.
+
+        :param err_msg: Error text reported for every job.
+        :type err_msg: str
+
+        :param trace: Text describing the exception that stopped the thread.
+        :type trace: str
         """
 
         pool = self.pool
@@ -228,6 +293,15 @@ class _Worker(threading.Thread):
             pool.handler.fail(job, -20000, err_msg, trace)
 
     def run(self) -> None:
+        """
+        Run the thread: open the handler state, then work through jobs.
+
+        When :func:`Handler.open` raises, the queued jobs are failed and the thread
+        ends. An exception that escapes :func:`Handler.run` is logged and reported
+        with :func:`Handler.fail` (error number -10000); the thread carries on.
+        :func:`Handler.close` is called when the loop ends.
+        """
+
         pool = self.pool
         handler = pool.handler
 
@@ -262,28 +336,30 @@ class WorkerPool:
     """
     Threads that work through a queue of jobs.
 
-    The first thread starts with the pool and never ends; it sleeps while it
-    has nothing to do. Jobs go to the first thread with fewer than
-    ``queue_limit`` jobs waiting. When every thread has that many, one more
-    thread is started for the job, until there are ``max_threads()``. After
-    that the thread with the fewest jobs gets it, the first of them when
+    The first thread starts with the pool and never ends; it sleeps while it has
+    nothing to do. Jobs go to the first thread with fewer than ``queue_limit``
+    jobs (the one it is working on counts). When every thread has that many, one
+    more thread is started for the job, until there are :func:`max_threads`.
+    After that the thread with the fewest jobs gets it, the first of them when
     several are equal, so the limit is only where new threads start.
 
-    A thread that finishes its queue waits ``IDLE_EXPIRY`` seconds for more
+    A thread that finishes its queue waits :data:`IDLE_EXPIRY` seconds for more
     work and then ends, unless it is the first thread.
     """
 
     def __init__(self, name: str, handler: Handler, queue_limit: int):
 
         """
+        Create the pool. No thread is started until :func:`start`.
+
         :param name: Used for the thread names and the log.
         :type name: str
 
         :param handler: What is done with each job.
-        :type handler: Handler
+        :type handler: :class:`Handler`
 
-        :param queue_limit: Jobs queued to a thread before the next job
-                            goes to another one.
+        :param queue_limit: Jobs queued to a thread before the next job goes to
+                            another one.
         :type queue_limit: int
         """
 
@@ -300,7 +376,7 @@ class WorkerPool:
         """
         Start the first thread.
 
-        :raises RuntimeError: Raised when the pool was already started.
+        :raises RuntimeError: The pool was already started.
         """
 
         with self.lock:
@@ -312,7 +388,10 @@ class WorkerPool:
 
     def _spawn(self) -> _Worker:
         """
-        Start another thread. Called with the lock held.
+        Start another thread. Must be called with the pool's lock held.
+
+        :returns: The new, already started thread.
+        :rtype: :class:`_Worker`
         """
 
         self._serial += 1
@@ -325,14 +404,16 @@ class WorkerPool:
 
     def add(self, job: Job) -> None:
         """
-        Queue a job. A job for an object that is already queued replaces the
-        queued one when its priority is better, and is dropped otherwise; a
-        job for an object that is being worked on is dropped.
+        Queue a job.
+
+        A job for an object that is already queued replaces the queued one when its
+        priority is better, and is dropped otherwise. A job for an object that is
+        being worked on is dropped. Jobs added after :func:`stop` are ignored.
 
         :param job: The job to queue.
-        :type job: Job
+        :type job: :class:`Job`
 
-        :raises RuntimeError: Raised when the pool was not started.
+        :raises RuntimeError: The pool was not started.
         """
 
         with self.lock:
@@ -380,7 +461,10 @@ class WorkerPool:
     @property
     def thread_count(self) -> int:
         """
-        The threads running now.
+        The number of threads running now.
+
+        :returns: Thread count.
+        :rtype: int
         """
 
         with self.lock:
@@ -389,7 +473,10 @@ class WorkerPool:
     @property
     def pending(self) -> int:
         """
-        The jobs queued or being worked on, over all threads.
+        The number of jobs queued or being worked on, over all threads.
+
+        :returns: Job count.
+        :rtype: int
         """
 
         with self.lock:
@@ -397,8 +484,10 @@ class WorkerPool:
 
     def stop(self) -> None:
         """
-        Drop what is queued and tell the threads to end. A job that is being
-        worked on is finished first.
+        Drop what is queued and tell the threads to end.
+
+        A job that is being worked on is finished first. This does not wait for the
+        threads; poll :attr:`is_stopped` for that.
         """
 
         with self.lock:
@@ -411,7 +500,10 @@ class WorkerPool:
     @property
     def is_stopped(self) -> bool:
         """
-        True when no thread is left.
+        Whether no thread is left.
+
+        :returns: ``True`` when the pool has no threads.
+        :rtype: bool
         """
 
         with self.lock:

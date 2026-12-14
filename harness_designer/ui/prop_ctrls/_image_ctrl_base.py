@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Image and PDF thumbnail preview shared by the image and datasheet controls.
+"""
+
 import os
 import io
 import time
@@ -17,7 +21,16 @@ from ... import check_types as _check_types
 
 @_check_types.do
 def _pil_to_pixmap(pil_img: Image.Image) -> QtGui.QPixmap:
-    """Convert a PIL RGBA image to QPixmap."""
+    """
+    Convert a PIL image to a ``QPixmap``.
+
+    :param pil_img: Source image; it is converted to RGBA first.
+    :type pil_img: :class:`PIL.Image.Image`
+
+    :returns: The pixmap.
+    :rtype: :class:`~PySide6.QtGui.QPixmap`
+    """
+
     pil_img = pil_img.convert('RGBA')
     data = pil_img.tobytes('raw', 'RGBA')
     qimg = QtGui.QImage(data, pil_img.width, pil_img.height, QtGui.QImage.Format.Format_RGBA8888)
@@ -26,41 +39,54 @@ def _pil_to_pixmap(pil_img: Image.Image) -> QtGui.QPixmap:
 
 @_check_types.do
 def _no_image_pixmap() -> QtGui.QPixmap:
-    """Execute the no image pixmap operation.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :returns: Return value. UNKNOWN details.
-    :rtype: :class:`QPixmap`
     """
+    Build the 100x100 "no image" placeholder.
+
+    :returns: The placeholder pixmap.
+    :rtype: :class:`~PySide6.QtGui.QPixmap`
+    """
+
     return _pil_to_pixmap(_image.images.no_image.resize(100, 100).pil_image)
 
 
 class ImageCtrl(QtWidgets.QWidget):
-    """Represent an image ctrl in :mod:`harness_designer.ui.prop_ctrls._image_ctrl_base`.
+    """
+    A 100x100 sunken label showing a thumbnail of an image or PDF.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The source may be a local file or a URL, including a zip download that
+    holds a supported file. A "no image" picture is shown when it can not be
+    loaded.
+
+    Public attributes:
+
+    * file_types: Dict mapping each accepted MIME type to its file extension,
+                  without the leading dot.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, file_types: dict[str, str],
                  original_path: str | None, saved_path: str | None,
                  support_pdf: bool = False):
-        """Initialise the :class:`ImageCtrl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param file_types: Value for ``file_types``.
-        :type file_types: UNKNOWN
-        :param original_path: Value for ``original_path``.
-        :type original_path: UNKNOWN
-        :param saved_path: Value for ``saved_path``.
-        :type saved_path: UNKNOWN
-        :param support_pdf: Value for ``support_pdf``.
-        :type support_pdf: UNKNOWN
         """
+        Build the preview label and load the initial image.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param file_types: MIME type to file extension (without the dot) mapping.
+        :type file_types: dict[str, str]
+
+        :param original_path: Path or URL the image came from. It is what :meth:`GetValue`
+                              reports, and it is loaded when *saved_path* is ``None``.
+        :type original_path: str | None
+
+        :param saved_path: Local saved copy to load in preference to *original_path*.
+        :type saved_path: str | None
+
+        :param support_pdf: Render the first page of PDF files.
+        :type support_pdf: bool
+        """
+
         super().__init__(parent)
         self._support_pdf = support_pdf
         self.file_types = file_types
@@ -88,31 +114,40 @@ class ImageCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetFileTypes(self, file_types: dict[str, str]) -> None:
-        """Execute the set file types operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param file_types: Value for ``file_types``.
-        :type file_types: UNKNOWN
         """
+        Replace the accepted file types.
+
+        :param file_types: MIME type to file extension (without the dot) mapping.
+        :type file_types: dict[str, str]
+        """
+
         self.file_types = file_types
 
     @_check_types.do
     def _set_pixmap(self, pixmap: QtGui.QPixmap) -> None:
-        """Set the pixmap.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pixmap: Value for ``pixmap``.
-        :type pixmap: :class:`QPixmap`
         """
+        Show a pixmap scaled to fit 100x100, keeping its aspect ratio.
+
+        :param pixmap: Picture to show.
+        :type pixmap: :class:`~PySide6.QtGui.QPixmap`
+        """
+
         self._image_label.setPixmap(
             pixmap.scaled(100, 100, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
                           QtCore.Qt.TransformationMode.SmoothTransformation))
 
     @_check_types.do
     def _set_pdf(self, path: str) -> None:
-        """Render the first page of a PDF as a thumbnail in the image label."""
+        """
+        Show the first page of a PDF as a thumbnail.
+
+        When the page can not be rendered the label shows ``PDF`` and the file name
+        instead.
+
+        :param path: Local PDF file.
+        :type path: str
+        """
+
         rendered = False
 
         # Primary: QPdfDocument (Qt 6.4+)
@@ -140,13 +175,15 @@ class ImageCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _load_pil(self, path: str) -> None:
-        """Load the pil.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param path: Filesystem path.
-        :type path: UNKNOWN
         """
+        Load a local image file and show it resized to 100x100.
+
+        The "no image" picture is shown when the file can not be read.
+
+        :param path: Local image file.
+        :type path: str
+        """
+
         try:
             img = Image.open(path).convert('RGBA').resize(
                 (100, 100), Image.Resampling.LANCZOS)
@@ -157,15 +194,23 @@ class ImageCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def get_image(self, path: str) -> bool:
-        """Return the image.
+        """
+        Load an image from a file or URL into the preview.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A URL is downloaded and written to a file in the temporary directory first.
+        The type is taken from the reported content type (a zip archive is searched
+        for a file with an accepted extension) or, without one, from an accepted
+        extension appearing in the URL. A local path must end with an accepted
+        extension. The picture is scaled to fit a transparent 100x100 canvas.
 
-        :param path: Filesystem path.
-        :type path: UNKNOWN
-        :returns: Return value. UNKNOWN details.
+        :param path: Local file path or ``http`` URL.
+        :type path: str
+
+        :returns: ``True`` if the file was accepted and shown (a PDF counts even when
+                  only its name could be shown), otherwise ``False``.
         :rtype: bool
         """
+
         mime_types = self.file_types
         extensions = {'.' + v: k for k, v in self.file_types.items()}
 
@@ -245,26 +290,27 @@ class ImageCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the path or URL of the current image.
+
+        :returns: The source path, ``''`` after a failed :meth:`SetValue`.
+        :rtype: str
+        """
+
         return self._path
 
     @_check_types.do
     def SetValue(self, value: str) -> bool:
-        """Execute the set value operation.
+        """
+        Load a new image and remember its source if it loaded.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param value: Local file path or URL.
+        :type value: str
 
-        :param value: Value to store or process.
-        :type value: UNKNOWN
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` if the image loaded.
         :rtype: bool
         """
+
         if self.get_image(value):
             self._path = value
             return True

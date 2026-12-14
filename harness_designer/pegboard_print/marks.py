@@ -26,12 +26,42 @@ _BAR_LENGTHS = (2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1)
 
 
 def _page_name(col: int, row: int) -> str:
-    """The short name pages use to refer to each other."""
+    """
+    Return the short name pages use to refer to each other.
+
+    :param col: 0-based column.
+    :type col: int
+
+    :param row: 0-based row.
+    :type row: int
+
+    :returns: A 1-based row and column label such as ``R2C3``.
+    :rtype: str
+    """
+
     return f'R{row + 1}C{col + 1}'
 
 
 def _draw_crosshair(painter: QtGui.QPainter, x: float, y: float, px_per_mm: float) -> None:
-    """A crosshair with a ring, over a white halo so it shows on dark parts."""
+    """
+    Draw one alignment mark, a crosshair with a ring.
+
+    The mark is drawn twice, first as a wide white halo and then as a thin black
+    line, so that it still shows on top of dark parts.
+
+    :param painter: Painter open on the printer, in device pixels.
+    :type painter: :class:`~PySide6.QtGui.QPainter`
+
+    :param x: Horizontal position of the mark's centre, device pixels.
+    :type x: float
+
+    :param y: Vertical position of the mark's centre, device pixels.
+    :type y: float
+
+    :param px_per_mm: Device pixels per paper millimetre.
+    :type px_per_mm: float
+    """
+
     arm = _ARM_MM * px_per_mm
     ring = _RING_MM * px_per_mm
 
@@ -50,7 +80,23 @@ def _draw_crosshair(painter: QtGui.QPainter, x: float, y: float, px_per_mm: floa
 
 def _draw_label(painter: QtGui.QPainter, text: str, centre: QtCore.QPointF,
                 px_per_mm: float) -> None:
-    """Small text on a white box, centred on *centre*."""
+    """
+    Draw a line of small text on a translucent white box.
+
+    :param painter: Painter open on the printer, in device pixels. Its font, pen
+                    and brush are changed.
+    :type painter: :class:`~PySide6.QtGui.QPainter`
+
+    :param text: Text to draw.
+    :type text: str
+
+    :param centre: Point the box is centred on, device pixels.
+    :type centre: :class:`~PySide6.QtCore.QPointF`
+
+    :param px_per_mm: Device pixels per paper millimetre.
+    :type px_per_mm: float
+    """
+
     font = QtGui.QFont(painter.font())
     font.setPointSizeF(_LABEL_POINTS)
     painter.setFont(font)
@@ -70,7 +116,20 @@ def _draw_label(painter: QtGui.QPainter, text: str, centre: QtCore.QPointF,
 
 
 def _bar_length(layout: _layout.PrintLayout) -> int:
-    """The longest round world length whose printed bar is a third of a page wide."""
+    """
+    Choose the world length the scale bar stands for.
+
+    This is the longest round length from ``_BAR_LENGTHS`` whose printed bar is
+    no wider than a third of a page's printable width, or the shortest of them
+    when none fits.
+
+    :param layout: The whole job; supplies the scale and the page size.
+    :type layout: :class:`~harness_designer.pegboard_print.layout.PrintLayout`
+
+    :returns: Length in world millimetres.
+    :rtype: int
+    """
+
     limit = layout.geometry.area_width / 3.0
 
     for length in _BAR_LENGTHS:
@@ -82,11 +141,30 @@ def _bar_length(layout: _layout.PrintLayout) -> int:
 
 def _draw_scale_bar(painter: QtGui.QPainter, layout: _layout.PrintLayout,
                     centre_x: float, y: float, px_per_mm: float) -> None:
-    """A bar whose printed length is a known number of world millimetres.
-
-    Measure it with a ruler: if it is not that long the printer scaled the
-    page ("fit to page" and similar must be off).
     """
+    Draw a bar whose printed length is a known number of world millimetres.
+
+    Measure it with a ruler against the length written above it, taking the
+    print scale into account: if the printed bar is not that long the printer
+    scaled the page ("fit to page" and similar settings must be off).
+
+    :param painter: Painter open on the printer, in device pixels.
+    :type painter: :class:`~PySide6.QtGui.QPainter`
+
+    :param layout: The whole job; supplies the scale and the page size.
+    :type layout: :class:`~harness_designer.pegboard_print.layout.PrintLayout`
+
+    :param centre_x: Horizontal position of the middle of the bar, device
+                     pixels.
+    :type centre_x: float
+
+    :param y: Vertical position of the bar, device pixels.
+    :type y: float
+
+    :param px_per_mm: Device pixels per paper millimetre.
+    :type px_per_mm: float
+    """
+
     length = _bar_length(layout)
     width = length * layout.scale * px_per_mm
     tick = 1.2 * px_per_mm
@@ -106,14 +184,28 @@ def _draw_scale_bar(painter: QtGui.QPainter, layout: _layout.PrintLayout,
 
 def draw_page_marks(painter: QtGui.QPainter, layout: _layout.PrintLayout,
                     tile: _layout.Tile, px_per_mm: float) -> None:
-    """Draw everything that is not the peg board itself onto one sheet.
+    """
+    Draw everything on one sheet that is not the peg board itself.
+
+    That is the alignment marks on the edges that will be glued to a neighbour,
+    a "joins R2C3" style label naming each neighbouring page, and along the
+    bottom the page number with the print scale and a scale bar.
 
     :param painter: Painter open on the printer, in device pixels with the
-        origin at the paper's top-left corner.
+                    origin at the paper's top-left corner. Its state is saved
+                    and restored.
+    :type painter: :class:`~PySide6.QtGui.QPainter`
+
     :param layout: The whole job.
+    :type layout: :class:`~harness_designer.pegboard_print.layout.PrintLayout`
+
     :param tile: The page being drawn.
+    :type tile: :class:`~harness_designer.pegboard_print.layout.Tile`
+
     :param px_per_mm: Device pixels per paper millimetre.
+    :type px_per_mm: float
     """
+
     geo = layout.geometry
     painter.save()
     painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)

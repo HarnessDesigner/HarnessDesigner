@@ -22,18 +22,31 @@ if TYPE_CHECKING:
 
 class HandlerBase:
     """
-    Base class for the 3d handlers
+    Base class for the 3D editor's interactive handlers.
+
+    It captures the main frame, part id, 3D camera and project tables a handler
+    works with, tracks the last captured position, and provides the helpers that
+    align a newly placed accessory with the housing or cavity it is placed into.
+    Public attributes:
+
+    * ``mainframe``: The application's main frame.
+    * ``part_id``: Database id of the selected part.
+    * ``obj``: The object being placed, ``None`` until a subclass sets it.
+    * ``is_active``: Starts ``False``.
+    * ``camera``: The 3D editor's camera.
+    * ``ptables``: The open project's tables.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", part_id: bytes | None):
         """
-        Initialize the object and capture the state required for later interaction.
+        Capture the state required for later interaction.
 
-        :param mainframe: Main application frame that owns the editor and project state.
-        :type mainframe: "_ui.MainFrame"
-        :param part_id: Identifier of the selected part definition.
-        :type part_id: int
+        :param mainframe: Main application frame that owns the editor and the project.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param part_id: Database id of the selected part.
+        :type part_id: bytes | None
         """
 
         self.mainframe = mainframe
@@ -48,6 +61,16 @@ class HandlerBase:
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_ObjectBase") -> "_base_var.BaseVar":
+        """
+        Get the view object a handler works on for a scene object.
+
+        :param obj: The scene object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :returns: The object's 3D view object.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+        """
+
         return obj.obj3d
 
     @staticmethod
@@ -58,10 +81,25 @@ class HandlerBase:
         face_idx: int
     ) -> np.ndarray | None:
         """
-        Return the unit outward-normal direction for *face_idx* from the rotated OBB.
+        Get the unit outward normal of one face of a rotated bounding box.
 
-        Face membership is determined by sorting *local_obb* corners along each axis;
-        face centroid is computed from *current_obb* (the rotated corners).
+        Which corners belong to the face is decided by sorting the corners of the
+        unrotated box (``local_obb``) along the face's axis; the face centroid is then
+        taken from the same corners of the rotated box (``current_obb``).
+
+        :param current_obb: The eight corners of the rotated box.
+        :type current_obb: np.ndarray
+
+        :param local_obb: The eight corners of the unrotated box, in the same order.
+        :type local_obb: np.ndarray
+
+        :param face_idx: Face index: ``face_idx // 2`` is the axis (x, y, z) and an
+                         odd index selects the face on that axis' high side.
+        :type face_idx: int
+
+        :returns: The direction from the box centre to the face centroid, normalised,
+                  or ``None`` for a degenerate box where the two coincide.
+        :rtype: np.ndarray | None
         """
 
         center = current_obb.mean(axis=0)
@@ -82,7 +120,19 @@ class HandlerBase:
     def euler_from_matrix_continuous(rot_mat: np.ndarray,
                                      prev_euler_deg: tuple[float, float, float]) -> list[float]:
         """
-        YXZ Euler (degrees) from *rot_mat*, wrapped to stay within ±180° of *prev_euler_deg*.
+        Convert a rotation matrix to YXZ Euler angles close to the previous angles.
+
+        Each angle is shifted by whole turns until it is within 180 degrees of the
+        matching previous angle, so it does not jump between -180 and +180.
+
+        :param rot_mat: 3x3 rotation matrix.
+        :type rot_mat: np.ndarray
+
+        :param prev_euler_deg: Previous ``(x, y, z)`` angles in degrees.
+        :type prev_euler_deg: tuple[float, float, float]
+
+        :returns: The ``[x, y, z]`` angles in degrees.
+        :rtype: list[float]
         """
 
         r = rot_mat
@@ -104,12 +154,26 @@ class HandlerBase:
     @_check_types.do
     def set_angle_from_housing(cls, acc_obj: "_ObjectBase", housing_obj: "_housing.Housing") -> bool:
         """
-        Align *acc_db_obj*'s angle3d to match the housing's current world-space rotation.
+        Align an accessory's 3D angle with its housing's current world rotation.
 
-        Uses the accessory's OBB forward/up face indices to derive a continuous Euler
-        representation.  Returns True when the angle was written, False when data is
-        missing (no model3d, no forward_up, degenerate geometry).
+        The housing's rotation is applied on top of the accessory's own angle (its
+        baked model orientation), and the model's ``forward_up`` face indices give the
+        forward and up directions of the result. Those are turned into Euler angles
+        continuous with the old ones, while the angle's matrix and quaternion are set
+        to the housing's.
+
+        :param acc_obj: The accessory being placed.
+        :type acc_obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param housing_obj: The housing it is placed on.
+        :type housing_obj: :class:`~harness_designer.objects.housing.Housing`
+
+        :returns: ``True`` when the angle was written, ``False`` when data is missing
+                  (no part, model, bounding box or ``forward_up``) or the geometry is
+                  degenerate.
+        :rtype: bool
         """
+
         part = acc_obj.db_obj.part
         if part is None:
             return False
@@ -174,15 +238,28 @@ class HandlerBase:
     @_check_types.do
     def set_angle_from_cavity(cls, acc_obj: "_ObjectBase", pjt_cavity: "_pjt_cavity.PJTCavity") -> bool:
         """
-        Align *acc_obj*'s angle3d to match *pjt_cavity*'s world-space rotation.
+        Align an accessory's 3D angle with the cavity it is placed into.
 
-        Mirrors :meth:`set_angle_from_housing` but uses the cavity quaternion.
+        Works like :meth:`set_angle_from_housing` but uses the cavity's quaternion.
 
-        The angle that ends up on *acc_obj* is the cavity's own (that is the invariant a housing rotation keeps, see
-        ``PJTHousing._update_angle3d``); the part's model only decides which Euler triple stands for it. When the model, its OBB or
-        its forward/up faces are not there yet (a part added before its model has loaded, or one that has not been oriented), the
-        angle is still copied from the cavity (:meth:`_mirror_cavity_angle`) instead of being left at zero: a terminal added into a
-        cavity of a rotated housing stood unrotated.
+        The angle that ends up on the accessory is the cavity's own (that is the
+        invariant a housing rotation keeps, see ``PJTHousing._update_angle3d``); the
+        part's model only decides which Euler triple stands for it. When the model, its
+        bounding box or its forward / up faces are not there yet (a part added before
+        its model has loaded, or one that has not been oriented), or the geometry is
+        degenerate, the angle is still copied from the cavity
+        (:meth:`_mirror_cavity_angle`) instead of being left at zero: a terminal added
+        into a cavity of a rotated housing would otherwise stand unrotated.
+
+        :param acc_obj: The accessory being placed.
+        :type acc_obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param pjt_cavity: Database row of the cavity.
+        :type pjt_cavity: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
+
+        :returns: ``True`` when the angle was written, ``False`` only when the fallback
+                  found no 3D object to write to.
+        :rtype: bool
         """
 
         part = acc_obj.db_obj.part
@@ -242,11 +319,23 @@ class HandlerBase:
     @_check_types.do
     def _mirror_cavity_angle(cls, acc_obj: "_ObjectBase", pjt_cavity: "_pjt_cavity.PJTCavity") -> bool:
         """
-        Give *acc_obj* exactly the angle of *pjt_cavity* (its Euler angles, matrix and quaternion), without looking at the
-        object's model: what a housing rotation does to the terminals and seals in its cavities.
+        Give an object exactly the angle of a cavity.
 
-        :returns: True when the angle was written, False when *acc_obj* has no 3D object yet.
+        Copies the cavity's Euler angles, matrix and quaternion without looking at the
+        object's model, which is what a housing rotation does to the terminals and
+        seals in its cavities.
+
+        :param acc_obj: The object to rotate.
+        :type acc_obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param pjt_cavity: Database row of the cavity.
+        :type pjt_cavity: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
+
+        :returns: ``True`` when the angle was written, ``False`` when the object has no
+                  3D object yet.
+        :rtype: bool
         """
+
         obj3d = acc_obj.obj3d
         if obj3d is None:
             return False
@@ -274,7 +363,10 @@ class HandlerBase:
     @_check_types.do
     def reset_angle(acc_obj: "_ObjectBase") -> None:
         """
-        Reset *acc_db_obj*'s angle3d to the identity rotation (0, 0, 0).
+        Reset an object's 3D angle to the identity rotation (0, 0, 0).
+
+        :param acc_obj: The object to reset.
+        :type acc_obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         obj_angle = acc_obj.obj3d.angle
@@ -295,10 +387,10 @@ class HandlerBase:
     @_check_types.do
     def capture_position(self, position: _point.Point) -> None:
         """
-        Store the most recently captured cursor position for later use by the handler.
+        Store the latest captured position for later use by the handler.
 
-        :param position: 3D point used for placement or geometric calculations.
-        :type position: "_point.Point"
+        :param position: Position to keep.
+        :type position: :class:`~harness_designer.geometry.point.Point`
         """
 
         self._captured_position = position
@@ -306,9 +398,11 @@ class HandlerBase:
     @_check_types.do
     def release_capture(self) -> None:
         """
-        Handle release of the captured position and complete any deferred placement work.
+        Place the object at the captured position.
 
-        :raises NotImplementedError: Raised by handlers that require a subclass implementation.
+        Subclasses must override this; the base class does not implement it.
+
+        :raises NotImplementedError: Always, in the base class.
         """
 
         raise NotImplementedError
@@ -316,17 +410,20 @@ class HandlerBase:
     @_check_types.do
     def ignore_next_input(self) -> None:
         """
-        Removes a current mouse capture if any.
+        Drop the captured position, if there is one.
         """
+
         self._captured_position = None
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
         """
-        Update preview or highlight state for the supplied mouse position.
+        Update the preview or highlight for a mouse position.
 
-        :param mouse_pos: Mouse position used for picking or preview updates.
-        :type mouse_pos: _point.Point
+        Does nothing here; subclasses override it when they have a preview.
+
+        :param mouse_pos: Mouse position.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
         """
 
         pass
@@ -334,7 +431,7 @@ class HandlerBase:
     @_check_types.do
     def cancel(self) -> None:
         """
-        Cancel the active operation and clean up any preview objects.
+        Cancel the operation by deleting the object being placed (``obj``).
         """
 
         self.obj.delete()
@@ -342,12 +439,11 @@ class HandlerBase:
     @_check_types.do
     def finalize_at_last_point(self) -> None:
         """
-        Right-click hook: end the operation at the last confirmed point,
-        discarding any not-yet-committed in-progress preview.
+        End the operation at the last confirmed point (the right-click hook).
 
-        Default no-op -- only meaningful for handlers that support
-        multi-click, incrementally-committed placement (see
-        :class:`~..handlers.wire_handler.AddWireHandler`).
+        A not yet committed in-progress preview is to be discarded. Does nothing here:
+        it only matters to handlers that place with several clicks and commit as they
+        go.
         """
 
         pass
@@ -356,9 +452,9 @@ class HandlerBase:
     @_check_types.do
     def is_finalized(self) -> bool:
         """
-        Return whether the handler has completed all required work.
+        Whether the handler has completed all of its work.
 
-        :returns: :data:`True` when the handler has finished its work; otherwise :data:`False`.
+        :returns: ``True`` when the handler has finished.
         :rtype: bool
         """
 

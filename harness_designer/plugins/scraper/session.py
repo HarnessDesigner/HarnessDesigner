@@ -49,23 +49,70 @@ _MAX_WAIT = 300.0
 
 @_check_types.do
 def host_matches(url: str, hosts: tuple[str, ...]) -> bool:
-    """``url`` is on one of ``hosts`` or a subdomain of one."""
+    """
+    Whether an address is on one of some hosts or a subdomain of one.
+
+    :param url: A web address.
+    :type url: str
+
+    :param hosts: Domain names.
+    :type hosts: tuple[str, ...]
+
+    :returns: ``True`` if it is.
+    :rtype: bool
+    """
+
     host = _urlparse.urlsplit(url).hostname or ''
     return any(host == name or host.endswith('.' + name) for name in hosts)
 
 
 class ProviderSession:
+    """
+    The web session a parts provider makes its requests with.
+
+    It behaves like a well mannered client (see the module description) and is
+    safe to use from worker threads; one request runs at a time.
+
+    * delay: The least seconds between two requests.
+    * timeout: Seconds a request may take.
+    * refusal_wait: Seconds to wait after a refused request.
+    * retries: Attempts made for server errors and lost connections.
+    * on_notice: Told what the session is doing while the user waits; called on
+                 the requesting thread.
+    * prepare: Run on every new web session, e.g. to open a landing page that
+               sets cookies.
+    * authorize: Signs in again; returns whether it did.
+    * credential_headers: Returns the headers that carry credentials.
+    """
 
     @_check_types.do
     def __init__(self, storage_id: str, headers: dict[str, str] | None = None, hosts: tuple[str, ...] = (),
                  delay: float = 0.05, timeout: float = 30.0, refusal_wait: float = 60.0, retries: int = 3):
         """
+        Set up the session; no web session is made until it is needed.
+
         :param storage_id: Names the folder the cookies are saved in (the
-            plugin's id). Empty: cookies are not saved.
-        :param headers: Sent with every request, over :data:`DEFAULT_HEADERS`.
-        :param hosts: The provider's own hosts; only they get credential headers.
+                           plugin's id). Empty: cookies are not saved.
+        :type storage_id: str
+
+        :param headers: Sent with every request, over ``DEFAULT_HEADERS``.
+        :type headers: dict[str, str] | None
+
+        :param hosts: The provider's own hosts; only they get credential
+                      headers.
+        :type hosts: tuple[str, ...]
+
         :param delay: The least seconds between two requests.
+        :type delay: float
+
+        :param timeout: Seconds a request may take.
+        :type timeout: float
+
         :param refusal_wait: Seconds to wait after a refused request.
+        :type refusal_wait: float
+
+        :param retries: Attempts made for server errors and lost connections.
+        :type retries: int
         """
 
         self._storage_id = storage_id
@@ -98,10 +145,24 @@ class ProviderSession:
     # ------------------------------------------------------------------ cookies
     @property
     def _cookie_path(self) -> str:
+        """
+        Path of the file the cookies are saved in.
+
+        :returns: ``<appdata>/plugin_data/<storage id>/cookies.json``.
+        :rtype: str
+        """
+
         return os.path.join(_paths.get_appdata(), 'plugin_data', self._storage_id, 'cookies.json')
 
     @_check_types.do
     def _web(self) -> requests.Session:
+        """
+        Return the web session, making and preparing it on first use.
+
+        :returns: The session, with the saved cookies loaded.
+        :rtype: :class:`~requests.Session`
+        """
+
         with self._lock:
             if self._session is None:
                 self._session = requests.Session()
@@ -115,16 +176,45 @@ class ProviderSession:
 
     @property
     def cookies(self) -> requests.cookies.RequestsCookieJar:
+        """
+        The cookies of the web session.
+
+        :returns: The cookie jar.
+        :rtype: :class:`~requests.cookies.RequestsCookieJar`
+        """
+
         return self._web().cookies
 
     @_check_types.do
     def set_cookie(self, name: str, value: str, domain: str, path: str = '/') -> None:
+        """
+        Set a cookie and save the cookies.
+
+        :param name: Cookie name.
+        :type name: str
+
+        :param value: Cookie value.
+        :type value: str
+
+        :param domain: Domain the cookie belongs to.
+        :type domain: str
+
+        :param path: Path the cookie belongs to.
+        :type path: str
+        """
+
         with self._lock:
             self._web().cookies.set(name, value, domain=domain, path=path)
             self.save_cookies()
 
     @_check_types.do
     def _load_cookies(self) -> None:
+        """
+        Load the saved cookies that have not expired into the web session.
+
+        A damaged file is logged and ignored.
+        """
+
         if not self._storage_id or not os.path.isfile(self._cookie_path):
             return
 
@@ -146,6 +236,13 @@ class ProviderSession:
 
     @_check_types.do
     def save_cookies(self) -> None:
+        """
+        Save the cookies if they changed since the last save.
+
+        The file is written beside the old one and then moved over it. Failures
+        are logged.
+        """
+
         if not self._storage_id or self._session is None:
             return
 
@@ -171,7 +268,12 @@ class ProviderSession:
 
     @_check_types.do
     def reset(self) -> None:
-        """Drop the web session and its cookies; the next request starts a fresh one."""
+        """
+        Drop the web session and its cookies, including the saved ones.
+
+        The next request starts a fresh one.
+        """
+
         with self._lock:
             if self._session is not None:
                 self._session.close()
@@ -187,12 +289,22 @@ class ProviderSession:
 
     @_check_types.do
     def interrupt(self) -> None:
-        """End a wait that is running; the request it belongs to fails."""
+        """
+        End a wait that is running; the request it belongs to fails.
+        """
+
         self._interrupted.set()
 
     # ------------------------------------------------------------------ requests
     @_check_types.do
     def _notice(self, message: str) -> None:
+        """
+        Tell the listener what the session is doing.
+
+        :param message: The text.
+        :type message: str
+        """
+
         if self.on_notice is None:
             return
 
@@ -203,6 +315,16 @@ class ProviderSession:
 
     @_check_types.do
     def _wait(self, seconds: float) -> None:
+        """
+        Wait, unless the wait is interrupted.
+
+        :param seconds: How long; negative values count as zero.
+        :type seconds: float
+
+        :raises harness_designer.plugins.scraper.data.ScraperError:
+            If :meth:`interrupt` ends the wait.
+        """
+
         if self._interrupted.wait(max(0.0, seconds)):
             raise _data.ScraperError('The request was cancelled.')
 
@@ -210,9 +332,32 @@ class ProviderSession:
     def request(self, method: str, url: str, allow: tuple[int, ...] = (), **kwargs: dict[str, Any]
                 ) -> requests.Response:
         """
-        Make a request. The response is returned for a 2xx / 3xx status and for
-        the statuses in ``allow``; everything else raises a
-        :class:`~.data.ScraperError`.
+        Make a request, pacing and retrying it as described for the module.
+
+        :param method: HTTP method.
+        :type method: str
+
+        :param url: Address to request.
+        :type url: str
+
+        :param allow: Error statuses that are returned instead of raising.
+        :type allow: tuple[int, ...]
+
+        :param kwargs: Passed to ``requests``; ``headers`` and ``timeout`` are
+                       merged with the session's own.
+        :type kwargs: Any
+
+        :returns: The response, for a status below 400 or one in *allow*.
+        :rtype: :class:`~requests.Response`
+
+        :raises harness_designer.plugins.scraper.data.BlockedError:
+            If the site refuses also with a fresh session, or did so a moment
+            ago.
+        :raises harness_designer.plugins.scraper.data.AuthenticationError:
+            If the site wants a sign in that cannot be made.
+        :raises harness_designer.plugins.scraper.data.ScraperError:
+            If the site cannot be reached, answers with another error or the
+            wait is interrupted.
         """
 
         host = _urlparse.urlsplit(url).hostname or url
@@ -299,6 +444,15 @@ class ProviderSession:
 
     @_check_types.do
     def _sign_in(self) -> bool:
+        """
+        Call ``authorize`` while marking that a sign in is under way.
+
+        This stops the requests made by the sign in from starting another one.
+
+        :returns: Whether it signed in.
+        :rtype: bool
+        """
+
         self._authorizing = True
 
         try:
@@ -308,14 +462,56 @@ class ProviderSession:
 
     @_check_types.do
     def get(self, url: str, **kwargs: dict[str, Any]) -> requests.Response:
+        """
+        Make a GET request; see :meth:`request`.
+
+        :param url: Address to request.
+        :type url: str
+
+        :param kwargs: As for :meth:`request`.
+        :type kwargs: Any
+
+        :returns: The response.
+        :rtype: :class:`~requests.Response`
+        """
+
         return self.request('GET', url, **kwargs)
 
     @_check_types.do
     def post(self, url: str, **kwargs: dict[str, Any]) -> requests.Response:
+        """
+        Make a POST request; see :meth:`request`.
+
+        :param url: Address to request.
+        :type url: str
+
+        :param kwargs: As for :meth:`request`.
+        :type kwargs: Any
+
+        :returns: The response.
+        :rtype: :class:`~requests.Response`
+        """
+
         return self.request('POST', url, **kwargs)
 
     @_check_types.do
     def get_json(self, url: str, params: dict | None = None) -> Any:
+        """
+        Make a GET request and parse the answer as JSON.
+
+        :param url: Address to request.
+        :type url: str
+
+        :param params: Query parameters.
+        :type params: dict | None
+
+        :returns: The parsed data.
+        :rtype: Any
+
+        :raises harness_designer.plugins.scraper.data.ScraperError:
+            If the request fails or the answer is not JSON.
+        """
+
         response = self.get(url, params=params)
 
         try:

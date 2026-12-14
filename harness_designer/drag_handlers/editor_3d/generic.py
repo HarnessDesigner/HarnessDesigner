@@ -1,51 +1,47 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Generic single-position drag for the 3D editor.
+"""
+Generic single position drag for the 3D editor.
 
-Applies to: housing, transition, splice, wire service loops, bundle
-layouts, wire layouts -- anything whose entire position is the one thing
-a drag ever needs to move (contrast :mod:`~.wire`/:mod:`~.bundle`, which
-move a specific point/segment along a path instead).
+Applies to: housing, transition, splice, wire service loops, bundle layouts,
+wire layouts, anything whose entire position is the one thing a drag ever needs
+to move (contrast :mod:`~.wire` and :mod:`~.bundle`, which move a specific
+point or segment along a path).
 
-Eligibility for the two starred cases below is decided on the object
-itself (``can_drag()`` -- see
-``harness_designer.objects.objectsvar.base_var.BaseVar``), not here:
+Eligibility for the two cases below is decided on the object itself
+(``can_drag()``, see
+:class:`~harness_designer.objects.objectsvar.base_var.BaseVar`), not here:
 
-- A bundle layout that's shared with a boot or a transition is not
-  draggable.
-- A wire layout that shares its position with a cavity, terminal, or
-  splice is not draggable.
+* A bundle layout that is shared with a boot or a transition is not draggable.
+* A wire layout that shares its position with a cavity, terminal or splice is
+  not draggable.
 
 Ported from :class:`~harness_designer.gl.canvas_3d.dragging.base.DragObject`
 (proven, working code from before this package existed).
 
-**Peg-board length realization.** Moving ANY of these six (not just a
-``BundleLayout``/``WireLayout`` marker) changes the real ``length_mm``
-(derived live from the 3D path) of every bundle/wire anchored at
-whichever of this object's own 3D point(s) actually moved -- per
-``BUNDLE_PLACEMENT.md`` section 6's decided rule, a 3D length change
-must be realized in the peg-board view. Every frame this moves such an
-object, :meth:`Generic.__call__` re-solves every chain attached to it
-(``handlers.rope_pull_handler.realize_length_change``/``realize_3d_move``)
-immediately afterward -- this chain's own peg-board start anchor never
-actually moves (nothing here drags it), but its own far end, and now
-whatever THAT cascades into (another Transition, a Housing, and so on
--- see ``rope_pull_handler``'s own module docstring), can, if this
-chain's own slack alone can't absorb the new length. A ``BundleLayout``/
-``WireLayout`` marker's own point is an INTERIOR waypoint, found via
-``PJTBundleLayout.attached_bundles``/``PJTWireLayout.attached_wires``;
-every other type's own point(s) are genuine chain ANCHORS (a Housing has
-one; a Splice/WireServiceLoop has two, its own start/stop; a Transition
-has one PER BRANCH -- moving the transition moves every branch's own
-point by the same rigid delta, and a bundle is anchored at a branch's
-own point, never the transition's own center -- confirmed missing
-entirely in an earlier pass after a live report that dragging a
-transition in 3D wasn't lengthening its attached bundle's peg-board
-chain at all), found via :func:`~harness_designer.handlers.
-rope_pull_handler.realize_3d_move`'s own start/stop point-id scan. Each
-matched chain starts its own independent cascade -- unlike the
-peg-board-drag side's single shared resolve, there is no "everyone must
-agree" step tying separate matched chains together here.
+**Peg board length realization.** Moving any of these six, not only a bundle or
+wire layout marker, changes the real ``length_mm`` (derived live from the 3D
+path) of every bundle and wire anchored at whichever of the object's own 3D
+points moved. Per ``BUNDLE_PLACEMENT.md`` section 6, a 3D length change must be
+realized in the peg board view, so every frame :meth:`Generic.__call__` solves
+every chain attached to it again (``handlers.rope_pull_handler``,
+``realize_length_change`` and ``realize_3d_move``) right after the move. A
+chain's own peg board start anchor never moves (nothing here drags it), but its
+far end, and whatever that cascades into (another transition, a housing and so
+on, see the ``rope_pull_handler`` module docstring), can move when the chain's
+slack alone cannot absorb the new length.
+
+A bundle or wire layout marker's point is an interior waypoint, found through
+``PJTBundleLayout.attached_bundles`` or ``PJTWireLayout.attached_wires``. The
+points of every other type are real chain anchors: a housing has one; a splice
+or wire service loop has two, its start and stop; a transition has one per
+branch. Moving a transition moves every branch's point by the same rigid delta,
+and a bundle is anchored at a branch's own point, never at the transition's
+center (confirmed missing entirely in an earlier pass, after a live report that
+dragging a transition in 3D did not lengthen its attached bundle's peg board
+chain). Those are found by ``realize_3d_move``'s start and stop point id scan.
+Each matched chain starts its own independent cascade; unlike the single shared
+resolve of a peg board drag, nothing ties separate matched chains together here.
 """
 
 from typing import TYPE_CHECKING
@@ -64,10 +60,30 @@ if TYPE_CHECKING:
 
 
 class Generic(_editor_3d.DragHandler3D):
-    """Generic single-position drag -- moves ``obj3d.position`` directly."""
+    """
+    Single position drag that moves ``obj3d.position`` directly.
+
+    See the module docstring.
+    """
 
     @_check_types.do
-    def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase", arrow_object: object | None = None):
+    def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase", arrow_object | None = None):
+        """
+        Start the drag and open its write gesture.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas_window.CanvasWindow`
+
+        :param target: The object being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param arrow_object: View object whose bounding box sizes the move arrows;
+                             ``None`` uses the target's own. A waypoint passes the
+                             wire, bundle or cable it is dragged through, because its
+                             layout object has no geometry and so no box.
+        :type arrow_object:  | None
+        """
+
         super().__init__(canvas, target)
 
         # What the move-arrows gizmo is sized by: the dragged object's own box, or (a waypoint, whose layout object has no
@@ -99,6 +115,14 @@ class Generic(_editor_3d.DragHandler3D):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Finish the drag and close its write gesture.
+
+        Runs one last real peg board reconcile, so the waypoint counts match the final
+        position, ends the collision session of a wire service loop and removes the
+        move arrows. The gesture is closed even if one of those raises.
+        """
+
         try:
             # One final, real (in_progress=False) reconcile before the
             # gesture closes below -- every per-frame call from
@@ -126,6 +150,16 @@ class Generic(_editor_3d.DragHandler3D):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:
+        """
+        Move the object along the locked axis and update the peg board lengths.
+
+        :param delta: Mouse movement since the last event, in screen pixels.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: Current cursor position, in screen space.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # Lets the axis-locked move keep the dragged object under the pointer.
         self.cursor = mouse_pos
 
@@ -143,18 +177,21 @@ class Generic(_editor_3d.DragHandler3D):
 
     @_check_types.do
     def _realize_pegboard_length(self, in_progress: bool | None = None) -> None:
-        """See the module docstring's "Peg-board length realization"
-        section. A no-op for any target type not listed there.
-
-        :param in_progress: Explicit override for this one call. Every
-            per-frame call from ``__call__`` leaves this ``None``,
-            deriving it from whether a gesture is currently open (cheap,
-            count-preserving while this drag's own gesture is still
-            open). ``delete()``'s own final call passes ``False``
-            explicitly to force the real, count-correcting reconcile
-            exactly once, while the gesture is still open so it still
-            batches into the same flush as everything else.
         """
+        Realize in the peg board view the length changes the move caused.
+
+        See "Peg board length realization" in the module docstring. A target type not
+        listed there is left alone.
+
+        :param in_progress: Explicit override for this call. Every per frame call
+                            leaves it ``None``, which derives it from whether a write
+                            gesture is open; that is cheap and keeps each chain's
+                            waypoint count. :meth:`delete` passes ``False`` to force the
+                            count correcting reconcile once, while the gesture is still
+                            open so it joins the same flush.
+        :type in_progress: bool | None
+        """
+
         target = self.target
         mainframe = self.canvas.mainframe
         ptables = mainframe.project.ptables

@@ -33,7 +33,17 @@ _MODEL_FORMATS = ('3d_stp.zip', '3d_igs.zip')
 
 @_check_types.do
 def base_number(part_number: str) -> str | None:
-    """The base number of a TE part number, ``None`` when it has no such form or is nothing but the base."""
+    """
+    Return the base number of a TE part number.
+
+    :param part_number: A part number such as ``4-1355628-2``.
+    :type part_number: str
+
+    :returns: The middle number (``1355628``), or ``None`` when the part number
+              has no such form or is nothing but the base number.
+    :rtype: str | None
+    """
+
     match = _PART_NUMBER.match(part_number.strip())
 
     if match is None or match.group(1) == part_number.strip():
@@ -43,9 +53,22 @@ def base_number(part_number: str) -> str | None:
 
 
 class TEDocuments(_scraper.DocumentSource):
+    """
+    TE's documents for a part, from the document number search.
+    """
 
     @_check_types.do
     def documents(self, part_number: str) -> list[_scraper.Document]:
+        """
+        Return the documents filed under a part's number and its base number.
+
+        :param part_number: The part number.
+        :type part_number: str
+
+        :returns: The documents, those of the part number first.
+        :rtype: list[:class:`~harness_designer.plugins.scraper.data.Document`]
+        """
+
         numbers = [part_number.strip()]
         base = base_number(part_number)
 
@@ -67,6 +90,19 @@ class TEDocuments(_scraper.DocumentSource):
 
     @_check_types.do
     def _document(self, item: dict) -> _scraper.Document | None:
+        """
+        Turn one item of TE's answer into a document.
+
+        A customer view model in a format that is not a usable 3D model is
+        classed as "other".
+
+        :param item: One entry of the answer's ``documents`` list.
+        :type item: dict
+
+        :returns: The document, or ``None`` when the item has no link.
+        :rtype: :class:`~harness_designer.plugins.scraper.data.Document` | None
+        """
+
         url = str(item.get('preferredDDEUrl') or '')
 
         if not url:

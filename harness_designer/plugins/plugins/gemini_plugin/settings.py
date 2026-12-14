@@ -21,10 +21,13 @@ DEFAULT_MODEL = 'gemini-3.5-flash-lite'
 @dataclass
 class GeminiSettings:
     """
-    :ivar model: Model id, as the API takes it (no ``models/`` prefix).
-    :ivar max_output_tokens: Upper limit on one answer.
-    :ivar min_interval_seconds: At least this long between two requests (the free tier has requests-per-minute
-        limits; ``0`` = no pause). Requests are always one at a time.
+    The settings of the Gemini plugin.
+
+    * model: Model id, as the API takes it (no ``models/`` prefix).
+    * max_output_tokens: Upper limit on one answer.
+    * min_interval_seconds: At least this long between two requests (the free
+                            tier has requests-per-minute limits; ``0`` means no
+                            pause). Requests are always one at a time.
     """
 
     model: str = DEFAULT_MODEL
@@ -33,7 +36,12 @@ class GeminiSettings:
 
     @_check_types.do
     def validate(self) -> None:
-        """:raises ValueError: A value cannot be sent to the API."""
+        """
+        Check that every value can be sent to the API.
+
+        :raises ValueError: If the model is blank, ``max_output_tokens`` is
+                            below 1 or ``min_interval_seconds`` is negative.
+        """
 
         if not self.model.strip():
             raise ValueError('model must not be empty')
@@ -47,7 +55,14 @@ class GeminiSettings:
 
 @_check_types.do
 def load() -> GeminiSettings:
-    """The saved settings; a saved value that is not valid is ignored (the default stays)."""
+    """
+    Return the saved settings.
+
+    A saved value that is not valid is ignored and the default stays.
+
+    :returns: The settings.
+    :rtype: :class:`GeminiSettings`
+    """
 
     saved = _storage.load_settings(PLUGIN_ID)
     settings = GeminiSettings()
@@ -70,5 +85,14 @@ def load() -> GeminiSettings:
 
 @_check_types.do
 def save(settings: GeminiSettings) -> None:
+    """
+    Validate the settings and save them.
+
+    :param settings: The settings to save.
+    :type settings: :class:`GeminiSettings`
+
+    :raises ValueError: If a value is not acceptable.
+    """
+
     settings.validate()
     _storage.save_settings(PLUGIN_ID, asdict(settings))

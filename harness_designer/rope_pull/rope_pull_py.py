@@ -112,30 +112,32 @@ _MIN_DIAMETER_MM = 1.0
 
 
 class DragEnd(enum.Enum):
-    """Which point of a wire or bundle's peg-board chain a drag
-    operation moves.
-
-    ``START``/``STOP`` drag one of the chain's two real anchors (the
-    other stays fixed); ``WAYPOINT`` drags an interior point (both
-    anchors stay fixed).
     """
+    Which point of a wire or bundle's peg-board chain a drag moves.
+
+    * START: The start anchor; the stop anchor stays fixed.
+    * STOP: The stop anchor; the start anchor stays fixed.
+    * WAYPOINT: An interior point; both anchors stay fixed.
+    """
+
     START = 'start'
     STOP = 'stop'
     WAYPOINT = 'waypoint'
 
 
 class ChainResult(NamedTuple):
-    """The result of one :func:`solve_chain` call.
-
-    :ivar accepted: ``False`` means the drag was physically impossible
-        (even the bare start-to-stop skeleton already needs more than
-        *required_length*) -- the caller must leave the chain exactly as
-        it was before this call; :attr:`points` carries no meaning and is
-        always empty in this case.
-    :ivar points: The full new peg-board chain, start anchor through
-        stop anchor inclusive, in order. Only meaningful when
-        :attr:`accepted` is ``True``.
     """
+    The result of one :func:`solve_chain` call.
+
+    Public attributes:
+
+    * accepted: ``False`` means the drag was physically impossible (even the bare
+                start-to-stop skeleton already needs more than the required
+                length). The caller must leave the chain as it was.
+    * points: The full new peg-board chain, start anchor through stop anchor, in
+              order. Empty when the drag was not accepted.
+    """
+
     accepted: bool
     points: list[tuple[float, float]]
 
@@ -152,29 +154,55 @@ def solve_chain(
     threshold_factor: float,
     tolerance: float = 1e-6,
 ) -> ChainResult:
-    """Recompute a wire or bundle's whole peg-board chain after one
-    point of it is dragged to *target*.
-
-    :param start: The chain's current start anchor position -- ignored
-        (superseded by *target*) if *drag_end* is :attr:`DragEnd.START`.
-    :param stop: The chain's current stop anchor position -- ignored
-        (superseded by *target*) if *drag_end* is :attr:`DragEnd.STOP`.
-    :param required_length: The chain's real total length (its 3D
-        ``length_mm``) that the returned chain's own polyline length must
-        match exactly.
-    :param drag_end: Which point is being dragged -- see :class:`DragEnd`.
-    :param target: Where that point is being dragged to.
-    :param diameter_mm: The bundle's (or wire's) diameter -- drives both
-        the zig-zag count cap and the zig-zag threshold height.
-    :param zigzag_length_factor: Diameters of straight start-to-stop length
-        per allowed zig-zag (see :func:`_solve_span`).
-    :param threshold_factor: Height, in diameters, every zig-zag must reach
-        before another is created (see :func:`_solve_span`).
-    :param tolerance: How close total length may come to *required_length*
-        before a span counts as "straight" (no bow needed) and how much
-        slack is treated as the geometry allows before refusing a move.
-    :returns: See :class:`ChainResult`.
     """
+    Recompute a peg-board chain after one point of it is dragged.
+
+    The solver is stateless: every interior waypoint is worked out again from the
+    anchors, the drag target and the required length. The move is refused when the
+    straight skeleton through those points is already longer than the required
+    length. Slack beyond the skeleton is shared between its segments in proportion
+    to their straight lengths (see the module docstring).
+
+    :param start: The chain's current start anchor, ``(x, z)``. Ignored (replaced
+                  by *target*) when *drag_end* is :attr:`DragEnd.START`.
+    :type start: tuple[float, float]
+
+    :param stop: The chain's current stop anchor, ``(x, z)``. Ignored (replaced
+                 by *target*) when *drag_end* is :attr:`DragEnd.STOP`.
+    :type stop: tuple[float, float]
+
+    :param required_length: The chain's real total length (its 3D ``length_mm``)
+                            that the returned polyline must match.
+    :type required_length: float
+
+    :param drag_end: Which point is being dragged.
+    :type drag_end: :class:`DragEnd`
+
+    :param target: Where that point is being dragged to, ``(x, z)``.
+    :type target: tuple[float, float]
+
+    :param diameter_mm: The wire's or bundle's diameter; drives both the zig-zag
+                        count cap and the zig-zag threshold height. Values under
+                        1 mm are treated as 1 mm.
+    :type diameter_mm: float
+
+    :param zigzag_length_factor: Diameters of straight start-to-stop length per
+                                 allowed zig-zag (see :func:`_solve_span`).
+    :type zigzag_length_factor: float
+
+    :param threshold_factor: Height, in diameters, every zig-zag must reach
+                             before another is created.
+    :type threshold_factor: float
+
+    :param tolerance: How far the skeleton may exceed the required length before
+                      the move is refused, and how much slack a span may have
+                      before it gets a bow.
+    :type tolerance: float
+
+    :returns: Whether the move was accepted, and the new chain.
+    :rtype: :class:`ChainResult`
+    """
+
     if drag_end is DragEnd.START:
         skeleton = [target, stop]
     elif drag_end is DragEnd.STOP:
@@ -213,7 +241,16 @@ def solve_chain(
 
 @_check_types.do
 def _polyline_length(points: list[tuple[float, float]]) -> float:
-    """Sum of consecutive distances along *points*."""
+    """
+    Sum the distances between consecutive points.
+
+    :param points: ``(x, z)`` points in order.
+    :type points: list[tuple[float, float]]
+
+    :returns: Total length.
+    :rtype: float
+    """
+
     total = 0.0
 
     for i in range(len(points) - 1):
@@ -234,14 +271,41 @@ def _solve_span(
     threshold_factor: float,
     tolerance: float,
 ) -> list[tuple[float, float]]:
-    """The interior zigzag waypoints (excluding *a*/*b* themselves)
-    needed so the polyline ``a -> waypoints -> b`` totals exactly
-    *target_length* -- see the module docstring's zig-zag section for the
-    count and threshold rules.
-
-    :returns: An empty list if *target_length* is already within
-        *tolerance* of ``a``-to-``b``'s own straight distance.
     """
+    Lay out the zig-zag waypoints of one span.
+
+    The points returned (excluding *a* and *b*) make the polyline ``a`` ->
+    waypoints -> ``b`` as long as *target_length*. See the module docstring for
+    the count and threshold rules.
+
+    :param a: Fixed first end of the span.
+    :type a: tuple[float, float]
+
+    :param b: Fixed second end of the span.
+    :type b: tuple[float, float]
+
+    :param target_length: Path length the span must reach.
+    :type target_length: float
+
+    :param diameter: Wire or bundle diameter in mm.
+    :type diameter: float
+
+    :param zigzag_length_factor: Diameters of straight length per allowed
+                                 zig-zag.
+    :type zigzag_length_factor: float
+
+    :param threshold_factor: Height, in diameters, every zig-zag must reach
+                             before another is created.
+    :type threshold_factor: float
+
+    :param tolerance: Extra length below which the span stays straight.
+    :type tolerance: float
+
+    :returns: One point per zig-zag apex; empty when *target_length* is within
+              *tolerance* of the straight distance.
+    :rtype: list[tuple[float, float]]
+    """
+
     ax, az = a
     bx, bz = b
     dx = bx - ax

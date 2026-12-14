@@ -1,5 +1,10 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D start and stop positions of a project row and their control.
+
+Defines :class:`StartStopPosition3DMixin` and :class:`StartStopPosition3DControl`.
+"""
 
 from typing import TYPE_CHECKING
 
@@ -15,9 +20,10 @@ if TYPE_CHECKING:
 
 
 class StartStopPosition3DMixin(BaseMixin):
-    """Represent a start stop position 3dmixin in :mod:`harness_designer.database.project_db.mixins.start_stop_position3d`.
+    """
+    The two 3D end positions of a row that runs from a start to a stop.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Each end is a row in ``pjt_points3d``.
     """
 
     _stored_start_position3d: _pjt_point3d.PJTPoint3D | DefaultStoredValueType | None = DefaultStoredValue
@@ -25,12 +31,15 @@ class StartStopPosition3DMixin(BaseMixin):
     @property
     @_check_types.do
     def start_position3d(self) -> _point.Point:
-        """Return the start position 3D.
+        """
+        The 3D start position of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`start_position3d_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_start_position3d is DefaultStoredValue:
@@ -54,13 +63,16 @@ class StartStopPosition3DMixin(BaseMixin):
     @property
     @_check_types.do
     def start_position3d_id(self) -> bytes:
-        """Return the start position 3D ID.
+        """
+        Row id of the point holding the 3D start position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``start_point3d_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('start_point3d_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -75,13 +87,13 @@ class StartStopPosition3DMixin(BaseMixin):
     @start_position3d_id.setter
     @_check_types.do
     def start_position3d_id(self, value: bytes) -> None:
-        """Set the start position 3D ID.
+        """
+        Point the 3D start position at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_start_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, start_point3d_id=value)
@@ -92,12 +104,15 @@ class StartStopPosition3DMixin(BaseMixin):
     @property
     @_check_types.do
     def stop_position3d(self) -> _point.Point:
-        """Return the stop position 3D.
+        """
+        The 3D stop position of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`stop_position3d_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_stop_position3d is DefaultStoredValue:
@@ -121,13 +136,16 @@ class StartStopPosition3DMixin(BaseMixin):
     @property
     @_check_types.do
     def stop_position3d_id(self) -> bytes:
-        """Return the stop position 3D ID.
+        """
+        Row id of the point holding the 3D stop position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``stop_point3d_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('stop_point3d_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -142,13 +160,13 @@ class StartStopPosition3DMixin(BaseMixin):
     @stop_position3d_id.setter
     @_check_types.do
     def stop_position3d_id(self, value: bytes) -> None:
-        """Set the stop position 3D ID.
+        """
+        Point the 3D stop position at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_stop_position3d = DefaultStoredValue
 
         self._table.update(self._db_id, stop_point3d_id=value)
@@ -156,20 +174,24 @@ class StartStopPosition3DMixin(BaseMixin):
 
 
 class StartStopPosition3DControl(_prop_ctrls.Property):
-    """Represent a start stop position 3dcontrol in :mod:`harness_designer.database.project_db.mixins.start_stop_position3d`.
+    """
+    A "3D Positions" group with a start and a stop position editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Both edit X, Y and Z. Public attributes:
+
+    * start_ctrl: Editor of the start position.
+    * stop_ctrl: Editor of the stop position.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`StartStopPosition3DControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "3D Positions" editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: StartStopPosition3DMixin | None = None
 
         super().__init__(parent, '3D Positions', orientation='vertical')
@@ -182,13 +204,13 @@ class StartStopPosition3DControl(_prop_ctrls.Property):
 
     @_check_types.do
     def set_obj(self, db_obj: StartStopPosition3DMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`StartStopPosition3DMixin`
         """
+        Show the 3D start and stop positions of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`StartStopPosition3DMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:

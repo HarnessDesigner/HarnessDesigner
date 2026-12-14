@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Dialog for the developer facing debug settings.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -27,19 +31,24 @@ Config = _config.Config
 
 
 class _ColourPickerCtrl(QtWidgets.QPushButton):
-    """Minimal wx.ColourPickerCtrl replacement."""
+    """
+    A button that shows a color and lets the user pick another.
+
+    A minimal replacement for ``wx.ColourPickerCtrl``.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, colour: _color.Color):
-        """Initialise the :class:`_ColourPickerCtrl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param colour: Value for ``colour``.
-        :type colour: :class:`_color.Color`
         """
+        Create the button showing a color.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
+        :param colour: The starting color.
+        :type colour: :class:`~harness_designer.color.Color`
+        """
+
         super().__init__(parent)
         self._color = colour
         self._apply_color(colour)
@@ -47,13 +56,13 @@ class _ColourPickerCtrl(QtWidgets.QPushButton):
 
     @_check_types.do
     def _apply_color(self, c: _color.Color) -> None:
-        """Execute the apply color operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param c: Value for ``c``.
-        :type c: UNKNOWN
         """
+        Store a color and paint the button with it.
+
+        :param c: The color.
+        :type c: :class:`~harness_designer.color.Color`
+        """
+
         self._color = c
         try:
             qc = c.to_qcolor()
@@ -65,10 +74,12 @@ class _ColourPickerCtrl(QtWidgets.QPushButton):
 
     @_check_types.do
     def _pick(self) -> None:
-        """Execute the pick operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Show the color dialog and keep the chosen color.
+
+        Cancelling keeps the current color.
+        """
+
         c = self._color
 
         try:
@@ -85,31 +96,37 @@ class _ColourPickerCtrl(QtWidgets.QPushButton):
 
     @_check_types.do
     def GetColour(self) -> _color.Color:
-        """Execute the get colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Get the current color.
+
+        :returns: The color.
+        :rtype: :class:`~harness_designer.color.Color`
+        """
+
         return self._color
 
 
 class DebugSettingsDialog(_dialog_base.BaseDialog):
-    """Represent a debug settings dialog in :mod:`harness_designer.ui.dialogs.debug_settings`.
+    """
+    Dialog with the debug drawing, profiling and logging toggles.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The "Visual Settings" group holds the faces, edges, bounding boxes, normals and
+    vertices drawing options with their colors, the overlays, the event loop
+    profile and the OpenGL debug context. "Function Settings" holds the function
+    argument and duration logging, and "Qt Diagnostics" the Qt logging rules.
+
+    The controls only change the configuration when :meth:`SetValues` is called.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
-        """Initialise the :class:`DebugSettingsDialog` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_ui.MainFrame`
         """
+        Build the controls and fill them from the configuration.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         self.mainframe = parent
         _dialog_base.BaseDialog.__init__(
             self, parent, 'Debug Settings', size=(-1, 760))
@@ -302,24 +319,28 @@ class DebugSettingsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def SetValues(self) -> None:
-        """Execute the set values operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Write the controls back to the configuration.
+
+        The event loop profiler is started or stopped and the Qt logging rules are
+        applied right away.
+        """
+
         @_check_types.do
         def _get_color(picker: _ColourPickerCtrl) -> list[float, float, float]:
-            """Return the color.
-
-            UNKNOWN details are inferred from the callable name and signature.
-
-            :param picker: Value for ``picker``.
-            :type picker: UNKNOWN
-            :returns: Return value. UNKNOWN details.
-            :rtype: UNKNOWN
             """
+            Get a picker's color as the configuration stores it.
+
+            It is a list, like the defaults in ``config.py``: the renderer builds the RGBA
+            color with ``list + [1.0]``, which fails for a tuple.
+
+            :param picker: The color button.
+            :type picker: _ColourPickerCtrl
+
+            :returns: Red, green and blue as scalar values, without the alpha.
+            :rtype: list[float]
+            """
+
             c = picker.GetColour()
             color = _color.Color(c.GetRed(), c.GetGreen(), c.GetBlue(), 255)
             # A list, like the defaults in config.py: the renderer builds the

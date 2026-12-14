@@ -16,8 +16,14 @@ from ... import check_types as _check_types
 
 
 class IntelBackend(GPUBackend):
-    """Reserved for a future Intel-specific SDK. Currently a no-op."""
+    """
+    Reserved for a future Intel-specific SDK. Currently a no-op.
+    """
 
     @_check_types.do
     def __init__(self):
+        """
+        Do nothing; every metric stays at ``None``.
+        """
+
         pass

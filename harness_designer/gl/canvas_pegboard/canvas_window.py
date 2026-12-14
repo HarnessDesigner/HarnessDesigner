@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Window widget that hosts the Peg Board Editor's GL canvas.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import canvas as _canvas
@@ -13,23 +17,24 @@ if TYPE_CHECKING:
 
 class CanvasWindow(_canvas_window_base.CanvasWindowBase):
     """
-    Represent a canvas peg board in :mod:`harness_designer.gl.canvas_pegboard.canvas_window`.
+    Wrapper widget around the peg board
+    :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  config: "_config.ConfigEditorPegboardType", size: tuple[int, int] | None = None):
         """
-        Initialise the :class:`CanvasWindow` instance.
+        Create the inner canvas and set up the wrapper around it.
 
-        :param mainframe: Parent object.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
 
-        :param config: Value for ``config``.
-        :type config: :class:`_config.Config.editor_pegboard`
+        :param config: Peg board editor configuration.
+        :type config: :class:`~harness_designer.config.Config.editor_pegboard`
 
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
+        :param size: Width and height of the virtual canvas in pixels.
+        :type size: tuple[int, int] | None
         """
 
         self._canvas = _canvas.Canvas(mainframe, config)

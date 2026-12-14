@@ -19,15 +19,33 @@ _JSON_COLOR = QtGui.QColor(110, 180, 110)
 
 
 class NetworkModel(QtCore.QAbstractTableModel):
-    """The captured requests, oldest first."""
+    """
+    Table model of the captured requests, oldest first.
+
+    It keeps at most ``MAX_REQUESTS`` of them.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtCore.QObject | None = None):
+        """
+        Create an empty model.
+
+        :param parent: Qt parent object.
+        :type parent: :class:`~PySide6.QtCore.QObject` | None
+        """
+
         super().__init__(parent)
         self._requests: list[_capture_model.CapturedRequest] = []
 
     @_check_types.do
     def add(self, request: _capture_model.CapturedRequest) -> None:
+        """
+        Append a request, dropping the oldest one when the list is full.
+
+        :param request: The captured request.
+        :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+        """
+
         if len(self._requests) >= MAX_REQUESTS:
             self.beginRemoveRows(QtCore.QModelIndex(), 0, 0)
             del self._requests[0]
@@ -40,16 +58,40 @@ class NetworkModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def clear(self) -> None:
+        """
+        Remove every request.
+        """
+
         self.beginResetModel()
         self._requests.clear()
         self.endResetModel()
 
     @_check_types.do
     def request_at(self, row: int) -> _capture_model.CapturedRequest:
+        """
+        Return the request in a row.
+
+        :param row: Row number in this model.
+        :type row: int
+
+        :returns: The request.
+        :rtype: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+        """
+
         return self._requests[row]
 
     @_check_types.do
     def rowCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:  # NOQA -- Qt override
+        """
+        Return the number of requests.
+
+        :param parent: Parent index; a valid one has no rows.
+        :type parent: :class:`~PySide6.QtCore.QModelIndex`
+
+        :returns: The row count.
+        :rtype: int
+        """
+
         if parent.isValid():
             return 0
 
@@ -57,6 +99,16 @@ class NetworkModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def columnCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:  # NOQA -- Qt override
+        """
+        Return the number of columns.
+
+        :param parent: Parent index; a valid one has no columns.
+        :type parent: :class:`~PySide6.QtCore.QModelIndex`
+
+        :returns: The column count.
+        :rtype: int
+        """
+
         if parent.isValid():
             return 0
 
@@ -65,6 +117,22 @@ class NetworkModel(QtCore.QAbstractTableModel):
     @_check_types.do
     def headerData(self, section: int, orientation: QtCore.Qt.Orientation,  # NOQA -- Qt override
                    role: int = QtCore.Qt.ItemDataRole.DisplayRole) -> object:
+        """
+        Return the column titles.
+
+        :param section: Column number.
+        :type section: int
+
+        :param orientation: Header orientation.
+        :type orientation: :class:`~PySide6.QtCore.Qt.Orientation`
+
+        :param role: Qt data role.
+        :type role: int
+
+        :returns: The title for a horizontal display role, otherwise ``None``.
+        :rtype: 
+        """
+
         if orientation == QtCore.Qt.Orientation.Horizontal and role == QtCore.Qt.ItemDataRole.DisplayRole:
             return _COLUMNS[section]
 
@@ -72,6 +140,21 @@ class NetworkModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def data(self, index: QtCore.QModelIndex, role: int = QtCore.Qt.ItemDataRole.DisplayRole) -> object:  # NOQA
+        """
+        Return the text, tooltip, color or alignment of a cell.
+
+        Failed and error status rows are red and the type of a JSON response green.
+
+        :param index: Cell index.
+        :type index: :class:`~PySide6.QtCore.QModelIndex`
+
+        :param role: Qt data role.
+        :type role: int
+
+        :returns: The value for the role, or ``None``.
+        :rtype: 
+        """
+
         if not index.isValid():
             return None
 
@@ -98,6 +181,19 @@ class NetworkModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def _text(self, request: _capture_model.CapturedRequest, column: int) -> str:
+        """
+        Format one cell of a request.
+
+        :param request: The request in the row.
+        :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+
+        :param column: Column number.
+        :type column: int
+
+        :returns: The display text.
+        :rtype: str
+        """
+
         if column == 0:
             return str(request.number)
 
@@ -126,29 +222,67 @@ class NetworkModel(QtCore.QAbstractTableModel):
 
 
 class _FilterModel(QtCore.QSortFilterProxyModel):
-    """Rows whose URL or type contains the filter text; optionally only
-    JSON responses."""
+    """
+    Proxy showing the requests that match the filter.
+
+    A row is shown when its URL, content type or method contains the filter
+    text; optionally only JSON responses are shown.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtCore.QObject | None = None):
+        """
+        Create the proxy with no filter.
+
+        :param parent: Qt parent object.
+        :type parent: :class:`~PySide6.QtCore.QObject` | None
+        """
+
         super().__init__(parent)
         self._text = ''
         self._json_only = False
 
     @_check_types.do
     def set_text(self, text: str) -> None:
+        """
+        Set the filter text; case and outer spaces are ignored.
+
+        :param text: Text to look for.
+        :type text: str
+        """
+
         self.beginFilterChange()
         self._text = text.strip().lower()
         self.endFilterChange(QtCore.QSortFilterProxyModel.Direction.Rows)
 
     @_check_types.do
     def set_json_only(self, json_only: bool) -> None:
+        """
+        Show only JSON responses or all of them.
+
+        :param json_only: ``True`` to hide everything that is not JSON.
+        :type json_only: bool
+        """
+
         self.beginFilterChange()
         self._json_only = json_only
         self.endFilterChange(QtCore.QSortFilterProxyModel.Direction.Rows)
 
     @_check_types.do
     def filterAcceptsRow(self, source_row: int, source_parent: QtCore.QModelIndex) -> bool:  # NOQA -- Qt override
+        """
+        Tell whether a source row passes the filter.
+
+        :param source_row: Row in the source model.
+        :type source_row: int
+
+        :param source_parent: Parent index in the source model.
+        :type source_parent: :class:`~PySide6.QtCore.QModelIndex`
+
+        :returns: ``True`` to show the row.
+        :rtype: bool
+        """
+
         model = self.sourceModel()
         request = model.request_at(source_row)
 
@@ -163,8 +297,13 @@ class _FilterModel(QtCore.QSortFilterProxyModel):
 
 
 class NetworkPanel(QtWidgets.QWidget):
-    """:ivar requestSelected: A row was selected (``CapturedRequest``).
-    :ivar requestsCleared: The list was cleared.
+    """
+    The Network tab: the fetch and XHR calls the page has made.
+
+    Public signals:
+
+    * requestSelected: A row was selected (``CapturedRequest``).
+    * requestsCleared: The list was cleared.
     """
 
     requestSelected = QtCore.Signal(object)
@@ -172,6 +311,13 @@ class NetworkPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the filter bar and the request table.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self._model = NetworkModel(self)
         self._filter = _FilterModel(self)
@@ -215,6 +361,15 @@ class NetworkPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def add_request(self, request: _capture_model.CapturedRequest) -> None:
+        """
+        Add a request to the table.
+
+        The view follows the newest row only if it was already at the bottom.
+
+        :param request: The captured request.
+        :type request: :class:`~harness_designer.scraping.capture_model.CapturedRequest`
+        """
+
         # Keep the view at the newest row only when it already was.
         bar = self._table.verticalScrollBar()
         at_bottom = bar.value() >= bar.maximum() - 2
@@ -225,25 +380,59 @@ class NetworkPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def clear(self) -> None:
+        """
+        Remove every request and emit ``requestsCleared``.
+        """
+
         self._model.clear()
         self.requestsCleared.emit()
 
     @_check_types.do
     def request_count(self) -> int:
+        """
+        Return how many requests are held.
+
+        :returns: The count.
+        :rtype: int
+        """
+
         return self._model.rowCount()
 
     @_check_types.do
     def visible_request_count(self) -> int:
+        """
+        Return how many requests pass the filter.
+
+        :returns: The count.
+        :rtype: int
+        """
+
         return self._filter.rowCount()
 
     @_check_types.do
     def select_row(self, row: int) -> None:
-        """Select the *row*-th visible row (as the user would by clicking)."""
+        """
+        Select a visible row, as the user would by clicking it.
+
+        :param row: Row number among the visible rows.
+        :type row: int
+        """
+
         self._table.selectRow(row)
         self._row_changed(self._filter.index(row, 0), QtCore.QModelIndex())
 
     @_check_types.do
     def _row_changed(self, current: QtCore.QModelIndex, previous: QtCore.QModelIndex) -> None:
+        """
+        Emit ``requestSelected`` for the new current row.
+
+        :param current: New current index in the filtered model.
+        :type current: :class:`~PySide6.QtCore.QModelIndex`
+
+        :param previous: Previous current index; not used.
+        :type previous: :class:`~PySide6.QtCore.QModelIndex`
+        """
+
         if not current.isValid():
             return
 

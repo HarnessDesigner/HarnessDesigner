@@ -1,25 +1,21 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Wire-marker drag for the 3D editor.
+"""
+Wire marker drag for the 3D editor.
 
-A wire marker can only be repositioned along the wire it was added to --
-that constraint is already enforced by the object itself
-(``objects.objects_3d.wire_marker.WireMarker._update_position``, bound to
-the marker's own live position), which projects any position change back
-onto the wire's current line and clamps it to stay clear of both ends by
-the marker's own buffer. Because of that, this handler applies a plain,
-un-locked 3D world-space delta (see
-:meth:`~harness_designer.drag_handlers.editor_3d.DragHandler3D._delta3d`)
--- there is no ambiguous axis to lock in the first place, since whatever
-direction the raw delta points in, the object's own callback immediately
-re-projects the result back onto the wire regardless.
+A wire marker can only be moved along the wire it was added to. The object
+itself enforces that (``objects.objects_3d.wire_marker.WireMarker.
+_update_position``, bound to the marker's live position): any position change is
+projected back onto the wire's current line and kept clear of both ends by the
+marker's buffer. The handler therefore locks no axis; it moves the marker along
+the wire so that it stays under the pointer, and falls back to the plain 3D
+screen delta when that cannot be worked out.
 
-Unlike every other 3D drag, the directional-arrow gizmo shown here is
-NOT the axis-aligned ``move_arrows.MoveArrows`` -- it's rotated to align
-with the wire's own direction instead of a world axis (see
-``gl.canvas_3d.wire_marker_arrow.WireMarkerArrow``), since "which axis is
-locked" isn't a meaningful question for a drag that's always constrained
-to one arbitrary line.
+Unlike most 3D drags the gizmo is not the axis aligned
+:class:`~harness_designer.drag_handlers.move_arrows.MoveArrows` but
+:class:`~harness_designer.drag_handlers.wire_marker_arrow.WireMarkerArrow`,
+turned to lie along the wire, since "which axis is locked" has no meaning for a
+drag that is always held to one arbitrary line.
 """
 
 from typing import TYPE_CHECKING
@@ -39,10 +35,24 @@ if TYPE_CHECKING:
 
 
 class WireMarker(_editor_3d.DragHandler3D):
-    """Wire-marker drag -- see the module docstring."""
+    """
+    Drag of a wire marker along its wire.
+
+    See the module docstring.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_objects.ObjectBase"):
+        """
+        Take the wire's direction, build the arrows and open a write gesture.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The wire marker being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas, target)
 
         self.last_pos = target.obj3d.position.copy()
@@ -73,6 +83,10 @@ class WireMarker(_editor_3d.DragHandler3D):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Remove the arrows and close the write gesture.
+        """
+
         try:
             self._arrows.delete()
             super().delete()
@@ -86,6 +100,16 @@ class WireMarker(_editor_3d.DragHandler3D):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:
+        """
+        Move the marker along the wire, following the pointer.
+
+        :param delta: Mouse movement since the last event, in screen pixels.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: Current cursor position, in screen space.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self.cursor = mouse_pos
 
         position = self.target.obj3d.position

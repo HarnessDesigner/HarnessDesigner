@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a terminal and its right click menu.
+
+A terminal is drawn either seated in a cavity (name, "(" bracket and wire stub)
+or free standing (a ring).
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -52,15 +59,22 @@ Config = _config.Config.editor_schematic
 
 @_check_types.do
 def _is_180(degrees: float) -> bool:
-    """Whether *degrees* (this terminal's own live ``angle2d.y``) is
-    the 180 special case -- rotating this terminal's own name glyph a
-    full half-turn would render it upside-down, so at that one angle
-    the glyph itself renders upright instead (see :meth:`Terminal.render`)
-    and the name's own internal line-justification flips to the
-    opposite side instead (see :meth:`Terminal.__init__`/
-    :meth:`Terminal._update_angle`) to keep reading in the same
-    direction relative to its own anchor.
     """
+    Whether an angle is the upside down case for a terminal's name.
+
+    At 180 degrees, turning the name's glyphs a half turn would render them upside
+    down, so there the glyphs are drawn upright (see :meth:`Terminal.render`) and
+    the name's line justification flips to the other side (see
+    :meth:`Terminal.__init__` and :meth:`Terminal._update_angle`) so it keeps
+    reading the same way relative to its anchor.
+
+    :param degrees: A live angle about Y in degrees.
+    :type degrees: float
+
+    :returns: True when the rounded angle is 180.
+    :rtype: bool
+    """
+
     return round(abs(degrees)) % 360 == 180
 
 
@@ -77,52 +91,31 @@ _WIRE_JUNCTION_MATERIAL = _materials.Generic(_color.Color(*Config.colors.wire_ju
 @capturable()
 class Terminal(_base_schematic.BaseSchematic):
     """
-    2D representation of a terminal for schematic view
+    Schematic view of a terminal.
 
-    Renders three independent pieces, all positioned inside its own
-    seated cavity's AABB (see ``objects_schematic/housing.py``'s
-    ``Housing.get_cavity_aabb``) -- this is the one schematic object
-    type that genuinely needs its own :meth:`render` override rather
-    than the standard inherited single-vbo pipeline, since it draws
-    multiple independent vbos:
+    A terminal seated in a cavity draws several independent meshes, so it overrides
+    :meth:`render`:
 
-    - Its own name (possibly multiple lines), shrunk below
-      ``Config.object_sizes.terminal.name_font_size`` only if needed to
-      fit inside the cavity AABB (inset by the shared
-      ``Config.object_sizes.pin_edge_padding`` on all 4 sides).
-    - A "(" bracket -- a fully separate piece, own size and position:
-      sized to exactly fill the vertical space the cavity's own name
-      doesn't use (``cavity_height - cavity_name_char_height``),
-      rendered below the terminal name, its own right edge aligned with
-      the cavity name's own right edge (both independently
-      ``pin_edge - pin_edge_padding`` -- not aligned to each other, they
-      just land at the same X because they use the same formula).
-    - A wire-stub cylinder (diameter ``Config.object_sizes.wire.diameter``),
-      starting at the "("'s own left edge, vertically centered on the
-      "("'s own height, extending left past the longest cavity name
-      anywhere in this housing (see ``Housing.get_max_cavity_name_width``)
-      -- every terminal's stub in a housing is the same length for this
-      reason, regardless of which row it's actually on.
+    * Name: Possibly several lines, shrunk below
+            ``Config.object_sizes.terminal.name_font_size`` only if needed to fit
+            the cavity's text area.
+    * "(" bracket: Its own size and position, a ")" at 180 degrees.
+    * Wire stub: A cylinder of the wire diameter from the bracket to the point the
+                 wires attach at.
+    * Junction sphere: Only with more than one wire, at the attach point.
 
-    All of this is recomputed from scratch in :meth:`_rebuild_geometry`
-    -- called at construction and whenever anything that could affect
-    it changes (this terminal's own name, or a position2d/angle2d push
-    from the owning housing -- a cavity added/removed, the housing's
-    own cavity_height changing, or the housing itself moved/rotated) --
-    rather than incrementally patched, since a housing-wide change (a
-    different cavity's name changing the longest-name cylinder length,
-    say) can affect every terminal in the housing at once.
+    The layout of these comes from ``PJTHousing.cavity_geometry`` in housing local
+    coordinates and is turned and moved with the owning housing's live position and
+    angle. The stored ``position2d`` and ``angle2d`` mostly matter as the trigger:
+    a housing move or rotation pushes a new ``position2d``, which makes
+    :meth:`_update_position` derive the pieces again. The results are kept on the
+    object so :meth:`render` does not redo the math every frame.
 
-    Unlike ``objects_schematic/cavity.py``'s ``Cavity``, this terminal's own
-    ``position2d``/``angle2d`` are NOT what actually drives its render
-    position -- every piece is positioned fresh, live, from the owning
-    housing's own current AABB/position/angle (see
-    :meth:`_local_to_world`) each time :meth:`render` runs. The pushed
-    ``position2d``/``angle2d`` still matter as the *trigger* (the bound-
-    Point/Angle callback that fires :meth:`_update_position`/
-    :meth:`_update_angle`, in turn re-deriving everything), just not as
-    the literal anchor value the way every other ``BaseVar`` subclass
-    uses them.
+    A free standing terminal, one not in a cavity, is drawn as a ring and its wires
+    attach to it (see :meth:`_init_free` and :meth:`attach_wire_point`).
+
+    ``_pick_priority`` is 1 because the name sits entirely on the housing's
+    rectangle, so a click on it hits both and the terminal has to win.
     """
 
     _parent: "_terminal.Terminal" = None
@@ -171,20 +164,28 @@ class Terminal(_base_schematic.BaseSchematic):
     def __init__(self, parent: "_terminal.Terminal",
                  db_obj: "_pjt_terminal.PJTTerminal", free: bool = False):
         """
-        Initialise the :class:`Terminal` instance.
+        Build the view as seated, free standing or an inert placeholder.
 
-        :param parent: Parent object.
-        :type parent: :class:`_terminal.Terminal`
+        For a seated terminal the name is shrunk to fit and the bracket and wire stub
+        are worked out. When the row has no ``position2d`` yet, the name position and
+        the wire attach point are computed from the cavity geometry and stored in the
+        database. A terminal that is neither seated nor *free* is a placement preview
+        and has nothing to draw.
 
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_terminal.PJTTerminal`
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.terminal.Terminal`
 
-        :param free: A terminal that is not in a cavity and is not just a
-            placement preview about to be seated in one (the add handlers
-            build those without this, and they stay unseen): drawn as a ring
-            at its own ``position2d``, with its ``wire_position2d`` at the
-            ring's center so wires attach there.
+        :param db_obj: Project database row of the terminal.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
+
+        :param free: True for a terminal that is not in a cavity and is not just a
+                     placement preview about to be seated in one (the add handlers
+                     build those without this, and they stay unseen). It is drawn as a
+                     ring at its ``position2d`` with ``wire_position2d`` at the ring's
+                     center.
         :type free: bool
+
+        :raises RuntimeError: If the seated cavity has no cavity geometry.
         """
 
         self._part = db_obj.part
@@ -393,16 +394,22 @@ class Terminal(_base_schematic.BaseSchematic):
     @_check_types.do
     def _init_free(self, parent: "_terminal.Terminal",
                    db_obj: "_pjt_terminal.PJTTerminal") -> None:
-        """Build the ring a free-standing terminal is drawn as.
-
-        One flat ring mesh, built once and shared by every such terminal
-        (``shapes.torus.create_flat_ring_vbo`` -- the schematic draws them all
-        the same size, so a preset ring is scaled to
-        ``Config.object_sizes.free_terminal.diameter`` rather than a new one
-        being computed per terminal). Wires attach at the ring's center: this
-        terminal's ``wire_position2d`` is kept on its ``position2d`` (see
-        :meth:`_update_position`), the same point every wire on it shares.
         """
+        Build the ring a free standing terminal is drawn as.
+
+        One flat ring mesh is built once and shared by every such terminal
+        (``shapes.torus.create_flat_ring_vbo``), scaled to
+        ``Config.object_sizes.free_terminal.diameter``. A ``position2d`` is inserted if
+        the row has none. Wires attach at the ring's center: ``wire_position2d`` is
+        kept on ``position2d`` (see :meth:`_update_position`).
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.terminal.Terminal`
+
+        :param db_obj: Project database row of the terminal.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
+        """
+
         self._is_free = True
 
         position = db_obj.position2d
@@ -434,9 +441,17 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def free_slot_points(self) -> list[tuple[float, float, float]]:
-        """World ``(x, y, z)`` of each of this free-standing terminal's four
-        wire attach points, in :attr:`_FREE_SLOTS` order -- computed from the
-        ring's current position, not stored."""
+        """
+        Get the four wire attach points of a free standing terminal's ring.
+
+        A ring takes up to four wires without them overlapping, one on each side of its
+        edge. The points are computed from the current position, not stored.
+
+        :returns: World ``(x, y, z)`` of each point, in ``_FREE_SLOTS`` order (east,
+                  west, north, south; -z is up the screen).
+        :rtype: list[tuple[float, float, float]]
+        """
+
         radius = Config.object_sizes.free_terminal.diameter / 2.0
         cx, cy, cz = self.db_obj.position2d.as_float
 
@@ -444,16 +459,27 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def attach_wire_point(self, wire: "_wire_obj.Wire", end: str) -> "_pjt_point2d.PJTPoint2D":
-        """A new 2D point row for *wire*'s *end* to attach to this free-
-        standing terminal's ring at, on whichever of its four sides is still
-        free and faces the way the wire comes in from (toward its first
-        interior waypoint, or its other end). With all four taken (a fifth
-        wire) the wire shares the best-facing one.
-
-        Each wire gets its own row, unlike a seated terminal's one shared
-        ``wire_position2d``, so :meth:`_update_position` moves them
-        individually and detaching one leaves it a free end of its own.
         """
+        Insert the 2D point a wire end attaches to this ring at.
+
+        The side chosen is a free one facing the way the wire comes in (toward its
+        nearest interior waypoint, or its other end). With all four taken, a fifth wire
+        shares the best facing one.
+
+        Each wire gets its own row, unlike the one ``wire_position2d`` a seated
+        terminal's wires share, so :meth:`_update_position` moves them individually and
+        detaching one leaves it a free end of its own.
+
+        :param wire: Wire being attached.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end: ``'start'`` for the wire's start, any other value for its stop.
+        :type end: str
+
+        :returns: The new point row.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`
+        """
+
         ptables = self.mainframe.project.ptables
         wire_db = wire.db_obj
         slots = self.free_slot_points()
@@ -507,8 +533,13 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _sync_free_wire_position(self, position: _point.Point) -> None:
-        """Keep a free-standing terminal's ``wire_position2d`` (where its
-        wires attach) on *position*, the ring's center."""
+        """
+        Keep a free standing terminal's wire attach point on the ring's center.
+
+        :param position: The ring's position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         with self._wire_position:
             self._wire_position.x = float(position.x)
             self._wire_position.y = float(position.y)
@@ -517,6 +548,14 @@ class Terminal(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the terminal is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for terminals when it
+                  has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_terminals
@@ -526,6 +565,13 @@ class Terminal(_base_schematic.BaseSchematic):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -537,9 +583,12 @@ class Terminal(_base_schematic.BaseSchematic):
     @_check_types.do
     def housing(self) -> _housing_schematic.Housing | None:
         """
-        This terminal's own seated cavity's owning ``Housing2D``, or
-        ``None`` if not resolvable yet (e.g. at this object's own
-        construction time -- see :meth:`_rebuild_geometry`'s own guard).
+        The schematic view of the housing holding this terminal's cavity.
+
+        :returns: The housing view, or None for a terminal that is not seated or whose
+                  housing is not available yet (as during construction).
+        :rtype: :class:`~harness_designer.objects.objects_schematic.housing.Housing` |
+                None
         """
 
         cavity = self.db_obj.cavity
@@ -558,10 +607,23 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _local_to_world(self, local_x: float, local_z: float) -> _point.Point:
-        """Rotate+translate a housing-local ``(local_x, 0, local_z)``
-        point by the owning housing's own LIVE position/angle -- same
-        as ``objects_schematic/cavity.py``'s ``Cavity._local_to_world``.
         """
+        Convert a housing local point to world coordinates.
+
+        The point is rotated and translated by the owning housing's live angle and
+        position. At exactly 180 degrees ``CavityGeometry.point_at_180`` is used, since
+        a plain rotation is wrong there.
+
+        :param local_x: Housing local X.
+        :type local_x: float
+
+        :param local_z: Housing local Z.
+        :type local_z: float
+
+        :returns: The world position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         housing = self.housing
 
         if _is_180(housing.angle.y):
@@ -580,47 +642,45 @@ class Terminal(_base_schematic.BaseSchematic):
     @staticmethod
     @_check_types.do
     def _lift_name(vbo: _text.Text) -> float:
-        """How far a name label has to be raised so its lowest point is at
-        y = 0, the housing's top surface.
-
-        The housing is a flat quad at y = 0 and a glyph mesh is extruded and
-        centered about its own anchor, so at y = 0 the label would be half
-        buried; lifted by half its depth it sits on the surface and sticks out
-        above it -- and its hit box is above the housing's, so a click on the
-        name is nearer along the ray than the housing under it. Read from the
-        label's own mesh bounds, not assumed.
         """
+        Get the height a name label must be raised to sit on the housing.
+
+        The housing is a flat quad at y = 0 and a glyph mesh is extruded and centered
+        about its anchor, so at y = 0 the label would be half buried. Lifted by half
+        its depth it sits on the surface, and its hit box is above the housing's, so a
+        click on the name is nearer along the ray. The depth is read from the label's
+        own mesh bounds.
+
+        :param vbo: The name label.
+        :type vbo: :class:`~harness_designer.shapes.text.Text`
+
+        :returns: The Y offset.
+        :rtype: float
+        """
+
         return -float(vbo.local_aabb[0][1])
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
         """
-        Re-derive the "(" bracket's own world position and the
-        wire-stub cylinder's own world start/angle/scale from this
-        terminal's own precomputed housing-local geometry
-        (:attr:`_geometry`), rotated and translated by the owning
-        housing's CURRENT position/angle -- mirrors the same
-        bracket/cylinder math ``__init__`` runs once at construction.
-        Needed because a housing move pushes a new ``position2d`` here
-        (see ``database/project_db/pjt_housing.py``'s
-        ``PJTHousing._update_position2d``), but the bracket/cylinder
-        aren't bound to that Point themselves -- unlike this terminal's
-        own name label (``self._position``), they'd otherwise go stale.
+        Follow a position change.
 
-        A full re-derivation via :meth:`_local_to_world`, NOT a cheap
-        ``+= delta`` translate of the previous value -- a housing
-        ROTATION is modeled as a rotate-about-pivot POSITION push here
-        too (see ``PJTHousing._update_angle2d`` -- a seated terminal has
-        no ``angle2d`` of its own), so this fires for a rotate exactly
-        the same way it fires for a plain move, and a plain translate-
-        by-delta is only correct for the latter -- applying it to the
-        former silently rotates the bracket/cylinder's own OFFSET from
-        this terminal's anchor by nothing at all, leaving them pointing
-        the pre-rotation direction (confirmed 2026-09-16: this is what
-        let a wire's mandatory straight terminal-exit stub end up
-        pointing back INTO the terminal after a housing move, since the
-        stub direction is derived straight from these two points -- see
-        ``wire_routing.reroute._terminal_exit_stub_point``).
+        A free standing terminal moves its wire attach point and every attached wire
+        end by the same delta.
+
+        A seated one derives the bracket position and wire stub again from its housing
+        local geometry and the housing's current position and angle, because those are
+        not bound to the point the way the name label is. It is a full derivation, not
+        a ``+= delta`` translate: a housing rotation also arrives as a position push
+        (a seated terminal has no rotating ``angle2d``), and translating would leave
+        the bracket and stub pointing the old way. That happened (2026-09-16) and let a
+        wire's mandatory straight exit stub point back into the terminal after a
+        housing move, since the stub direction comes from these points (see
+        ``wire_routing.reroute._terminal_exit_stub_point``). The bounding boxes are
+        recomputed for the same reason.
+
+        :param position: The position that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._is_free:
@@ -678,16 +738,16 @@ class Terminal(_base_schematic.BaseSchematic):
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
         """
-        Same reason/logic as :meth:`_update_position` -- a housing
-        rotation pushes a new ``position2d`` for a seated terminal (see
-        ``PJTHousing._update_angle2d``), not a new ``angle2d``, so this
-        rarely fires from a housing rotate in practice -- included
-        defensively anyway. Same full re-derivation via
-        :meth:`_local_to_world` as :meth:`_update_position` too, rather
-        than the previous undo-old-angle/apply-new-angle approach --
-        simpler, and can't compound drift from whatever state
-        ``_bracket_position``/``_cylinder_start`` happened to already be
-        in.
+        Follow an angle change, deriving the bracket, stub and boxes again.
+
+        A housing rotation arrives as a ``position2d`` push, so this rarely fires; it
+        derives everything the same way as :meth:`_update_position` rather than undoing
+        the old angle, which could compound drift. The name is only rebuilt when the
+        angle crosses into or out of 180 degrees, because its ``h_align`` is baked into
+        the text's vertex layout.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
         """
 
         with self._bracket_position:
@@ -735,8 +795,16 @@ class Terminal(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def obb(self) -> np.ndarray:
-        """The generic box until the housing is known, then the one worked
-        out from the label (see :meth:`_compute_obb`)."""
+        """
+        Oriented box of the name label.
+
+        The generic box is returned until the housing is known, after which it is
+        worked out from the label on first use.
+
+        :returns: The ``(8, 3)`` box corners, or None.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self.housing is None:
             return super().obb
 
@@ -749,7 +817,13 @@ class Terminal(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def aabb(self) -> np.ndarray:
-        """See :attr:`obb`."""
+        """
+        Axis aligned box of the name label, worked out the same way as :attr:`obb`.
+
+        :returns: ``(2, 3)`` array of the minimum and maximum corners.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self.housing is None:
             return super().aabb
 
@@ -761,28 +835,19 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _label_angle(self) -> _angle.Angle:
-        """The angle this terminal's name AND bracket are drawn at --
-        the same one :meth:`render` uses.
-
-        The owning HOUSING's own live angle, not this terminal's own
-        ``self._angle`` (``db_obj.angle2d``) -- a seated terminal has no
-        ``angle2d`` of its own that follows the housing's rotation (see
-        :meth:`_update_angle`'s own docstring: a housing rotate pushes a
-        new ``position2d`` here, never a new ``angle2d``), so reading
-        ``self._angle`` left the name/bracket glyphs frozen at whatever
-        angle they had when the terminal was first seated, un-rotated by
-        any later housing rotation, even though the terminal's own
-        POSITION tracked correctly the whole time -- confirmed
-        2026-09-23 (Kevin) as the fix, mirroring
-        ``objects_schematic/cavity.py``'s ``Cavity._label_angle`` (which
-        already reads the housing's angle for exactly this reason).
-        Falls back to this terminal's own angle only when the housing
-        isn't resolvable yet (mirrors :meth:`_compute_obb`'s own guard).
-
-        Except at exactly 180 degrees, where a full half-turn would
-        render the glyph upside-down, so the angle is forced back to
-        identity instead.
         """
+        The angle the name and bracket are drawn at.
+
+        It is the owning housing's live angle, not this terminal's ``angle2d``, which a
+        housing rotation never changes; using it left the glyphs frozen at the angle
+        they had when the terminal was seated (fixed 2026-09-23). The terminal's own
+        angle is only used while the housing cannot be resolved. At exactly 180 degrees
+        there is no rotation, so the glyphs stay upright.
+
+        :returns: The angle to draw and box the label with.
+        :rtype: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         housing = self.housing
         if housing is None:
             live_angle = self._angle
@@ -796,8 +861,13 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """The label's own OBB (``Text.local_obb``) turned and moved to where
-        the label is drawn. Nothing to do until the housing is known."""
+        """
+        Put the name label's oriented box where the label is drawn.
+
+        A free standing ring uses the generic box. Nothing happens for a seated
+        terminal until the housing is known.
+        """
+
         if self._is_free:
             super()._compute_obb()
             return
@@ -818,10 +888,14 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """The label's own AABB (``Text.local_aabb``) turned and moved to where
-        the label is drawn, then ``utils.adjust_aabb`` so every min is in the
-        min row and every max in the max row. Nothing to do until the housing
-        is known."""
+        """
+        Put the name label's axis aligned box where the label is drawn.
+
+        The local box is turned and moved, then normalized so every minimum is in the
+        first row and every maximum in the second. A free standing ring uses the
+        generic box. Nothing happens for a seated terminal until the housing is known.
+        """
+
         if self._is_free:
             super()._compute_aabb()
             return
@@ -841,7 +915,19 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def hit_test_step2(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
-        """Only the box is tested (see :meth:`hit_test_step3`)."""
+        """
+        Hit test the name's box, or the generic test for a free standing ring.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_direction: ``(3,)`` world space direction of the ray.
+        :type ray_direction: :class:`numpy.ndarray`
+
+        :returns: True on a hit.
+        :rtype: bool
+        """
+
         if self._is_free:
             return super().hit_test_step2(ray_origin, ray_direction)
 
@@ -849,9 +935,21 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """A terminal is picked by its name's box -- the OBB -- not by the
-        glyph triangles: the pool's own OBB test already said the ray is inside
-        it, and nothing finer is wanted."""
+        """
+        Hit test the name's box instead of its glyph triangles.
+
+        A free standing ring gets the generic mesh test.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: ``(3,)`` world space direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True on a hit.
+        :rtype: bool
+        """
+
         if self._is_free:
             return super().hit_test_step3(ray_origin, ray_dir)
 
@@ -860,38 +958,26 @@ class Terminal(_base_schematic.BaseSchematic):
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """
-        Render the name line(s), the "(" bracket, and the wire-stub
-        cylinder -- swapping ``self._vbo``/``self._angle``/
-        ``self._scale``/``self._position`` for each piece in turn and
-        delegating to the inherited pipeline -- the same
-        swap-call-super()-restore idiom ``objects_3d/wire.py``'s
-        ``Wire``/``objects_schematic/housing.py``'s ``Housing`` both
-        already use.
+        Draw the terminal.
 
-        A ``Text`` piece (see its own "VBOHandlerBase-compatible
-        interface" in ``shapes/text.py``) draws itself using whatever
-        ``self._position``/``self._angle``/``self._scale`` this
-        terminal has at the moment ``_render_geometry`` reads them
-        (``Text`` tracks no position/angle of its own -- see
-        ``Text.render()``'s own docstring), so those (not just
-        ``self._vbo``) get swapped and restored around the name/bracket
-        passes too -- same as the cylinder pass already does.
+        A free standing ring is drawn by the inherited pipeline. A seated terminal
+        swaps the object's vbo, angle, scale and position for each piece in turn (name,
+        bracket, wire stub and, with more than one wire, a junction sphere), calls the
+        inherited render and restores them. A ``Text`` tracks no position or angle of
+        its own, so those have to be swapped along with the vbo.
 
-        Every world-space value used here (``_name_world_position``/
-        ``_bracket_world_position``/``_cylinder_world_start``/
-        ``_cylinder_world_angle``/``_cylinder_length``) is read straight
-        off ``self`` -- NOT recomputed via ``_local_to_world``/the
-        cylinder's own angle-from-direction math here, which this method
-        used to do on every single call. :meth:`_rebuild_geometry`
-        already recomputes all of those, but only when something that
-        could actually change one of them fires (this terminal's own
-        name, or -- via :meth:`_update_position`/:meth:`_update_angle`,
-        both of which call it -- the owning housing's own live position/
-        angle) -- a housing can carry thousands of terminals, and this
-        method runs every frame, so redoing that rotation/angle math
-        here unconditionally would repeat real, non-trivial work for
-        (in the overwhelmingly common case) an unchanged result.
+        The name and bracket are turned with the housing (see :meth:`_label_angle`).
+        The stored world values are used as they are and not derived per frame: a
+        housing can carry thousands of terminals.
+
+        The junction sphere, in its own color, shows that several of this terminal's
+        wires meet at the point pushed further out to make room for them. It is not a
+        splice and has no click target of its own.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
         """
+
         if not self.is_visible:
             return
 
@@ -972,6 +1058,10 @@ class Terminal(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _delete(self) -> None:
+        """
+        Separate the wires sharing the attach point, then tear the view down.
+        """
+
         # self._name_cb.unbind()
         self._detach_extra_wires_at_wire_position2d()
         super()._delete()
@@ -984,10 +1074,23 @@ class Terminal(_base_schematic.BaseSchematic):
     ) -> _Union["_terminal.Terminal", None]:
 
         """
-        Cavity-pick placement, schematic-native -- see
-        add_handlers.editor_schematic.terminal's own module docstring
-        for why there's no cursor-following preview here, unlike the 3D
-        editor's own Terminal.start_add.
+        Start placing a new terminal from the schematic editor.
+
+        A cavity is then picked for it; unlike the 3D editor there is no preview that
+        follows the cursor. The part is picked in a search dialog, pre-filtered for the
+        housing when one is given, or without one is the database editor's selection.
+        Its dimensions are asked for when needed, then rows and a hidden facade are
+        created and an add handler is armed (see
+        ``add_handlers.editor_schematic.terminal``).
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param housing: Housing the terminal is being added to, or None.
+        :type housing: :class:`~harness_designer.objects.housing.Housing` | None
+
+        :returns: The new terminal facade, or None when the user cancelled.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal` | None
         """
 
         # avoid a cycle at import time
@@ -1060,8 +1163,26 @@ class Terminal(_base_schematic.BaseSchematic):
     ) -> bool:
 
         """
-        Forwards to an active add-session (see start_add); falls back
-        to BaseSchematic's own generic drag handling otherwise.
+        Forward events to an active add session, else do the generic handling.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
         """
 
         # avoid a cycle at import time
@@ -1088,11 +1209,10 @@ class Terminal(_base_schematic.BaseSchematic):
     @_check_types.do
     def get_context_menu(self) -> "TerminalMenu":
         """
-        Return this terminal's own right-click context menu (see
-        ``ui/mainframe.py``'s ``_on_obj_right_click_2d``, which calls
-        this on whatever ``objschematic`` was right-clicked) -- notably the
-        entry point for drawing a wire from the schematic editor (see
-        :meth:`TerminalMenu.on_add_wire`).
+        Build the right click menu, the way to draw a wire from the schematic.
+
+        :returns: A new menu for this view.
+        :rtype: :class:`TerminalMenu`
         """
 
         return TerminalMenu(self.editor2d.editor, self)
@@ -1100,20 +1220,15 @@ class Terminal(_base_schematic.BaseSchematic):
     @_check_types.do
     def _detach_extra_wires_at_wire_position2d(self) -> None:
         """
-        Give every wire but the first one attached at this terminal's own
-        ``wire_position2d`` its own new point at the same coordinates.
+        Give every wire but the first on the shared attach point its own point.
 
-        Unlike 3D/peg board, a terminal has no per-wire clone of its own
-        wire-attach point in the schematic view -- every wire attached here
-        points ``start_position2d_id``/``stop_position2d_id`` straight at
-        this SAME shared ``wire_position2d`` (see ``objects.terminal.
-        Terminal.add_wire``'s own docstring -- distinct from
-        ``position2d``, this terminal's own NAME anchor, which no wire ever
-        attaches to), and seals aren't rendered in 2D at all, so there's
-        nothing else to clean up here. Only the first wire found keeps the
-        shared point (it becomes uniquely its own once the terminal row is
-        gone); every additional wire would otherwise stay joined to it
-        through a point that no longer represents a real connection.
+        Unlike 3D and the peg board, the schematic has no per wire copy of a terminal's
+        attach point: every wire points its start or stop at the same
+        ``wire_position2d`` (not ``position2d``, the name anchor, which no wire attaches
+        to), and seals are not drawn here, so nothing else needs cleaning up. The first
+        wire found keeps the point, which becomes its own once the terminal row is
+        gone; the others would stay joined through a point that no longer means a
+        connection, so each gets a new one at the same coordinates.
         """
 
         ptables = self.mainframe.project.ptables
@@ -1142,19 +1257,22 @@ class Terminal(_base_schematic.BaseSchematic):
 
 class TerminalMenu(QtWidgets.QMenu):
     """
-    Represent a terminal menu in :mod:`harness_designer.objects.objects_schematic.terminal`.
+    Right click menu of a terminal in the schematic.
+
+    Adding a wire and the rotate and mirror submenus work; the other entries are
+    present but their handlers do nothing yet.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", selected: "Terminal"):
         """
-        Initialise the :class:`TerminalMenu` instance.
+        Build the menu actions and submenus.
 
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
+        :param canvas: The schematic editor panel.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
 
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
+        :param selected: The terminal's schematic view.
+        :type selected: :class:`Terminal`
         """
 
         QtWidgets.QMenu.__init__(self)
@@ -1199,9 +1317,10 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_wire(self) -> None:
         """
-        Start the interactive 2D wire-drawing flow (see
-        add_handlers.editor_schematic.wire), pinned to this terminal as
-        the start end.
+        Start drawing a wire with this terminal as its start end.
+
+        The flow is in ``add_handlers.editor_schematic.wire``; it is started from the
+        event loop.
         """
 
         mainframe = self.selected.mainframe
@@ -1209,6 +1328,10 @@ class TerminalMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the wire add session at this terminal.
+            """
+
             _wire_schematic.Wire.start_add(mainframe, terminal=terminal_obj)
 
         QtCore.QTimer.singleShot(0, _do)
@@ -1216,7 +1339,7 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_wire_service_loop(self) -> None:
         """
-        Handle the add wire service loop event.
+        The "Add Wire Service Loop" entry. Not implemented; does nothing.
         """
 
         pass
@@ -1224,7 +1347,7 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_add_seal(self) -> None:
         """
-        Handle the add seal event.
+        The "Add Seal" entry. Not implemented; does nothing.
         """
 
         pass
@@ -1232,7 +1355,7 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_trace_circuit(self) -> None:
         """
-        Handle the trace circuit event.
+        The "Trace Circuit" entry. Not implemented; does nothing.
         """
 
         pass
@@ -1240,7 +1363,7 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_select(self) -> None:
         """
-        Handle the select event.
+        The "Select" entry. Not implemented; does nothing.
         """
 
         pass
@@ -1248,7 +1371,7 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_clone(self) -> None:
         """
-        Handle the clone event.
+        The "Clone" entry. Not implemented; does nothing.
         """
 
         pass
@@ -1256,7 +1379,7 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_delete(self) -> None:
         """
-        Handle the delete event.
+        The "Delete" entry. Not implemented; does nothing.
         """
 
         pass
@@ -1264,7 +1387,7 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_properties(self) -> None:
         """
-        Handle the properties event.
+        The "Properties" entry. Not implemented; does nothing.
         """
 
         pass

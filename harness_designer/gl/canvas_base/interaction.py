@@ -14,6 +14,20 @@ import enum
 
 
 class MouseInteraction(enum.Enum):
+    """
+    The kind of mouse event handed to an armed add, drag or rotation handler.
+
+    * MOVE: The mouse moved.
+    * LEFT_DOWN: Left button pressed.
+    * LEFT_UP: Left button released.
+    * LEFT_DCLICK: Left button double click.
+    * RIGHT_DOWN: Right button pressed.
+    * RIGHT_UP: Right button released.
+    * MIDDLE_DOWN: Middle button pressed.
+    * MIDDLE_UP: Middle button released.
+    * CANCEL: The interaction is to be abandoned.
+    """
+
     MOVE = 'move'
     LEFT_DOWN = 'left_down'
     LEFT_UP = 'left_up'

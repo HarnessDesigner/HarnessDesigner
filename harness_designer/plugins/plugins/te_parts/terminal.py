@@ -17,7 +17,18 @@ _CONTACT_SIZE_MM = {22: 0.76, 20: 1.02, 16: 1.57, 12: 2.38}
 
 @_check_types.do
 def _contact_size(record: _record.Record) -> int | None:
-    """The number of a ``Size NN`` contact size (``.64mm`` and ``8mm`` are measurements)."""
+    """
+    Return the number of a ``Size NN`` contact size.
+
+    Values such as ``.64mm`` and ``8mm`` are measurements, not sizes.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: The size number, or ``None``.
+    :rtype: int | None
+    """
+
     value = (record.first('Contact Size') or '').strip()
 
     if not value.startswith('Size ') or not value[5:].strip().isdigit():
@@ -29,10 +40,20 @@ def _contact_size(record: _record.Record) -> int | None:
 @_check_types.do
 def _round_contact(record: _record.Record) -> tuple[int | None, float | None]:
     """
-    ``(round_terminal, blade_size)``. A part is round when it states a mating pin or contact diameter, a round contact
-    shape or a ``Size NN`` contact size. ``blade_size`` is always a measurement in mm. Both are ``None`` when TE says
-    nothing about either.
+    Work out whether a contact is round and how big its mating part is.
+
+    A part is round when it states a mating pin or contact diameter, a round
+    contact shape or a ``Size NN`` contact size. The blade size is always a
+    measurement in mm.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: ``(round_terminal, blade_size)`` with ``round_terminal`` as ``1``
+              or ``0``; both are ``None`` when TE says nothing about either.
+    :rtype: tuple[int | None, float | None]
     """
+
     diameter = record.number('Mating Pin Diameter', 'Contact Diameter', to='mm')
     size = _contact_size(record)
 
@@ -65,6 +86,17 @@ def _round_contact(record: _record.Record) -> tuple[int | None, float | None]:
 
 @_check_types.do
 def _read(record: _record.Record) -> dict[str, Any]:
+    """
+    Read the ``terminals`` fields from a TE record.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: Field values by name, maximum current in mA; ``None`` where TE did
+              not say.
+    :rtype: dict[str, Any]
+    """
+
     kind = record.first('Terminal Type', 'Contact Type', 'Quick Disconnect Terminal Type')
     current = record.number('Contact Current Rating (Max)')
     seal = record.first('Terminal Seal Type')
@@ -102,8 +134,22 @@ def _read(record: _record.Record) -> dict[str, Any]:
 
 
 class TerminalReader(_scraper.PartReader):
+    """
+    Read TE records that belong in the ``terminals`` table.
+    """
+
     table = 'terminals'
 
     @_check_types.do
     def read(self, record: dict) -> dict[str, Any]:
+        """
+        Read one record as a ``terminals`` part.
+
+        :param record: TE's raw product record.
+        :type record: dict
+
+        :returns: Field values by name.
+        :rtype: dict[str, Any]
+        """
+
         return _read(_record.Record(record))

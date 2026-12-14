@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The ray tracing settings controls, and the dialog and panels made of them.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtGui
 from PySide6 import QtCore
@@ -25,20 +29,25 @@ INTENSITY_STEP = 0.001
 
 
 class RenderSettingsPanel(QtWidgets.QWidget):
-    """The ray-trace settings controls (resolution, background, effects, ambient occlusion, lighting).
+    """
+    The ray trace settings controls.
 
-    Reads ``Config.ray_trace`` when it is built and writes it back in :meth:`apply`; nothing is saved
-    before that. Embedded by :class:`RenderSettingsDialog` and by
+    They cover resolution, samples, background, effects, ambient occlusion and
+    lighting. ``Config.ray_trace`` is read when the panel is built and written back
+    in :meth:`apply`; nothing is saved before that. Embedded by
+    :class:`RenderSettingsDialog` and by
     :class:`~harness_designer.ui.dialogs.ray_tracing_dialog.RayTracingDialog`.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`RenderSettingsPanel` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Build the controls and fill them from the configuration.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         super().__init__(parent)
 
         self._envmap_path = Config.environment_map.path
@@ -170,7 +179,10 @@ class RenderSettingsPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def on_load_envmap(self) -> None:
-        """Pick an environment map image and switch to using it."""
+        """
+        Pick an environment map image and switch to using it.
+        """
+
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, 'Load Environment Map', '',
             'Image files (*.jpg *.png *.hdr *.bmp)')
@@ -182,7 +194,10 @@ class RenderSettingsPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def apply(self) -> None:
-        """Write the control values to ``Config.ray_trace``."""
+        """
+        Write the control values to ``Config.ray_trace``.
+        """
+
         Config.match_viewport = self.viewport_check.isChecked()
         Config.background.enable_gradient = self.gradient_check.isChecked()
         Config.environment_map.enable = self.envmap_check.isChecked()
@@ -201,15 +216,23 @@ class RenderSettingsPanel(QtWidgets.QWidget):
 
 
 class RenderSettingsDialog(_dialog_base.BaseDialog):
-    """Stand-alone dialog around :class:`RenderSettingsPanel`."""
+    """
+    Stand-alone dialog around :class:`RenderSettingsPanel`.
+
+    Public attributes:
+
+    * settings: The settings panel.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`RenderSettingsDialog` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Build the dialog and make OK save the settings.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         super().__init__(parent, title='Render Settings', size=(-1, 600))
 
         self.settings = RenderSettingsPanel(self.panel)
@@ -221,25 +244,37 @@ class RenderSettingsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def on_apply(self) -> None:
-        """Save the settings and close."""
+        """
+        Save the settings and close.
+        """
+
         self.settings.apply()
         self.accept()
 
 
 class LightingPanel(QtWidgets.QWidget):
-    """The lights, one tab each, with buttons to add and remove them.
+    """
+    The lights, one tab each, with buttons to add and remove them.
 
-    Tabs are labelled ``Light 1``, ``Light 2``... in order; adding a light appends a tab and
-    removing one renumbers the rest so the numbers never skip.
+    Tabs are labelled ``Light 1``, ``Light 2`` and so on in order; adding a light
+    appends a tab and removing one renumbers the rest so the numbers never skip.
+
+    Public attributes:
+
+    * tabs: The tab widget holding one :class:`LightItem` per light.
+    * add_btn: Adds a light.
+    * remove_btn: Removes the light of the current tab.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
-        """Initialise the :class:`LightingPanel` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
         """
+        Add a tab for every configured light.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         super().__init__(parent)
 
         self.tabs = QtWidgets.QTabWidget(self)
@@ -266,14 +301,20 @@ class LightingPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def on_add(self) -> None:
-        """Add a white light at the origin on a new tab and show it."""
+        """
+        Add a white light at the origin on a new tab and show it.
+        """
+
         self._append(LightItem(self.tabs, position=[0.0, 0.0, 0.0], intensity=1.0, color=[1.0, 1.0, 1.0]))
         self._renumber()
         self.tabs.setCurrentIndex(self.tabs.count() - 1)
 
     @_check_types.do
     def on_remove(self) -> None:
-        """Remove the light on the current tab and renumber the ones after it."""
+        """
+        Remove the light on the current tab and renumber the ones after it.
+        """
+
         index = self.tabs.currentIndex()
         if index < 0:
             return
@@ -286,25 +327,34 @@ class LightingPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> list[dict[str, list[float] | float]]:
-        """Return every light, in tab order.
+        """
+        Get every light, in tab order.
 
-        :returns: One ``position`` / ``intensity`` / ``color`` dict per light.
+        :returns: One ``position``, ``intensity`` and ``color`` dict per light.
         :rtype: list[dict[str, list[float] | float]]
         """
+
         return [self.tabs.widget(i).GetValue() for i in range(self.tabs.count())]
 
     @_check_types.do
     def _append(self, light: "LightItem") -> None:
-        """Add a tab for ``light``; the label is set by :meth:`_renumber`.
+        """
+        Add a tab for a light; the label is set by :meth:`_renumber`.
 
         :param light: The light's controls.
         :type light: :class:`LightItem`
         """
+
         self.tabs.addTab(light, '')
 
     @_check_types.do
     def _renumber(self) -> None:
-        """Label the tabs ``Light 1`` to ``Light n`` in order and update the Remove button."""
+        """
+        Label the tabs in order and update the Remove button.
+
+        The labels run from ``Light 1`` to ``Light n``.
+        """
+
         for i in range(self.tabs.count()):
             self.tabs.setTabText(i, f'Light {i + 1}')
 
@@ -312,21 +362,38 @@ class LightingPanel(QtWidgets.QWidget):
 
 
 class LightItem(QtWidgets.QWidget):
-    """One light's controls: X, Y and Z position, then intensity with its colour button."""
+    """
+    One light's controls.
+
+    X, Y and Z position, then intensity with its color button.
+
+    Public attributes:
+
+    * x_ctrl: The X position.
+    * y_ctrl: The Y position.
+    * z_ctrl: The Z position.
+    * intensity_ctrl: The brightness.
+    * color_btn: Shows the color and opens the color dialog.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, position: list[float], intensity: float, color: list[float]):
-        """Initialise the :class:`LightItem` instance.
+        """
+        Build the controls for one light.
 
-        :param parent: Parent object.
-        :type parent: :class:`QtWidgets.QWidget`
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
         :param position: ``[x, y, z]`` world position.
         :type position: list[float]
+
         :param intensity: Brightness, ``INTENSITY_MIN`` to ``INTENSITY_MAX``.
         :type intensity: float
+
         :param color: ``[r, g, b]``, each 0.0 to 1.0.
         :type color: list[float]
         """
+
         super().__init__(parent)
 
         x, y, z = position
@@ -364,13 +431,19 @@ class LightItem(QtWidgets.QWidget):
 
     @_check_types.do
     def _update_color_button(self) -> None:
-        """Paint the colour button with the light's colour."""
+        """
+        Paint the color button with the light's color.
+        """
+
         r, g, b = (int(round(c * 255)) for c in self._color)
         self.color_btn.setStyleSheet(f'background-color: rgb({r},{g},{b});')
 
     @_check_types.do
     def _pick_color(self) -> None:
-        """Ask for a new colour for the light."""
+        """
+        Ask for a new color for the light.
+        """
+
         r, g, b = (int(round(c * 255)) for c in self._color)
 
         chosen = QtWidgets.QColorDialog.getColor(QtGui.QColor(r, g, b), self, 'Light colour')
@@ -381,11 +454,13 @@ class LightItem(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> dict[str, list[float] | float]:
-        """Return the light as it is stored in ``Config.ray_trace.lighting.lights``.
+        """
+        Get the light as stored in ``Config.ray_trace.lighting.lights``.
 
-        :returns: ``position``, ``intensity`` and ``color``.
+        :returns: A dict with ``position``, ``intensity`` and ``color``.
         :rtype: dict[str, list[float] | float]
         """
+
         return dict(
             position=[self.x_ctrl.GetValue(), self.y_ctrl.GetValue(), self.z_ctrl.GetValue()],
             intensity=self.intensity_ctrl.GetValue(),

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The marker at the 3D camera's focal point.
+"""
+
 from typing import TYPE_CHECKING
 
 from ...objects.objects_3d import generic as _generic_3d
@@ -22,20 +26,24 @@ Config = _config.Config.editor_3d
 
 
 class FocalTarget(_ObjectBase):
-    """Represent a focal point in :mod:`harness_designer.gl.canvas3d.focal_target`.
+    """
+    The camera's look-at point as a real scene object.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It subclasses
+    :class:`~harness_designer.objects.object_base.ObjectBase` directly (not
+    ``objects.generic.Generic``) and builds its own view object for each of the
+    three views.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas"):
-        """Initialise the :class:`FocalPoint` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: :class:`_canvas.Canvas`
         """
+        Create the object and its three views.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+        """
+
         # Subclasses _ObjectBase directly (not objects.generic.Generic --
         # that class's own __init__ unconditionally builds a placeholder
         # objects_3d.generic.Generic(self) with no vbo/angle/position/
@@ -52,30 +60,42 @@ class FocalTarget(_ObjectBase):
 
 
 class FocalTargetPeg(_generic_pegboard.Generic):
+    """
+    Peg-board view of the focal target; it draws nothing.
+    """
+
     pass
 
 
 class FocalTarget2D(_generic_schematic.Generic):
+    """
+    Schematic view of the focal target; it draws nothing.
+    """
+
     pass
 
 
 class FocalTarget3D(_generic_3d.Generic):
-    """Represent a focal point 3D in :mod:`harness_designer.gl.canvas3d.focal_target`.
+    """
+    The sphere drawn at the camera's focal point.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Its pick priority is negative, so it can never be picked.
     """
 
     _pick_priority = -1
 
     @_check_types.do
     def __init__(self, parent: FocalTarget):
-        """Initialise the :class:`FocalPoint3D` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`FocalPoint`
         """
+        Create the sphere, placed on the camera's focal position point.
+
+        The camera's own point is used as the position, so the sphere follows it.
+        Color and radius come from the ``focal_target`` config.
+
+        :param parent: The focal target facade.
+        :type parent: :class:`FocalTarget`
+        """
+
         self.canvas = parent.canvas
 
         color = _color.Color(*parent.canvas.config.focal_target.color)

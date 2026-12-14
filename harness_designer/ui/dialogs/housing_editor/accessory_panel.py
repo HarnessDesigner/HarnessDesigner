@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The tabs that edit a housing's accessory positions.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -16,25 +20,37 @@ if TYPE_CHECKING:
 
 
 class AccessoryPanel(QtWidgets.QTabWidget):
-    """Represent an accessory panel in :mod:`harness_designer.ui.dialogs.housing_editor.accessory_panel`.
+    """
+    A tab per accessory position of the housing: boot, cover, CPA lock, TPA lock 1,
+    TPA lock 2 and seal.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Each tab has X, Y and Z controls for the position, and each position has a
+    sphere of the same color in the 3D preview.
+
+    Public attributes:
+
+    * housing: The housing being edited.
+    * dialog: The housing editor dialog.
+    * boot_ctrl, cover_ctrl, cpa_ctrl, tpa1_ctrl, tpa2_ctrl, seal_ctrl: The
+      position controls.
+    * boot_obj, cover_obj, cpa_obj, tpa1_obj, tpa2_obj, seal_obj: The markers.
     """
 
     @_check_types.do
     def __init__(self, dialog: "_housing_editor.HousingEditorDialog",
                  panel: QtWidgets.QTabWidget,
                  housing: _housing_obj.Housing3D):
-        """Initialise the :class:`AccessoryPanel` instance.
+        """
+        Build the position controls and their markers.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param dialog: The housing editor dialog.
+        :type dialog: :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog`
 
-        :param dialog: Value for ``dialog``.
-        :type dialog: UNKNOWN
-        :param panel: Value for ``panel``.
-        :type panel: :class:`_housing_editor.HousingEditorDialog`
-        :param housing: Value for ``housing``.
-        :type housing: :class:`_housing_obj.Housing3D`
+        :param panel: Parent widget.
+        :type panel: QtWidgets.QTabWidget
+
+        :param housing: The housing being edited.
+        :type housing: :class:`~harness_designer.ui.dialogs.housing_editor.housing_obj.Housing3D`
         """
 
         super().__init__(panel)

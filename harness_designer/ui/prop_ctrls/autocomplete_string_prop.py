@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+String property control with completion of earlier values.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -9,12 +13,16 @@ from ... import check_types as _check_types
 
 
 class AutocompleteStringProperty(QtWidgets.QWidget):
-    """Represent an autocomplete string property in :mod:`harness_designer.ui.prop_ctrls.autocomplete_string_prop`.
+    """
+    String entry with auto completion, single or multi-line.
 
-    Single-line (the default), ONE Enter commits and sends ``propertyChanged``. Constructed with ``multiline=True`` the first two
-    Enters type newlines and the THIRD Enter in a row commits (see :class:`AutoCompleteTextEdit`), leaving a single newline at the
-    end of the text. The Enter that commits is never added to the text, and no spaces are stripped: they matter to the completer.
-    Each control has a tooltip that says how to save.
+    Single-line (the default), ONE Enter commits and sends ``propertyChanged``.
+    Constructed with ``multiline=True`` the first two Enters type newlines and
+    the THIRD Enter in a row commits (see
+    :class:`~harness_designer.ui.widgets.autocomplete_textctrl.AutoCompleteTextEdit`),
+    leaving a single newline at the end of the text. The Enter that commits is
+    never added to the text, and no spaces are stripped: they matter to the
+    completer. Each control has a tooltip that says how to save.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
@@ -23,21 +31,25 @@ class AutocompleteStringProperty(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget, label: str, style: int = 0, units: str | None = None,
                  multiline: bool = False):
         """
-        Initialise the :class:`AutocompleteStringProperty` instance.
+        Build the caption, completing entry and unit label.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
-        :param style: Value for ``style``.
-        :type style: UNKNOWN
-        :param units: Value for ``units``.
-        :type units: UNKNOWN
-        :param multiline: Build a multi-line control, which needs three Enters in a row to commit.
+        :param label: Caption shown beside the control.
+        :type label: str
+
+        :param style: Not used by this control.
+        :type style: int
+
+        :param units: Unit text shown after the entry, or ``None``.
+        :type units: str | None
+
+        :param multiline: Build a multi-line control, which needs three Enters in a row to
+                          commit.
         :type multiline: bool
         """
+
         self._choices = []
         self._value = ''
         self._multiline = multiline
@@ -76,49 +88,56 @@ class AutocompleteStringProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
+        """
+        Return the last committed or assigned text.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The text.
         :rtype: str
         """
+
         return self._value
 
     @_check_types.do
     def SetValue(self, value: str) -> None:
-        """Execute the set value operation.
+        """
+        Show a value without emitting ``propertyChanged``.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Text to show.
         :type value: str
         """
+
         self._value = value
         self._ctrl.SetValue(value)
 
     @_check_types.do
     def SetItems(self, items: list) -> None:
-        """Execute the set items operation.
+        """
+        Set the completion choices.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The list is copied, so the caller's list is never changed.
 
-        :param items: Collection of items to process.
+        :param items: Completion strings.
         :type items: list
         """
+
         self._choices = list(items)
         if self._ctrl is not None:
             self._ctrl.SetItems(self._choices)
 
     @_check_types.do
     def _on_enter(self) -> None:
-        """Commit the text when the control reports its Enter.
-
-        The control decides which Enter commits: the single-line control reports every Enter, the multi-line one only the
-        third in a row (and has already cut its trailing newlines to one). The text is sent exactly as the control holds it,
-        with no spaces stripped. A new single-line value is added to the choices; a multi-line text is not, because the completer
-        matches one line at a time and a whole earlier text is a bad completion for it.
         """
+        Commit the text when the entry reports its Enter.
+
+        The entry decides which Enter commits: the single-line one reports every
+        Enter, the multi-line one only the third in a row (and has already cut its
+        trailing newlines to one). The text is sent exactly as the entry holds it,
+        with no spaces stripped, and is sent even when unchanged. A new single-line
+        value is added to the choices; a multi-line text is not, because the
+        completer matches one line at a time and a whole earlier text is a bad
+        completion for it.
+        """
+
         text = self._ctrl.GetValue()
         self._value = text
 
@@ -134,9 +153,25 @@ class AutocompleteStringProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

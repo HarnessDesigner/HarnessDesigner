@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A panel for searching a database table with checkbox filters.
+
+:class:`SearchPanel` is the public widget: filter columns, a result list and a
+picture of the selected part.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -30,19 +37,27 @@ if TYPE_CHECKING:
 
 
 class _ItemRow(QtWidgets.QWidget):
-    """A label + checkbox row inside _ItemsPanel."""
+    """
+    A label and check box row inside :class:`_ItemsPanel`.
+
+    Public attributes:
+
+    * st: The label.
+    * ctrl: The check box.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`_ItemRow` instance.
+        """
+        Create the label and the check box.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
+        :param label: Text of the label.
         :type label: str
         """
+
         super().__init__(parent)
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(2, 2, 2, 2)
@@ -53,41 +68,48 @@ class _ItemRow(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> bool:
-        """Execute the get value operation.
+        """
+        Whether the row is checked.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when checked.
         :rtype: bool
         """
+
         return self.ctrl.isChecked()
 
     @_check_types.do
     def GetName(self) -> str:
-        """Execute the get name operation.
+        """
+        The text of the row.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The label text.
         :rtype: str
         """
+
         return self.st.text()
 
 
 class _ItemsPanel(QtWidgets.QScrollArea):
-    """Scrollable list of label + checkbox rows."""
+    """
+    Scrollable list of label and check box rows.
+
+    Public attributes:
+
+    * items: The :class:`_ItemRow` objects.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, choices: list[str]):
-        """Initialise the :class:`_ItemsPanel` instance.
+        """
+        Create one row per choice.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param choices: Value for ``choices``.
+        :param choices: Labels of the rows.
         :type choices: list[str]
         """
+
         super().__init__(parent)
         self.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
         self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -109,46 +131,59 @@ class _ItemsPanel(QtWidgets.QScrollArea):
 
     @_check_types.do
     def Reset(self) -> None:
-        """Execute the reset operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Uncheck every row.
+        """
+
         for item in self.items:
             item.ctrl.setChecked(False)
 
     @_check_types.do
     def GetValues(self) -> list[_ItemRow]:
-        """Execute the get values operation.
+        """
+        The checked rows.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The checked rows, in order.
         :rtype: list[_ItemRow]
         """
+
         return [item for item in self.items if item.GetValue()]
 
 
 class _SearchPanelField(QtWidgets.QFrame):
-    """A titled, scrollable checkbox list for one search dimension."""
+    """
+    A titled, scrollable check box list for one search dimension.
+
+    Public attributes:
+
+    * changed: Signal emitted when a box changes or the field is reset.
+    * values: The distinct values of the column, read from the table.
+    """
 
     changed: QtCore.SignalInstance = QtCore.Signal()
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, params: list[str],
                  types: list[type]):
-        """Initialise the :class:`_SearchPanelField` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: str
-        :param params: Value for ``params``.
-        :type params: UNKNOWN
-        :param types: Value for ``types``.
-        :type types: UNKNOWN
         """
+        Read the column's distinct values and build a check box for each.
+
+        :param parent: The panel the field belongs to; it supplies the table.
+        :type parent: :class:`_SearchPanel`
+
+        :param label: Title of the field.
+        :type label: str
+
+        :param params: The column's ``search_params`` entry: the column name,
+                       optionally followed by the referenced table and the column of
+                       that table to show.
+        :type params: list[str]
+
+        :param types: ``[type]`` for a plain column, or ``[int, type]`` for a reference
+                      into another table.
+        :type types: list[type]
+        """
+
         super().__init__(parent)
         self.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
         self.parent_panel = parent
@@ -181,22 +216,26 @@ class _SearchPanelField(QtWidgets.QFrame):
 
     @_check_types.do
     def _on_reset(self) -> None:
-        """Handle the reset event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Uncheck every box and emit ``changed``.
+        """
+
         self.items_panel.Reset()
         self.changed.emit()
 
     @_check_types.do
     def GetValues(self) -> dict:
-        """Execute the get values operation.
+        """
+        The search filter for the checked boxes.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        For a reference column the checked display values are turned back into the ids
+        of the referenced records.
 
-        :returns: Return value. UNKNOWN details.
+        :returns: ``{column name: [values]}``, or an empty dict when nothing is
+                  checked.
         :rtype: dict
         """
+
         values = self.items_panel.GetValues()
         res = []
         if len(self.types) == 1:
@@ -217,20 +256,30 @@ class _SearchPanelField(QtWidgets.QFrame):
 
 
 class _SearchPanel(QtWidgets.QScrollArea):
-    """Horizontal row of _SearchPanelField columns."""
+    """
+    Horizontal row of :class:`_SearchPanelField` columns.
+
+    Public attributes:
+
+    * db_table: The table being searched.
+    * search_items: The table's column descriptions.
+    * fields: One field per searchable column.
+    * columns: The label of every column of the results.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget,
                  db_table: _Union["_global_db.TableBase", "_project_db.PJTTableBase"]):
-        """Initialise the :class:`_SearchPanel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param db_table: Value for ``db_table``.
-        :type db_table: Union['_global_db.TableBase', '_project_db.PJTTableBase']
         """
+        Build a field for every searchable column of the table.
+
+        :param parent: The search panel that receives the results.
+        :type parent: :class:`SearchPanel`
+
+        :param db_table: The table to search.
+        :type db_table: :class:`~harness_designer.database.global_db.bases.TableBase` | :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+        """
+
         super().__init__(parent)
         self.setHorizontalScrollBarPolicy(
             QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -266,40 +315,40 @@ class _SearchPanel(QtWidgets.QScrollArea):
 
     @_check_types.do
     def SetSearchAllParts(self, flag: bool) -> None:
-        """Execute the set search all parts operation.
+        """
+        Choose whether to ignore the compatible part restriction.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to search every part.
         :type flag: bool
         """
+
         self._search_all_parts = flag
 
     @_check_types.do
     def SetCompatParts(self, *compat_parts) -> None:
-        """Execute the set compat parts operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param compat_parts: Value for ``compat_parts``.
-        :type compat_parts: UNKNOWN
         """
+        Set the part numbers the search is limited to.
+
+        :param compat_parts: The part numbers.
+        :type compat_parts: str
+        """
+
         self._compat_parts = compat_parts
 
     @_check_types.do
     def load(self) -> None:
-        """Execute the load operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Run the search for the current selection.
+        """
+
         self.on_update()
 
     @_check_types.do
     def on_update(self) -> None:
-        """Handle the update event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Search with the checked values and hand the results to the parent.
+        """
+
         cmd = {}
         for field in self.fields:
             cmd.update(field.GetValues())
@@ -314,19 +363,26 @@ class _SearchPanel(QtWidgets.QScrollArea):
 
 
 class _ResultCtrl(QtWidgets.QTreeWidget):
-    """Virtual list control for lazily-fetched search results."""
+    """
+    The list of search results.
+
+    Public attributes:
+
+    * con: The table the remaining rows are fetched from.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, columns: list[str]):
-        """Initialise the :class:`_ResultCtrl` instance.
+        """
+        Create the empty result list.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: The search panel.
+        :type parent: :class:`SearchPanel`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param columns: Value for ``columns``.
+        :param columns: Column headers.
         :type columns: list[str]
         """
+
         super().__init__(parent)
         self.parent_panel = parent
         self._selected_db_id = None
@@ -349,21 +405,21 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def GetValue(self) -> bytes | None:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The database id of the selected result.
+
+        :returns: The id, or ``None`` when nothing has been selected.
+        :rtype: bytes | None
+        """
+
         return self._selected_db_id
 
     @_check_types.do
     def _on_selection_changed(self) -> None:
-        """Handle the selection changed event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Remember the selected part and show its picture.
+        """
+
         items = self.selectedItems()
         if not items:
             return
@@ -378,15 +434,16 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _on_activated(self, item: QtWidgets.QTreeWidgetItem, _column: int) -> None:
-        """Handle the activated event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :param _column: Value for ``column``.
-        :type _column: UNKNOWN
         """
+        Choose a result and accept the dialog that holds the panel.
+
+        :param item: The double-clicked (activated) row.
+        :type item: :class:`~PySide6.QtWidgets.QTreeWidgetItem`
+
+        :param _column: Column that was activated; not used.
+        :type _column: int
+        """
+
         row = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
         if row is None:
             return
@@ -399,15 +456,18 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def SetValues(self, con: _Union["_global_db.TableBase", "_project_db.PJTTableBase"], results: tuple[int | str | bytes | float | None, ...]) -> None:
-        """Execute the set values operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param con: Value for ``con``.
-        :type con: UNKNOWN
-        :param results: Value for ``results``.
-        :type results: UNKNOWN
         """
+        Show a new set of search results.
+
+        :param con: The table that ran the search; the remaining rows are read with its
+                    ``fetchone``.
+        :type con: :class:`~harness_designer.database.global_db.bases.TableBase` | :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+
+        :param results: The first result row: the number of matches, the row id and the
+                        display columns.
+        :type results: tuple[int | str | bytes | float | None, ...]
+        """
+
         self.clear()
         self._loaded_results = []
         self.con = con
@@ -424,13 +484,13 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _append_row(self, row: tuple[int | str | bytes | float | None, ...]) -> None:
-        """Execute the append row operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row: Value for ``row``.
-        :type row: UNKNOWN
         """
+        Add one result to the list.
+
+        :param row: The row id followed by the display columns.
+        :type row: tuple[int | str | bytes | float | None, ...]
+        """
+
         item = QtWidgets.QTreeWidgetItem([str(col) for col in row[1:]])
         item.setData(0, QtCore.Qt.ItemDataRole.UserRole, row)
         self.addTopLevelItem(item)
@@ -438,13 +498,15 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _load_remaining(self, count: int) -> None:
-        """Load the remaining.
+        """
+        Fetch and add the other rows of the search.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        All of them are loaded at once, because Qt's tree widget is not virtual.
 
-        :param count: Count value.
+        :param count: Number of matches.
         :type count: int
         """
+
         if self.con is None:
             return
         while len(self._loaded_results) < count:
@@ -455,9 +517,14 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
 
 
 class SearchPanel(QtWidgets.QWidget):
-    """Top-level composite search widget.
+    """
+    Top-level composite search widget: filters, results and a part picture.
 
-    Emits search_changed() whenever the result selection changes.
+    Public attributes:
+
+    * search_changed: Signal; it is declared but not emitted anywhere in this
+                      module.
+    * table: The table being searched.
     """
 
     search_changed: QtCore.SignalInstance = QtCore.Signal()
@@ -466,17 +533,22 @@ class SearchPanel(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget | None = None,
                  table: _Union["_global_db.TableBase", "_project_db.PJTTableBase", None] = None,
                  *compat_parts: tuple[Any]):
-        """Initialise the :class:`SearchPanel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param table: Value for ``table``.
-        :type table: UNKNOWN
-        :param compat_parts: Value for ``compat_parts``.
-        :type compat_parts: UNKNOWN
         """
+        Build the widgets and run the first search.
+
+        Without compatible parts the "Search All Parts" box is checked and disabled.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param table: The table to search. The default ``None`` cannot be used: the
+                      table is read at once.
+        :type table: :class:`~harness_designer.database.global_db.bases.TableBase` | :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase` | None
+
+        :param compat_parts: Part numbers to limit the search to.
+        :type compat_parts: tuple[Any]
+        """
+
         super().__init__(parent)
 
         self.parent_panel = parent
@@ -516,25 +588,24 @@ class SearchPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_search_all_parts(self, state: int) -> None:
-        """Handle the search all parts event.
+        """
+        Search again after the "Search All Parts" box changes.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param state: Value for ``state``.
+        :param state: Check state of the box.
         :type state: int
         """
+
         self.search_panel.SetSearchAllParts(bool(state))
         self.search_panel.load()
 
     @_check_types.do
     def set_image(self, image) -> None:
-        """Set the image.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param image: Value for ``image``.
-        :type image: UNKNOWN
         """
+        Show a part picture, scaled to fit, or blank the picture.
+
+        :param image: An object whose ``data_path`` is the picture file, or ``None``.
+        """
+
         if image is None:
             self.image_ctrl.setPixmap(QtGui.QPixmap())
         else:
@@ -546,24 +617,25 @@ class SearchPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def SetResults(self, con: _Union["_global_db.TableBase", "_project_db.PJTTableBase"], results: tuple[int | str | bytes | float | None, ...]) -> None:
-        """Execute the set results operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param con: Value for ``con``.
-        :type con: UNKNOWN
-        :param results: Value for ``results``.
-        :type results: UNKNOWN
         """
+        Show search results in the result list.
+
+        :param con: The table that ran the search.
+        :type con: :class:`~harness_designer.database.global_db.bases.TableBase` | :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+
+        :param results: The first result row.
+        :type results: tuple[int | str | bytes | float | None, ...]
+        """
+
         self.result_ctrl.SetValues(con, results)
 
     @_check_types.do
     def GetValue(self) -> bytes | None:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The database id of the selected result.
+
+        :returns: The id, or ``None`` when nothing has been selected.
+        :rtype: bytes | None
+        """
+
         return self.result_ctrl.GetValue()

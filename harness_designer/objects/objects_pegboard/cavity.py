@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a cavity, which is never drawn.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_pegboard as _base_pegboard
@@ -13,22 +17,27 @@ if TYPE_CHECKING:
 
 
 class Cavity(_base_pegboard.BasePegboard):
-    """Peg-board representation of a cavity.
-
-    A cavity is a sub-feature of a housing, not an independently placed
-    physical part -- it has no rendering presence of its own on the board
-    (a seated terminal resolves through its housing's own anchor).
     """
+    Peg board view of a cavity.
+
+    A cavity is a sub-feature of a housing, not an independently placed part, so
+    it has nothing to draw on the board (a seated terminal resolves through its
+    housing's anchor). It does carry the cavity's real peg board position and
+    angle so that placement code can read them.
+    """
+
     db_obj: "_pjt_cavity.PJTCavity"
 
     @_check_types.do
     def __init__(self, parent: "_cavity.Cavity", db_obj: "_pjt_cavity.PJTCavity"):
-        """Initialise the :class:`Cavity` instance.
+        """
+        Build the view with the cavity's position and angle but no VBO.
 
-        :param parent: Parent object.
-        :type parent: :class:`_cavity.Cavity`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_cavity.PJTCavity`
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.cavity.Cavity`
+
+        :param db_obj: Project database row of the cavity.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
         """
 
         # No vbo (never rendered directly -- a seated terminal/seal
@@ -56,4 +65,11 @@ class Cavity(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing.
+
+        :param shaders: Shader program, not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass

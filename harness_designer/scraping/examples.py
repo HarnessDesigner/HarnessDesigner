@@ -26,10 +26,15 @@ RELEASE_STUCK = 'release_stuck'
 
 @dataclass(frozen=True)
 class Example:
-    """:ivar id: Stable key.
-    :ivar title: The menu entry.
-    :ivar summary: One sentence, for the menu's tool tip.
-    :ivar code: The script.
+    """
+    One entry of the Examples menu.
+
+    Public attributes:
+
+    * id: Stable key.
+    * title: The menu entry.
+    * summary: One sentence, for the menu's tool tip.
+    * code: The script.
     """
 
     id: str
@@ -267,7 +272,18 @@ EXAMPLES: tuple[Example, ...] = (
 
 @_check_types.do
 def get(example_id: str) -> Example:
-    """:raises KeyError: There is no such example."""
+    """
+    Return the example with a given key.
+
+    :param example_id: The example's :attr:`Example.id`.
+    :type example_id: str
+
+    :returns: The example.
+    :rtype: :class:`Example`
+
+    :raises KeyError: There is no such example.
+    """
+
     for example in EXAMPLES:
         if example.id == example_id:
             return example

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a cavity of a placed housing.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from . import ObjectBase as _ObjectBase
@@ -20,10 +24,17 @@ if TYPE_CHECKING:
 
 @capturable()
 class Cavity(_ObjectBase):
-    """Represent a cavity in :mod:`harness_designer.objects.cavity`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A cavity of a placed housing and its editor views.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The cavity's project database row.
+    """
+
     objschematic: _cavity_schematic.Cavity = None
     obj3d: _cavity_3d.Cavity = None
     objpegboard: _cavity_pegboard.Cavity = None
@@ -32,14 +43,18 @@ class Cavity(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_cavity.PJTCavity", project_load: bool = False):
-        """Initialise the :class:`Cavity` instance.
+        """
+        Build the views of a cavity and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_cavity.PJTCavity`
+        :param db_obj: The cavity's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
         """
 
         db_obj.set_object(self)
@@ -57,6 +72,13 @@ class Cavity(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def terminal(self) -> _Union["_terminal.Terminal", None]:
+        """
+        The terminal seated in this cavity.
+
+        :returns: The terminal object, or ``None`` when the cavity is empty.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal` | None
+        """
+
         terminal = self.db_obj.terminal
         if terminal is None:
             return None
@@ -67,20 +89,25 @@ class Cavity(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def housing(self) -> _Union["_housing.Housing", None]:
-        """This cavity's owning ``Housing`` wrapper -- lets a terminal
-        reach its housing via ``db_obj.cavity.get_object().housing``
-        (see ``objects_schematic/terminal.py``'s ``Terminal``), and a cavity
-        reach it directly via ``self.parent.housing`` (see
-        ``objects_schematic/cavity.py``'s ``Cavity``).
-
-        Resolved on demand from ``PJTCavity.housing`` (a real
-        ``housing_id`` column, via ``HousingMixin``), not cached -- by
-        the time anything calls this (a name/terminal_id callback
-        firing, never at construction time), this cavity's housing is
-        guaranteed to already exist and be registered (see
-        ``objects/housing.py``'s ``Housing.__init__``/
-        ``_construct_cavities``).
         """
+        The housing that owns this cavity.
+
+        A terminal reaches its housing through
+        ``db_obj.cavity.get_object().housing`` (see
+        ``objects_schematic/terminal.py``), and a cavity's view reaches it through
+        ``self.parent.housing`` (see ``objects_schematic/cavity.py``).
+
+        It is resolved on demand from ``PJTCavity.housing`` (a real
+        ``housing_id`` column), not cached. By the time anything calls this (a
+        name or terminal id callback firing, never at construction time) the
+        housing is guaranteed to exist and be registered, see
+        ``objects/housing.py``'s ``Housing.__init__`` and
+        ``_construct_cavities``.
+
+        :returns: The housing object, or ``None`` when the row has no housing.
+        :rtype: :class:`~harness_designer.objects.housing.Housing` | None
+        """
+
         housing_db = self.db_obj.housing
         if housing_db is None:
             return None
@@ -91,6 +118,13 @@ class Cavity(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def seal(self) -> _Union["_seal.Seal", None]:
+        """
+        The seal plugging or fitted to this cavity.
+
+        :returns: The seal object, or ``None`` when there is none.
+        :rtype: :class:`~harness_designer.objects.seal.Seal` | None
+        """
+
         seal = self.db_obj.seal
         if seal is None:
             return None
@@ -99,6 +133,13 @@ class Cavity(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the cavity, with the terminal and the seal in it.
+
+        The cavity's views, registry entry and database row are removed after its
+        own bookkeeping is torn down.
+        """
+
         super().delete()
 
         terminal = self.terminal

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The event object property controls send when their value changes.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from ... import check_types as _check_types
@@ -16,17 +20,20 @@ if TYPE_CHECKING:
 
 
 class PropertyEvent:
-    """Represent a property event in :mod:`harness_designer.ui.prop_ctrls.events`.
+    """
+    Description of one property value change.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Every control passes an instance through its ``propertyChanged`` signal. It
+    carries the new value, the Python type of the property, the control that
+    sent it and an optional name.
     """
 
     @_check_types.do
     def __init__(self):
-        """Initialise the :class:`PropertyEvent` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create an empty event; all fields start as ``None``.
+        """
+
         self._name = None
         self._property = None
         self._property_type = None
@@ -34,90 +41,90 @@ class PropertyEvent:
 
     @_check_types.do
     def GetName(self) -> str:
-        """Execute the get name operation.
+        """
+        Return the name of the property.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The name, ``None`` if it was never set.
         :rtype: str
         """
+
         return self._name
 
     @_check_types.do
     def SetName(self, value: str) -> None:
-        """Execute the set name operation.
+        """
+        Set the name of the property.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Property name.
         :type value: str
         """
+
         self._name = value
 
     @_check_types.do
     def SetProperty(self, value: "_prop_base.Property") -> None:
-        """Execute the set property operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Record the control that sent the event.
+
+        :param value: The sending control.
+        :type value: :class:`~harness_designer.ui.prop_ctrls.prop_base.Property`
+        """
+
         self._property = value
 
     @_check_types.do
     def Getproperty(self) -> _Union["_prop_base.Property", None]:
-        """Execute the getproperty operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the control that sent the event.
+
+        :returns: The sending control.
+        :rtype: :class:`~harness_designer.ui.prop_ctrls.prop_base.Property` | None
+        """
+
         return self._property
 
     @_check_types.do
     def SetPropertyType(self, value: type) -> None:
-        """Execute the set property type operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Set the Python type of the property value.
+
+        :param value: Value type, for example ``str``.
+        :type value: type
+        """
+
         self._property_type = value
 
     @_check_types.do
     def GetPropertyType(self) -> type:
-        """Execute the get property type operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the Python type of the property value.
+
+        :returns: The value type.
+        :rtype: type
+        """
+
         return self._property_type
 
     @_check_types.do
     def GetValue(self) -> "PropertyValue":
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the new property value.
+
+        :returns: The value.
+        :rtype: :data:`~harness_designer.ui.prop_ctrls.events.PropertyValue`
+        """
+
         return self._value
 
     @_check_types.do
     def SetValue(self, value: "PropertyValue") -> None:
-        """Execute the set value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Set the new property value.
+
+        :param value: The value.
+        :type value: :data:`~harness_designer.ui.prop_ctrls.events.PropertyValue`
+        """
+
         self._value = value
 
 

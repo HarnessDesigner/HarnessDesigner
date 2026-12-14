@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a bundle layout (a waypoint on a bundle's route).
+
+The view is data only and is not drawn or picked: the bundle draws its own
+corner and drags its waypoints itself (see
+:mod:`harness_designer.objects.mixins.waypoint_handles`). Only the preview of
+a waypoint being placed keeps a sphere.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from . import base_pegboard as _base_pegboard
@@ -27,24 +36,32 @@ Config = _config.Config.editor_pegboard
 
 
 class BundleLayout(_base_pegboard.BasePegboard):
-    """Represent a bundle layout in :mod:`harness_designer.objects.objects_pegboard.bundle_layout`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Peg board view of a waypoint on a bundle's route.
+
+    A layout row belongs to exactly one view. For a row without a peg board point
+    (one placed in 3D) the object is built with no position or geometry, and
+    :attr:`point3d_id` is None.
+    """
+
     _parent: "_bundle_layout.BundleLayout" = None
     db_obj: "_pjt_bundle_layout.PJTBundleLayout"
 
     @_check_types.do
     def __init__(self, parent: "_bundle_layout.BundleLayout",
                  db_obj: "_pjt_bundle_layout.PJTBundleLayout"):
-        """Initialise the :class:`BundleLayout` instance.
+        """
+        Build the view of a bundle layout row and register it by point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The preview sphere's diameter and color come from the last bundle attached to
+        the row, or from the row itself (in neutral grey) when there is none, scaled
+        up to the waypoint handle size.
 
-        :param parent: Parent object.
-        :type parent: :class:`_bundle_layout.BundleLayout`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_bundle_layout.PJTBundleLayout`
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
+
+        :param db_obj: Project database row of the layout.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayout`
         """
 
         # A PJTBundleLayout row is exclusive to exactly one view (see
@@ -113,12 +130,18 @@ class BundleLayout(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def end_preview(self) -> None:
-        """The waypoint is placed: this layout keeps no geometry, the route draws its own corner (objects/mixins/waypoint_handles.py)."""
+        """
+        Drop the preview sphere once the waypoint has been placed.
+        """
+
         self._vbo = None
 
     @_check_types.do
     def _delete(self) -> None:
-        """Take this layout's waypoint out of its bundle before the layout goes (``handlers.bundle_layout_handler.remove_waypoint``)."""
+        """
+        Take the waypoint out of its bundle's route, then delete the view.
+        """
+
         from ...handlers import bundle_layout_handler as _bundle_layout_handler  # NOQA -- avoid a cycle at import time
 
         _bundle_layout_handler.remove_waypoint(self.parent.mainframe.project, self.db_obj, 'pegboard')
@@ -126,18 +149,32 @@ class BundleLayout(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def can_rotate(self) -> bool:
-        """See the fixed, unbound ``angle`` built in ``__init__`` above --
-        it exists only to satisfy ``BaseVar``'s OBB/AABB math, not because
-        this waypoint has any independent orientation -- reject the
-        rotation gizmo outright rather than relying on the base class's
-        default ``self._angle is not None`` check, which would otherwise
-        arm it.
         """
+        Refuse the rotation gizmo.
+
+        The fixed angle built in :meth:`__init__` only satisfies the bounding box
+        math; a waypoint has no orientation of its own, and the base class test
+        (``self._angle is not None``) would otherwise arm the gizmo.
+
+        :returns: Always False.
+        :rtype: bool
+        """
+
         return False
 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the marker is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_bundles`` setting when the row
+        has no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_bundles
@@ -147,6 +184,13 @@ class BundleLayout(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -156,16 +200,17 @@ class BundleLayout(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def touching_budgets(self) -> list:
-        """Return the length budget(s) for the bundle segment(s) touching
-        this waypoint -- always two (previous/next), since a
-        bundle-layout point is always strictly interior to its bundle's
-        chain.
-
-        Resolves this waypoint's own row (``pjt_points_pegboard``) to
-        find which bundle it belongs to, then delegates the actual chain
-        walk to that bundle's own
-        ``objects.objects_pegboard.bundle.Bundle.touching_edges``.
         """
+        Get the length budgets of the two bundle segments at this waypoint.
+
+        The bundle is found from the waypoint's point, and the chain walk is done by
+        :func:`~harness_designer.objects.objects_pegboard.chain_edges.touching_edges`.
+
+        :returns: ``(neighbor_x, neighbor_z, max_length_mm)`` tuples, empty when the
+                  layout has no point or no bundle uses it.
+        :rtype: list[tuple[float, float, float]]
+        """
+
         if self.point3d_id is None:
             return []
 
@@ -185,13 +230,29 @@ class BundleLayout(_base_pegboard.BasePegboard):
         cls, mainframe: "_ui.MainFrame", bundle: "_bundle_facade.Bundle",
         initial_pos: _point.Point | None = None
     ) -> "_bundle_layout.BundleLayout":
-        """Interactive placement of a new waypoint on *bundle*'s own
-        pegboard chain, pinned to it for the whole session -- see
-        add_handlers.editor_pegboard.bundle_layout's own module
-        docstring. *initial_pos* seeds the live preview's starting
-        pegboard position (the point that was right-clicked to open the
-        "Add Waypoint" menu item, when available).
         """
+        Start the interactive placement of a new waypoint on a bundle.
+
+        A point and a layout row are inserted, shown as a preview sphere
+        ``HANDLE_SCALE`` times the bundle's diameter, and an add handler that keeps
+        the preview on *bundle* is made active on the peg board canvas (see
+        :mod:`harness_designer.add_handlers.editor_pegboard.bundle_layout`).
+
+        :param mainframe: Application main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param bundle: Bundle the waypoint is added to.
+        :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
+
+        :param initial_pos: Starting board position of the preview, normally the point
+                            that was right clicked to open the menu. The origin when
+                            None.
+        :type initial_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: Wrapper object of the new layout.
+        :rtype: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
+        """
+
         canvas = mainframe.editor_pegboard.editor
         ptables = mainframe.project.ptables
 
@@ -229,9 +290,32 @@ class BundleLayout(_base_pegboard.BasePegboard):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to BasePegboard's own generic drag handling otherwise.
         """
+        Pass mouse input to an active add session, else to the base class.
+
+        A finished add handler is released. The handler is held in a local because a
+        CANCEL can delete this object's facade, which clears ``_active_handler``
+        before the call returns.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_pegboard import bundle_layout as _add_bundle_layout  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_bundle_layout.BundleLayout):

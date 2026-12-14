@@ -1,27 +1,34 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scrollable page that stacks property controls.
+"""
+
 from PySide6 import QtWidgets
 
 from ... import check_types as _check_types
 
 
 class Category(QtWidgets.QScrollArea):
-    """Represent a category in :mod:`harness_designer.ui.prop_ctrls.category`.
+    """
+    Scroll area holding a vertical stack of property controls.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Used as one page of the property panels; controls are added with
+    :meth:`addWidget` and stay packed at the top.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`Category` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
         """
+        Build the empty scrollable stack.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Name of the category.
+        :type label: str
+        """
+
         QtWidgets.QScrollArea.__init__(self, parent)
         self._label = label
 
@@ -36,29 +43,37 @@ class Category(QtWidgets.QScrollArea):
 
     @_check_types.do
     def GetLabel(self) -> str:
-        """Execute the get label operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the name of the category.
+
+        :returns: The name.
+        :rtype: str
+        """
+
         return self._label
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
-        """Execute the set label operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Store a new name for the category.
+
+        Only the stored name changes; nothing on screen is updated here.
+
+        :param value: New name.
+        :type value: str
+        """
+
         self._label = value
 
     @_check_types.do
     def addWidget(self, widget: QtWidgets.QWidget) -> None:
-        """Add a property widget to this category."""
+        """
+        Add a property widget below those already in this category.
+
+        :param widget: Widget to add.
+        :type widget: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         pos = self._sizer.count() - 1
         self._sizer.insertWidget(pos, widget)
 

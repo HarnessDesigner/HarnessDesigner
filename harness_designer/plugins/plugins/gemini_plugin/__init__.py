@@ -8,6 +8,11 @@ from .settings import PLUGIN_ID  # the plugin's identity (a GUID): the settings 
 
 
 class GenAIRequirement(harness_designer.plugins.Requirement):
+    """
+    The ``google-genai`` library, at least the version the plugin was written
+    for.
+    """
+
     import_name = 'google.genai'
     package = 'google-genai>=3.6.1'  # the version this plugin was written against
 

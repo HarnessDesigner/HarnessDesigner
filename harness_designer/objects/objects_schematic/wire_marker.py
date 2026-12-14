@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a wire marker, a colored band that slides along its wire.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -36,23 +40,19 @@ if TYPE_CHECKING:
 @capturable()
 class WireMarker(_base_schematic.BaseSchematic):
     """
-    2D representation of a wire marker for schematic view
+    Schematic view of a wire marker.
 
-    Renders as a small colored cylinder band along the wire -- the same
-    shared ``shapes/cylinder.py`` mesh ``objects_schematic/wire.py``'s ``Wire``
-    (and ``objects_3d/wire_marker.py``'s ``WireMarker``) use, since the
-    ``schematic2d`` shader already does the full 3D transform before
-    projecting to 2D -- sitting at a percentage along the wire's length,
-    tracked and re-clamped as either the marker or the wire's own
-    endpoints move. Structurally mirrors
-    ``objects_3d/wire_marker.py``'s ``WireMarker`` (percent-of-buffered-
-    range tracking, wire-too-short guard, ``rebind_wire`` for a split
-    wire), with one 2D-specific difference: its rotation is computed directly
-    (``atan2(dx, dz)`` about world Y, same formula ``objects_schematic/wire.py``
-    already uses and has verified against ``_rotate_about_y``) rather
-    than via ``Angle.from_points``, whose axis convention isn't verified
-    against this pipeline's 2D rotation contract.
+    It is a short colored cylinder (the shared ``shapes/cylinder.py`` mesh) around
+    the wire, held at a percentage of the wire segment's length and held there as
+    the marker or the segment's ends move. It follows the 3D wire marker (percent of
+    a buffered range, a guard for wires that are too short, :meth:`rebind_wire` for
+    a split wire), except that the rotation is computed directly with
+    ``atan2(dx, dz)`` about world Y, as the schematic wire does, rather than with
+    ``Angle.from_points``, whose axis convention is not verified for the 2D view.
+
+    ``_pick_priority`` is 1 because the band sits on and inside its wire's box.
     """
+
     _parent: "_wire_marker.WireMarker" = None
     db_obj: "_pjt_wire_marker.PJTWireMarker" = None
 
@@ -69,13 +69,22 @@ class WireMarker(_base_schematic.BaseSchematic):
     @_check_types.do
     def __init__(self, parent: "_wire_marker.WireMarker",
                  db_obj: "_pjt_wire_marker.PJTWireMarker"):
-        """Initialise the :class:`WireMarker` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_wire_marker.WireMarker`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_marker.PJTWireMarker`
         """
+        Build the band on the wire segment nearest the marker's position.
+
+        Both ends of that segment are bound, not the wire's own ends, which on a bent
+        wire would put the marker on the wrong straight line. The marker's position is
+        its center, so it is kept half its length plus 3 mm from either end, and the
+        stored position is moved to match. A segment too short for that leaves the
+        position alone.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire_marker.WireMarker`
+
+        :param db_obj: Project database row of the marker.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_marker.PJTWireMarker`
+        """
+
         with parent.mainframe.editor2d.editor.context:
 
             self._part = db_obj.part
@@ -142,6 +151,14 @@ class WireMarker(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the marker is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for wire markers when it
+                  has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wire_markers
@@ -151,6 +168,13 @@ class WireMarker(_base_schematic.BaseSchematic):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -163,13 +187,22 @@ class WireMarker(_base_schematic.BaseSchematic):
     def _segment_for_point(
         wire: "_pjt_wire.PJTWire", position: _point.Point
     ) -> tuple[_point.Point, _point.Point]:
-        """Return the (p1, p2) Points bounding whichever sub-segment of
-        *wire*'s current path -- start, through each interior waypoint in
-        idx order, to stop -- *position* sits closest to.
-
-        Mirrors ``objects_3d/wire_marker.py``'s own ``_segment_for_point``
-        exactly, using the 2D waypoint chain (``waypoints2d``) instead.
         """
+        Find the wire segment closest to a position.
+
+        The path is the start, each 2D waypoint in order, then the stop, as in the 3D
+        marker's method of the same name.
+
+        :param wire: Project database row of the wire.
+        :type wire: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :param position: Position to match.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The two end points of the nearest segment.
+        :rtype: tuple[~harness_designer.geometry.point.Point, ~harness_designer.geometry.point.Point]
+        """
+
         points = [wire.start_position2d]
         for waypoint in wire.waypoints2d:
             points.append(waypoint.point)
@@ -197,13 +230,19 @@ class WireMarker(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _wire_too_short(self, length: float) -> bool:
-        """Return whether ``length`` is too short to fit this marker plus
-        its end buffer on each side, logging an error when it is.
-
-        Callers must bail out (do nothing further) when this is True --
-        :meth:`_percent_for_point`/:meth:`_point_for_percent` assume the
-        wire is long enough and don't guard against it themselves.
         """
+        Test whether a length cannot hold the marker and its end buffers.
+
+        An error is logged when it cannot. Callers must then do nothing further:
+        :meth:`_percent_for_point` and :meth:`_point_for_percent` do not check for it.
+
+        :param length: Length of the wire segment in mm.
+        :type length: float
+
+        :returns: True when the segment is too short.
+        :rtype: bool
+        """
+
         minimum = self._marker_length + 6.0
 
         if length < minimum:
@@ -217,14 +256,23 @@ class WireMarker(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _percent_for_point(self, line: _line.Line, point: _point.Point) -> float:
-        """Return where ``point`` (assumed already on/near ``line``) sits
-        as a percentage of the buffered usable range (0.0 = ``self._buffer``
-        mm past ``line.p1``, 1.0 = ``self._buffer`` mm before ``line.p2``).
-        Clamped, so a point outside the buffered range still yields a
-        valid 0..1 percent instead of one that would push
-        :meth:`_point_for_percent` past the buffer zone. Assumes the
-        caller already checked :meth:`_wire_too_short`.
         """
+        Get how far along the buffered range a point is.
+
+        0.0 is ``_buffer`` mm past the line's ``p1`` and 1.0 is ``_buffer`` mm before
+        its ``p2``. The result is clamped. The caller must have checked
+        :meth:`_wire_too_short`.
+
+        :param line: The wire segment.
+        :type line: :class:`~harness_designer.geometry.line.Line`
+
+        :param point: A point on or near the line.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Fraction from 0.0 to 1.0.
+        :rtype: float
+        """
+
         length = line.length()
         usable_length = length - (self._buffer * 2.0)
 
@@ -236,10 +284,22 @@ class WireMarker(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _point_for_percent(self, line: _line.Line, percent: float) -> _point.Point:
-        """Return the point on ``line`` at ``percent`` through the
-        buffered usable range -- see :meth:`_percent_for_point`. Assumes
-        the caller already checked :meth:`_wire_too_short`.
         """
+        Get the point at a fraction of the buffered range of a line.
+
+        The inverse of :meth:`_percent_for_point`. The caller must have checked
+        :meth:`_wire_too_short`.
+
+        :param line: The wire segment.
+        :type line: :class:`~harness_designer.geometry.line.Line`
+
+        :param percent: Fraction from 0.0 to 1.0.
+        :type percent: float
+
+        :returns: The point on the line.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         length = line.length()
         usable_length = length - (self._buffer * 2.0)
         distance = percent * usable_length + self._buffer
@@ -248,17 +308,20 @@ class WireMarker(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Update the position.
-
-        Two independent triggers land here (both endpoints bind this same
-        callback in __init__ *and* BaseSchematic binds it to the marker's own
-        position): the marker being dragged directly, or one of the
-        wire's endpoints moving. They're told apart by whose db_id the
-        moved point matches.
-
-        :param position: Position value.
-        :type position: :class:`_point.Point`
         """
+        Keep the marker on its wire after it or a segment end moved.
+
+        Both the segment ends and the marker's own point are bound here; the point's
+        ``db_id`` tells them apart. A dragged marker is projected back onto the line,
+        inside the buffers, and its new percentage remembered. When an end moved, the
+        live points already hold the new positions, so the marker's position and angle
+        are derived again from its stored percentage. A segment that is too short
+        leaves the marker as it was.
+
+        :param position: The point that moved.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         line = _line.Line(self._p2, self._p1)
 
         if self._wire_too_short(line.length()):
@@ -300,22 +363,18 @@ class WireMarker(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def rebind_wire(self, wire_db_obj: "_pjt_wire.PJTWire") -> None:
-        """Reattach this marker to a different :class:`PJTWire` row.
-
-        Needed when the wire this marker sits on gets split by a new
-        wire layout point (see ``handlers.wire_layout_handler
-        ._split_wire_at_point``): that doesn't just move the wire's
-        endpoints, it deletes the original ``pjt_wires`` row outright
-        and creates two brand new ones, so this marker's ``wire_id`` and
-        its ``_update_position`` bindings (still pointing at the old
-        row's endpoints) would otherwise be silently orphaned. The
-        caller is responsible for picking the correct new wire and
-        persisting ``db_obj.wire_id`` -- mirrors
-        ``objects_3d/wire_marker.py``'s ``WireMarker.rebind_wire`` exactly,
-        though nothing calls this one yet (only the 3D side is wired
-        into ``handlers/wire_layout_handler.py``/
-        ``handlers/wire_service_loop_handler.py`` currently).
         """
+        Attach this marker to a different wire row.
+
+        Splitting a wire at a new layout point (``handlers.wire_topology``) deletes the
+        original row and creates new ones, which would leave this marker bound to the
+        old end points. The caller picks the new wire and saves ``db_obj.wire_id``.
+        This mirrors the 3D method, but nothing calls the schematic one yet.
+
+        :param wire_db_obj: The wire row the marker now sits on.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
         self._p1.unbind(self._update_position)
         self._p2.unbind(self._update_position)
 
@@ -353,13 +412,33 @@ class WireMarker(_base_schematic.BaseSchematic):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Along-the-wire drag -- overrides BaseSchematic's generic
-        single-position drag so the specific WireMarker handler gets
-        armed instead of the generic one. The actual along-the-wire
-        constraint is enforced by this object's own _update_position,
-        not the handler -- it applies a plain unlocked delta and the
-        position callback re-projects it back onto the wire.
         """
+        Arm and feed the wire marker's own drag handler.
+
+        It replaces the generic drag so the marker's handler is used. The handler
+        applies a plain delta; :meth:`_update_position` is what keeps the marker on the
+        wire.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
+        """
+
         if self._active_handler is not None:
             if interaction_type is _interaction.MouseInteraction.MOVE:
                 self._active_handler(current_pos - last_pos, current_pos)
@@ -390,22 +469,25 @@ class WireMarker(_base_schematic.BaseSchematic):
 
 
 class WireMarkerMenu(QtWidgets.QMenu):
-    """Represent a wire marker menu in :mod:`harness_designer.objects.objects_schematic.wire_marker`.
+    """
+    Right click menu of a wire marker in the schematic.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Only "Set Label" is implemented, and nothing creates the menu at present: the
+    schematic ``WireMarker`` does not override ``get_context_menu``.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", selected: "WireMarker"):
-        """Initialise the :class:`WireMarkerMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions.
+
+        :param canvas: The schematic editor panel.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+        :param selected: The marker's schematic view.
+        :type selected: :class:`WireMarker`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -434,9 +516,17 @@ class WireMarkerMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_set_label(self) -> None:
-        """Edit the marker label."""
+        """
+        Ask for a new marker label in a dialog, deferred to the event loop.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Show the input dialog and save the label if it changed.
+
+            An empty label is accepted.
+            """
 
             mainframe = self.selected.mainframe
             current = self.selected.db_obj.label or ''
@@ -454,40 +544,40 @@ class WireMarkerMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_flip_label(self) -> None:
-        """Handle the flip label event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Flip Label" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_select(self) -> None:
-        """Handle the select event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Select" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Handle the clone event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Clone" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Handle the delete event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Delete" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Handle the properties event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Properties" entry. Not implemented; does nothing.
+        """
+
         pass

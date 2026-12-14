@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Toolbars of the main window.
+
+Re-exports the toolbar classes and the editor mode ``ID_*`` constants of
+:mod:`~harness_designer.ui.toolbar.toolbar`.
+"""
+
 from . import toolbar as _toolbar
 
 

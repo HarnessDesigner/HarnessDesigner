@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a cover, its placement start and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -34,10 +38,15 @@ Config = _config.Config.editor_3d
 
 @capturable()
 class Cover(_base_3d.Base3D):
-    """Represent a cover in :mod:`harness_designer.objects.objects_3d.cover`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a cover.
+
+    The cover starts out as a box of the part's width, height and length in the
+    part's colour; when the part has a 3D model, the model is loaded and replaces
+    the box. A part with a zero dimension makes the user enter the dimensions
+    first. A cover is placed with :meth:`start_add`.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
     )
@@ -47,15 +56,16 @@ class Cover(_base_3d.Base3D):
 
     @_check_types.do
     def __init__(self, parent: "_cover.Cover", db_obj: "_pjt_cover.PJTCover"):
-        """Initialise the :class:`Cover` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_cover.Cover`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_cover.PJTCover`
         """
+        Build the placeholder box and start loading the part's model.
+
+        :param parent: The cover wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.cover.Cover`
+
+        :param db_obj: The cover's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cover.PJTCover`
+        """
+
         with parent.mainframe.editor3d.context:
             self._part = db_obj.part
 
@@ -85,7 +95,31 @@ class Cover(_base_3d.Base3D):
     @_check_types.do
     def _ask_dimensions(mainframe: "_ui.MainFrame", db_obj: "_pjt_cover.PJTCover",
                         length: float, width: float, height: float) -> tuple[float, float, float]:
-        """Main thread: ask for the dimensions of a part that has none, and store them."""
+        """
+        Ask for the dimensions of a part that has none, and store them.
+
+        Runs on the main thread. The dialog is shown again until none of the three
+        values is zero, and the values are then written to ``db_obj``.
+
+        :param mainframe: Main application frame, used as the dialog's owner.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param db_obj: The cover row the dimensions are stored through.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cover.PJTCover`
+
+        :param length: Current length in mm, shown as the starting value.
+        :type length: float
+
+        :param width: Current width in mm, shown as the starting value.
+        :type width: float
+
+        :param height: Current height in mm, shown as the starting value.
+        :type height: float
+
+        :returns: The ``(length, width, height)`` that were entered.
+        :rtype: tuple[float, float, float]
+        """
+
         length_ctrl = _float_ctrl.FloatCtrl(
             None, 'Length', 0.00, 500.0, 0.01)
 
@@ -121,11 +155,32 @@ class Cover(_base_3d.Base3D):
     def start_add(
         cls, mainframe: "_ui.MainFrame", housing: _Union["_housing.Housing", None] = None
     ) -> _Union["_cover.Cover", None]:
-        """Ported from handlers.cover_handler.AddCoverHandler -- always
-        interactive (even the housing-given case waits for a confirming
-        click, it just has nothing to move -- see
-        add_handlers.editor_3d.cover.Cover).
         """
+        Create a cover and arm the session that places it.
+
+        The part is taken from the database editor's selection, or else from a part
+        search dialog seeded with the housing's compatible covers, and the part's
+        dimensions are asked for when it has none. A database row and a wrapper object
+        are then made and shown in the preview material.
+
+        Placement is always interactive: even with a housing given the session waits
+        for a confirming click, it just has nothing to move (see
+        ``add_handlers.editor_3d.cover.Cover``). With a housing the cover goes to the
+        housing's cover position and takes its angle. Without one it starts at the
+        origin, and every housing that has no cover is highlighted, the compatible
+        ones in a different colour.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param housing: Housing the cover is being added to, or ``None`` to let the
+                        user pick one in the view.
+        :type housing: :class:`~harness_designer.objects.housing.Housing` | None
+
+        :returns: The new wrapper object, or ``None`` when a dialog was cancelled.
+        :rtype: :class:`~harness_designer.objects.cover.Cover` | None
+        """
+
         from ...handlers import handler_base as _handler_base
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
@@ -215,9 +270,33 @@ class Cover(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import cover as _add_cover  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_cover.Cover):
@@ -241,6 +320,14 @@ class Cover(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the cover is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_covers`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_covers
@@ -250,6 +337,14 @@ class Cover(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -259,33 +354,36 @@ class Cover(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "CoverMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this cover.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`CoverMenu`
+        """
+
         return CoverMenu(self.mainframe.editor3d.editor, self)
 
 
 class CoverMenu(QtWidgets.QMenu):
-    """Represent a cover menu in :mod:`harness_designer.objects.objects_3d.cover`.
+    """
+    The right click menu of a cover in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers the rotate and mirror submenus, then Select, Clone, Delete and
+    Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Cover"):
-        """Initialise the :class:`CoverMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The cover view the menu was opened on.
+        :type selected: :class:`Cover`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -313,20 +411,32 @@ class CoverMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this cover the active selection."""
+        """
+        Make this cover the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this cover as the template."""
+        """
+        Arm clone mode using this cover as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this cover from the project."""
+        """
+        Delete this cover from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this cover's properties in the object editor."""
+        """
+        Open the properties dialog for this cover.
+        """
+
         _menu_ops.show_properties(self.selected)

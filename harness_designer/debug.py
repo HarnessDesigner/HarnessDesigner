@@ -267,7 +267,7 @@ def _logfunc(func):
         :type kwargs: Any
 
         :returns: Whatever ``func`` returned.
-        :rtype: object
+        :rtype: 
         """
 
         if is_static_method:

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a conductor run, an inert placeholder so it can be selected.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_pegboard as _base_pegboard
@@ -19,13 +23,19 @@ class ConductorRun(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def __init__(self, parent: "_cable_conductor.ConductorRun", db_obj: "_pjt_cable_conductor.PJTCableConductor"):
-        """Initialise the :class:`ConductorRun` instance.
-
-        :param parent: The run.
-        :type parent: :class:`_cable_conductor.ConductorRun`
-        :param db_obj: The conductor's row.
-        :type db_obj: :class:`_pjt_cable_conductor.PJTCableConductor`
         """
+        Build the hidden placeholder view.
+
+        A conductor row has no peg board visibility column, so visibility is set to
+        False here, as for a note that was never placed.
+
+        :param parent: Conductor run that owns this view.
+        :type parent: :class:`~harness_designer.objects.cable_conductor.ConductorRun`
+
+        :param db_obj: The conductor's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cable_conductor.PJTCableConductor`
+        """
+
         super().__init__(parent, db_obj)
 
         # a conductor row has no peg-board visibility column; say so directly, the same way an unplaced Note does

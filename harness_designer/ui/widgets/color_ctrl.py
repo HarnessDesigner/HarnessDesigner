@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A labelled colour control: a list of named colours plus a colour picker.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -16,11 +20,18 @@ if TYPE_CHECKING:
 
 class ColorCtrl(QtWidgets.QWidget):
     """
-    Label + combobox + colour-picker-button composite widget.
+    Label, combo box and colour picker button composite widget.
 
-    Emits colour_changed(Color) whenever the selection or the picker changes.
-    Call sites should connect to this signal instead of binding
-    EVT_COLOURPICKER_CHANGED on the old sizer-based widget.
+    The combo box lists the colours of the colours table by name; the button shows
+    the current colour and opens a colour dialog.
+
+    Public attributes:
+
+    * colorChanged: Signal carrying a
+                    :class:`~harness_designer.color.Color`, emitted when the text of
+                    the combo box changes or a colour is picked.
+    * ctrl: The :class:`~.combobox_ctrl.ComboBoxCtrl`.
+    * button: The colour picker button.
     """
 
     colorChanged: QtCore.SignalInstance = QtCore.Signal(object)
@@ -28,17 +39,20 @@ class ColorCtrl(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None, label: str = '',
                  table: _Union["_global_color.ColorsTable", None] = None):
-        """Initialise the :class:`ColorCtrl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: str
-        :param table: Value for ``table``.
-        :type table: UNKNOWN
         """
+        Read the colours from the database and build the controls.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param label: Text of the label.
+        :type label: str
+
+        :param table: The colours table to read from. The default ``None`` cannot be
+                      used: the table is queried at once.
+        :type table: :class:`~harness_designer.database.global_db.color.ColorsTable` | None
+        """
+
         super().__init__(parent)
 
         self._table = table
@@ -69,13 +83,13 @@ class ColorCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _update_button_colour(self, qc: QtGui.QColor) -> None:
-        """Update the button colour.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param qc: Value for ``qc``.
-        :type qc: :class:`QtGui.QColor`
         """
+        Make a colour the current one and paint the button with it.
+
+        :param qc: The colour.
+        :type qc: :class:`~PySide6.QtGui.QColor`
+        """
+
         self._current_qcolor = qc
         r, g, b = qc.red(), qc.green(), qc.blue()
         self.button.setStyleSheet(f'QPushButton {{ '
@@ -85,27 +99,32 @@ class ColorCtrl(QtWidgets.QWidget):
     @staticmethod
     @_check_types.do
     def _rgba_from_qcolor(_: str, qc: QtGui.QColor) -> int:
-        """Execute the RGBA from qcolor operation.
+        """
+        Pack a colour into an opaque 32 bit RGBA integer.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
+        :param _: Ignored.
         :type _: str
-        :param qc: Value for ``qc``.
-        :type qc: :class:`QtGui.QColor`
-        :returns: Return value. UNKNOWN details.
+
+        :param qc: The colour; its alpha is replaced by ``0xFF``.
+        :type qc: :class:`~PySide6.QtGui.QColor`
+
+        :returns: The value ``0xRRGGBBFF``.
         :rtype: int
         """
+
         r, g, b = qc.red(), qc.green(), qc.blue()
 
         return r << 24 | g << 16 | b << 8 | 0xFF
 
     @_check_types.do
     def _on_colour_button(self) -> None:
-        """Handle the colour button event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Let the user pick a colour from a dialog.
+
+        When the picked colour equals a named colour, that name is put into the combo
+        box. ``colorChanged`` is emitted unless the dialog is cancelled.
+        """
+
         qc = QtWidgets.QColorDialog.getColor(
             self._current_qcolor, self, 'Select Colour')
 
@@ -128,13 +147,15 @@ class ColorCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_combobox(self, value: str) -> None:
-        """Handle the combobox event.
+        """
+        Follow a change of the combo box text.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The button takes the colour of a known name, then ``colorChanged`` is emitted.
 
-        :param value: Value to store or process.
+        :param value: The text in the combo box.
         :type value: str
         """
+
         values = [item[1] for item in self._choices]
         if value in values:
             index = values.index(value)
@@ -153,25 +174,27 @@ class ColorCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def Enable(self, flag: bool = True) -> None:
-        """Execute the enable operation.
+        """
+        Enable or disable the combo box and the button.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to enable, ``False`` to disable.
         :type flag: bool
         """
+
         self.ctrl.setEnabled(flag)
         self.button.setEnabled(flag)
 
     @_check_types.do
     def SetToolTip(self, text: str) -> None:
-        """Execute the set tool tip operation.
+        """
+        Set the tooltip on the combo box and the button.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        ``SetToolTipString`` is an alias.
 
-        :param text: Text value.
+        :param text: Tooltip text.
         :type text: str
         """
+
         self.ctrl.setToolTip(text)
         self.button.setToolTip(text)
 
@@ -179,13 +202,17 @@ class ColorCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def GetColor(self) -> _color.Color:
-        """Execute the get colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_color.Color`
         """
+        The current colour as a :class:`~harness_designer.color.Color`.
+
+        The RGB values are those of the button. The database id comes from the name in
+        the combo box, and the alpha is 0 for the names "None" and "Transparent",
+        otherwise 255.
+
+        :returns: The colour.
+        :rtype: :class:`~harness_designer.color.Color`
+        """
+
         qc = self._current_qcolor
         name = self.GetValue()
 
@@ -202,24 +229,24 @@ class ColorCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
+        """
+        The text in the combo box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The colour name.
         :rtype: str
         """
+
         return self.ctrl.GetValue()
 
     @_check_types.do
     def SetValue(self, value: str) -> None:
-        """Execute the set value operation.
+        """
+        Set the combo box text and, for a known name, the button colour.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The colour name.
         :type value: str
         """
+
         values = [item[1] for item in self._choices]
         if value in values:
             index = values.index(value)

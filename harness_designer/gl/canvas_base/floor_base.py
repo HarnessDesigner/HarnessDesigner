@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Base class of the canvas floors.
+"""
+
 from typing import TYPE_CHECKING
 
 from OpenGL import GL
@@ -17,25 +21,28 @@ if TYPE_CHECKING:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class FloorBase:
-    """Procedural floor grid.
+    """
+    Base class of the procedural floor or grid under a canvas.
 
-    Renders checkerboard tiles, major solid lines, and minor dashed lines
-    entirely inside one fragment shader on a single large quad.
+    A subclass makes the buffers and draws them; this class keeps one vertex array
+    per OpenGL context. ``__init__`` takes no program argument: :meth:`render`
+    takes the canvas's :class:`~harness_designer.gl.shaders.ShaderProgram` and each
+    subclass (the 3D floor or the schematic and peg-board grid) picks the one
+    program it always wants (``.floor`` or ``.grid``).
 
-    This approach eliminates the orientation-dependent moiré that occurs
-    when thin geometry quads are rasterised at sub-pixel widths, because
-    the shader computes every line analytically using screen-space
-    derivatives (fwidth) rather than relying on the rasteriser to hit
-    thin geometry.
-
-    __init__ takes no program argument. render() takes the `ShaderProgram()`
-    singleton itself (handed down from the canvas) and each concrete
-    subclass (3D `Floor` vs. schematic/pegboard `Floor`) picks out the one
-    fixed program it always wants (`.floor` vs. `.grid`).
+    * canvas: The canvas the floor belongs to.
+    * config: The ``floor`` section of the canvas's config.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_base.CanvasBase"):
+        """
+        Remember the canvas and its floor config; no buffers are made yet.
+
+        :param canvas: The canvas the floor belongs to.
+        :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+        """
+
         self.canvas = canvas
 
         # a vertex array means something only in the context that made it, so there is one per context
@@ -48,18 +55,40 @@ class FloorBase:
 
     @_check_types.do
     def _initialize_grid(self) -> None:
+        """
+        Create the floor's GPU buffers. Subclasses must implement this.
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     # ─────────────────────────────────────────────────────────────────────────
 
     @_check_types.do
     def _describe_vertices(self) -> None:
-        """Bind the buffers and set the attribute pointers of the vertex array that is bound."""
+        """
+        Bind the buffers and set the attribute pointers of the bound vertex array.
+
+        Subclasses must implement this.
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def _vertex_array(self) -> int:
-        """The vertex array for the current context, made the first time that context draws the floor."""
+        """
+        Get the vertex array for the current context.
+
+        It is made the first time that context draws the floor, as a vertex array only
+        means something in the context that made it.
+
+        :returns: Vertex array id.
+        :rtype: int
+        """
+
         key = id(QtGui.QOpenGLContext.currentContext())
 
         if key not in self._vaos:
@@ -73,7 +102,13 @@ class FloorBase:
 
     @_check_types.do
     def _forget_vertex_arrays(self) -> None:
-        """The buffers are going away. Only the current context's array can be deleted here; the others are dropped."""
+        """
+        Drop every vertex array because the buffers are going away.
+
+        Only the current context's array can be deleted here; the others are just
+        forgotten.
+        """
+
         vao = self._vaos.get(id(QtGui.QOpenGLContext.currentContext()))
 
         if vao is not None:
@@ -90,7 +125,15 @@ class FloorBase:
     def set(self, flag: bool) -> None:
         """
         Enable or disable the floor, rebuilding GPU resources as needed.
+
+        Subclasses must implement this.
+
+        :param flag: Whether to have a floor.
+        :type flag: bool
+
+        :raises NotImplementedError: Always.
         """
+
         raise NotImplementedError
 
     # ─────────────────────────────────────────────────────────────────────────
@@ -98,6 +141,12 @@ class FloorBase:
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """
-        Draw the procedural floor in a single pass.
+        Draw the floor. Subclasses must implement this.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+
+        :raises NotImplementedError: Always.
         """
+
         raise NotImplementedError

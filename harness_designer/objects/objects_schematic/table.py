@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of the floating wire table, an inert placeholder.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_schematic as _base_schematic
@@ -12,9 +16,10 @@ if TYPE_CHECKING:
 
 
 class Table(_base_schematic.BaseSchematic):
-    """Floating wire table -- has no schematic-view presence at all (3D
-    and peg-board only), same inert-placeholder shape as
-    ``objects_schematic.note.Note``'s own no-``position2d_id`` branch.
+    """
+    Inert schematic view of the floating wire table.
+
+    The table is shown in the 3D and peg board editors only, so this view has no mesh and is not visible.
     """
 
     _parent: "_pegboard_table.PegboardTable" = None
@@ -23,13 +28,16 @@ class Table(_base_schematic.BaseSchematic):
     @_check_types.do
     def __init__(self, parent: "_pegboard_table.PegboardTable",
                  db_obj: "_pjt_pegboard_table.PJTPegboardTable"):
-        """Initialise the :class:`Table` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_pegboard_table.PegboardTable`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_pegboard_table.PJTPegboardTable`
         """
+        Create the invisible placeholder.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.pegboard_table.PegboardTable`
+
+        :param db_obj: Project database row of the widget.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTable`
+        """
+
         self.db_obj = db_obj
         super().__init__(parent, db_obj, None, None, None, None, None)
         self._is_visible = False

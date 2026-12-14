@@ -1,14 +1,16 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Flat triangle mesh generation helpers.
+"""
+Flat triangle mesh generation helpers.
 
-The functions in this module build a flat (Y=0), isoceles triangle for use
-by :class:`harness_designer.gl.vbo.PooledVBOHandler` instances -- the
-2D-editor counterpart to :mod:`harness_designer.shapes.box`. The generated
-triangle lies in the XZ plane, apex toward +Z, matching every other flat/
-ground-plane mesh in this codebase (floor, grid, Peg Board strands). Not yet
-consumed by any object type -- reserved for future direction/pointer
-markers (e.g. wire direction indicators).
+The functions in this module build a flat (Y=0) triangle, described by any
+three side lengths and angles, for use by
+:class:`~harness_designer.gl.vbo.PooledVBOHandler` instances -- the 2D-editor
+counterpart to :mod:`harness_designer.shapes.box`. The triangle lies in the XZ
+plane with its centroid at the origin, matching every other flat/ground-plane
+mesh in this codebase (floor, grid, Peg Board strands). Not yet consumed by
+any object type -- reserved for future direction/pointer markers (e.g. wire
+direction indicators).
 """
 
 import math
@@ -33,6 +35,38 @@ def create_vbo(
     angle_B: int | float | None = None,
     angle_C: int | float | None = None
 ) -> _vbo_handler.PooledVBOHandler:
+    """
+    Return the module's triangle VBO, building it if there is none yet.
+
+    The mesh is built by :func:`create` from the given sides and angles.
+
+    :param uuid: Id the VBO is created under.
+    :type uuid: str
+
+    :param side_a: Length of side a, opposite angle A.
+    :type side_a: int or float or None
+
+    :param side_b: Length of side b, opposite angle B.
+    :type side_b: int or float or None
+
+    :param side_c: Length of side c, opposite angle C.
+    :type side_c: int or float or None
+
+    :param angle_A: Angle A, in degrees.
+    :type angle_A: int or float or None
+
+    :param angle_B: Angle B, in degrees.
+    :type angle_B: int or float or None
+
+    :param angle_C: Angle C, in degrees.
+    :type angle_C: int or float or None
+
+    :returns: The cached triangle VBO.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+
+    :raises ValueError: From :func:`create`, when the inputs do not describe a
+                        triangle that can be solved.
+    """
 
     global _vbo
 
@@ -64,6 +98,37 @@ def create(
     angle_B: int | float | None = None,
     angle_C: int | float | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Solve a triangle and create its flat mesh.
+
+    Exactly three of the six sides and angles must be given, at least one of them a
+    side. The rest are worked out with the laws of sines and cosines. Vertex A is
+    first placed at the origin with B along +X, then all three are moved so the
+    centroid is at the origin, in the Y=0 plane.
+
+    :param side_a: Length of side a, opposite angle A.
+    :type side_a: int or float or None
+
+    :param side_b: Length of side b, opposite angle B.
+    :type side_b: int or float or None
+
+    :param side_c: Length of side c, opposite angle C.
+    :type side_c: int or float or None
+
+    :param angle_A: Angle A, in degrees.
+    :type angle_A: int or float or None
+
+    :param angle_B: Angle B, in degrees.
+    :type angle_B: int or float or None
+
+    :param angle_C: Angle C, in degrees.
+    :type angle_C: int or float or None
+
+    :returns: The three vertices (A, B, C) and one triangle face.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+
+    :raises ValueError: Not exactly three inputs were given, or none is a side.
+    """
 
     # [Step 1-5: Same internal calculation logic as previous step to get baseline points]
     sides = {'a': side_a, 'b': side_b, 'c': side_c}

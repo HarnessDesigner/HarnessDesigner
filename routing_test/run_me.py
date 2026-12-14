@@ -1,11 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Entry point for the routing/collision benchmark harness.
+"""
+Entry point for the routing and collision benchmark harness.
 
-Step so far: a single window, a locked top-down orthographic camera, the
-procedural floor grid, mouse pan/zoom/walk, and now a handful of test
-wires rendered through the real faces shader. No collision/routing
-logic yet -- that comes in a later step.
+So far it opens a single window with a locked top down orthographic camera,
+the procedural floor grid and mouse pan, zoom and walk, then adds a handful
+of test wires rendered through the real faces shader and one 16 cavity
+housing, printing the build timings. There is no collision or routing logic
+yet; that comes in a later step.
 """
 
 import sys
@@ -24,8 +26,19 @@ from testapp.utils import profiling as _profiling
 
 
 class MainWindow(QMainWindow):
+    """
+    The benchmark harness's single top level window.
+
+    Public attributes:
+
+    * canvas: The GL canvas that fills the window.
+    """
 
     def __init__(self):
+        """
+        Create the canvas and schedule the test scene to be built.
+        """
+
         super().__init__()
         self.setWindowTitle("Routing / Collision Benchmark Harness")
         self.resize(1280, 800)
@@ -40,6 +53,11 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(100, self._build_test_scene)
 
     def _build_test_scene(self):
+        """
+        Build the glyph cache, the test wires and the test housing.
+
+        The glyph cache timing and the housing build timing are printed to stdout.
+        """
 
         _profiling.reset()
 
@@ -106,6 +124,12 @@ class MainWindow(QMainWindow):
 
 
 def main():
+    """
+    Start the Qt application and run the harness window until it closes.
+
+    :raises SystemExit: Always, with the Qt event loop's exit status.
+    """
+
     app = QApplication(sys.argv)
     window = MainWindow()
     window.show()

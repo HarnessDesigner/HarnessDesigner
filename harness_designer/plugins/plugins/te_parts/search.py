@@ -21,10 +21,26 @@ _MAX_RELATED_PAGES = 5
 
 
 class TESearch(_scraper.PartSearch):
+    """
+    Look parts up with TE's search API.
+    """
 
     @_check_types.do
     def find(self, part_number: str) -> _scraper.PartData | None:
-        """The record of exactly this part. This also finds parts TE leaves out of its catalog listings."""
+        """
+        Return the record of exactly this part.
+
+        This also finds parts TE leaves out of its catalog listings. The part
+        number is compared, ignoring case, with each result's part number, TCPN
+        and aliases.
+
+        :param part_number: The part number.
+        :type part_number: str
+
+        :returns: The part, or ``None`` when no result matches exactly.
+        :rtype: :class:`~harness_designer.plugins.scraper.data.PartData` | None
+        """
+
         answer = self.session.get_json(SEARCH_URL, dict(_SEARCH_PARAMS, q=part_number, o=0, s=20))
         products = (answer.get('results') or {}).get('products') or []
         wanted = part_number.strip().upper()
@@ -40,7 +56,19 @@ class TESearch(_scraper.PartSearch):
 
     @_check_types.do
     def part_data(self, raw: dict) -> _scraper.PartData:
-        """A :class:`PartData` from one record of TE's search answer."""
+        """
+        Make a ``PartData`` from one record of TE's search answer.
+
+        A part TE gives no category (the hidden ones) has only its description,
+        so its table is then guessed from that.
+
+        :param raw: One product record.
+        :type raw: dict
+
+        :returns: The part data.
+        :rtype: :class:`~harness_designer.plugins.scraper.data.PartData`
+        """
+
         record = _record.Record(raw)
         table = _classify.table_of(record)
         guessed = False
@@ -56,6 +84,18 @@ class TESearch(_scraper.PartSearch):
 
     @_check_types.do
     def related(self, data: _scraper.PartData) -> list[_scraper.AssociatedPart]:
+        """
+        Return the parts TE lists as compatible with a part.
+
+        At most five pages of 100 are fetched.
+
+        :param data: The part.
+        :type data: :class:`~harness_designer.plugins.scraper.data.PartData`
+
+        :returns: One entry per related part number.
+        :rtype: list[:class:`~harness_designer.plugins.scraper.data.AssociatedPart`]
+        """
+
         tcpn = _record.Record(data.record).tcpn
         found: dict[str, _scraper.AssociatedPart] = {}
         count = 0

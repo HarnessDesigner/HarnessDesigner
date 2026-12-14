@@ -47,7 +47,7 @@ _RowType = tuple[_ToPythonOutputTypes, ...]
 
 
 @_check_types.do
-def _copied(params: object) -> object:
+def _copied(params) -> object:
     """
     Copy the parameters of a queued statement.
 
@@ -56,10 +56,10 @@ def _copied(params: object) -> object:
 
     :param params: The statement's parameters. A dict is copied as a dict, any
                    other sequence is turned into a tuple.
-    :type params: object
+    :type params: 
 
     :returns: The copy, or ``None`` when *params* is ``None``.
-    :rtype: object
+    :rtype: 
     """
 
     if params is None:

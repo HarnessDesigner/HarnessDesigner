@@ -132,6 +132,7 @@ class PJTCoversTable(PJTTableBase):
         :rtype: :class:`PJTCover`
 
         :raises IndexError: There is no row with that id.
+
         :raises KeyError: ``item`` is a string.
         """
 

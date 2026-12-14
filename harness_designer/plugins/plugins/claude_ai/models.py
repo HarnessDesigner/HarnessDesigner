@@ -20,16 +20,17 @@ DEFAULT_EFFORT = 'medium'
 
 @dataclass(frozen=True)
 class ModelInfo:
-    """One model.
+    """
+    One model.
 
-    :ivar id: The exact API model id (never with a date suffix).
-    :ivar name: What the user sees.
-    :ivar input_price: Dollars per million input tokens.
-    :ivar output_price: Dollars per million output tokens.
-    :ivar cache_read_price: Dollars per million cached input tokens read.
-    :ivar supports_fallback: Accepts the server-side refusal fallback. (Haiku
-        5.5 has none: sending the parameter is a 400.)
-    :ivar note: One line shown beside the model in the settings.
+    * id: The exact API model id (never with a date suffix).
+    * name: What the user sees.
+    * input_price: Dollars per million input tokens.
+    * output_price: Dollars per million output tokens.
+    * cache_read_price: Dollars per million cached input tokens read.
+    * supports_fallback: Accepts the server-side refusal fallback. (Haiku 5.5
+                         has none: sending the parameter is a 400.)
+    * note: One line shown beside the model in the settings.
     """
 
     id: str
@@ -59,9 +60,19 @@ CACHE_WRITE_FACTOR = 1.25
 
 @_check_types.do
 def model_info(model_id: str) -> ModelInfo | None:
-    """The :class:`ModelInfo` for *model_id*, or ``None`` for a model this
-    package does not know (it can still be used; it just gets no price
-    estimate and no refusal fallback)."""
+    """
+    Return what is known about a model.
+
+    A model this package does not know can still be used; it just gets no price
+    estimate and no refusal fallback.
+
+    :param model_id: API id of the model.
+    :type model_id: str
+
+    :returns: Its :class:`ModelInfo`, or ``None``.
+    :rtype: :class:`ModelInfo` | None
+    """
+
     for info in MODELS:
         if info.id == model_id:
             return info

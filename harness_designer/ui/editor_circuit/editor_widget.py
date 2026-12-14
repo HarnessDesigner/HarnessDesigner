@@ -1,5 +1,21 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The circuit table editor: a spreadsheet of every circuit in the project.
+
+One row per circuit, with its connectors and pins, a picture of each distinct
+wire it uses, totals (length, resistance, weight, load, voltage drop), the
+bundles it runs through and the design rule findings. A detail panel beside the
+table shows the selected circuit.
+
+The rows are built on a worker thread so a large project does not freeze the
+window. That thread only makes ``QImage`` objects; they are turned into
+``QPixmap`` on the GUI thread.
+
+The methods Qt calls into are wrapped by :func:`_guarded`, because an
+exception that escapes one of them ends the process in this PySide6 build.
+"""
+
 # circuit_spreadsheet.py  — v3
 #
 # Enhanced Circuit Spreadsheet with:
@@ -40,18 +56,49 @@ _REPORTED: set[tuple[str, str]] = set()
 
 
 def _guarded(fallback: Any = None):
-    """For what Qt calls into the dock (slots, paint, data, sort and filter overrides).
+    """
+    Make a decorator for the functions Qt calls into the dock.
 
-    An exception that escapes one of those reaches ``run.py``'s hook, and PySide6 in this build aborts the process
-    right after it (the hook's own comment says so). A table of circuits is not worth the user's unsaved work, so the
-    failure is written to the log, with its traceback and once per distinct failure, and *fallback* is returned (called,
-    when it is callable) so the dock carries on without that one thing.
+    Used on slots and on the paint, data, sort and filter overrides.
+
+    An exception that escapes one of those reaches ``run.py``'s hook, and PySide6
+    in this build aborts the process right after it (the hook's own comment says
+    so). A table of circuits is not worth the user's unsaved work, so the failure is
+    written to the log, with its traceback and once per distinct failure, and
+    *fallback* is returned (called, when it is callable) so the dock carries on
+    without that one thing.
 
     :param fallback: What to return after a failure, or a callable that makes it.
+    :type fallback: :class:`~typing.Any`
+
+    :returns: The decorator.
+    :rtype: collections.abc.Callable
     """
+
     def decorate(func):
+        """
+        Wrap one function so that a failure in it is logged, not raised.
+
+        :param func: The function to guard.
+        :type func: collections.abc.Callable
+
+        :returns: The guarded function.
+        :rtype: collections.abc.Callable
+        """
+
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
+            """
+            Call the guarded function and return the fallback if it raises.
+
+            :param args: Positional arguments passed on to the function.
+
+            :param kwargs: Keyword arguments passed on to the function.
+
+            :returns: What the function returns, or the fallback after a failure.
+            :rtype: :class:`~typing.Any`
+            """
+
             try:
                 return func(*args, **kwargs)
             except Exception as exc:  # NOQA
@@ -75,12 +122,37 @@ WIRE_PANEL_SIZE = (200, 50)
 
 @dataclass
 class WireInfo:
-    """One distinct wire part used in a circuit.
-
-    A circuit does not use one wire throughout: where it branches off a splice or another terminal the wire can change gauge, colour or
-    construction. Wires and wire service loops made of the same part are one entry, in the order the circuit meets them, with what is
-    specific to that part and the totals of the members that use it.
     """
+    One distinct wire part used in a circuit.
+
+    A circuit does not use one wire throughout: where it branches off a splice or
+    another terminal the wire can change gauge, colour or construction. Wires and
+    wire service loops made of the same part are one entry, in the order the circuit
+    meets them, with what is specific to that part and the totals of the members
+    that use it.
+
+    * part_db_id: Catalog id of the part, ``None`` for members with no part.
+    * part_number: The part's part number.
+    * wires: How many wires of the circuit are this part.
+    * loops: How many wire service loops of the circuit are this part.
+    * length_mm: Total length of those members, in mm.
+    * resistance: Total resistance of those members, in ohms.
+    * weight_g: Total weight of those members, in grams.
+    * max_amps: The most current any one of them carries.
+    * bundled: Whether any of them is in a bundle.
+    * gauge_awg: The part's AWG size.
+    * gauge_mm2: The part's size in mm².
+    * od_mm: The part's outside diameter in mm.
+    * num_conductors: Number of conductors in the part.
+    * shielded: Whether the part is shielded.
+    * insulation: Name of the insulation material.
+    * color_primary: Name of the primary colour.
+    * color_stripe: Name of the stripe colour.
+    * conductor: Description (or symbol) of the conductor's core material.
+    * table_image: Picture at :data:`WIRE_TABLE_SIZE`.
+    * panel_image: Picture at :data:`WIRE_PANEL_SIZE`.
+    """
+
     part_db_id: bytes | None = None
     part_number: str = ""
     wires: int = 0
@@ -106,10 +178,57 @@ class WireInfo:
 
 @dataclass
 class CircuitRow:
-    """Represent a circuit row in :mod:`harness_designer.ui.editor_circuit.editor_widget`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Everything the table and the detail panel show about one circuit.
+
+    Built by :func:`_build_row` on the worker thread. A circuit that cannot be
+    read gets a stand-in row from :func:`_failed_row` instead.
+
+    * circuit_db_id: Row id of the circuit.
+    * circuit_num: The circuit's number.
+    * net_name: The circuit's name.
+    * notes: The circuit's notes.
+    * from_connector: Housing name of the start terminal.
+    * from_connector_image: Picture of that housing.
+    * from_pin: Cavity name of the start terminal.
+    * to_connectors: Housing names of the load terminals, comma separated.
+    * to_connector_images: One picture per distinct load housing.
+    * to_pins: Cavity names of the load terminals, comma separated.
+    * wire_color_primary: Primary colour of the first wire part.
+    * wire_color_stripe: Stripe colour of the first wire part.
+    * wire_conductor_material: Conductor material of the first wire part.
+    * wire_gauge_awg: AWG size of the first wire part.
+    * wire_gauge_mm2: Size in mm² of the first wire part.
+    * od_mm: Outside diameter of the first wire part, in mm.
+    * num_conductors: Conductor count of the first wire part.
+    * total_length_mm: Length of all wires and service loops, in mm.
+    * total_resistance: Sum of their resistances, in ohms.
+    * total_weight_g: Sum of their weights, in grams.
+    * volts: The circuit's voltage.
+    * total_load_a: Total current drawn, in amps.
+    * voltage_drop_v: Largest voltage drop to any load, in volts.
+    * voltage_drop_pct: That drop as a percentage of ``volts``.
+    * bundle_names: Names of the bundles the circuit runs through.
+    * bundle_db_ids: Row ids of those bundles.
+    * issues: Design rule findings.
+    * worst_severity: The most serious severity among ``issues``.
+    * suggestions: Wire split suggestions.
+    * wire_loads: Current in each wire and service loop, for the design rules.
+    * hot_parts: Parts the solver finds over their temperature rating.
+    * drop_checks: Actual and allowed voltage drop at each load.
+    * max_wire_amps: The most current in any one wire or service loop.
+    * wire_db_ids: Row ids of the circuit's wires (service loops excluded).
+    * wires: One :class:`WireInfo` per distinct wire part.
+    * start_terminal_db_id: Row id of the start terminal.
+    * end_terminal_db_ids: Row ids of the load terminals.
+    * build_error: Why the circuit could not be read, empty when it was.
+
+    The single wire description fields are the FIRST wire's, which the design rules
+    fall back on; every distinct wire is in ``wires``. The connector pictures are
+    drawn on the worker thread as ``QImage``, which is safe there, and made into
+    ``QPixmap`` on the GUI thread when the rows arrive.
+    """
+
     circuit_db_id: bytes | None = None
     circuit_num: Any = None
     net_name: str = ""
@@ -186,7 +305,16 @@ NUMERIC_COLS = {COL_LENGTH_MM, COL_RESISTANCE, COL_LOAD_A,
 
 @_check_types.do
 def _number(value: Any) -> float:
-    """A cell's value as a number to sort by; 0.0 for anything that is not one."""
+    """
+    A cell's value as a number to sort by.
+
+    :param value: The cell's value.
+    :type value: :class:`~typing.Any`
+
+    :returns: The value as a float, or 0.0 for anything that is not a number.
+    :rtype: float
+    """
+
     try:
         return float(value)
     except (TypeError, ValueError):
@@ -211,10 +339,16 @@ _SORT_KEYS = {
 # Async DB builder
 # ---------------------------------------------------------------------------
 class _BuildWorker(QtCore.QObject):
-    """Represent a build worker in :mod:`harness_designer.ui.editor_circuit.editor_widget`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Builds the table's rows off the GUI thread.
+
+    It is moved to its own ``QThread`` and :meth:`run` is connected to the thread's
+    ``started`` signal. Signals:
+
+    * finished: The list of :class:`CircuitRow`, emitted however the build ends.
+    * progress: Percentage of circuits read, 0 to 100.
+    """
+
     # list[CircuitRow]
     finished: QtCore.SignalInstance = QtCore.Signal(list)
 
@@ -223,22 +357,27 @@ class _BuildWorker(QtCore.QObject):
 
     @_check_types.do
     def __init__(self, db: "_project_db.PJTTables"):
-        """Initialise the :class:`_BuildWorker` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db: Database accessor or connection.
-        :type db: UNKNOWN
         """
+        Remember which project to read.
+
+        :param db: The project's tables.
+        :type db: :class:`~harness_designer.database.project_db.PJTTables`
+        """
+
         super().__init__()
         self._db = db
 
     @_check_types.do
     def run(self) -> None:
-        """Execute the run operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Build one row per circuit, run the design rules and emit the rows.
+
+        A circuit that cannot be read is logged and gets an error row, and a failure in
+        the design rules is logged and shown as a warning on that row. ``finished`` is
+        always emitted, even if the whole build fails, because the panel will not start
+        another build while it believes this one is still running.
+        """
+
         rows: list[CircuitRow] = []
 
         try:
@@ -281,11 +420,20 @@ class _BuildWorker(QtCore.QObject):
 @_check_types.do
 def _load_housing_image(housing_obj: "_pjt_housing.PJTHousing") -> QtGui.QImage | None:
     """
-    Try to load a QImage from a housing database object (it runs on the worker thread, where a QPixmap is not safe).
-    Looks for common attribute names used by harness tools:
-      .image, .thumbnail, .photo, .picture, .icon
-    Each may be a QPixmap, QImage, bytes (PNG/JPEG), or str (file path).
+    Return the picture of a housing for the connector columns.
+
+    Always returns ``None``: a ``PJTHousing`` has no image, icon or pixmap
+    attribute to take one from, so the callers draw a placeholder instead. It is
+    called on the worker thread, so a picture source added here must give a
+    ``QImage``, not a ``QPixmap``.
+
+    :param housing_obj: The housing.
+    :type housing_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+    :returns: ``None``.
+    :rtype: QtGui.QImage | None
     """
+
     # PJTHousing has no image, icon or pixmap attribute, so no pixmap source
     # was ever found and this always returned None (see performance_notes).
     return None
@@ -294,10 +442,24 @@ def _load_housing_image(housing_obj: "_pjt_housing.PJTHousing") -> QtGui.QImage 
 
 @_check_types.do
 def _unset(part: Any, id_attribute: str) -> bool:
-    """Whether a catalog reference of *part* is not set: no id, or the id the database uses for "none".
+    """
+    Whether a catalog reference of a part is not set.
 
-    That is the nil id for a lookup reference, but the nil id of the colours table is Black (colour code 0), so for a
-    colour (``color_id``, ``stripe_color_id``) it is the separate "no color" id."""
+    Not set means no id, or the id the database uses for "none". That is the nil id
+    for a lookup reference, but the nil id of the colours table is Black (colour
+    code 0), so for a colour (``color_id``, ``stripe_color_id``) it is the separate
+    "no color" id.
+
+    :param part: The catalog part.
+    :type part: :class:`~typing.Any`
+
+    :param id_attribute: Name of the id attribute to test.
+    :type id_attribute: str
+
+    :returns: ``True`` if the reference is not set.
+    :rtype: bool
+    """
+
     value = getattr(part, id_attribute, None)
 
     if id_attribute.endswith("color_id"):
@@ -307,7 +469,18 @@ def _unset(part: Any, id_attribute: str) -> bool:
 
 
 def _log_once(key: tuple[str, str], message: str) -> None:
-    """Write *message* to the log the first time *key* is seen, so a failure that repeats for every circuit is reported once."""
+    """
+    Write an error to the log the first time its key is seen.
+
+    A failure that repeats for every circuit is then reported once.
+
+    :param key: What makes the failure distinct.
+    :type key: tuple[str, str]
+
+    :param message: Text to log.
+    :type message: str
+    """
+
     if key not in _REPORTED:
         _REPORTED.add(key)
         _logger.error(message)
@@ -321,24 +494,42 @@ _WIRE_IMAGES: dict[Any, tuple[QtGui.QImage, QtGui.QImage]] = {}
 
 @_check_types.do
 def _qimage(image: Any, size: tuple[int, int]) -> QtGui.QImage:
-    """A generated :class:`~harness_designer.image.Image` as a ``QImage`` that fits *size*, aspect kept. A ``QImage`` (not a ``QPixmap``)
-    because this runs on the worker thread."""
+    """
+    Make a ``QImage`` of a generated image that fits a size, aspect kept.
+
+    A ``QImage`` (not a ``QPixmap``) because this runs on the worker thread.
+
+    :param image: A :class:`~harness_designer.image.Image`.
+    :type image: :class:`~typing.Any`
+
+    :param size: ``(width, height)`` to fit inside.
+    :type size: tuple[int, int]
+
+    :returns: The resized picture.
+    :rtype: QtGui.QImage
+    """
+
     return QtGui.QImage.fromData(image.resize_keep_aspect(*size).png_data)
 
 
 @_check_types.do
 def _wire_part_images(part: Any) -> tuple[QtGui.QImage, QtGui.QImage]:
-    """A wire part's picture, at the table size and at the panel size.
+    """
+    A wire part's picture, at the table size and at the panel size.
 
-    ``images.build_wire`` decides which picture the part gets (single wire,
-    twisted pair / triple, jacketed or shielded cable, coax); the parts editor, the peg-board table and the BOM make the same call.
-    A part it cannot draw, or one it fails on (logged once), gets ``images.no_image``.
+    ``images.build_wire`` decides which picture the part gets (single wire, twisted
+    pair / triple, jacketed or shielded cable, coax); the parts editor, the
+    peg-board table and the BOM make the same call. A part it cannot draw, or one
+    it fails on (logged once), gets ``images.no_image``. The two sizes are cached
+    by the picture they were made from.
 
     :param part: The catalog wire, or ``None`` for a member with no part.
-    :type part: Any
+    :type part: :class:`~typing.Any`
+
     :returns: ``(table image, panel image)``.
     :rtype: tuple[QtGui.QImage, QtGui.QImage]
     """
+
     source = None
 
     try:
@@ -361,7 +552,18 @@ def _wire_part_images(part: Any) -> tuple[QtGui.QImage, QtGui.QImage]:
 
 @_check_types.do
 def _table_pixmap(info: WireInfo) -> QtGui.QPixmap | None:
-    """The table picture of *info* as a ``QPixmap`` (GUI thread only), converted once and kept."""
+    """
+    The table picture of a wire part as a ``QPixmap``.
+
+    Call on the GUI thread only. The picture is converted once and kept on *info*.
+
+    :param info: The wire part.
+    :type info: :class:`WireInfo`
+
+    :returns: The picture, or ``None`` if *info* has none.
+    :rtype: QtGui.QPixmap | None
+    """
+
     if isinstance(info.table_image, QtGui.QImage):
         info.table_image = QtGui.QPixmap.fromImage(info.table_image)
 
@@ -370,7 +572,18 @@ def _table_pixmap(info: WireInfo) -> QtGui.QPixmap | None:
 
 @_check_types.do
 def _panel_pixmap(info: WireInfo) -> QtGui.QPixmap | None:
-    """The panel picture of *info* as a ``QPixmap`` (GUI thread only), converted once and kept."""
+    """
+    The panel picture of a wire part as a ``QPixmap``.
+
+    Call on the GUI thread only. The picture is converted once and kept on *info*.
+
+    :param info: The wire part.
+    :type info: :class:`WireInfo`
+
+    :returns: The picture, or ``None`` if *info* has none.
+    :rtype: QtGui.QPixmap | None
+    """
+
     if isinstance(info.panel_image, QtGui.QImage):
         info.panel_image = QtGui.QPixmap.fromImage(info.panel_image)
 
@@ -379,7 +592,18 @@ def _panel_pixmap(info: WireInfo) -> QtGui.QPixmap | None:
 
 @_check_types.do
 def _new_wire_info(part: Any) -> WireInfo:
-    """What is specific to a wire *part*: its description and its pictures. The members using it are added by :func:`_wire_infos`."""
+    """
+    Describe one wire part: its properties and its pictures.
+
+    The members using the part are added by :func:`_wire_infos`.
+
+    :param part: The catalog wire, or ``None`` for a member with no part.
+    :type part: :class:`~typing.Any`
+
+    :returns: The description, with no members counted yet.
+    :rtype: :class:`WireInfo`
+    """
+
     info = WireInfo()
     info.table_image, info.panel_image = _wire_part_images(part)
 
@@ -413,18 +637,25 @@ def _new_wire_info(part: Any) -> WireInfo:
 
 @_check_types.do
 def _wire_infos(circuit: "_pjt_circuit.PJTCircuit", solution: Any) -> list[WireInfo]:
-    """Every distinct wire part *circuit* uses, in the order it meets them, with the members that use each.
+    """
+    Every distinct wire part a circuit uses, with the members that use each.
 
-    Wire service loops count as wires. Members of one part are one entry: its count, its total length, resistance and weight, the
-    most current any of them carries, and whether any is in a bundle.
+    The parts are in the order the circuit meets them. Wire service loops count as
+    wires. Members of one part are one entry: its count, its total length,
+    resistance and weight, the most current any of them carries, and whether any is
+    in a bundle.
 
     :param circuit: The circuit to read.
-    :type circuit: :class:`_pjt_circuit.PJTCircuit`
-    :param solution: What ``circuit.solve()`` found, or ``None`` when nothing could be solved.
-    :type solution: Any
+    :type circuit: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
+
+    :param solution: What ``circuit.solve()`` found, or ``None`` when nothing could
+                     be solved.
+    :type solution: :class:`~harness_designer.database.project_db.circuit_solver.CircuitSolution` | None
+
     :returns: One :class:`WireInfo` per distinct part.
     :rtype: list[WireInfo]
     """
+
     infos: dict[bytes | None, WireInfo] = {}
 
     for is_loop, members in ((False, circuit.wires or []), (True, circuit.wire_service_loops or [])):
@@ -466,7 +697,20 @@ def _wire_infos(circuit: "_pjt_circuit.PJTCircuit", solution: Any) -> list[WireI
 
 @_check_types.do
 def _wire_text(info: WireInfo) -> str:
-    """What is specific to one wire part of a circuit, as the text of its card in the detail panel."""
+    """
+    The text of one wire part's card in the detail panel.
+
+    Gives the part, what uses it, its construction, totals and maximum current.
+    When the gauge is in the ampacity table, the limit (bundled or open-air) and
+    the margin left are added.
+
+    :param info: The wire part.
+    :type info: :class:`WireInfo`
+
+    :returns: One aligned ``label value`` line per property.
+    :rtype: str
+    """
+
     used = []
 
     if info.wires:
@@ -508,20 +752,30 @@ def _wire_text(info: WireInfo) -> str:
 
 @_check_types.do
 def _add_wire_totals(r: CircuitRow, member: Any, kind: str, solution: Any, bundled: bool) -> None:
-    """Count a wire, or a wire service loop, in the row: its length, resistance and weight go into the circuit's totals, and the current it
-    carries (what ``solution`` finds) into the inputs of the per-wire overcurrent rule.
+    """
+    Count a wire, or a wire service loop, in the row.
+
+    Its length, resistance and weight go into the circuit's totals, and the current
+    it carries (what *solution* finds) into the inputs of the per-wire overcurrent
+    rule.
 
     :param r: The row being built.
-    :type r: CircuitRow
+    :type r: :class:`CircuitRow`
+
     :param member: The wire or wire service loop.
-    :type member: Any
+    :type member: :class:`~typing.Any`
+
     :param kind: ``Wire`` or ``Wire service loop``, for the rule's message.
     :type kind: str
+
     :param solution: What ``circuit.solve()`` found, or ``None``.
-    :type solution: Any
-    :param bundled: Whether it is in a bundle, which sets the ampacity it is checked against.
+    :type solution: :class:`~harness_designer.database.project_db.circuit_solver.CircuitSolution` | None
+
+    :param bundled: Whether it is in a bundle, which sets the ampacity it is
+                    checked against.
     :type bundled: bool
     """
+
     r.total_length_mm += float(member.length_mm or 0)
     r.total_resistance += float(member.resistance or 0)
     r.total_weight_g += float(member.weight_g or 0)
@@ -538,7 +792,19 @@ def _add_wire_totals(r: CircuitRow, member: Any, kind: str, solution: Any, bundl
 
 @_check_types.do
 def _member_name(member: Any, kind: str) -> str:
-    """How a part of a circuit is named in a message: its name, or its kind and the start of its id."""
+    """
+    How a part of a circuit is named in a message.
+
+    :param member: The wire, wire service loop, splice or terminal.
+    :type member: :class:`~typing.Any`
+
+    :param kind: What it is, used when it has no name.
+    :type kind: str
+
+    :returns: Its name, or its kind and the start of its id.
+    :rtype: str
+    """
+
     try:
         name = member.name
     except Exception:  # NOQA
@@ -549,7 +815,21 @@ def _member_name(member: Any, kind: str) -> str:
 
 @_check_types.do
 def _failed_row(circuit: "_pjt_circuit.PJTCircuit", error: Exception) -> CircuitRow:
-    """The row for a circuit that could not be read: it says so, instead of the circuit going missing."""
+    """
+    Make the row for a circuit that could not be read.
+
+    The row says so, instead of the circuit going missing from the table.
+
+    :param circuit: The circuit that failed.
+    :type circuit: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
+
+    :param error: What was raised while reading it.
+    :type error: Exception
+
+    :returns: A row with an error issue and ``build_error`` set.
+    :rtype: :class:`CircuitRow`
+    """
+
     r = CircuitRow()
 
     try:
@@ -569,17 +849,28 @@ def _failed_row(circuit: "_pjt_circuit.PJTCircuit", error: Exception) -> Circuit
 
 @_check_types.do
 def _build_row(circuit: "_pjt_circuit.PJTCircuit", db: "_project_db.PJTTables") -> CircuitRow:
-    """Build the row.
+    """
+    Read one circuit into a table row.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    Runs on the worker thread. The circuit is solved once, and the load, the drop
+    to each load, the current in each wire and the hot parts come from that
+    solution. When nothing can be solved the total load is the sum of what the
+    load terminals are rated for. Wire service loops are counted as wire in the
+    totals and in the per-wire overcurrent rule.
 
-    :param circuit: Value for ``circuit``.
-    :type circuit: UNKNOWN
-    :param db: Database accessor or connection.
-    :type db: UNKNOWN
-    :returns: Return value. UNKNOWN details.
+    The design rules and split suggestions are not filled in here;
+    :meth:`_BuildWorker.run` adds them.
+
+    :param circuit: The circuit to read.
+    :type circuit: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
+
+    :param db: The project's tables. Not used.
+    :type db: :class:`~harness_designer.database.project_db.PJTTables`
+
+    :returns: The row.
     :rtype: :class:`CircuitRow`
     """
+
     r = CircuitRow()
     r.circuit_db_id = circuit.db_id
     r.circuit_num = circuit.circuit_num
@@ -726,17 +1017,21 @@ def _build_row(circuit: "_pjt_circuit.PJTCircuit", db: "_project_db.PJTTables") 
 
 @_check_types.do
 def _bundles_for_circuit(circuit: "_pjt_circuit.PJTCircuit") -> list[tuple[bytes, str]]:
-    """Return every bundle one of the circuit's wires runs through, as ``(id, name)``.
+    """
+    Return every bundle one of the circuit's wires runs through.
 
-    A wire is in a bundle as ``PJTWire.bundles`` judges it: by the ``bundle_id`` tag on its route rows, or, for a
-    bundle none of whose wires carry the tag, by its concentric layers.
+    A wire is in a bundle as ``PJTWire.bundles`` judges it: by the ``bundle_id``
+    tag on its route rows, or, for a bundle none of whose wires carry the tag, by
+    its concentric layers.
 
     :param circuit: The circuit to look at.
-    :type circuit: :class:`_pjt_circuit.PJTCircuit`
-    :returns: Each bundle once, in the order the circuit's wires meet them. A bundle with no name is called
-        ``Unnamed bundle``.
+    :type circuit: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
+
+    :returns: ``(id, name)`` for each bundle, once, in the order the circuit's
+              wires meet them. A bundle with no name is called ``Unnamed bundle``.
     :rtype: list[tuple[bytes, str]]
     """
+
     found = {}
 
     for wire in circuit.wires:
@@ -751,60 +1046,70 @@ def _bundles_for_circuit(circuit: "_pjt_circuit.PJTCircuit") -> list[tuple[bytes
 # Qt Model
 # ---------------------------------------------------------------------------
 class CircuitTableModel(QtCore.QAbstractTableModel):
-    """Represent a circuit table model in :mod:`harness_designer.ui.editor_circuit.editor_widget`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The table model holding one :class:`CircuitRow` per table row.
+
+    Only the net name and notes can be edited; an edit is announced with
+    ``cell_edited`` as ``(circuit id, column, new value)``. Rows can be dragged to
+    reorder them, which changes the view's order only.
+
+    ``data`` also gives the circuit id under ``UserRole`` and the whole
+    :class:`CircuitRow` under ``UserRole + 1``.
+    """
+
     # (circuit id, column, new value). The id is bytes, so the first argument is `object`: declared as `int` the
     # emit could not convert it, and the edit never reached _on_cell_edited.
     cell_edited: QtCore.SignalInstance = QtCore.Signal(object, int, object)
 
     @_check_types.do
     def __init__(self, parent: QtCore.QObject | None = None):
-        """Initialise the :class:`CircuitTableModel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create an empty model.
+
+        :param parent: Qt parent object.
+        :type parent: QtCore.QObject | None
+        """
+
         super().__init__(parent)
         self._rows: list[CircuitRow] = []
 
     @_check_types.do
     def load(self, rows: list[CircuitRow]) -> None:
-        """Execute the load operation.
+        """
+        Replace all rows with a new list and reset the model.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The list is kept, not copied.
 
-        :param rows: Value for ``rows``.
+        :param rows: The rows to show.
         :type rows: list[CircuitRow]
         """
+
         self.beginResetModel()
         self._rows = rows
         self.endResetModel()
 
     @_check_types.do
     def clear(self) -> None:
-        """Execute the clear operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Remove every row.
+        """
+
         self.beginResetModel()
         self._rows = []
         self.endResetModel()
 
     @_check_types.do
     def row_at(self, index: QtCore.QModelIndex) -> CircuitRow | None:
-        """Execute the row at operation.
+        """
+        Return the row an index points into.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param index: An index of this model.
+        :type index: QtCore.QModelIndex
 
-        :param index: Index value.
-        :type index: :class:`QtCore.QModelIndex`
-        :returns: Return value. UNKNOWN details.
+        :returns: The row, or ``None`` if the index is out of range.
         :rtype: CircuitRow | None
         """
+
         r = index.row()
 
         if 0 <= r < len(self._rows):
@@ -812,47 +1117,52 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def rowCount(self, p: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
-        """Execute the row count operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param p: Value for ``p``.
-        :type p: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the number of circuits.
+
+        :param p: Parent index; not used.
+        :type p: QtCore.QModelIndex
+
+        :returns: The number of rows.
+        :rtype: int
+        """
+
         return len(self._rows)
 
     @_check_types.do
     def columnCount(self, p: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
-        """Execute the column count operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param p: Value for ``p``.
-        :type p: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the number of columns.
+
+        :param p: Parent index; not used.
+        :type p: QtCore.QModelIndex
+
+        :returns: The length of :data:`COLUMNS`.
+        :rtype: int
+        """
+
         return len(COLUMNS)
 
     @_check_types.do
     def headerData(self, section: int, orientation: QtCore.Qt.Orientation,
                    role: int = QtCore.Qt.ItemDataRole.DisplayRole
                    ) -> str | QtGui.QFont | None:
-        """Execute the header data operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param section: Value for ``section``.
-        :type section: UNKNOWN
-        :param orientation: Value for ``orientation``.
-        :type orientation: UNKNOWN
-        :param role: Value for ``role``.
-        :type role: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the horizontal header's titles and bold font.
+
+        :param section: Column number.
+        :type section: int
+
+        :param orientation: Which header is asking.
+        :type orientation: QtCore.Qt.Orientation
+
+        :param role: What is asked for.
+        :type role: int
+
+        :returns: The column title, a bold font, or ``None`` for anything else.
+        :rtype: str | QtGui.QFont | None
+        """
+
         if (
             role == QtCore.Qt.ItemDataRole.DisplayRole and
             orientation == QtCore.Qt.Orientation.Horizontal
@@ -872,16 +1182,21 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
     def data(self, index: QtCore.QModelIndex,
              role: QtCore.Qt.ItemDataRole = QtCore.Qt.ItemDataRole.DisplayRole
              ) -> str | bytes | CircuitRow | QtGui.QBrush | QtCore.Qt.AlignmentFlag | None:
-        """Execute the data operation.
+        """
+        Return what a cell holds for a role.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Supplies the cell text (none for the wire and connector columns, which the
+        delegates draw), the circuit id and :class:`CircuitRow` under the two user
+        roles, the status and voltage drop colours, the alignment and the tooltip.
 
-        :param index: Index value.
-        :type index: :class:`QtCore.QModelIndex`
-        :param role: Value for ``role``.
-        :type role: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :param index: The cell.
+        :type index: QtCore.QModelIndex
+
+        :param role: What is asked for.
+        :type role: QtCore.Qt.ItemDataRole
+
+        :returns: The value for the role, or ``None`` when there is none.
+        :rtype: str | bytes | CircuitRow | QtGui.QBrush | QtCore.Qt.AlignmentFlag | None
         """
 
         if not index.isValid():
@@ -953,19 +1268,25 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
     @_guarded(False)
     def setData(self, index: QtCore.QModelIndex, value: Any,
                 role: QtCore.Qt.ItemDataRole = QtCore.Qt.ItemDataRole.EditRole) -> bool:
-        """Execute the set data operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
-        :param value: Value to store or process.
-        :type value: UNKNOWN
-        :param role: Value for ``role``.
-        :type role: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Store an edited net name or notes value in its row.
+
+        The row is changed and ``cell_edited`` is emitted; the panel writes the value
+        to the database.
+
+        :param index: The edited cell.
+        :type index: QtCore.QModelIndex
+
+        :param value: The new value.
+        :type value: :class:`~typing.Any`
+
+        :param role: Only ``EditRole`` is accepted.
+        :type role: QtCore.Qt.ItemDataRole
+
+        :returns: ``True`` if the value was stored.
+        :rtype: bool
+        """
+
         if not index.isValid() or role != QtCore.Qt.ItemDataRole.EditRole:
             return False
 
@@ -988,15 +1309,19 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def flags(self, index: QtCore.QModelIndex) -> QtCore.Qt.ItemFlag:
-        """Execute the flags operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the item flags of a cell.
+
+        Every cell can be selected, dragged and dropped on; the net name and notes
+        columns can also be edited.
+
+        :param index: The cell.
+        :type index: QtCore.QModelIndex
+
+        :returns: The flags.
+        :rtype: QtCore.Qt.ItemFlag
+        """
+
         f = (QtCore.Qt.ItemFlag.ItemIsEnabled |
              QtCore.Qt.ItemFlag.ItemIsSelectable |
              QtCore.Qt.ItemFlag.ItemIsDragEnabled |
@@ -1011,38 +1336,42 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def supportedDropActions(self) -> QtCore.Qt.DropAction:
-        """Execute the supported drop actions operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Say that dropped rows are moved, not copied.
+
+        :returns: ``MoveAction``.
+        :rtype: QtCore.Qt.DropAction
+        """
+
         return QtCore.Qt.DropAction.MoveAction
 
     @_check_types.do
     def mimeTypes(self) -> list[str]:
-        """Execute the mime types operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the one MIME type dragged rows are offered as.
+
+        :returns: A list holding :attr:`MIME`.
+        :rtype: list[str]
+        """
+
         return [self.MIME]
 
     @_check_types.do
     @_guarded(QtCore.QMimeData)
     def mimeData(self, indexes: list[QtCore.QModelIndex]) -> QtCore.QMimeData:
-        """Execute the mime data operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param indexes: Value for ``indexes``.
-        :type indexes: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Pack the dragged rows for a drag and drop.
+
+        The payload is ``id,row,id,row,...`` with each circuit id in hex, one pair per
+        distinct row among *indexes*.
+
+        :param indexes: The dragged cells.
+        :type indexes: list[QtCore.QModelIndex]
+
+        :returns: The data to drag; empty if packing fails.
+        :rtype: QtCore.QMimeData
+        """
+
         seen, payload = set(), []
         for idx in indexes:
             r = idx.row()
@@ -1059,23 +1388,30 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
     @_guarded(False)
     def dropMimeData(self, data: QtCore.QMimeData, action: QtCore.Qt.DropAction,
                      row: int, col: int, parent: QtCore.QModelIndex) -> bool:
-        """Execute the drop mime data operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param data: Data payload.
-        :type data: UNKNOWN
-        :param action: Value for ``action``.
-        :type action: UNKNOWN
-        :param row: Value for ``row``.
-        :type row: UNKNOWN
-        :param col: Value for ``col``.
-        :type col: UNKNOWN
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Move the dragged rows to where they were dropped.
+
+        Only the order of the rows in the model changes; nothing is saved.
+
+        :param data: The dragged data, as made by :meth:`mimeData`.
+        :type data: QtCore.QMimeData
+
+        :param action: The drop action; not used.
+        :type action: QtCore.Qt.DropAction
+
+        :param row: Row to insert before, or a negative number for the end.
+        :type row: int
+
+        :param col: Column of the drop; not used.
+        :type col: int
+
+        :param parent: Parent index of the drop; not used.
+        :type parent: QtCore.QModelIndex
+
+        :returns: ``True`` if rows were moved.
+        :rtype: bool
+        """
+
         if not data.hasFormat(self.MIME):
             return False
 
@@ -1108,19 +1444,19 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
 # Filter proxy
 # ---------------------------------------------------------------------------
 class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
-    """Represent a circuit filter proxy in :mod:`harness_designer.ui.editor_circuit.editor_widget`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Filters and sorts the circuit rows by search text and severity.
+    """
+
     @_check_types.do
     def __init__(self, parent: QtCore.QObject | None = None):
-        """Initialise the :class:`CircuitFilterProxy` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the proxy with no filter set.
+
+        :param parent: Qt parent object.
+        :type parent: QtCore.QObject | None
+        """
+
         super().__init__(parent)
         self._text = ""
         self._sev = None
@@ -1128,40 +1464,48 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
 
     @_check_types.do
     def set_filter(self, text: str) -> None:
-        """Set the filter.
+        """
+        Set the search text and filter the rows again.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param text: Text value.
+        :param text: Text to look for, without regard to case. Empty shows every row.
         :type text: str
         """
+
         self._text = text.lower()
         self.invalidateFilter()
 
     @_check_types.do
     def set_severity(self, sev: _design_rules.Severity | None) -> None:
-        """Set the severity.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param sev: Value for ``sev``.
-        :type sev: UNKNOWN
         """
+        Set the severity to show and filter the rows again.
+
+        :param sev: Only rows whose worst severity is this are shown; ``None`` shows
+                    every row.
+        :type sev: :class:`~harness_designer.ui.editor_circuit.design_rules.Severity` | None
+        """
+
         self._sev = sev
         self.invalidateFilter()
 
     @_check_types.do
     @_guarded(False)
     def lessThan(self, left: QtCore.QModelIndex, right: QtCore.QModelIndex) -> bool:
-        """Order the numeric columns by their numbers (as text, 10 would come before 9) and the status column
-        by how bad it is.
+        """
+        Compare two cells for sorting.
+
+        Numeric columns are ordered by their numbers (as text, 10 would come before 9)
+        and the status column by how bad it is. Other columns are compared as Qt does.
 
         :param left: One cell.
-        :type left: :class:`QtCore.QModelIndex`
+        :type left: QtCore.QModelIndex
+
         :param right: The cell to compare it with.
-        :type right: :class:`QtCore.QModelIndex`
+        :type right: QtCore.QModelIndex
+
+        :returns: ``True`` if *left* sorts before *right*.
         :rtype: bool
         """
+
         key = _SORT_KEYS.get(left.column())
 
         if key is not None:
@@ -1177,17 +1521,22 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
     @_check_types.do
     @_guarded(True)
     def filterAcceptsRow(self, src_row: int, src_parent: QtCore.QModelIndex) -> bool:
-        """Execute the filter accepts row operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param src_row: Value for ``src_row``.
-        :type src_row: UNKNOWN
-        :param src_parent: Value for ``src_parent``.
-        :type src_parent: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Decide whether a row passes the severity and text filters.
+
+        The text is looked for in the displayed cells and in the connector names, which
+        the delegates draw and so are not in the display data.
+
+        :param src_row: Row number in the source model.
+        :type src_row: int
+
+        :param src_parent: Parent index in the source model.
+        :type src_parent: QtCore.QModelIndex
+
+        :returns: ``True`` to show the row, also if the test itself fails.
+        :rtype: bool
+        """
+
         model = self.sourceModel()
         row: CircuitRow = model.data(
             model.index(src_row, 0, src_parent),
@@ -1223,19 +1572,33 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
 # ---------------------------------------------------------------------------
 
 class WireDelegate(QtWidgets.QStyledItemDelegate):
-    """Draws the Wire column: one picture for each distinct wire of the circuit (wires and wire service loops), stacked.
-
-    The pictures are the generated wire pictures (``images.build_wire``) at ``WIRE_TABLE_SIZE``. A circuit whose wires are all
-    the same part shows one; where it uses several (the wire changes when it branches off a splice or another terminal) the cell is
-    made taller and they are stacked in it: the table sizes the row to what :meth:`sizeHint` asks for.
     """
+    Draws the Wire column: one picture for each distinct wire of the circuit.
+
+    Wires and wire service loops both count, and the pictures are stacked. They are
+    the generated wire pictures (``images.build_wire``) at
+    :data:`WIRE_TABLE_SIZE`. A circuit whose wires are all the same part shows one;
+    where it uses several (the wire changes when it branches off a splice or another
+    terminal) the cell is made taller and they are stacked in it: the table sizes
+    the row to what :meth:`sizeHint` asks for.
+    """
+
     _MARGIN = 4   # px above, below and beside the pictures
     _GAP = 4      # px between two stacked pictures
 
     @staticmethod
     @_check_types.do
     def _pixmaps(row: CircuitRow) -> list[QtGui.QPixmap]:
-        """The row's wire pictures that can be drawn."""
+        """
+        The row's wire pictures that can be drawn.
+
+        :param row: The circuit's row.
+        :type row: :class:`CircuitRow`
+
+        :returns: The pictures, in the order of ``row.wires``.
+        :rtype: list[QtGui.QPixmap]
+        """
+
         pixmaps = [_table_pixmap(info) for info in row.wires]
 
         return [px for px in pixmaps if px is not None and not px.isNull()]
@@ -1244,15 +1607,21 @@ class WireDelegate(QtWidgets.QStyledItemDelegate):
     @_guarded(None)
     def paint(self, painter: QtGui.QPainter, option: QtWidgets.QStyleOptionViewItem,
               index: QtCore.QModelIndex) -> None:
-        """Draw the wire pictures, centred in the cell, or a dash when the circuit has no wires.
+        """
+        Draw the wire pictures centred in the cell.
+
+        A dash is drawn when the circuit has no wires.
 
         :param painter: The painter.
-        :type painter: :class:`QtGui.QPainter`
+        :type painter: QtGui.QPainter
+
         :param option: The item's style options.
         :type option: QtWidgets.QStyleOptionViewItem
+
         :param index: The item.
-        :type index: :class:`QtCore.QModelIndex`
+        :type index: QtCore.QModelIndex
         """
+
         self.initStyleOption(option, index)
         row: CircuitRow = index.data(QtCore.Qt.ItemDataRole.UserRole + 1)
 
@@ -1288,15 +1657,21 @@ class WireDelegate(QtWidgets.QStyledItemDelegate):
     @_check_types.do
     @_guarded(lambda: QtCore.QSize(WIRE_TABLE_SIZE[0] + 12, _bitmaps.ROW_H))
     def sizeHint(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> QtCore.QSize:
-        """The cell is as tall as its stacked pictures, and never shorter than a normal row.
+        """
+        Ask for a cell as tall as its stacked pictures.
+
+        The cell is never shorter than a normal row.
 
         :param option: The item's style options.
         :type option: QtWidgets.QStyleOptionViewItem
+
         :param index: The item.
-        :type index: :class:`QtCore.QModelIndex`
+        :type index: QtCore.QModelIndex
+
         :returns: The size the cell wants.
         :rtype: QtCore.QSize
         """
+
         row: CircuitRow = index.data(QtCore.Qt.ItemDataRole.UserRole + 1)
         pixmaps = [] if row is None else self._pixmaps(row)
         width = max([px.width() for px in pixmaps] + [WIRE_TABLE_SIZE[0]]) + self._MARGIN * 2
@@ -1307,10 +1682,13 @@ class WireDelegate(QtWidgets.QStyledItemDelegate):
 
 class ConnectorImageDelegate(QtWidgets.QStyledItemDelegate):
     """
-    Shows a housing thumbnail (photo or schematic placeholder) plus the
-    connector name as a small text label below the image.
-    Works for both COL_FROM_CONN and COL_TO_CONNS.
+    Draws the From and To columns as housing pictures side by side.
+
+    The pictures are housing placeholders (or photos, if a source for them is ever
+    found). The connector name is drawn as text only when there is no picture.
+    Used for both ``COL_FROM_CONN`` and ``COL_TO_CONNS``.
     """
+
     _PADDING = 3
 
     @staticmethod
@@ -1318,13 +1696,15 @@ class ConnectorImageDelegate(QtWidgets.QStyledItemDelegate):
     def _pixmaps_and_name(
         index: QtCore.QModelIndex
     ) -> tuple[list[QtGui.QPixmap], str]:
-        """Execute the pixmaps and name operation.
+        """
+        Return the pictures and the connector name of a From or To cell.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Any column other than ``COL_FROM_CONN`` is treated as the To column.
 
-        :param index: Index value.
-        :type index: :class:`QtCore.QModelIndex`
-        :returns: Return value. UNKNOWN details.
+        :param index: The cell.
+        :type index: QtCore.QModelIndex
+
+        :returns: ``(pictures, name)``; empty when the cell has no row.
         :rtype: tuple[list[QtGui.QPixmap], str]
         """
 
@@ -1350,17 +1730,19 @@ class ConnectorImageDelegate(QtWidgets.QStyledItemDelegate):
     @_guarded(None)
     def paint(self, painter: QtGui.QPainter, option: QtWidgets.QStyleOptionViewItem,
               index: QtCore.QModelIndex) -> None:
-        """Execute the paint operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param painter: Value for ``painter``.
-        :type painter: :class:`QtGui.QPainter`
-        :param option: Value for ``option``.
-        :type option: UNKNOWN
-        :param index: Index value.
-        :type index: :class:`QtCore.QModelIndex`
         """
+        Draw the housing pictures, or the connector name when there are none.
+
+        :param painter: The painter.
+        :type painter: QtGui.QPainter
+
+        :param option: The item's style options.
+        :type option: QtWidgets.QStyleOptionViewItem
+
+        :param index: The item.
+        :type index: QtCore.QModelIndex
+        """
+
         self.initStyleOption(option, index)
         row: CircuitRow = index.data(QtCore.Qt.ItemDataRole.UserRole + 1)
         if row is None:
@@ -1403,17 +1785,19 @@ class ConnectorImageDelegate(QtWidgets.QStyledItemDelegate):
     @_check_types.do
     @_guarded(lambda: QtCore.QSize(80, _bitmaps.ROW_H))
     def sizeHint(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> QtCore.QSize:
-        """Execute the size hint operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param option: Value for ``option``.
-        :type option: UNKNOWN
-        :param index: Index value.
-        :type index: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Ask for a cell wide enough for all of its pictures, at least 80 px.
+
+        :param option: The item's style options.
+        :type option: QtWidgets.QStyleOptionViewItem
+
+        :param index: The item.
+        :type index: QtCore.QModelIndex
+
+        :returns: The size the cell wants.
+        :rtype: QtCore.QSize
+        """
+
         imgs, _ = self._pixmaps_and_name(index)
         total_w = sum((px.width() if px else 0) for px in imgs)
         total_w += max(0, len(imgs) - 1) * 3 + self._PADDING * 2
@@ -1422,24 +1806,29 @@ class ConnectorImageDelegate(QtWidgets.QStyledItemDelegate):
 
 
 class NumericDelegate(QtWidgets.QStyledItemDelegate):
-    """Represent a numeric delegate in :mod:`harness_designer.ui.editor_circuit.editor_widget`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Formats the text of the numeric columns.
+    """
+
     @_check_types.do
     @_guarded("")
     def displayText(self, value: str, locale: QtCore.QLocale) -> str:
-        """Execute the display text operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
-        :param locale: Value for ``locale``.
-        :type locale: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Format a cell value for display.
+
+        Whole numbers are shown without decimals and others with three. Text that is
+        not a number (such as a percentage) is shown as it is.
+
+        :param value: The value of the cell.
+        :type value: str
+
+        :param locale: The view's locale; not used.
+        :type locale: QtCore.QLocale
+
+        :returns: The text to show.
+        :rtype: str
+        """
+
         try:
             f = float(value)
             if f != int(f):
@@ -1458,19 +1847,22 @@ class NumericDelegate(QtWidgets.QStyledItemDelegate):
 # Detail panel
 # ---------------------------------------------------------------------------
 class CircuitDetailPanel(QtWidgets.QWidget):
-    """Represent a circuit detail panel in :mod:`harness_designer.ui.editor_circuit.editor_widget`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The panel beside the table that details the selected circuit.
+
+    It has a title and four tabs: totals and routing, one card per distinct wire,
+    the design rule issues and the split suggestions.
+    """
+
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
-        """Initialise the :class:`CircuitDetailPanel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Build the title and the four tabs, with no circuit shown.
+
+        :param parent: Qt parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         super().__init__(parent)
         self.setStyleSheet("background:#1e1e1e; color:#e0e0e0;")
         layout = QtWidgets.QVBoxLayout(self)
@@ -1497,13 +1889,13 @@ class CircuitDetailPanel(QtWidgets.QWidget):
 
         @_check_types.do
         def _te() -> QtWidgets.QTextEdit:
-            """Execute the te operation.
-
-            UNKNOWN details are inferred from the callable name and signature.
-
-            :returns: Return value. UNKNOWN details.
-            :rtype: UNKNOWN
             """
+            Make a read-only, monospace text box for a tab.
+
+            :returns: The text box.
+            :rtype: QtWidgets.QTextEdit
+            """
+
             w = QtWidgets.QTextEdit()
             w.setReadOnly(True)
             w.setStyleSheet(
@@ -1541,7 +1933,15 @@ class CircuitDetailPanel(QtWidgets.QWidget):
     @staticmethod
     @_check_types.do
     def _make_connector_strip(row: CircuitRow) -> QtGui.QPixmap | None:
-        """Compose From + To housing thumbnails side by side."""
+        """
+        Compose the From and To housing pictures side by side in one pixmap.
+
+        :param row: The circuit's row.
+        :type row: :class:`CircuitRow`
+
+        :returns: The combined picture, or ``None`` when the row has no pictures.
+        :rtype: QtGui.QPixmap | None
+        """
 
         all_px: list[QtGui.QPixmap] = []
         if row.from_connector_image and not row.from_connector_image.isNull():
@@ -1569,11 +1969,16 @@ class CircuitDetailPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _show_wires(self, row: CircuitRow | None) -> None:
-        """Fill the Wires tab: one card for each distinct wire of the circuit, its picture centred above its data.
+        """
+        Fill the Wires tab with one card per distinct wire of the circuit.
+
+        Each card has the wire's picture centred above its data. The tab's title shows
+        the count when there is more than one.
 
         :param row: The circuit's row, or ``None`` to empty the tab.
         :type row: CircuitRow | None
         """
+
         layout = self._wires_layout
 
         while layout.count():
@@ -1623,13 +2028,13 @@ class CircuitDetailPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def show_row(self, row: CircuitRow | None) -> None:
-        """Show the row.
+        """
+        Show a circuit in the title and the four tabs.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row: Value for ``row``.
+        :param row: The circuit's row, or ``None`` to clear the panel.
         :type row: CircuitRow | None
         """
+
         if row is None:
             self._title.setText("No circuit selected")
             self._show_wires(None)
@@ -1737,10 +2142,16 @@ _TABLE_STYLE = """
 
 
 class CircuitTableView(QtWidgets.QTableView):
-    """Represent a circuit table view in :mod:`harness_designer.ui.editor_circuit.editor_widget`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The circuit table widget.
+
+    Rows can be sorted and dragged, a right click offers Delete Circuit, and two
+    signals report what the user does:
+
+    * row_selected: The selected :class:`CircuitRow`, or ``None``.
+    * delete_requested: Row id of the circuit whose deletion was chosen.
+    """
+
     row_selected: QtCore.SignalInstance = QtCore.Signal(object)
     # the circuit id of the row whose Delete Circuit was chosen
     delete_requested: QtCore.SignalInstance = QtCore.Signal(object)
@@ -1748,15 +2159,16 @@ class CircuitTableView(QtWidgets.QTableView):
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame",
                  parent: QtWidgets.QWidget | None = None):
-        """Initialise the :class:`CircuitTableView` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Set up selection, sorting, dragging and the column sizes.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param parent: Qt parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         super().__init__(parent)
         self._mainframe = mainframe
         self.setStyleSheet(_TABLE_STYLE)
@@ -1805,11 +2217,16 @@ class CircuitTableView(QtWidgets.QTableView):
     @_check_types.do
     @_guarded(None)
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
-        """Right-click a circuit for its menu: Delete Circuit.
+        """
+        Right-click a circuit for its menu: Delete Circuit.
+
+        The clicked row is selected first. Choosing the action emits
+        ``delete_requested``; nothing is deleted here.
 
         :param event: The context menu event.
-        :type event: :class:`QtGui.QContextMenuEvent`
+        :type event: QtGui.QContextMenuEvent
         """
+
         index = self.indexAt(event.pos())
 
         if not index.isValid():
@@ -1830,32 +2247,50 @@ class CircuitTableView(QtWidgets.QTableView):
 
     @_check_types.do
     def _choose_action(self, menu: QtWidgets.QMenu, global_pos: QtCore.QPoint) -> QtGui.QAction | None:
-        """Show *menu* at *global_pos* and return the action the user chose, or ``None``."""
+        """
+        Show a menu and return the action the user chose.
+
+        :param menu: The menu to show.
+        :type menu: QtWidgets.QMenu
+
+        :param global_pos: Screen position to show it at.
+        :type global_pos: QtCore.QPoint
+
+        :returns: The chosen action, or ``None``.
+        :rtype: QtGui.QAction | None
+        """
+
         return menu.exec(global_pos)
 
     @_check_types.do
     @_guarded(None)
     def selectionChanged(self, selected: QtCore.QItemSelection,
                          deselected: QtCore.QItemSelection) -> None:
-        """Execute the selection changed operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
-        :param deselected: Value for ``deselected``.
-        :type deselected: UNKNOWN
         """
+        Emit ``row_selected`` whenever the table's selection changes.
+
+        :param selected: Items that became selected.
+        :type selected: QtCore.QItemSelection
+
+        :param deselected: Items that stopped being selected.
+        :type deselected: QtCore.QItemSelection
+        """
+
         super().selectionChanged(selected, deselected)
         self.row_selected.emit(self.selected_row())
 
     @_check_types.do
     def selected_row(self) -> CircuitRow | None:
-        """Return the row that is selected in the table, or ``None`` when no row is.
+        """
+        Return the row that is selected in the table.
 
-        :returns: The selected row.
+        With several rows selected the first one is returned. A sort/filter proxy
+        model is mapped back to its source model.
+
+        :returns: The selected row, or ``None`` when no row is selected.
         :rtype: CircuitRow | None
         """
+
         idxs = self.selectionModel().selectedRows()
         if not idxs:
             return None
@@ -1877,20 +2312,23 @@ class CircuitTableView(QtWidgets.QTableView):
 # ---------------------------------------------------------------------------
 class EditorCircuitPanel(QtWidgets.QWidget):
     """
-    The circuit table and its detail panel. :class:`EditorCircuit` (``editor_circuit.py``) puts it in the
-    dock; ``MainFrame`` builds that, and ``load_project(project_db)`` points the panel at a project (or
-    at none, when it closes).
+    The circuit table and its detail panel, with a filter toolbar.
+
+    :class:`~harness_designer.ui.editor_circuit.editor_circuit.EditorCircuit` puts
+    it in the dock; ``MainFrame`` builds that, and :meth:`load_project` points the
+    panel at a project (or at none, when it closes). The rows are built by a
+    :class:`_BuildWorker` on its own thread.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
-        """Initialise the :class:`EditorCircuitPanel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
         """
+        Build the toolbar, the table with its delegates and the detail panel.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         super().__init__(mainframe)
         self._mainframe = mainframe
         self._project_db = None
@@ -1971,14 +2409,16 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def load_project(self, project_db: _Union["_project_db.PJTTables", None]) -> None:
-        """Point the dock at a project (or at none, when it closes).
+        """
+        Point the dock at a project, or at none when it closes.
 
-        Rows are built when the dock is on screen: right away if it already
-        is, otherwise in :meth:`showEvent`. A dock nobody opens costs nothing.
+        Rows are built when the dock is on screen: right away if it already is,
+        otherwise in :meth:`showEvent`. A dock nobody opens costs nothing.
 
         :param project_db: The project's tables, or ``None`` to clear the dock.
-        :type project_db: :class:`_project_db.PJTTables` | None
+        :type project_db: :class:`~harness_designer.database.project_db.PJTTables` | None
         """
+
         self._project_db = project_db
 
         if project_db is None or self.isVisible():
@@ -1987,12 +2427,15 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def showEvent(self, event: QtGui.QShowEvent) -> None:
-        """Rebuild the rows whenever the dock is shown, so what it lists is
-        current with the circuits made, merged or deleted since.
+        """
+        Rebuild the rows whenever the dock is shown.
+
+        What it lists is then current with the circuits made, merged or deleted since.
 
         :param event: The show event.
-        :type event: :class:`QtGui.QShowEvent`
+        :type event: QtGui.QShowEvent
         """
+
         super().showEvent(event)
 
         if self._project_db is not None:
@@ -2001,10 +2444,14 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def refresh(self) -> None:
-        """Execute the refresh operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Rebuild the rows from the project on a new worker thread.
+
+        With no project the table is only cleared. If a build is already running,
+        another is queued to start when it ends. The cached wire pictures are dropped
+        first.
+        """
+
         if self._project_db is None:
             self._model.clear()
             return
@@ -2032,15 +2479,22 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def deselect_circuit(self, circuit_db_id: bytes) -> None:
-        """Clear the table's selection when the selected row is this circuit's, and do nothing otherwise.
+        """
+        Clear the table's selection if the selected row is this circuit's.
 
-        A circuit's views call this when the circuit is deselected (``Circuit.set_selected(False)``: the user clicked another object, or empty
-        space, in an editor), so the table stops showing the circuit's row as selected. When it is the table that changed the selection, the
-        row is no longer the selected one by the time the circuit asks, so this exits without doing anything and the two cannot loop.
+        Nothing is done for any other row.
+
+        A circuit's views call this when the circuit is deselected
+        (``Circuit.set_selected(False)``: the user clicked another object, or empty
+        space, in an editor), so the table stops showing the circuit's row as selected.
+        When it is the table that changed the selection, the row is no longer the
+        selected one by the time the circuit asks, so this exits without doing anything
+        and the two cannot loop.
 
         :param circuit_db_id: The circuit's row id.
         :type circuit_db_id: bytes
         """
+
         row = self._view.selected_row()
 
         if row is None or row.circuit_db_id != circuit_db_id:
@@ -2051,13 +2505,16 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def highlight_circuit(self, circuit_db_id: bytes) -> None:
-        """Execute the highlight circuit operation.
+        """
+        Select a circuit's row in the table and scroll to it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The current selection is cleared first, and stays cleared if the circuit has no
+        row or its row is filtered out.
 
-        :param circuit_db_id: Identifier for the circuit database.
+        :param circuit_db_id: The circuit's row id.
         :type circuit_db_id: bytes
         """
+
         self._view.clearSelection()
         for r in range(self._model.rowCount()):
             if self._model.data(self._model.index(r, 0),
@@ -2074,13 +2531,16 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     # ── Private ───────────────────────────────────────────────────────
     @_check_types.do
     def _build_toolbar(self) -> QtWidgets.QToolBar:
-        """Build the toolbar.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`QtWidgets.QToolBar`
         """
+        Build the toolbar above the table.
+
+        It holds the search box, the severity filter, Refresh, Clear (selection) and
+        the circuit count.
+
+        :returns: The toolbar.
+        :rtype: QtWidgets.QToolBar
+        """
+
         tb = QtWidgets.QToolBar()
         tb.setMovable(False)
         tb.setStyleSheet(
@@ -2130,13 +2590,14 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def _on_sev_changed(self, idx: int) -> None:
-        """Handle the sev changed event.
+        """
+        Apply the severity chosen in the toolbar's combo box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param idx: Value for ``idx``.
+        :param idx: Index of the combo box entry: 0 all, 1 errors, 2 warnings,
+                    3 info.
         :type idx: int
         """
+
         self._proxy.set_severity(
             {0: None, 1: _design_rules.Severity.ERROR,
              2: _design_rules.Severity.WARNING,
@@ -2145,7 +2606,12 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def _on_thread_finished(self) -> None:
-        """Let go of the finished build, and start another if one was asked for while it ran."""
+        """
+        Let go of the finished build's thread and worker.
+
+        Another build is started if one was asked for while it ran.
+        """
+
         thread, worker = self._thread, self._worker
         self._thread = self._worker = None
 
@@ -2162,13 +2628,17 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def _on_loaded(self, rows: list[CircuitRow]) -> None:
-        """Handle the loaded event.
+        """
+        Put the rows a worker built into the table.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Their pictures were drawn as ``QImage`` on the worker thread and are turned
+        into ``QPixmap`` here, on the GUI thread. Rows from a build for a project that
+        has since closed or changed are thrown away.
 
-        :param rows: Value for ``rows``.
+        :param rows: The rows the worker built.
         :type rows: list[CircuitRow]
         """
+
         # A build that was still running when the project closed or changed: its rows are for the wrong project.
         if self._project_db is None or self._worker is None or self._worker._db is not self._project_db:
             self._progress.hide()
@@ -2203,15 +2673,22 @@ class EditorCircuitPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _confirm_delete(self, label: str, members: int) -> bool:
-        """Ask whether to delete a circuit, saying that it cannot be undone.
+        """
+        Ask whether to delete a circuit, saying that it cannot be undone.
+
+        The default answer is No.
 
         :param label: What to call the circuit, e.g. ``#3 Fuel pump``.
         :type label: str
-        :param members: How many wires, wire service loops, splices and terminals are in it.
+
+        :param members: How many wires, wire service loops, splices and terminals are
+                        in it.
         :type members: int
+
         :returns: ``True`` to delete it.
         :rtype: bool
         """
+
         if members:
             what = (f"{members} object{'' if members == 1 else 's'} in it (wires, wire service loops, splices and terminals) "
                     f"will be taken out of the circuit. The objects themselves are kept.\n\n")
@@ -2229,14 +2706,17 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def _on_delete_requested(self, circuit_db_id: bytes) -> None:
-        """Delete the circuit whose Delete Circuit was chosen, after asking.
+        """
+        Delete the circuit whose Delete Circuit was chosen, after asking.
 
-        Deleting a circuit clears the circuit of every wire, wire service loop, splice and terminal in it (``PJTCircuit.detach_members``:
-        the column holds NULL); it never deletes them.
+        Deleting a circuit clears the circuit of every wire, wire service loop, splice
+        and terminal in it (``PJTCircuit.detach_members``: the column holds NULL); it
+        never deletes them. The table is then rebuilt.
 
         :param circuit_db_id: The circuit's row id.
         :type circuit_db_id: bytes
         """
+
         project = self._mainframe.project
 
         if project is None:
@@ -2262,13 +2742,17 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def _on_row_selected(self, row: CircuitRow | None) -> None:
-        """Handle the row selected event.
+        """
+        Show the selected row and keep the circuit's selection in step with it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The detail panel shows the row. The row's circuit is selected in the main
+        window, which highlights all of its members. When the row is unselected, the
+        circuit it had selected is deselected.
 
-        :param row: Value for ``row``.
+        :param row: The selected row, or ``None``.
         :type row: CircuitRow | None
         """
+
         self._detail.show_row(row)
 
         project = self._mainframe.project
@@ -2304,17 +2788,19 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def _on_cell_edited(self, circuit_db_id: bytes, col: int, value: Any) -> None:
-        """Handle the cell edited event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param circuit_db_id: Identifier for the circuit database.
-        :type circuit_db_id: bytes
-        :param col: Value for ``col``.
-        :type col: int
-        :param value: Value to store or process.
-        :type value: :class:`Any`
         """
+        Write an edited net name or notes value to the circuit.
+
+        :param circuit_db_id: The circuit's row id.
+        :type circuit_db_id: bytes
+
+        :param col: Column that was edited.
+        :type col: int
+
+        :param value: The new value, stored as a string.
+        :type value: :class:`~typing.Any`
+        """
+
         if self._project_db is None:
             return
         try:
@@ -2331,10 +2817,13 @@ class EditorCircuitPanel(QtWidgets.QWidget):
     @_check_types.do
     @_guarded(None)
     def _update_count(self) -> None:
-        """Update the count.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Show how many circuits are listed and how many have errors.
+
+        Only the rows that pass the filter are counted. The label turns red when there
+        are errors.
+        """
+
         n = self._proxy.rowCount()
         errs = 0
         for r in range(self._proxy.rowCount()):
@@ -2357,17 +2846,19 @@ class EditorCircuitPanel(QtWidgets.QWidget):
 # ---------------------------------------------------------------------------
 @_check_types.do
 def _cell_text(row: CircuitRow, col: int) -> str:
-    """Execute the cell text operation.
+    """
+    The text of a cell of the circuit table.
 
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param row: Value for ``row``.
+    :param row: The circuit's row.
     :type row: :class:`CircuitRow`
-    :param col: Value for ``col``.
+
+    :param col: Column number.
     :type col: int
-    :returns: Return value. UNKNOWN details.
+
+    :returns: The text, empty for the columns a delegate draws.
     :rtype: str
     """
+
     m = {
         COL_CIRCUIT_NUM: row.circuit_num,
         COL_NET_NAME: row.net_name,
@@ -2392,7 +2883,17 @@ def _cell_text(row: CircuitRow, col: int) -> str:
 
 @_check_types.do
 def _gauge(row: CircuitRow) -> str:
-    """The gauge of every distinct wire of the circuit, each once, in the order the circuit meets them."""
+    """
+    The gauges of the circuit's wires, for the Gauge column.
+
+    :param row: The circuit's row.
+    :type row: :class:`CircuitRow`
+
+    :returns: Every distinct gauge once, comma separated, in the order the circuit
+              meets them.
+    :rtype: str
+    """
+
     texts = []
 
     for info in row.wires:
@@ -2406,7 +2907,21 @@ def _gauge(row: CircuitRow) -> str:
 
 @_check_types.do
 def _gauge_text(awg: Any, mm2: Any) -> str:
-    """One gauge as text: ``18 AWG / 0.75 mm²``, whichever of the two the part has."""
+    """
+    One gauge as text, e.g. ``18 AWG / 0.75 mm²``.
+
+    Whichever of the two the part has is included.
+
+    :param awg: The AWG size, or ``None``.
+    :type awg: :class:`~typing.Any`
+
+    :param mm2: The size in mm², or ``None``.
+    :type mm2: :class:`~typing.Any`
+
+    :returns: The text, empty when both are ``None``.
+    :rtype: str
+    """
+
     p = []
     if awg is not None:
         p.append(f"{awg} AWG")
@@ -2419,17 +2934,19 @@ def _gauge_text(awg: Any, mm2: Any) -> str:
 
 @_check_types.do
 def _cell_tooltip(row: CircuitRow, col: int) -> str:
-    """Execute the cell tooltip operation.
+    """
+    The tooltip of a cell of the circuit table.
 
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param row: Value for ``row``.
+    :param row: The circuit's row.
     :type row: :class:`CircuitRow`
-    :param col: Value for ``col``.
+
+    :param col: Column number.
     :type col: int
-    :returns: Return value. UNKNOWN details.
+
+    :returns: The tooltip text, empty when the cell has none.
     :rtype: str
     """
+
     if col in EDITABLE_COLS:
         return "Double-click to edit"
 
@@ -2487,14 +3004,19 @@ def _cell_tooltip(row: CircuitRow, col: int) -> str:
 
 @_check_types.do
 def _find_obj(objs: _Union[list["_circuit.Circuit"], list["_wire.Wire"]], db_id: bytes) -> _Union["_circuit.Circuit", "_wire.Wire", None]:
-    """Return the first object in ``objs`` whose DB id is ``db_id``, else None.
-
-    :param objs: Project circuits or wires, as ObjectBase facades.
-    :type objs: list
-    :param db_id: Identifier for the database.
-    :type db_id: bytes
-    :returns: The matching object, or None.
     """
+    Return the first object whose database id matches.
+
+    :param objs: Project circuits or wires, as ``ObjectBase`` facades.
+    :type objs: list[:class:`~harness_designer.objects.circuit.Circuit`] | list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :param db_id: Row id to look for.
+    :type db_id: bytes
+
+    :returns: The matching object, or ``None``, also if the search raises.
+    :rtype: :class:`~harness_designer.objects.circuit.Circuit` | :class:`~harness_designer.objects.wire.Wire` | None
+    """
+
     try:
         for obj in objs:
             if obj.db_obj.db_id == db_id:

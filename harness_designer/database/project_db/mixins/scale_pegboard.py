@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The peg board scale of a project row and its editor control.
+
+Defines :class:`ScalePegboardMixin` and :class:`ScalePegboardControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -14,11 +20,12 @@ if TYPE_CHECKING:
 
 
 class ScalePegboardMixin(BaseMixin):
-    """Peg-board scale, mirroring ``Scale3DMixin`` exactly -- a live,
-    bindable ``Point`` backed by a shared ``pjt_points_pegboard`` row (via
-    a ``scale_pegboard_id`` FK column), lazily created (at
-    ``(1.0, 1.0, 1.0)``, same as ``scale3d``'s own lazy default) the first
-    time it's needed.
+    """
+    The peg board scale of a project row, kept in a point row.
+
+    It mirrors ``Scale3DMixin``: a live, bindable point backed by a shared
+    ``pjt_points_pegboard`` row through the ``scale_pegboard_id`` column, created
+    at ``(1.0, 1.0, 1.0)`` the first time it is needed.
     """
 
     _stored_scale_pegboard: _pjt_point_pegboard.PJTPointPegboard | DefaultStoredValueType | None = DefaultStoredValue
@@ -26,11 +33,17 @@ class ScalePegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def scale_pegboard(self) -> _point.Point:
-        """Return the peg-board scale.
-
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
         """
+        The peg board scale of this row, as a live shared point.
+
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(1, 1, 1)`` (see :attr:`scale_pegboard_id`). The row's scene object, when
+        there is one, is registered with the point row.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_scale_pegboard is DefaultStoredValue:
             point_id = self.scale_pegboard_id
             if point_id is None:
@@ -51,11 +64,16 @@ class ScalePegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def scale_pegboard_id(self) -> bytes:
-        """Return the peg-board scale's row id.
+        """
+        Row id of the point holding the peg board scale.
 
-        :returns: Property value.
+        Reading it has a side effect: when ``scale_pegboard_id`` is ``NULL`` a point is
+        inserted at ``(1, 1, 1)``, stored in the column and returned.
+
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('scale_pegboard_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -70,11 +88,13 @@ class ScalePegboardMixin(BaseMixin):
     @scale_pegboard_id.setter
     @_check_types.do
     def scale_pegboard_id(self, value: bytes) -> None:
-        """Set the peg-board scale's row id.
+        """
+        Point the peg board scale at another point row and drop the cached point.
 
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_scale_pegboard = DefaultStoredValue
 
         self._table.update(self._db_id, scale_pegboard_id=value)
@@ -82,26 +102,32 @@ class ScalePegboardMixin(BaseMixin):
 
 
 class ScalePegboardControl(_prop_ctrls.ScaleProperty):
-    """Represent a scale pegboard control in :mod:`harness_designer.database.project_db.mixins.scale_pegboard`."""
+    """
+    Property editor for :attr:`ScalePegboardMixin.scale_pegboard`, labelled "Pegboard Scale".
+    """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`ScalePegboardControl` instance.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Pegboard Scale" editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: ScalePegboardMixin | None = None
 
         super().__init__(parent, 'Pegboard Scale')
 
     @_check_types.do
     def set_obj(self, db_obj: ScalePegboardMixin | None) -> None:
-        """Set the obj.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`ScalePegboardMixin`
         """
+        Show the peg board scale of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`ScalePegboardMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(None)

@@ -48,12 +48,21 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def reconcile(mainframe: "_ui.MainFrame", wire_obj: "_wire.Wire") -> None:
-    """Bow whichever of *wire_obj*'s two view-paths is shorter so its
-    length matches the other -- see the module docstring.
-
-    Call once, right after both of *wire_obj*'s real endpoints (3D and
-    peg-board) are known/attached.
     """
+    Bow whichever of a wire's two view paths is shorter to match the other.
+
+    The straight start to stop distances of the 3D view and the peg board are
+    compared, and one waypoint is added to the shorter one (see the module
+    docstring). Call it once, right after both of the wire's real endpoints (3D and
+    peg board) are known and attached.
+
+    :param mainframe: The application main frame.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param wire_obj: The wire.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+    """
+
     db_obj = wire_obj.db_obj
 
     line3d = _line.Line(db_obj.start_position3d, db_obj.stop_position3d)
@@ -71,10 +80,25 @@ def reconcile(mainframe: "_ui.MainFrame", wire_obj: "_wire.Wire") -> None:
 @_check_types.do
 def _add_waypoint_3d(mainframe: "_ui.MainFrame", wire_obj: "_wire.Wire",
                      line3d: _line.Line, target_length: float) -> None:
-    """Bow a single 3D waypoint into *wire_obj*'s path so its real
-    length reaches *target_length* (the peg-board's own straight-line
-    distance, which the natural 3D distance alone fell short of).
     """
+    Bow a single 3D waypoint into a wire so its length reaches a target.
+
+    The target is the peg board's straight-line distance, which the 3D distance
+    alone fell short of. Nothing is added when no bow can be made.
+
+    :param mainframe: The application main frame.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param wire_obj: The wire.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+    :param line3d: Line from the wire's 3D start to its 3D stop.
+    :type line3d: :class:`~harness_designer.geometry.line.Line`
+
+    :param target_length: Length the path has to reach.
+    :type target_length: float
+    """
+
     waypoint = line3d.bow_midpoint(target_length)
     if waypoint is None:
         return
@@ -95,16 +119,31 @@ def _add_waypoint_3d(mainframe: "_ui.MainFrame", wire_obj: "_wire.Wire",
 @_check_types.do
 def _add_waypoint_pegboard(mainframe: "_ui.MainFrame", wire_obj: "_wire.Wire",
                            line_peg: _line.Line, target_length: float) -> None:
-    """Bow a single peg-board waypoint into *wire_obj*'s path so its
-    peg-board rendering uses up the real length left over after the 3D
-    path already settled *target_length* (the 3D view's own straight-
-    line distance, longer than the peg-board's).
-
-    ``bow_midpoint``'s perpendicular offset (``cross(world_up,
-    direction)``) is exactly in-plane for two points that already share
-    Y (both peg-board endpoints do), so the returned waypoint's own Y
-    comes out at exactly 0.0 with no separate flattening step needed.
     """
+    Bow a single peg board waypoint into a wire to use up its spare length.
+
+    The 3D view's straight-line distance, longer than the peg board's, already
+    settled the wire's length, and the peg board rendering takes up what is left
+    over. Nothing is added when no bow can be made.
+
+    ``bow_midpoint``'s perpendicular offset (``cross(world_up, direction)``) is
+    exactly in plane for two points that already share Y, as both peg board
+    endpoints do, so the returned waypoint's Y comes out at exactly 0.0 with no
+    separate flattening step.
+
+    :param mainframe: The application main frame.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param wire_obj: The wire.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+    :param line_peg: Line from the wire's peg board start to its peg board stop.
+    :type line_peg: :class:`~harness_designer.geometry.line.Line`
+
+    :param target_length: Length the path has to reach.
+    :type target_length: float
+    """
+
     waypoint = line_peg.bow_midpoint(target_length)
     if waypoint is None:
         return

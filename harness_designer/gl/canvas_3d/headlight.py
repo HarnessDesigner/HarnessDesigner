@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The camera mounted headlight of the 3D view.
+"""
+
 from typing import TYPE_CHECKING
 
 import math
@@ -16,17 +20,21 @@ if TYPE_CHECKING:
 
 class Headlight:
     """
-    Represent a headlight in :mod:`harness_designer.gl.canvas3d.headlight`.
-    Always targets ``shaders.faces``.
+    A spotlight at the camera that points at the focal point.
+
+    It always targets ``shaders.faces``, the program that has the headlight
+    uniforms.
+
+    * light_direction: Unit vector from the camera to the focal point.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas"):
         """
-        Initialise the :class:`Headlight` instance.
+        Bind to the camera's two points so the direction follows every move.
 
-        :param canvas: Canvas instance.
-        :type canvas: :class:`_canvas.Canvas`
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
         """
 
         self.canvas = canvas
@@ -40,7 +48,10 @@ class Headlight:
     @_check_types.do
     def __update(self, _: "_point.Point") -> None:
         """
-        Execute the update operation.
+        Recompute the light direction after the camera moved.
+
+        :param _: The point that changed; ignored.
+        :type _: :class:`~harness_designer.geometry.point.Point`
         """
 
         direction = self.canvas.camera.focal_position - self.canvas.camera.position
@@ -51,6 +62,9 @@ class Headlight:
     def set(self, shaders: "_shaders.ShaderProgram") -> None:
         """
         Push the headlight uniforms onto the faces program.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
 
         program = shaders.faces

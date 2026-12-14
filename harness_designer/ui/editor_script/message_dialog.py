@@ -24,9 +24,12 @@ _Buttons = QtWidgets.QDialogButtonBox.StandardButton
 
 @dataclass(frozen=True)
 class Answer:
-    """:ivar button: The standard button that was pressed; ``None`` if the
-        dialog was dismissed (Esc).
-    :ivar extra: The extra button was pressed.
+    """
+    How a message dialog was ended.
+
+    * button: The standard button that was pressed; ``None`` if the dialog was
+              dismissed (Esc).
+    * extra: The extra button was pressed.
     """
 
     button: _Buttons | None
@@ -34,11 +37,38 @@ class Answer:
 
 
 class MessageDialog(_dialog_base.BaseDialog):
-    """:param extra: The text of one more button, placed beside the standard ones."""
+    """
+    A message with standard buttons and optionally one more.
+
+    After it closes, ``chosen`` holds the standard button pressed and
+    ``extra_chosen`` says whether the extra one was.
+    """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", title: str, text: str, buttons: _Buttons = _Buttons.Ok,
                  extra: str | None = None, size: tuple[int, int] = (560, 260)):
+        """
+        Build the dialog.
+
+        :param parent: Parent window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param title: Dialog title.
+        :type title: str
+
+        :param text: The message, shown as plain text.
+        :type text: str
+
+        :param buttons: The standard buttons.
+        :type buttons: QtWidgets.QDialogButtonBox.StandardButton
+
+        :param extra: The text of one more button, placed beside the standard ones.
+        :type extra: str | None
+
+        :param size: ``(width, height)`` of the dialog.
+        :type size: tuple[int, int]
+        """
+
         super().__init__(parent, title, size=size, button_ids=buttons)
         self.chosen: _Buttons | None = None
         self.extra_chosen = False
@@ -59,6 +89,16 @@ class MessageDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _clicked(self, button: QtWidgets.QAbstractButton) -> None:
+        """
+        Record which button was pressed.
+
+        The extra button and a destructive one such as Discard are closed here; the
+        accept and reject buttons end the dialog through the base class.
+
+        :param button: The button pressed.
+        :type button: QtWidgets.QAbstractButton
+        """
+
         if self._extra_button is not None and button == self._extra_button:
             self.extra_chosen = True
             self.accept()
@@ -75,7 +115,28 @@ class MessageDialog(_dialog_base.BaseDialog):
 @_check_types.do
 def ask(parent: QtWidgets.QWidget, title: str, text: str, buttons: _Buttons = _Buttons.Ok,
         extra: str | None = None) -> Answer:
-    """Show the message and wait for a button."""
+    """
+    Show a message and wait for a button.
+
+    :param parent: Parent window.
+    :type parent: QtWidgets.QWidget
+
+    :param title: Dialog title.
+    :type title: str
+
+    :param text: The message.
+    :type text: str
+
+    :param buttons: The standard buttons.
+    :type buttons: QtWidgets.QDialogButtonBox.StandardButton
+
+    :param extra: The text of one more button.
+    :type extra: str | None
+
+    :returns: Which button ended the dialog.
+    :rtype: :class:`Answer`
+    """
+
     dialog = MessageDialog(parent, title, text, buttons, extra)
     dialog.exec()
     return Answer(dialog.chosen, dialog.extra_chosen)

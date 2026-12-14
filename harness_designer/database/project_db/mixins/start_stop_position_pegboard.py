@@ -1,5 +1,10 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The peg board start and stop positions of a project row and their control.
+
+Defines :class:`StartStopPositionPegboardMixin` and :class:`StartStopPositionPegboardControl`.
+"""
 
 from typing import TYPE_CHECKING
 
@@ -15,14 +20,17 @@ if TYPE_CHECKING:
 
 
 class StartStopPositionPegboardMixin(BaseMixin):
-    """Represent a start stop position pegboard mixin in :mod:`harness_designer.database.project_db.mixins.start_stop_position_pegboard`.
+    """
+    The two peg board end positions of a row that runs from a start to a stop.
 
-    Mirrors :class:`~harness_designer.database.project_db.mixins.
-    start_stop_position3d.StartStopPosition3DMixin` exactly -- a wire/
-    bundle's peg-board start and stop, both always populated (auto-created
-    on first ``NULL`` access, same as every other start/stop position),
-    never mutually exclusive with anything else the way the wire-layout/
-    bundle-layout position columns are.
+    Each end is a row in ``pjt_points_pegboard``.
+
+    It mirrors
+    :class:`~harness_designer.database.project_db.mixins.start_stop_position3d.StartStopPosition3DMixin`.
+    A wire's or bundle's peg board start and stop are both always populated
+    (created on first ``NULL`` access, the same as every other start and stop
+    position), never mutually exclusive with anything else the way the wire
+    layout and bundle layout position columns are.
     """
 
     _stored_start_position_pegboard: _pjt_point_pegboard.PJTPointPegboard | DefaultStoredValueType | None = DefaultStoredValue
@@ -30,12 +38,15 @@ class StartStopPositionPegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def start_position_pegboard(self) -> _point.Point:
-        """Return the start peg-board position.
+        """
+        The peg board start position of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`start_position_pegboard_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_start_position_pegboard is DefaultStoredValue:
@@ -59,11 +70,13 @@ class StartStopPositionPegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def start_position_pegboard_id(self) -> bytes:
-        """Return the start peg-board position's row id.
+        """
+        Row id of the point holding the peg board start position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``start_point_pegboard_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
 
@@ -81,11 +94,10 @@ class StartStopPositionPegboardMixin(BaseMixin):
     @start_position_pegboard_id.setter
     @_check_types.do
     def start_position_pegboard_id(self, value: bytes) -> None:
-        """Set the start peg-board position's row id.
+        """
+        Point the peg board start position at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
 
@@ -99,12 +111,15 @@ class StartStopPositionPegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def stop_position_pegboard(self) -> _point.Point:
-        """Return the stop peg-board position.
+        """
+        The peg board stop position of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`stop_position_pegboard_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         if self._stored_stop_position_pegboard is DefaultStoredValue:
@@ -128,11 +143,13 @@ class StartStopPositionPegboardMixin(BaseMixin):
     @property
     @_check_types.do
     def stop_position_pegboard_id(self) -> bytes:
-        """Return the stop peg-board position's row id.
+        """
+        Row id of the point holding the peg board stop position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``stop_point_pegboard_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
 
@@ -150,11 +167,10 @@ class StartStopPositionPegboardMixin(BaseMixin):
     @stop_position_pegboard_id.setter
     @_check_types.do
     def stop_position_pegboard_id(self, value: bytes) -> None:
-        """Set the stop peg-board position's row id.
+        """
+        Point the peg board stop position at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
 
@@ -165,20 +181,24 @@ class StartStopPositionPegboardMixin(BaseMixin):
 
 
 class StartStopPositionPegboardControl(_prop_ctrls.Property):
-    """Represent a start stop position pegboard control in :mod:`harness_designer.database.project_db.mixins.start_stop_position_pegboard`.
+    """
+    A "Pegboard Positions" group with a start and a stop position editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Both edit X, Y and Z. Public attributes:
+
+    * start_ctrl: Editor of the start position.
+    * stop_ctrl: Editor of the stop position.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`StartStopPositionPegboardControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Pegboard Positions" editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: StartStopPositionPegboardMixin | None = None
 
         super().__init__(parent, 'Pegboard Positions', orientation='vertical')
@@ -191,13 +211,13 @@ class StartStopPositionPegboardControl(_prop_ctrls.Property):
 
     @_check_types.do
     def set_obj(self, db_obj: StartStopPositionPegboardMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`StartStopPositionPegboardMixin`
         """
+        Show the peg board start and stop positions of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`StartStopPositionPegboardMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:

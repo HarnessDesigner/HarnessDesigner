@@ -39,16 +39,42 @@ _U_TURN = -0.99
 
 
 def _unit(vectors: np.ndarray) -> np.ndarray:
-    """*vectors* (last axis 3) made unit length; a zero vector stays zero."""
+    """
+    Make vectors unit length; a zero vector stays zero.
+
+    :param vectors: Array whose last axis has length 3.
+    :type vectors: :class:`numpy.ndarray`
+
+    :returns: The unit vectors.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     length = np.linalg.norm(vectors, axis=-1, keepdims=True)
     length[length < 1e-30] = 1.0
     return vectors / length
 
 
 def _smooth_across_joint(normals: np.ndarray, neighbour: tuple[float, float, float, float]) -> np.ndarray:
-    """The normal at a joint as a smooth bend has it (``smoothAcrossJoint`` in vertex.vert): the bisector of this piece's radial
-    normal and the one the neighbouring piece has at the same vertex, which is this one turned by the minimal rotation taking this
-    piece's +Z to *neighbour*, the neighbour's direction in this piece's frame (Rodrigues' form)."""
+    """
+    Give the normal at a joint as a smooth bend has it.
+
+    This is ``smoothAcrossJoint`` in ``vertex.vert``: the bisector of this
+    piece's radial normal and the one the neighbouring piece has at the same
+    vertex, which is this one turned by the minimal rotation taking this piece's
+    +Z to *neighbour* (Rodrigues' form).
+
+    :param normals: Normals in this piece's frame, last axis 3.
+    :type normals: :class:`numpy.ndarray`
+
+    :param neighbour: The joint's mitre record; the first three values are the
+                      neighbour's direction in this piece's frame, the fourth is
+                      not used here.
+    :type neighbour: tuple[float, float, float, float]
+
+    :returns: The smoothed unit normals.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     direction = np.array((-neighbour[1], neighbour[0], 0.0))
     across = np.cross(direction, normals)
     rotated = normals + across + np.cross(direction, across) / (1.0 + neighbour[2])
@@ -57,12 +83,29 @@ def _smooth_across_joint(normals: np.ndarray, neighbour: tuple[float, float, flo
 
 
 def _around_angles(circle: tuple[float, float, float], stripe_half: float, sides: int) -> tuple[np.ndarray, np.ndarray, float]:
-    """The angles round the conductor's circle at which a ring has a vertex, and which of the quads between them are the stripe.
-
-    :returns: The angles (ascending, ``sides`` evenly spaced plus, with a stripe, its two edges), a boolean per quad (quad ``j``
-        runs from angle ``j`` to angle ``j + 1``, the last back to the first) that is true inside the stripe, and the stripe's
-        centre.
     """
+    Find the ring vertex angles and which quads between them are the stripe.
+
+    The angles are ``sides`` evenly spaced ones plus, with a stripe, the stripe's
+    two edges.
+
+    :param circle: The conductor's centre x, centre y and radius, mm.
+    :type circle: tuple[float, float, float]
+
+    :param stripe_half: Half the angular width of the stripe, radians; 0 or less
+                        for no stripe.
+    :type stripe_half: float
+
+    :param sides: Sides of the conductor's polygon.
+    :type sides: int
+
+    :returns: ``(angles, in_stripe, centre)``: the ascending angles; a boolean
+              per quad (quad ``j`` runs from angle ``j`` to angle ``j + 1``, the
+              last back to the first) that is true inside the stripe; and the
+              stripe's centre angle.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray, float]
+    """
+
     angles = [_TWO_PI * i / sides for i in range(sides)]
     centre = 0.0
 
@@ -95,10 +138,25 @@ def _around_angles(circle: tuple[float, float, float], stripe_half: float, sides
 
 
 def _piece_grid(piece, rate: float, circle: tuple[float, float, float], angles: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The vertices and normals of one piece, world space, as ``(rings, angles, 3)`` arrays.
-
-    :param piece: A ``TubeMixin`` plan piece (position, matrix, length, twist, rings).
     """
+    Make the vertices and normals of one piece in world space.
+
+    :param piece: The path piece: position, matrix, length, twist and rings.
+    :type piece: :class:`~harness_designer.objects.mixins.tube.TwistSegment`
+
+    :param rate: The twist, radians per mm.
+    :type rate: float
+
+    :param circle: The conductor's centre x, centre y and radius, mm.
+    :type circle: tuple[float, float, float]
+
+    :param angles: Ring vertex angles from :func:`_around_angles`.
+    :type angles: :class:`numpy.ndarray`
+
+    :returns: ``(vertices, normals)``, each shaped ``(rings, angles, 3)``.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
+    """
+
     centre_x, centre_y, radius = circle
     rings = int(piece.rings)
     length = float(piece.length)
@@ -151,9 +209,27 @@ def _piece_grid(piece, rate: float, circle: tuple[float, float, float], angles: 
 
 
 def _triangles(vertices: np.ndarray, normals: np.ndarray, columns: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The triangles of the quads between neighbouring rings, for the quads (angle ``j`` to ``j + 1``) in *columns*, as a soup of
-    corners: ``(ring k, j) (k, j + 1) (k + 1, j)`` and ``(k + 1, j) (k, j + 1) (k + 1, j + 1)``, wound as the shader winds them so
-    the outside is the counter-clockwise face."""
+    """
+    Make the triangles of the chosen quads between neighbouring rings.
+
+    The result is a soup of corners, ``(ring k, j) (k, j + 1) (k + 1, j)`` and
+    ``(k + 1, j) (k, j + 1) (k + 1, j + 1)``, wound as the shader winds them so
+    the outside is the counter-clockwise face.
+
+    :param vertices: ``(rings, angles, 3)`` vertex grid.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param normals: ``(rings, angles, 3)`` normal grid.
+    :type normals: :class:`numpy.ndarray`
+
+    :param columns: Indices of the quads (angle ``j`` to ``j + 1``) to build.
+    :type columns: :class:`numpy.ndarray`
+
+    :returns: ``(vertices, normals)``, each ``(N, 3)``; empty when there are no
+              columns or fewer than two rings.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
+    """
+
     ring_count, angle_count, _ = vertices.shape
 
     if not len(columns) or ring_count < 2:
@@ -173,17 +249,32 @@ def _triangles(vertices: np.ndarray, normals: np.ndarray, columns: np.ndarray) -
 @_check_types.do
 def conductor_mesh(pieces: list, rate: float, circle: tuple[float, float, float], stripe_half: float, sides: int = SIDES
                    ) -> tuple[tuple[np.ndarray, np.ndarray] | None, tuple[np.ndarray, np.ndarray] | None]:
-    """The triangles of one conductor along the pieces of a path.
-
-    :param pieces: The path's pieces (``TubeMixin._twist_segments``): each has ``position``, ``matrix``, ``length``, ``twist``
-        and ``rings``.
-    :param rate: The twist, radians per mm.
-    :param circle: The conductor's centre x, centre y and radius in the cable's cross-section, mm.
-    :param stripe_half: Half the angular width of the conductor's stripe, radians; 0 or less for no stripe.
-    :param sides: Sides of the conductor's polygon.
-    :returns: ``(body, stripe)``, each ``(vertices, normals)`` (world space, ``(N, 3)`` float32, three corners per triangle) or
-        ``None`` when it has no triangles (the stripe always, with no stripe).
     """
+    Make the triangles of one conductor along the pieces of a path.
+
+    :param pieces: The path's pieces (``TubeMixin._twist_segments``).
+    :type pieces: list[:class:`~harness_designer.objects.mixins.tube.TwistSegment`]
+
+    :param rate: The twist, radians per mm.
+    :type rate: float
+
+    :param circle: The conductor's centre x, centre y and radius in the cable's
+                   cross-section, mm.
+    :type circle: tuple[float, float, float]
+
+    :param stripe_half: Half the angular width of the conductor's stripe,
+                        radians; 0 or less for no stripe.
+    :type stripe_half: float
+
+    :param sides: Sides of the conductor's polygon.
+    :type sides: int
+
+    :returns: ``(body, stripe)``, each ``(vertices, normals)`` (world space,
+              ``(N, 3)`` float32, three corners per triangle) or ``None`` when it
+              has no triangles (the stripe always, with no stripe).
+    :rtype: tuple
+    """
+
     angles, in_stripe, _centre = _around_angles(circle, stripe_half, sides)
 
     body_columns = np.flatnonzero(~in_stripe)
@@ -204,7 +295,16 @@ def conductor_mesh(pieces: list, rate: float, circle: tuple[float, float, float]
 
 
 def _join(parts: list[tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray] | None:
-    """Put the pieces' triangle soups together as float32; ``None`` when there are no triangles."""
+    """
+    Put the pieces' triangle soups together as float32 arrays.
+
+    :param parts: ``(vertices, normals)`` per piece.
+    :type parts: list[tuple[numpy.ndarray, numpy.ndarray]]
+
+    :returns: ``(vertices, normals)``, or ``None`` when there are no triangles.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray] | None
+    """
+
     parts = [part for part in parts if len(part[0])]
 
     if not parts:

@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Database connections for the download worker threads.
+
+Each thread gets a connection of its own, so a commit on one never commits
+another's half-done work. Both kinds of database are used through the same
+``execute`` / ``fetchall`` / ``commit`` / ``close`` methods.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 
@@ -11,20 +19,20 @@ if TYPE_CHECKING:
 
 class BaseConnector:
     """
-    Wrap a low-level database connection used by monitor workers.
+    Wrap a low-level database connection used by a worker thread.
     """
 
     def __init__(self, con: _Union["sqlite3.Connection", "MySQLConnection"],
                  cur: _Union["sqlite3.Cursor", "MySQLCursor"]):
 
         """
-        Initialize the connection and cursor wrapper.
+        Store the connection and cursor.
 
         :param con: Open database connection.
-        :type con: UNKNOWN
+        :type con: :class:`~sqlite3.Connection` | :class:`~pymysql.connections.Connection`
 
-        :param cur: Open cursor associated with ``con``.
-        :type cur: UNKNOWN
+        :param cur: Open cursor of *con*.
+        :type cur: :class:`~sqlite3.Cursor` | :class:`~pymysql.cursors.Cursor`
         """
 
         self._connection = con
@@ -34,14 +42,11 @@ class BaseConnector:
         """
         Execute a SQL statement with the wrapped cursor.
 
-        :param cmd: SQL command string to execute.
-        :type cmd: UNKNOWN
+        :param cmd: SQL statement.
+        :type cmd: str
 
-        :param params: Bound parameters for ``cmd``, if any.
-        :type params: UNKNOWN
-
-        :returns: The connector-specific cursor result, if one is returned.
-        :rtype: UNKNOWN
+        :param params: Values bound to the placeholders in *cmd*.
+        :type params: tuple | list | None
         """
 
         if params is None:
@@ -51,9 +56,9 @@ class BaseConnector:
 
     def fetchall(self) -> list[tuple]:
         """
-        Fetch all rows from the wrapped cursor.
+        Return all remaining rows of the last statement.
 
-        :returns: All remaining rows from the cursor.
+        :returns: The rows.
         :rtype: list[tuple]
         """
 
@@ -61,20 +66,14 @@ class BaseConnector:
 
     def commit(self) -> None:
         """
-        Commit the wrapped database transaction.
-
-        :returns: ``None``.
-        :rtype: None
+        Commit the current transaction.
         """
 
         self._connection.commit()
 
     def close(self) -> None:
         """
-        Close the wrapped cursor and connection if possible.
-
-        :returns: ``None``.
-        :rtype: None
+        Close the cursor and the connection, ignoring any error.
         """
 
         try:
@@ -86,29 +85,32 @@ class BaseConnector:
 
 class MySQLConnector(BaseConnector):
     """
-    Open a monitor-side connection to a MySQL database.
+    A worker thread's connection to a MySQL database.
+
+    It is in autocommit mode, so that a transaction left open by a ``SELECT``
+    does not go on showing the worker the tables as they were then.
     """
 
     def __init__(self, host: str, port: int, user: str,
                  password: str, database: str):
 
         """
-        Initialize the MySQL monitor connector.
+        Open the connection with the same settings the application uses.
 
         :param host: MySQL host name or address.
-        :type host: UNKNOWN
+        :type host: str
 
         :param port: MySQL server port.
-        :type port: UNKNOWN
+        :type port: int
 
         :param user: MySQL user name.
-        :type user: UNKNOWN
+        :type user: str
 
         :param password: MySQL password.
-        :type password: UNKNOWN
+        :type password: str
 
         :param database: MySQL database name.
-        :type database: UNKNOWN
+        :type database: str
         """
 
         from ..database.db_connectors.mysql_connector import pymysql_setup as _setup
@@ -126,14 +128,14 @@ class MySQLConnector(BaseConnector):
         """
         Execute a SQL statement written with ``?`` placeholders.
 
-        :param cmd: SQL command string to execute.
+        When there are parameters the placeholders are rewritten to PyMySQL's
+        ``%s`` style first.
+
+        :param cmd: SQL statement.
         :type cmd: str
 
-        :param params: Bound parameters for ``cmd``, if any.
+        :param params: Values bound to the placeholders in *cmd*.
         :type params: tuple | list | None
-
-        :returns: ``None``.
-        :rtype: None
         """
 
         if params is not None:
@@ -143,9 +145,9 @@ class MySQLConnector(BaseConnector):
 
     def fetchall(self) -> list[tuple]:
         """
-        Fetch all rows from the wrapped cursor.
+        Return all remaining rows of the last statement as a list.
 
-        :returns: All remaining rows from the cursor.
+        :returns: The rows.
         :rtype: list[tuple]
         """
 
@@ -154,15 +156,15 @@ class MySQLConnector(BaseConnector):
 
 class SQLiteConnector(BaseConnector):
     """
-    Open a monitor-side connection to a SQLite database.
+    A worker thread's connection to a SQLite database.
     """
 
     def __init__(self, path: str):
         """
-        Initialize the SQLite monitor connector.
+        Open the database file.
 
         :param path: Path to the SQLite database file.
-        :type path: UNKNOWN
+        :type path: str
         """
 
         import sqlite3
@@ -175,13 +177,16 @@ class SQLiteConnector(BaseConnector):
 
 def connect_to_database(credentials: dict[str, Any]) -> _Union[BaseConnector, None]:
     """
-    Create a connector for a worker thread from the app's credentials.
+    Create a connector for a worker thread from the application's credentials.
 
-    :param credentials: The connection details the app's own connector was opened with.
-    :type credentials: UNKNOWN
+    :param credentials: The connection details the application's own connector
+                        was opened with: ``type`` plus either ``database_path``
+                        or ``host``, ``port``, ``user``, ``password`` and
+                        ``database``.
+    :type credentials: dict[str, Any]
 
-    :returns: A connector instance for the supplied credentials.
-    :rtype: BaseConnector | None
+    :returns: A connector, or ``None`` when the database type is unknown.
+    :rtype: :class:`BaseConnector` | None
     """
 
     from ..database import db_connectors as _db_connectors

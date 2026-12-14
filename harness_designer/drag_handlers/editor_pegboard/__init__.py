@@ -1,25 +1,23 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Shared length-budget clamp mechanics for every Peg Board Editor drag
-handler.
+"""
+Common base of the Peg Board Editor drag handlers.
 
-Peg-board dragging never shows a directional-arrows gizmo and is never
-axis-locked -- the camera is a locked top-down orthographic projection
-(see ``gl.canvas_pegboard.camera.Camera.screen_to_world``), so a screen
-position maps unambiguously to a world X/Z position with no depth
-ambiguity to resolve at all, unlike the free-orbit 3D camera (see
-:mod:`~harness_designer.drag_handlers.editor_3d`).
+Peg board dragging never shows a move arrows gizmo and is never axis locked.
+The camera is a locked top down orthographic projection (see
+``gl.canvas_pegboard.camera.Camera.screen_to_world``), so a screen position maps
+to a world X and Z position with no depth ambiguity, unlike the free orbit 3D
+camera (see :mod:`~harness_designer.drag_handlers.editor_3d`).
 
-Instead, every peg-board drag is length-budget clamped: it will never
-stretch an attached wire/bundle segment past its real remaining length,
-and it never pulls whatever's at the other end along with it -- purely a
-local, independent clamp per touching segment, exactly as specified
-("it will not pull the things that are at the other ends of the wires
-and bundles"). The budgets themselves come from the dragged object's own
+The base also holds the older length budget clamp: never stretch an attached
+wire or bundle segment past its remaining length, and never pull whatever is at
+its other end along ("it will not pull the things that are at the other ends of
+the wires and bundles"). The budgets come from the dragged object's own
 :meth:`~harness_designer.objects.objectsvar.base_var.BaseVar.touching_budgets`
-(see :mod:`harness_designer.objects.objects_pegboard.chain_edges` for how
-an anchor/wire-layout/bundle-layout object computes its own) -- this
-class only owns the clamp *math*, never *what's attached or its budget*.
+(see :mod:`harness_designer.objects.objects_pegboard.chain_edges`); this module
+only has the clamp math, not what is attached or its budget. A second mechanism,
+the rope pull solver in :mod:`~harness_designer.handlers.rope_pull_handler`,
+exists alongside it and the handlers choose between them themselves.
 """
 
 from typing import TYPE_CHECKING
@@ -37,13 +35,27 @@ if TYPE_CHECKING:
 
 
 class DragHandlerPegboard(_base.DragHandlerBase):
-    """Shared peg-board length-budget clamp mechanics.
+    """
+    Base of the peg board drags, with the length budget clamp.
 
-    See the module docstring for the full rationale.
+    See the module docstring.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase"):
+        """
+        Cache the length budgets of the edges touching the dragged object.
+
+        They are read once, when the drag starts: reading them on every move would make
+        the edge touching the dragged point chase its own tail.
+
+        :param canvas: The peg board canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas_window.CanvasWindow`
+
+        :param target: The object being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas, target)
 
         # Cached once at drag-arm, never rebuilt per move -- recomputing
@@ -57,12 +69,31 @@ class DragHandlerPegboard(_base.DragHandlerBase):
     @_check_types.do
     def _clamp_to_edge(cand_x: float, cand_z: float, neighbor_x: float,
                        neighbor_z: float, max_length_mm: float) -> tuple[float, float]:
-        """Clamp ``(cand_x, cand_z)`` so its distance from
-        ``(neighbor_x, neighbor_z)`` never exceeds *max_length_mm*.
-
-        Applied once per touching edge, independently -- never a
-        simultaneous/relaxed solve across every edge at once.
         """
+        Keep a candidate position within a length of a neighbour.
+
+        Applied once per touching edge, independently; the edges are never solved
+        together.
+
+        :param cand_x: Candidate world X.
+        :type cand_x: float
+
+        :param cand_z: Candidate world Z.
+        :type cand_z: float
+
+        :param neighbor_x: World X of the other end of the edge.
+        :type neighbor_x: float
+
+        :param neighbor_z: World Z of the other end of the edge.
+        :type neighbor_z: float
+
+        :param max_length_mm: The most the distance to the neighbour may be.
+        :type max_length_mm: float
+
+        :returns: The candidate, pulled toward the neighbour if it was too far.
+        :rtype: tuple[float, float]
+        """
+
         dx = cand_x - neighbor_x
         dz = cand_z - neighbor_z
         dist = math.hypot(dx, dz)
@@ -75,11 +106,22 @@ class DragHandlerPegboard(_base.DragHandlerBase):
 
     @_check_types.do
     def _apply_local_clamp(self, cand_x: float, cand_z: float) -> tuple[float, float]:
-        """Apply :meth:`_clamp_to_edge` for every cached touching budget
-        (see :attr:`_touching`), in sequence -- each edge clamped
-        independently against the *previous* clamp's result. The
-        neighbor itself never moves.
         """
+        Clamp a candidate position against every cached edge budget.
+
+        The edges are applied one after the other, each to the result of the one before;
+        the neighbours never move.
+
+        :param cand_x: Candidate world X.
+        :type cand_x: float
+
+        :param cand_z: Candidate world Z.
+        :type cand_z: float
+
+        :returns: The clamped position.
+        :rtype: tuple[float, float]
+        """
+
         for neighbor_x, neighbor_z, max_length_mm in self._touching:
             cand_x, cand_z = self._clamp_to_edge(
                 cand_x, cand_z, neighbor_x, neighbor_z, max_length_mm)

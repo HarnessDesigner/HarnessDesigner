@@ -50,14 +50,24 @@ AXES = ('x', 'y', 'z')
 @_check_types.do
 def slot_ring_angle(axis: str, euler: tuple) -> _angle.Angle:
     """
-    Return the world-space orientation of *axis*'s ring plane, given
-    the tracked object's current ``(ex, ey, ez)`` Euler value -- see the
-    module docstring for the full derivation. Applying this to local Z
-    (this gizmo's shared "ring normal is local Z" convention) gives the
-    ring's current world-space plane normal; applying it to local X/Y
-    gives the tangential/radial directions (``_local_tangents`` /
-    ``_local_radials`` in ``rotation_ring/_protractor_base.py``) the ticks
-    are placed with.
+    Return the world-space orientation of one axis's ring plane.
+
+    See the module docstring for the derivation. Applying the result to local Z
+    (the gizmo's shared "ring normal is local Z" convention) gives the ring's
+    current world-space plane normal; applying it to local X/Y gives the
+    tangential and radial directions (``_local_tangents`` / ``_local_radials`` in
+    ``rotation_ring/_protractor_base.py``) the ticks are placed with.
+
+    :param axis: ``'x'``, ``'y'`` or ``'z'``.
+    :type axis: str
+
+    :param euler: The tracked object's current ``(ex, ey, ez)`` in degrees.
+    :type euler: tuple
+
+    :returns: The ring plane's orientation.
+    :rtype: :class:`~harness_designer.geometry.angle.Angle`
+
+    :raises ValueError: *axis* is not a known axis.
     """
 
     ex, ey, ez = euler
@@ -77,8 +87,20 @@ def slot_ring_angle(axis: str, euler: tuple) -> _angle.Angle:
 @_check_types.do
 def slot_normal(axis: str, euler: tuple) -> np.ndarray:
     """
-    Return *axis*'s current world-space ring-plane normal (unit vector) --
-    :func:`slot_ring_angle` applied to local Z.
+    Return one axis's current world-space ring-plane normal.
+
+    This is :func:`slot_ring_angle` applied to local Z.
+
+    :param axis: ``'x'``, ``'y'`` or ``'z'``.
+    :type axis: str
+
+    :param euler: The tracked object's current ``(ex, ey, ez)`` in degrees.
+    :type euler: tuple
+
+    :returns: Unit normal as a float32 array of 3.
+    :rtype: :class:`numpy.ndarray`
+
+    :raises ValueError: *axis* is not a known axis.
     """
 
     local_z = np.array([0.0, 0.0, 1.0], dtype=np.float32)
@@ -88,12 +110,19 @@ def slot_normal(axis: str, euler: tuple) -> np.ndarray:
 @_check_types.do
 def wrap_angle(degrees: float) -> float:
     """
-    Wrap *degrees* into ``(-180, 180]`` -- applied to every Euler
-    value this gizmo writes back (a free-rotation drag's accumulated
-    total, and a snapped tick's own degree value), so a long drag past
-    +/-180 degrees, or a tick past 180, doesn't leave the object's own
-    stored Euler value growing unbounded or landing outside the range
-    every other Euler write in this codebase already assumes.
+    Wrap an angle into the range ``[-180, 180)``.
+
+    Applied to every Euler value this gizmo writes back (a free-rotation drag's
+    accumulated total, and a snapped tick's degree value), so a long drag past
+    180 degrees, or a tick past 180, does not leave the object's stored Euler
+    value growing without bound or outside the range every other Euler write
+    assumes.
+
+    :param degrees: The angle to wrap.
+    :type degrees: float
+
+    :returns: The wrapped angle.
+    :rtype: float
     """
 
     wrapped = math.fmod(degrees + 180.0, 360.0)
@@ -111,31 +140,30 @@ def build_ring_mesh(
 ) -> tuple[np.ndarray, int]:
 
     """
-    Build a unit torus (major radius 1.0, lying in the local XY plane,
-    centered on the origin, tube axis normal = local Z) -- the always-on
-    activation ring's own mesh (:class:`~..rotation_ring.torus_ring.
-    TorusRing`), rendered with a uniform ``Point(radius, radius, radius)``
-    scale at draw time (see that class's own ``render()``), which is
-    exactly what makes baking *tube_diameter_scale* into this unit mesh
-    (rather than passing it as a render-time uniform) give a real-world
-    tube thickness that stays proportional to the ring's own current
-    radius, matching this parameter's own "as a fraction of radius"
-    contract.
+    Build the unit torus used by the always-on activation ring.
 
-    Same build recipe every other primitive in ``shapes/`` uses (see
-    ``shapes/cylinder.py``'s own ``create()``): hand-build a
-    ``(vertices, faces)`` pair, then run it through
-    ``utils.compute_normals`` for the final packed vertex/normal buffer.
+    The torus has major radius 1.0, lies in the local XY plane centred on the
+    origin, and has local Z as its axis. :class:`~.rotation_ring.torus_ring.
+    TorusRing` draws it with a uniform ``Point(radius, radius, radius)`` scale,
+    which is why *tube_diameter_scale* is baked into the unit mesh: the tube
+    thickness then stays proportional to the ring's radius.
 
-    :param tube_diameter_scale: Tube diameter as a fraction of the
-                                (unit, i.e. 1.0) major radius.
+    It follows the same recipe as the primitives in ``shapes/`` (see
+    ``shapes/cylinder.py``'s ``create()``): build ``(vertices, faces)`` by hand,
+    then run them through ``utils.compute_normals``.
+
+    :param tube_diameter_scale: Tube diameter as a fraction of the (unit) major
+                                radius.
+    :type tube_diameter_scale: float
 
     :param major_segments: Samples around the main ring.
+    :type major_segments: int
 
-    :param tube_segments: Samples around the tube's own circular
-                          cross-section.
+    :param tube_segments: Samples around the tube's circular cross-section.
+    :type tube_segments: int
 
-    :returns: ``(packed, count)`` -- see ``utils.compute_normals``.
+    :returns: ``(packed, count)``, see ``utils.compute_normals``.
+    :rtype: tuple[numpy.ndarray, int]
     """
 
     major_radius = 1.0

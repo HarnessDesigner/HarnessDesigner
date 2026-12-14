@@ -19,17 +19,26 @@ LEAF_THRESHOLD = 4
 
 @_check_types.do
 def build_bvh(vertices: np.ndarray, faces: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Build a BVH over world-space triangles.
-
-    :param vertices: ``(N, 3)`` float32 vertex positions.
-    :type vertices: numpy.ndarray
-    :param faces: ``(M, 3)`` int32 vertex indices, one row per triangle.
-    :type faces: numpy.ndarray
-    :returns: ``(bounds, structure, indices)`` -- six floats and four ints per
-        node, and the triangle order the leaves refer to.
-    :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]
-    :raises ValueError: When there are no triangles to build a tree from.
     """
+    Build a bounding volume hierarchy over world-space triangles.
+
+    The arrays are made contiguous float32 and int32 before being handed to the
+    compiled builder, with at most :data:`LEAF_THRESHOLD` triangles as the leaf
+    threshold.
+
+    :param vertices: ``(N, 3)`` vertex positions.
+    :type vertices: :class:`numpy.ndarray`
+
+    :param faces: ``(M, 3)`` vertex indices, one row per triangle.
+    :type faces: :class:`numpy.ndarray`
+
+    :returns: ``(bounds, structure, indices)``: six floats and four ints per
+              node, and the triangle order the leaves refer to.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]
+
+    :raises ValueError: There are no triangles to build a tree from.
+    """
+
     if not len(faces):
         raise ValueError('There is no geometry to build a BVH from')
 

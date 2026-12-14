@@ -18,13 +18,15 @@ _vbo: _vbo_handler.PooledVBOHandler = None
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached unit box VBO.
+    """
+    Create or return the cached unit box VBO.
 
     The cached mesh is built from :func:`create` using unit dimensions.
 
-    :returns: Cached VBO data for a box with dimensions ``1 x 1 x 1``.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :returns: Cached VBO for a box with dimensions ``1 x 1 x 1``.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
+
     global _vbo
 
     if _vbo is None:
@@ -46,16 +48,21 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(width: float, height: float, depth: float) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertex and face arrays for an axis-aligned box.
+    """
+    Create vertex and face arrays for an axis-aligned box.
 
-    The generated box is centered on the origin and uses triangle faces.
+    The box is centred on the origin and made of twelve triangles over eight
+    shared corner vertices.
 
     :param width: Overall size along the X axis.
     :type width: float
+
     :param height: Overall size along the Y axis.
     :type height: float
+
     :param depth: Overall size along the Z axis.
     :type depth: float
+
     :returns: Vertex and triangle index arrays for the box mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """

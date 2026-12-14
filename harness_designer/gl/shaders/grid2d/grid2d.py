@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Compiling of the 2D dot grid shader program from its GLSL files.
+"""
+
 import os
 from OpenGL import GL
 
@@ -13,7 +17,14 @@ BASE_PATH = os.path.abspath(os.path.dirname(__file__))
 @_check_types.do
 def compile_program() -> int:
     """
-    Compile and link the procedural 2D dot-grid shader program.
+    Compile and link the procedural 2D dot grid shader program.
+
+    A GL context must be current.
+
+    :returns: GL name of the linked program.
+    :rtype: int
+
+    :raises RuntimeError: A stage does not compile or the program does not link.
     """
 
     vertex = open(os.path.join(BASE_PATH, 'vertex.vert'), 'r', encoding='ascii').read()

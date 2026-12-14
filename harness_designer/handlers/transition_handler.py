@@ -1,33 +1,34 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Interactive handlers for routed wire placement, plus the transition-
-placement helper functions reused by ``objects.objects_3d.transition.
-Transition.start_add`` (see ``add_handlers.editor_3d.transition`` for
-the actual interactive placement session, which replaced this
-module's own former ``AddTransitionHandler``). ``RouteThroughTransitionHandler``/
-``RouteThroughBundleHandler``/``RoutedWireHandler`` below have no UI
-entry point anywhere in the app -- kept as-is, not part of that
-migration.
+Transition placement helpers and the handlers for routed wire placement.
 
-``RouteThroughTransitionHandler``'s and ``RoutedWireHandler``'s own
-branch highlighting/clearing were updated (2026-09-28) to use
-``Transition.highlight_branch``/``branch_fits`` instead of a branch's
-own (now-removed) ``identify()`` -- a branch is no longer its own
-pickable ``Base3D`` object, see ``objects_3d.transition``'s own module
-docstring. ``RouteThroughTransitionHandler.release_capture`` was updated
-the same way, using ``Transition.hit_test_branch_ray`` in place of the
-generic canvas picker for branch resolution. ``RoutedWireHandler``'s OWN
-branch-picking (``_handle_routing_click``/``_handle_exit_click``,
-`isinstance(selected, _Branch3D)` against a plain
-``gl.object_picker.find_object`` result) was left AS IS -- already dead
-before this session, and now structurally unreachable rather than just
-unwired (``find_object`` can never resolve to a branch any more, so that
-``isinstance`` is always ``False``) -- fixing it properly needs the same
-`_object_picker.build_ray`/``hit_test_branch_ray`` swap the other two
-handlers got, folded into its own mixed wire/bundle/branch pick logic;
-left for whoever actually revives this handler, since there is still no
-way to exercise or verify it.
+The placement helper functions are reused by
+``objects.objects_3d.transition.Transition.start_add`` (see
+``add_handlers.editor_3d.transition`` for the actual interactive placement
+session, which replaced this module's own former ``AddTransitionHandler``).
+:class:`RouteThroughTransitionHandler`, :class:`RouteThroughBundleHandler` and
+:class:`RoutedWireHandler` have no UI entry point anywhere in the app. They are
+kept as-is and are not part of that migration.
+
+The branch highlighting and clearing of
+:class:`RouteThroughTransitionHandler` and :class:`RoutedWireHandler` were
+updated (2026-09-28) to use ``Transition.highlight_branch``/``branch_fits``
+instead of a branch's own (now removed) ``identify()``, since a branch is no
+longer its own pickable ``Base3D`` object (see the module docstring of
+``objects_3d.transition``). ``RouteThroughTransitionHandler.release_capture``
+was updated the same way, using ``Transition.hit_test_branch_ray`` in place of
+the generic canvas picker to resolve the branch.
+
+``RoutedWireHandler``'s own branch picking (``_handle_routing_click`` and
+``_handle_exit_click``, ``isinstance(selected, _Branch3D)`` against a plain
+``gl.object_picker.find_object`` result) was left AS IS. It was already dead
+and is now structurally unreachable rather than just unwired (``find_object``
+can never resolve to a branch any more, so that ``isinstance`` is always
+``False``). Fixing it needs the same ``_object_picker.build_ray``/
+``hit_test_branch_ray`` swap the other two handlers got, folded into its own
+mixed wire/bundle/branch pick logic. It is left for whoever revives this
+handler, since there is still no way to exercise or verify it.
 """
 
 from typing import TYPE_CHECKING, Union as _Union
@@ -87,7 +88,19 @@ def _repoint_all_references(
 ) -> None:
 
     """
-    Replace every reference to *old_point_id* with *new_point_id* across all project tables.
+    Move every project table reference from one 3D point to another.
+
+    The tables and columns that refer to a 3D point come from
+    ``database.project_db.cleanup``. The change is committed.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param old_point_id: The point row id to replace.
+    :type old_point_id: bytes
+
+    :param new_point_id: The point row id to use instead.
+    :type new_point_id: bytes
     """
 
     from ..database.project_db.cleanup import _POINT3D_REFS
@@ -104,7 +117,13 @@ def _repoint_all_references(
 @_check_types.do
 def _delete_point_if_orphaned(ptables: "_pjt_bases.PJTTables", point_id: int) -> None:
     """
-    Delete *point_id* from pjt_points3d if nothing references it.
+    Delete a 3D point row if nothing refers to it any more.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_id: The ``pjt_points3d`` row id.
+    :type point_id: bytes
     """
 
     from ..database.project_db.cleanup import _POINT3D_REFS
@@ -132,6 +151,34 @@ def _insert_wire(
     stop_id: bytes | None,
     visible: bool
 ) -> "_pjt_wire.PJTWire":
+    """
+    Insert a new project wire row between two points.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param part_id: Catalog wire part id.
+    :type part_id: bytes
+
+    :param name: Name of the wire.
+    :type name: str
+
+    :param circuit_id: Circuit the wire belongs to, if any.
+    :type circuit_id: bytes | None
+
+    :param start_id: 3D point row id of the wire's start.
+    :type start_id: bytes | None
+
+    :param stop_id: 3D point row id of the wire's stop.
+    :type stop_id: bytes | None
+
+    :param visible: Whether the wire is shown in the 3D view.
+    :type visible: bool
+
+    :returns: The new wire row.
+    :rtype: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+    """
+
     return ptables.pjt_wires_table.insert(
         part_id, name, circuit_id, start_id, stop_id,
         None, None, visible, False, None, None, False)
@@ -141,25 +188,84 @@ def _insert_wire(
 def _insert_bundle(
     ptables: "_pjt_bases.PJTTables", part_id: bytes, name: str, start_id: bytes, stop_id: bytes
 ) -> "_pjt_bundle.PJTBundle":
+    """
+    Insert a new project bundle row between two points.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param part_id: Catalog bundle cover part id.
+    :type part_id: bytes
+
+    :param name: Name of the bundle.
+    :type name: str
+
+    :param start_id: 3D point row id of the bundle's start.
+    :type start_id: bytes
+
+    :param stop_id: 3D point row id of the bundle's stop.
+    :type stop_id: bytes
+
+    :returns: The new bundle row.
+    :rtype: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+    """
+
     return ptables.pjt_bundles_table.insert(part_id, name, start_id, stop_id)
 
 
 @_check_types.do
 def _walk_bundle_chain(bundle_db_obj: "_pjt_bundle.PJTBundle", ptables: "_pjt_bases.PJTTables") -> list[bytes]:
     """
-    Walk the full bundle chain from one free end to the other.
+    Walk a chain of bundle sections from one free end to the other.
 
-    Returns an ordered list of Point IDs:
-        [end_A_id, layout_id, ..., end_B_id]
+    Starting at the given section it follows, in both directions, every point that
+    has a bundle layout on it to the next bundle section that starts or stops
+    there.
+
+    :param bundle_db_obj: Any section of the chain.
+    :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :returns: The ordered point row ids, from one end of the chain through each
+              layout point to the other end.
+    :rtype: list[bytes]
     """
 
     @_check_types.do
     def _has_layout(point_id: bytes) -> bool:
+        """
+        Test whether a bundle layout sits on a point.
+
+        :param point_id: A 3D point row id.
+        :type point_id: bytes
+
+        :returns: ``True`` when a layout uses the point.
+        :rtype: bool
+        """
+
         return bool(ptables.pjt_bundle_layouts_table.select(
             'id', position3d_id=point_id))
 
     @_check_types.do
     def _next_section(current_id: bytes, from_point_id: bytes, visited: set[bytes]) -> bytes | None:
+        """
+        Find the bundle section that continues the chain past a point.
+
+        :param current_id: Row id of the section being left.
+        :type current_id: bytes
+
+        :param from_point_id: Point the next section has to start or stop at.
+        :type from_point_id: bytes
+
+        :param visited: Row ids of sections already walked, which are skipped.
+        :type visited: set[bytes]
+
+        :returns: The next section's row id, or ``None`` at the end of the chain.
+        :rtype: bytes | None
+        """
+
         rows = (ptables.pjt_bundles_table.select(
             'id', start_point3d_id=from_point_id) +
                 ptables.pjt_bundles_table.select(
@@ -174,6 +280,19 @@ def _walk_bundle_chain(bundle_db_obj: "_pjt_bundle.PJTBundle", ptables: "_pjt_ba
 
     @_check_types.do
     def _walk_direction(start_section_id: bytes, leaving_point_id: bytes) -> list[bytes]:
+        """
+        Collect the point ids from one end of a section to the end of the chain.
+
+        :param start_section_id: Row id of the section to start from.
+        :type start_section_id: bytes
+
+        :param leaving_point_id: The end of that section to walk out through.
+        :type leaving_point_id: bytes
+
+        :returns: The point ids in walking order, starting with *leaving_point_id*.
+        :rtype: list[bytes]
+        """
+
         pts, current_id, current_pt = [], start_section_id, leaving_point_id
         visited = {start_section_id}
         while True:
@@ -205,6 +324,16 @@ def _walk_bundle_chain(bundle_db_obj: "_pjt_bundle.PJTBundle", ptables: "_pjt_ba
 
 @_check_types.do
 def _wire_area(conc_wire: "_pjt_wire.PJTWire") -> float:
+    """
+    Cross-sectional area of a wire, including its insulation.
+
+    :param conc_wire: A concentric wire row; its ``wire.part.od_mm`` is read.
+    :type conc_wire: :class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`
+
+    :returns: The area in mm², or ``0.0`` when the part has no outside diameter.
+    :rtype: float
+    """
+
     od = conc_wire.wire.part.od_mm
 
     return math.pi * (od / 2.0) ** 2 if od else 0.0
@@ -213,7 +342,21 @@ def _wire_area(conc_wire: "_pjt_wire.PJTWire") -> float:
 @_check_types.do
 def effective_diameter(conc_wires: list["_pjt_wire.PJTWire"], global_branch: "_global_transition_branch.TransitionBranch") -> float:
     """
-    Effective packed diameter with 15% air gap; never below min_dia.
+    Packed diameter of the wires in a branch, never below its minimum.
+
+    The area of the wires is increased by 15% for the air gaps between them.
+
+    This is not the bundle diameter rule, which is
+    ``handlers.bundle_diameter.effective_diameter``.
+
+    :param conc_wires: Concentric wire rows carried by the branch.
+    :type conc_wires: list[:class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`]
+
+    :param global_branch: The catalog branch, for its ``min_dia``.
+    :type global_branch: :class:`~harness_designer.database.global_db.transition_branch.TransitionBranch`
+
+    :returns: The diameter in mm.
+    :rtype: float
     """
 
     if not conc_wires:
@@ -228,7 +371,20 @@ def effective_diameter(conc_wires: list["_pjt_wire.PJTWire"], global_branch: "_g
 @_check_types.do
 def assign_wires_to_branches(conc_wires: list, global_output_branches: list) -> list:
     """
-    First-come-first-serve: fill each output branch until it's over capacity.
+    Distribute wires over a transition's output branches.
+
+    First come, first served: each wire goes into the first branch that stays
+    within its ``max_dia`` with the wire added. A wire that fits nowhere is put in
+    the last branch.
+
+    :param conc_wires: Concentric wire rows to distribute.
+    :type conc_wires: list
+
+    :param global_output_branches: The catalog output branches.
+    :type global_output_branches: list
+
+    :returns: One list of wires per output branch, in branch order.
+    :rtype: list
     """
 
     assignments = [[] for _ in global_output_branches]
@@ -252,7 +408,17 @@ def _set_angle_from_bundle(
     bundle: _bundle.Bundle
 ) -> None:
     """
-    Align the transition so its local X axis follows the bundle direction.
+    Turn a transition so its local X axis follows a bundle's direction.
+
+    The direction runs from the bundle's start to its stop. World +Z is used as the
+    up direction (+Y when the bundle is nearly vertical). Nothing changes when the
+    bundle has no length.
+
+    :param transition_db_obj: The transition row whose ``angle3d`` is set.
+    :type transition_db_obj: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
+
+    :param bundle: The bundle to align with.
+    :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
     """
 
     p1 = bundle.obj3d.start_position.as_numpy
@@ -326,7 +492,24 @@ def _set_angle_from_bundle(
 @_check_types.do
 def _create_branch_concentric(ptables: "_pjt_bases.PJTTables", branch_db: "_pjt_transition_branch.PJTTransitionBranch", conc_wires: list["_pjt_wire.PJTWire"], diameter: float) -> None:
     """
-    Create concentric → single layer → wires for one transition branch.
+    Create the concentric, layer and wire rows for one transition branch.
+
+    A concentric row is always created. A single layer holding every wire is only
+    added when there are wires, after which the transition's wire table is told
+    that its wires changed.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param branch_db: The transition branch row.
+    :type branch_db: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+
+    :param conc_wires: Wire entries to put in the layer; ``wire_id`` of each is
+                       used.
+    :type conc_wires: list[:class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`]
+
+    :param diameter: Diameter of the layer in mm.
+    :type diameter: float
     """
 
     conc_db = ptables.pjt_concentrics_table.insert(None, branch_db.db_id)
@@ -349,6 +532,26 @@ def _create_branch_concentric(ptables: "_pjt_bases.PJTTables", branch_db: "_pjt_
 @_check_types.do
 def _find_bundle(mouse_pos: _point.Point, camera: "_camera.Camera",
                   project: "_project.Project") -> _bundle.Bundle | None:
+    """
+    Find the bundle under, or close to, the mouse.
+
+    A bundle the object picker hits wins. Otherwise the bundle in the 3D view
+    whose start to stop line is nearest the mouse (on the focal plane) is taken,
+    if it is within the snap threshold.
+
+    :param mouse_pos: Mouse position on screen.
+    :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param camera: The 3D view's camera.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera`
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :returns: The bundle, or ``None``.
+    :rtype: :class:`~harness_designer.objects.bundle.Bundle` | None
+    """
+
     selected = _object_picker.find_object(mouse_pos, camera, camera.canvas)
 
     if isinstance(selected, _bundle.Bundle):
@@ -378,17 +581,30 @@ def _find_bundle(mouse_pos: _point.Point, camera: "_camera.Camera",
 
 @_check_types.do
 def is_bundle_end_free(ptables: "_pjt_bases.PJTTables", bundle: _bundle.Bundle, endpoint: str) -> bool:
-    """Whether *bundle*'s *endpoint* ('start'/'stop') has nothing already
-    attached to it -- BUNDLE_PLACEMENT.md section 5/8: "free-end/free-
-    branch helpers" needed by placement, "which one is the source of
-    truth for 'free' needs to be settled while writing the helpers."
-    Settled here as: a point row that no transition branch already
-    references. Mirrors the same by-point-id lookup
-    ``PJTTransitionBranch.bundle`` already does in the opposite
-    direction (branch -> attached bundle, by matching
-    start/stop_point3d_id). Public (not module-private) because
-    handlers.wire_routing_drag calls this from outside this module.
     """
+    Test whether nothing is attached to one end of a bundle.
+
+    BUNDLE_PLACEMENT.md section 5/8 calls for "free-end/free-branch helpers" for
+    placement and says that which source of truth defines "free" had to be settled
+    while writing them. It is settled here as: a point row that no transition
+    branch already references. This mirrors the by-point-id lookup that
+    ``PJTTransitionBranch.bundle`` does in the other direction (branch to attached
+    bundle, by matching ``start_point3d_id``/``stop_point3d_id``). Public because
+    ``handlers.wire_routing_drag`` calls it from outside this module.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param bundle: The bundle to check.
+    :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
+
+    :param endpoint: ``'start'`` or ``'stop'``.
+    :type endpoint: str
+
+    :returns: ``True`` when no transition branch uses that end's point.
+    :rtype: bool
+    """
+
     point_id = (bundle.db_obj.start_position3d_id if endpoint == 'start'
                 else bundle.db_obj.stop_position3d_id)
 
@@ -400,18 +616,31 @@ def is_bundle_end_free(ptables: "_pjt_bases.PJTTables", bundle: _bundle.Bundle, 
 def _find_free_bundle_end(
     mouse_pos: _point.Point, camera: "_camera.Camera", project: "_project.Project"
 ) -> tuple[_bundle.Bundle, _point.Point] | None:
-    """The closest FREE bundle end (start or stop -- never a mid-span
-    point) within snapping distance of the mouse, or ``None`` -- the
-    actual end ``Point``, not a 'start'/'stop' label (the caller
-    identifies which one it is via ``is``, against that same bundle's
-    own ``start_position``/``stop_position``).
-
-    BUNDLE_PLACEMENT.md section 4: "no mid-bundle placement... a
-    transition is never snapped onto the middle of a bundle" -- unlike
-    ``_find_bundle`` above (kept for whatever still-reachable code uses
-    it), this only ever considers the two actual endpoints of each
-    bundle, and skips one already attached to another transition branch.
     """
+    Find the closest free bundle end within snapping distance of the mouse.
+
+    BUNDLE_PLACEMENT.md section 4: "no mid-bundle placement... a transition is
+    never snapped onto the middle of a bundle". Unlike :func:`_find_bundle` (kept
+    for whatever still-reachable code uses it), only the two real endpoints of each
+    bundle are considered, and one already attached to a transition branch is
+    skipped.
+
+    :param mouse_pos: Mouse position on screen.
+    :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param camera: The 3D view's camera.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera`
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :returns: The bundle and the end point itself (not a ``'start'``/``'stop'``
+              label; the caller tells which end it is with ``is`` against the
+              bundle's ``start_position``/``stop_position``), or ``None``.
+    :rtype: tuple[:class:`~harness_designer.objects.bundle.Bundle`,
+            :class:`~harness_designer.geometry.point.Point`] | None
+    """
+
     world_pos = camera.get_position_on_focal_plane(mouse_pos).as_numpy
     ptables = project.ptables
 
@@ -443,24 +672,39 @@ def _find_free_branch_ray(
     origin: np.ndarray, direc: np.ndarray, project: "_project.Project",
     exclude_transition: _Union["_transition_obj.Transition", None] = None
 ) -> tuple["_transition_obj.Transition", "_transition_3d.Branch"] | None:
-    """The first FREE branch (no bundle already attached), across every
-    transition in the project, that world-space ray (*origin*, *direc* --
-    from ``gl.object_picker.build_ray``) actually intersects -- the
-    bundle-placement mirror of ``_find_free_bundle_end`` above (which
-    finds a free BUNDLE end for a transition being placed; this finds a
-    free BRANCH for a bundle being placed). Same first-hit-wins scan
-    ``RouteThroughTransitionHandler.release_capture``/``RoutedWireHandler.
-    _highlight_exit_branches`` already use -- no cross-transition
-    "closest" comparison, since real ray-sphere intersection
-    (``Transition.hit_test_branch_ray``) makes a hit unambiguous and
-    transitions essentially never overlap along one ray in practice.
-
-    *exclude_transition* (if given) skips that whole transition --
-    BUNDLE_PLACEMENT.md section 5's hard rule: "a bundle cannot have both
-    of its ends connected to the same transition" -- so a bundle's own
-    already-attached start transition is never offered again for its
-    stop end.
     """
+    Find the first free transition branch a world-space ray hits.
+
+    This is the bundle placement mirror of :func:`_find_free_bundle_end`, which
+    finds a free bundle end for a transition being placed; this finds a free branch
+    (no bundle attached) for a bundle being placed. It is the same
+    first-hit-wins scan that ``RouteThroughTransitionHandler.release_capture`` and
+    ``RoutedWireHandler._highlight_exit_branches`` use: there is no "closest"
+    comparison between transitions, since a real ray-sphere intersection
+    (``Transition.hit_test_branch_ray``) makes a hit unambiguous and transitions
+    essentially never overlap along one ray.
+
+    :param origin: Ray origin from ``gl.object_picker.build_ray``.
+    :type origin: :class:`~numpy.ndarray`
+
+    :param direc: Ray direction from ``gl.object_picker.build_ray``.
+    :type direc: :class:`~numpy.ndarray`
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param exclude_transition: A transition to skip entirely. BUNDLE_PLACEMENT.md
+                               section 5's hard rule is that "a bundle cannot have
+                               both of its ends connected to the same transition",
+                               so a bundle's start transition is never offered
+                               again for its stop end.
+    :type exclude_transition: :class:`~harness_designer.objects.transition.Transition` | None
+
+    :returns: The transition and the branch, or ``None``.
+    :rtype: tuple[:class:`~harness_designer.objects.transition.Transition`,
+            :class:`~harness_designer.objects.objects_3d.transition.Branch`] | None
+    """
+
     for t_obj in project.transitions:
         if t_obj is exclude_transition:
             continue
@@ -479,12 +723,23 @@ def _find_free_branch_ray(
 
 @_check_types.do
 def _rotation_matrix_between(v_from: np.ndarray, v_to: np.ndarray) -> np.ndarray:
-    """3x3 rotation matrix mapping unit vector *v_from* onto unit vector
-    *v_to* (Rodrigues' rotation formula) -- plain linear algebra, not the
-    matrix-to-euler decomposition ``_apply_rotation`` below still has to
-    do (see that function's own docstring for why THAT part is the
-    genuinely delicate operation, not this one).
     """
+    Rotation matrix that turns one direction onto another.
+
+    Rodrigues' rotation formula. This is plain linear algebra, not the matrix to
+    Euler decomposition that :func:`_apply_rotation` has to do (see that function
+    for why THAT part is the delicate one).
+
+    :param v_from: Direction to rotate from; normalized here.
+    :type v_from: :class:`~numpy.ndarray`
+
+    :param v_to: Direction to rotate onto; normalized here.
+    :type v_to: :class:`~numpy.ndarray`
+
+    :returns: A 3x3 rotation matrix.
+    :rtype: :class:`~numpy.ndarray`
+    """
+
     norm_from = float(np.linalg.norm(v_from))
     norm_to = float(np.linalg.norm(v_to))
     v_from = v_from / (norm_from or 1.0)
@@ -519,20 +774,25 @@ def _rotation_matrix_between(v_from: np.ndarray, v_to: np.ndarray) -> np.ndarray
 
 @_check_types.do
 def _apply_rotation(transition_db_obj: "_pjt_transition.PJTTransition", rot_mat: np.ndarray) -> None:
-    """Set *transition_db_obj*'s ``angle3d`` to match rotation matrix
-    *rot_mat*, continuously (no jump relative to its current value) --
-    the same Shepperd-stable-quaternion-plus-``euler_from_matrix_
-    continuous`` technique ``_set_angle_from_bundle`` above already uses
-    (duplicated here, not factored out, to avoid touching that
-    already-working function while it still has its own caller) -- see
-    that function's own comment for why matrix->euler decomposition is
-    the genuinely delicate half of this (TRANSITION_DESIGN.md's own
-    euler-vs-quaternion decision is specifically about never needing to
-    do this for a *stored* branch angle; this is the one place in the
-    whole transition feature that still does, because there is no other
-    way to persist "the transition, as a whole, is rotated this way" as
-    euler degrees).
     """
+    Set a transition's ``angle3d`` from a rotation matrix without a jump.
+
+    The same technique :func:`_set_angle_from_bundle` uses (a Shepperd stable
+    quaternion plus ``euler_from_matrix_continuous``), duplicated rather than
+    factored out to avoid touching that already working function while it still
+    has its own caller. Decomposing a matrix into Euler angles is the delicate half
+    of this: TRANSITION_DESIGN.md's Euler-versus-quaternion decision is about never
+    needing to do it for a *stored* branch angle. This is the one place in the
+    transition feature that still does, because there is no other way to persist
+    "the transition as a whole is rotated this way" as Euler degrees.
+
+    :param transition_db_obj: The transition row whose ``angle3d`` is set.
+    :type transition_db_obj: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
+
+    :param rot_mat: A 3x3 rotation matrix.
+    :type rot_mat: :class:`~numpy.ndarray`
+    """
+
     trace = rot_mat[0, 0] + rot_mat[1, 1] + rot_mat[2, 2]
     if trace > 0:
         s = math.sqrt(trace + 1.0) * 2
@@ -576,13 +836,22 @@ def _apply_rotation(transition_db_obj: "_pjt_transition.PJTTransition", rot_mat:
 
 @_check_types.do
 def _branch_local_direction(branch: "_global_transition_branch.TransitionBranch") -> np.ndarray:
-    """A catalog branch's own trunk direction in the transition's local
-    space -- local +X rotated by the branch's own 3-axis euler angle.
-    Same definition ``objects_3d.transition._branch_direction`` (and its
-    peg-board equivalent) use, duplicated rather than imported -- the
-    user's own steer (2026-09-27) that this whole apparatus belongs
-    directly in each consumer rather than a shared module.
     """
+    Direction of a catalog branch in the transition's local space.
+
+    Local +X rotated by the branch's own 3-axis Euler angle. It is the same
+    definition ``objects_3d.transition._branch_direction`` (and its peg board
+    equivalent) uses, duplicated rather than imported: the user's own steer
+    (2026-09-27) was that this belongs directly in each consumer rather than in a
+    shared module.
+
+    :param branch: The catalog transition branch.
+    :type branch: :class:`~harness_designer.database.global_db.transition_branch.TransitionBranch`
+
+    :returns: The unit direction vector.
+    :rtype: :class:`~numpy.ndarray`
+    """
+
     direction = np.array([1.0, 0.0, 0.0], dtype=np.float32) @ branch.angle
     direction = np.asarray(direction, dtype=np.float64)
     norm = float(np.linalg.norm(direction))
@@ -597,16 +866,31 @@ def _align_branch_to_bundle(
     transition_db_obj: "_pjt_transition.PJTTransition", branch_local_direction: np.ndarray, bundle: _bundle.Bundle,
     end_position: _point.Point
 ) -> None:
-    """Rotate *transition_db_obj* so the branch whose own local direction
-    is *branch_local_direction* ends up pointing back along *bundle* from
-    *end_position* (the actual end ``Point`` -- not a 'start'/'stop'
-    label) -- BUNDLE_PLACEMENT.md section 4: "the branch's outward axis
-    points back along the bundle, so the bundle runs straight into the
-    branch mouth." Generalizes ``_set_angle_from_bundle``'s own "align
-    local X to the bundle" special case (which assumed the trunk's own
-    local direction always WAS local +X) to whichever branch the user
-    actually picked.
     """
+    Rotate a transition so a chosen branch points back along a bundle.
+
+    BUNDLE_PLACEMENT.md section 4: "the branch's outward axis points back along the
+    bundle, so the bundle runs straight into the branch mouth". This generalizes
+    the "align local X to the bundle" special case of
+    :func:`_set_angle_from_bundle` (which assumed the trunk's local direction was
+    always local +X) to whichever branch the user picked. Nothing changes when the
+    bundle has no length.
+
+    :param transition_db_obj: The transition row to rotate.
+    :type transition_db_obj: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
+
+    :param branch_local_direction: The picked branch's direction in the
+                                   transition's local space.
+    :type branch_local_direction: :class:`~numpy.ndarray`
+
+    :param bundle: The bundle the branch is attached to.
+    :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
+
+    :param end_position: The bundle end ``Point`` the branch sits on (the object
+                         itself, not a ``'start'``/``'stop'`` label).
+    :type end_position: :class:`~harness_designer.geometry.point.Point`
+    """
+
     p1 = bundle.obj3d.start_position.as_numpy
     p2 = bundle.obj3d.stop_position.as_numpy
     seg = p2 - p1
@@ -624,12 +908,33 @@ def _align_branch_to_bundle(
 
 class RouteThroughTransitionHandler(_handler_base.HandlerBase):
     """
-    Reconnect an existing wire or bundle endpoint to a compatible transition branch.
+    Reconnect an existing wire or bundle endpoint to a transition branch.
+
+    The branch has to be compatible in diameter with the wire or bundle. Nothing in
+    the application creates this handler.
+
+    :ivar target: The wire or bundle being reconnected.
+    :ivar is_start: Whether its start (rather than its stop) is moved.
+    :ivar diameter: Diameter of the target in mm.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", target: _Union[_wire.Wire, _bundle.Bundle],
                  is_start: bool):
+        """
+        Remember which end of which object is to be reconnected.
+
+        :param mainframe: The application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param target: The wire or bundle to reconnect.
+        :type target: :class:`~harness_designer.objects.wire.Wire` |
+                      :class:`~harness_designer.objects.bundle.Bundle`
+
+        :param is_start: ``True`` to move the start, ``False`` to move the stop.
+        :type is_start: bool
+        """
+
         super().__init__(mainframe, None)
         self.target = target
         self.is_start = is_start
@@ -639,6 +944,18 @@ class RouteThroughTransitionHandler(_handler_base.HandlerBase):
     @staticmethod
     @_check_types.do
     def _diameter_of(obj: _Union[_wire.Wire, _bundle.Bundle]) -> float:
+        """
+        Diameter of a wire or bundle.
+
+        :param obj: The wire or bundle.
+        :type obj: :class:`~harness_designer.objects.wire.Wire` |
+                   :class:`~harness_designer.objects.bundle.Bundle`
+
+        :returns: The wire's outside diameter or the bundle's drawn diameter in mm, or
+                  ``1.0`` when it has none.
+        :rtype: float
+        """
+
         if isinstance(obj, _wire.Wire):
             od = obj.db_obj.part.od_mm
 
@@ -660,10 +977,29 @@ class RouteThroughTransitionHandler(_handler_base.HandlerBase):
     @staticmethod
     @_check_types.do
     def _fits(diameter: float, branch: "_transition_3d.Branch") -> bool:
+        """
+        Test whether a diameter is within a branch's range.
+
+        :param diameter: Diameter in mm.
+        :type diameter: float
+
+        :param branch: The transition branch.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+
+        :returns: ``True`` when the diameter fits.
+        :rtype: bool
+        """
+
         return branch.min_diameter <= diameter <= branch.max_diameter
 
     @_check_types.do
     def _highlight_branches(self) -> None:
+        """
+        Color every branch of every transition by whether the target fits it.
+
+        The highlighted branches are remembered for :meth:`_clear_highlights`.
+        """
+
         # (obj3d, branch) pairs, not bare branches -- clearing a branch's
         # own highlight override (2026-09-28: Transition.highlight_branch/
         # clear_branch_highlight, a branch is no longer its own pickable
@@ -678,6 +1014,10 @@ class RouteThroughTransitionHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _clear_highlights(self) -> None:
+        """
+        Remove the branch highlights this handler applied.
+        """
+
         for obj3d, branch in self._highlighted:
             obj3d.clear_branch_highlight(branch)
 
@@ -685,10 +1025,30 @@ class RouteThroughTransitionHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Do nothing; this handler gives no hover feedback.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         pass
 
     @_check_types.do
     def release_capture(self) -> None:
+        """
+        Move the target's end onto the branch that was clicked.
+
+        The branch is resolved with a ray-sphere test against each transition's own
+        branches (``Transition.hit_test_branch_ray``) rather than the canvas object
+        picker, since a branch is not a pickable object of its own (2026-09-28).
+
+        When the clicked branch fits, every reference to the old end point is moved to
+        the branch's point, the old point is deleted if nothing else uses it and the 3D
+        view is refreshed. The handler is finished after one click, whether or not a
+        branch was hit.
+        """
+
         if self._finalized or self._captured_position is None:
             return
 
@@ -729,17 +1089,38 @@ class RouteThroughTransitionHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Remove the branch highlights.
+        """
+
         self._clear_highlights()
 
 
 class RouteThroughBundleHandler(_handler_base.HandlerBase):
     """
-    Reconnect an existing wire endpoint so it shares a selected bundle endpoint.
+    Reconnect an existing wire endpoint so it shares a bundle endpoint.
+
+    Nothing in the application creates this handler.
+
+    :ivar target: The wire being reconnected.
+    :ivar is_start: Whether its start (rather than its stop) is moved.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  target: _wire.Wire, is_start: bool):
+        """
+        Remember which end of which wire is to be reconnected.
+
+        :param mainframe: The application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param target: The wire to reconnect.
+        :type target: :class:`~harness_designer.objects.wire.Wire`
+
+        :param is_start: ``True`` to move the start, ``False`` to move the stop.
+        :type is_start: bool
+        """
 
         super().__init__(mainframe, None)
         self.target = target
@@ -748,6 +1129,13 @@ class RouteThroughBundleHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Highlight the bundle under the mouse.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         selected = _object_picker.find_object(mouse_pos, self.camera, self.camera.canvas)
 
         if not isinstance(selected, _bundle.Bundle):
@@ -766,6 +1154,14 @@ class RouteThroughBundleHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def release_capture(self) -> None:
+        """
+        Move the wire's end onto the nearer end of the clicked bundle.
+
+        Every reference to the old point is moved to the bundle's point and the 3D view
+        is refreshed. The handler is finished after one click, whether or not a bundle
+        was hit.
+        """
+
         if self._finalized or self._captured_position is None:
             return
 
@@ -809,6 +1205,10 @@ class RouteThroughBundleHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Remove the hover highlight.
+        """
+
         if self._hovered_bundle is not None:
             self._hovered_bundle.identify(None)
             self._hovered_bundle = None
@@ -816,10 +1216,15 @@ class RouteThroughBundleHandler(_handler_base.HandlerBase):
 
 class RoutedWireHandler(_handler_base.HandlerBase):
     """
-    Create a new wire that can pass through bundle chains and transitions.
+    Create a new wire that passes through bundle chains and transitions.
 
-    Click to start, click again to add waypoints (clicking bundles / transition
-    branches routes through them automatically), final click places the wire.
+    The first click starts the wire. Clicking a bundle or a transition branch
+    routes the wire through it, and any other click places the end of the wire.
+    The handler moves between the states idle, routing and inside a transition.
+
+    Nothing in the application creates this handler, and several of its steps
+    cannot work as written (see the module docstring and the TODO comments in the
+    code).
     """
 
     _IDLE = 'idle'
@@ -828,6 +1233,16 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", part_id: bytes):
+        """
+        Start in the idle state for one wire part.
+
+        :param mainframe: The application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param part_id: Catalog wire part id.
+        :type part_id: bytes
+        """
+
         super().__init__(mainframe, part_id)
         self._state = self._IDLE
         self._segments = []
@@ -838,6 +1253,10 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _clear_highlights(self) -> None:
+        """
+        Remove the branch highlights this handler applied.
+        """
+
         # (obj3d, branch) pairs, not bare branches -- see
         # RouteThroughTransitionHandler._clear_highlights's own comment
         # for why (a branch is no longer its own pickable Base3D object
@@ -849,28 +1268,69 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _delete_preview(self) -> None:
+        """
+        Delete the preview wire, if there is one.
+        """
+
         if self._preview is not None:
             self._preview.delete()
             self._preview = None
 
     @_check_types.do
     def _wire_od(self) -> float:
+        """
+        Outside diameter of the wire part being routed.
+
+        :returns: The diameter in mm, or ``1.0`` when the part has none.
+        :rtype: float
+        """
+
         od = self.mainframe.global_db.wires_table[self.part_id].od_mm
 
         return float(od) if od else 1.0
 
     @_check_types.do
     def _wire_name(self) -> str:
+        """
+        Name given to the wires this handler creates.
+
+        :returns: The manufacturer name and part number.
+        :rtype: str
+        """
+
         part = self.mainframe.global_db.wires_table[self.part_id]
 
         return f'{part.manufacturer.name} {part.part_number}'
 
     @_check_types.do
     def _fits(self, diameter: float, branch: "_transition_3d.Branch") -> bool:
+        """
+        Test whether a diameter is within a branch's range.
+
+        :param diameter: Diameter in mm.
+        :type diameter: float
+
+        :param branch: The transition branch.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+
+        :returns: ``True`` when the diameter fits.
+        :rtype: bool
+        """
+
         return branch.min_diameter <= diameter <= branch.max_diameter
 
     @_check_types.do
     def _highlight_exit_branches(self, diameter: float, exclude_branch: "_transition_3d.Branch") -> None:
+        """
+        Color the possible exit branches by whether the wire fits them.
+
+        :param diameter: Wire diameter in mm.
+        :type diameter: float
+
+        :param exclude_branch: The entry branch, which is not highlighted.
+        :type exclude_branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+        """
+
         for t_obj in self.mainframe.project.transitions:
             for branch in t_obj.obj3d.branches:
                 if branch is exclude_branch:
@@ -882,11 +1342,22 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def hover(self, mouse_pos: _point.Point) -> None:
+        """
+        Move the preview wire's end with the mouse while routing.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._state == self._ROUTING:
             self._update_preview(mouse_pos)
 
     @_check_types.do
     def release_capture(self) -> None:
+        """
+        Pass a click on to the step that belongs to the current state.
+        """
+
         if self._finalized or self._captured_position is None:
             return
 
@@ -899,6 +1370,13 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _begin(self, mouse_pos: _point.Point) -> None:
+        """
+        Create the wire's start point at the clicked position.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         pos = self.camera.get_position_on_focal_plane(mouse_pos)
         if pos is None:
             return
@@ -911,6 +1389,13 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _update_preview(self, mouse_pos: _point.Point) -> None:
+        """
+        Create the preview wire, or move its end to the mouse position.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         target = _object_picker.find_object(mouse_pos, self.camera, self.camera.canvas)
 
         if isinstance(target, (_wire.Wire, _bundle.Bundle)):
@@ -942,6 +1427,17 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _handle_routing_click(self, mouse_pos: _point.Point) -> None:
+        """
+        Handle a click while routing.
+
+        A bundle adds a visible segment up to the nearer end of its chain and hidden
+        segments through the chain. A branch the wire fits adds a visible segment up to
+        it and waits for an exit branch. Anything else places the wire.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         from ..objects.objects_3d.transition import Branch as _Branch3D
 
         selected = _object_picker.find_object(mouse_pos, self.camera, self.camera.canvas)
@@ -999,6 +1495,15 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _handle_exit_click(self, mouse_pos: _point.Point) -> None:
+        """
+        Take the exit branch of the transition being routed through.
+
+        Clicks on anything but a branch the wire fits are ignored.
+
+        :param mouse_pos: Mouse position on screen.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         from ..objects.objects_3d.transition import Branch as _Branch3D
 
         selected = _object_picker.find_object(mouse_pos, self.camera, self.camera.canvas)
@@ -1018,6 +1523,16 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _place_all(self, mouse_pos: _point.Point) -> None:
+        """
+        Create the wire rows and objects for every routed segment.
+
+        Each segment becomes its own wire. Points where two hidden segments meet get a
+        hidden wire layout. The handler is reset afterwards.
+
+        :param mouse_pos: Mouse position of the final click.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._delete_preview()
         self._clear_highlights()
 
@@ -1082,6 +1597,10 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def _reset(self) -> None:
+        """
+        Return to the idle state and mark the handler finished.
+        """
+
         self._state = self._IDLE
         self._segments = []
         self._seg_start_id = None
@@ -1091,6 +1610,10 @@ class RoutedWireHandler(_handler_base.HandlerBase):
 
     @_check_types.do
     def cancel(self) -> None:
+        """
+        Delete the preview wire, remove the highlights and reset.
+        """
+
         self._delete_preview()
         self._clear_highlights()
         self._reset()

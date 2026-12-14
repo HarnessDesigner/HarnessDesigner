@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Text field with a browse button, shared by the path based controls.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 import os
@@ -8,7 +12,15 @@ from ... import check_types as _check_types
 
 class PathCtrl(QtWidgets.QWidget):
     """
-    Text field + browse button that emits path_changed(str).
+    Line edit plus ``...`` button for choosing a file path.
+
+    The ``pathChanged`` signal carries the new path when the user presses Enter
+    or picks a different file.
+
+    Public attributes:
+
+    * path_ctrl: The line edit.
+    * path_button: The browse button.
     """
 
     pathChanged: QtCore.SignalInstance = QtCore.Signal(str)
@@ -16,16 +28,20 @@ class PathCtrl(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, path: str, wildcard: str = '', http_browse: bool = True):
         """
-        Initialise the :class:`PathCtrl` instance.
+        Build the line edit and browse button.
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param path: Filesystem path.
-        :type path: UNKNOWN
-        :param wildcard: Value for ``wildcard``.
-        :type wildcard: UNKNOWN
-        :param http_browse: Value for ``http_browse``.
-        :type http_browse: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param path: Initial path.
+        :type path: str
+
+        :param wildcard: Name filter passed to the file dialog.
+        :type wildcard: str
+
+        :param http_browse: When ``False``, an ``http`` URL in the field is not used as the
+                            starting point of the file dialog.
+        :type http_browse: bool
         """
 
         super().__init__(parent)
@@ -53,9 +69,9 @@ class PathCtrl(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> str:
         """
-        Execute the get value operation.
+        Return the last accepted path.
 
-        :returns: Return value. UNKNOWN details.
+        :returns: The path.
         :rtype: str
         """
 
@@ -64,9 +80,9 @@ class PathCtrl(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: str) -> None:
         """
-        Execute the set value operation.
+        Set the path without emitting ``pathChanged``.
 
-        :param value: Value to store or process.
+        :param value: New path.
         :type value: str
         """
 
@@ -80,9 +96,9 @@ class PathCtrl(QtWidgets.QWidget):
     @_check_types.do
     def SetWildcards(self, value: str) -> None:
         """
-        Execute the set wildcards operation.
+        Set the name filter of the file dialog.
 
-        :param value: Value to store or process.
+        :param value: Qt file dialog filter string.
         :type value: str
         """
 
@@ -91,7 +107,11 @@ class PathCtrl(QtWidgets.QWidget):
     @_check_types.do
     def on_open_file(self) -> None:
         """
-        Handle the open file event.
+        Let the user pick a file with the open file dialog.
+
+        The dialog starts in the folder of the current text when that folder
+        exists. A file different from the stored one is stored, shown and announced
+        with ``pathChanged``.
         """
 
         value = self.path_ctrl.text()
@@ -117,7 +137,7 @@ class PathCtrl(QtWidgets.QWidget):
     @_check_types.do
     def _on_enter(self) -> None:
         """
-        Handle the enter event.
+        Accept the typed path and emit ``pathChanged`` if it changed.
         """
 
         path = self.path_ctrl.text()

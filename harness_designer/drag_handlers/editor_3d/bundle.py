@@ -49,11 +49,28 @@ if TYPE_CHECKING:
 
 
 class Bundle(_editor_3d.DragHandler3D):
-    """Rigid-translate drag for a Bundle -- see the module docstring."""
+    """
+    Rigid translate drag of a bundle in the 3D editor.
+
+    See the module docstring.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas", target: "_bundle_object.Bundle",
                  mouse_pos: _point.Point):
+        """
+        Anchor the drag on the grabbed spot of the bundle and open a write gesture.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+
+        :param target: The bundle being dragged.
+        :type target: :class:`~harness_designer.objects.bundle.Bundle`
+
+        :param mouse_pos: Where the mouse went down, in screen space.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super().__init__(canvas, target)
 
         obj3d = target.obj3d
@@ -83,6 +100,10 @@ class Bundle(_editor_3d.DragHandler3D):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Remove the move arrows and close the write gesture opened for the drag.
+        """
+
         try:
             super().delete()
         finally:
@@ -95,6 +116,18 @@ class Bundle(_editor_3d.DragHandler3D):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:
+        """
+        Move the whole bundle, and the wire guards at its ends, by one delta.
+
+        The start point, every waypoint and the stop point move together.
+
+        :param delta: Mouse movement since the last event, in screen pixels.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: Current cursor position, in screen space.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # Lets the axis-locked move keep the grabbed spot of the bundle under the pointer.
         self.cursor = mouse_pos
 

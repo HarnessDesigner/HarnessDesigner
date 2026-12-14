@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view's floor.
+"""
+
 from typing import TYPE_CHECKING
 
 from OpenGL import GL
@@ -21,12 +25,22 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _build_floor_quad(floor_size: float, floor_height: float) -> tuple[np.ndarray, np.ndarray]:
-    """Return a single quad that covers the entire floor area.
-
-    The procedural fragment shader computes every visual detail
-    (tiles, major lines, minor dashed lines) from world coordinates,
-    so only position is required as a vertex attribute.
     """
+    Make the one quad that covers the whole floor.
+
+    The fragment shader computes every visual detail (tiles, major lines, minor
+    dashed lines) from world coordinates, so position is the only attribute.
+
+    :param floor_size: Side length of the floor.
+    :type floor_size: float
+
+    :param floor_height: World Y of the floor.
+    :type floor_height: float
+
+    :returns: The 4 vertices (12 floats) and the 6 indices of two triangles.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
+    """
+
     h = floor_size / 2.0
     y = float(floor_height)
 
@@ -47,23 +61,29 @@ def _build_floor_quad(floor_size: float, floor_height: float) -> tuple[np.ndarra
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class Floor(_floor_base.FloorBase):
-    """Procedural floor grid.
+    """
+    The procedural floor grid of the 3D view.
 
-    Renders checkerboard tiles, major solid lines, and minor dashed lines
-    entirely inside one fragment shader on a single large quad.
+    Checkerboard tiles, major solid lines and minor dashed lines are all drawn by
+    one fragment shader on a single large quad. This eliminates the
+    orientation-dependent moire that occurs when thin geometry quads are
+    rasterised at sub-pixel widths, because the shader computes every line
+    analytically using screen-space derivatives (``fwidth``) instead of relying on
+    the rasteriser to hit thin geometry.
 
-    This approach eliminates the orientation-dependent moiré that occurs
-    when thin geometry quads are rasterised at sub-pixel widths, because
-    the shader computes every line analytically using screen-space
-    derivatives (fwidth) rather than relying on the rasteriser to hit
-    thin geometry.
-
-    Always renders with `ShaderProgram().floor` -- fetched directly here,
-    never passed in from a caller.
+    It always renders with the ``floor`` program of the
+    :class:`~harness_designer.gl.shaders.ShaderProgram` handed to :meth:`render`.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas"):
+        """
+        Set up an empty floor; the buffers are made by :meth:`set`.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+        """
+
         super().__init__(canvas)
 
         self._ebo = None
@@ -73,6 +93,13 @@ class Floor(_floor_base.FloorBase):
 
     @_check_types.do
     def _initialize_grid(self) -> tuple[int, int, int]:
+        """
+        Upload the floor quad's vertex and index buffers.
+
+        :returns: ``(vertex buffer id, index buffer id, index count)``.
+        :rtype: tuple[int, int, int]
+        """
+
         verts, idx = _build_floor_quad(
             self.config.size, self.config.ground_height)
 
@@ -93,6 +120,10 @@ class Floor(_floor_base.FloorBase):
 
     @_check_types.do
     def _describe_vertices(self) -> None:
+        """
+        Bind the floor's buffers into the vertex array that is bound.
+        """
+
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._vbo)
         GL.glBindBuffer(GL.GL_ELEMENT_ARRAY_BUFFER, self._ebo)
 
@@ -107,7 +138,12 @@ class Floor(_floor_base.FloorBase):
 
     @_check_types.do
     def set(self, flag: bool) -> None:
-        """Enable or disable the floor, rebuilding GPU resources as needed."""
+        """
+        Enable or disable the floor, rebuilding the GPU buffers as needed.
+
+        :param flag: Whether to have a floor.
+        :type flag: bool
+        """
 
         with self.canvas.context, _vbo_lock.VBO_LOCK.write():
             if self._vbo is not None:
@@ -131,7 +167,15 @@ class Floor(_floor_base.FloorBase):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the procedural floor in a single pass."""
+        """
+        Draw the procedural floor.
+
+        It takes two draws: the opaque fragments with depth writes, then the
+        transparent ones without, so they blend without corrupting the depth buffer.
+
+        :param shaders: The canvas's shader programs; ``floor`` is used.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
 
         if not self.config.enable or self._vbo is None:
             return

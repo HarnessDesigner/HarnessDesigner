@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a wire marker, a colored band that slides along its wire.
+"""
+
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -27,21 +31,14 @@ Config = _config.Config.editor_pegboard
 
 @capturable()
 class WireMarker(_base_pegboard.BasePegboard):
-    """Peg-board representation of a wire marker -- a short cylinder
-    riding on its wire's own peg-board path, positioned as a fixed
-    percentage along the buffered (clear of both ends) usable range of
-    the wire's ``start_position_pegboard``/``stop_position_pegboard``
-    chord. Mirrors ``objects_3d.wire_marker.WireMarker`` almost exactly
-    (same percent-based positioning/re-derivation math, same end-buffer
-    reasoning), adapted for the peg board's own start/stop columns and
-    with no independent ``angle_pegboard`` of its own -- like the 3D
-    version, orientation is always derived fresh from the wire's current
-    direction, never independently stored/user-set.
+    """
+    Peg board view of a wire marker, a short cylinder on its wire's board path.
 
-    No stripe-aware sizing bump (``objects_3d.wire_marker.WireMarker``'s
-    own ``wire.has_stripe`` branch) -- ``objects_pegboard.wire.Wire`` has
-    no stripe overlay at all (a 3D-only cosmetic refinement), so this
-    always uses the plain no-stripe sizing.
+    It sits at a fixed percentage of the usable range of the wire segment it is on,
+    clear of both ends. It mirrors the 3D wire marker's positioning math and end
+    buffer, using the peg board columns; its orientation is always derived from the
+    wire's direction, never stored. The peg board wire has no stripe overlay, so
+    the plain no stripe sizing is always used.
     """
 
     __dump_schema__ = (
@@ -57,13 +54,22 @@ class WireMarker(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_wire_marker.WireMarker",
                  db_obj: "_pjt_wire_marker.PJTWireMarker"):
-        """Initialise the :class:`WireMarker` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_wire_marker.WireMarker`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_marker.PJTWireMarker`
         """
+        Build the band on the wire segment nearest the marker's position.
+
+        Both ends of that segment are bound, not the wire's own ends, which on a bent
+        wire would put the marker on the wrong straight line. The marker's position is
+        its center, so it is kept half its length plus 3 mm from either end, and the
+        stored position is moved to match. A segment too short for that leaves the
+        position alone.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire_marker.WireMarker`
+
+        :param db_obj: Project database row of the marker.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_marker.PJTWireMarker`
+        """
+
         with parent.mainframe.editor_pegboard.context:
             self._part = db_obj.part
             position = db_obj.position_pegboard
@@ -119,6 +125,14 @@ class WireMarker(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the marker is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for wire markers when it
+                  has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wire_markers
@@ -128,6 +142,13 @@ class WireMarker(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -140,14 +161,22 @@ class WireMarker(_base_pegboard.BasePegboard):
     def _segment_for_point(
         wire: "_pjt_wire.PJTWire", position: _point.Point
     ) -> tuple[_point.Point, _point.Point]:
-        """Return the (p1, p2) Points bounding whichever sub-segment of
-        *wire*'s current path -- start, through each interior waypoint in
-        idx order, to stop -- *position* sits closest to.
-
-        Mirrors ``objects_3d/wire_marker.py``'s own ``_segment_for_point``
-        exactly, using the peg-board waypoint chain (``waypoints_pegboard``)
-        instead.
         """
+        Find the wire segment closest to a position.
+
+        The path is the start, each peg board waypoint in order, then the stop, as in
+        the 3D marker's method of the same name.
+
+        :param wire: Project database row of the wire.
+        :type wire: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :param position: Position to match.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The two end points of the nearest segment.
+        :rtype: tuple[~harness_designer.geometry.point.Point, ~harness_designer.geometry.point.Point]
+        """
+
         points = [wire.start_position_pegboard]
         for waypoint in wire.waypoints_pegboard:
             points.append(waypoint.point)
@@ -175,7 +204,18 @@ class WireMarker(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _wire_too_short(self, length: float) -> bool:
-        """See ``objects_3d.wire_marker.WireMarker._wire_too_short``."""
+        """
+        Test whether a length cannot hold the marker and its end buffers.
+
+        An error is logged when it cannot, and callers must then do nothing further.
+
+        :param length: Length of the wire segment in mm.
+        :type length: float
+
+        :returns: True when the segment is too short.
+        :rtype: bool
+        """
+
         minimum = self._marker_length + 6.0
 
         if length < minimum:
@@ -189,7 +229,23 @@ class WireMarker(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _percent_for_point(self, line: _line.Line, point: _point.Point) -> float:
-        """See ``objects_3d.wire_marker.WireMarker._percent_for_point``."""
+        """
+        Get how far along the buffered range a point is.
+
+        0.0 is ``_buffer`` mm past the line's ``p1`` and 1.0 is ``_buffer`` mm before
+        its ``p2``. The result is clamped. The caller must have checked
+        :meth:`_wire_too_short`.
+
+        :param line: The wire segment.
+        :type line: :class:`~harness_designer.geometry.line.Line`
+
+        :param point: A point on or near the line.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Fraction from 0.0 to 1.0.
+        :rtype: float
+        """
+
         length = line.length()
         usable_length = length - (self._buffer * 2.0)
 
@@ -201,7 +257,22 @@ class WireMarker(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _point_for_percent(self, line: _line.Line, percent: float) -> _point.Point:
-        """See ``objects_3d.wire_marker.WireMarker._point_for_percent``."""
+        """
+        Get the point at a fraction of the buffered range of a line.
+
+        The inverse of :meth:`_percent_for_point`. The caller must have checked
+        :meth:`_wire_too_short`.
+
+        :param line: The wire segment.
+        :type line: :class:`~harness_designer.geometry.line.Line`
+
+        :param percent: Fraction from 0.0 to 1.0.
+        :type percent: float
+
+        :returns: The point on the line.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         length = line.length()
         usable_length = length - (self._buffer * 2.0)
         distance = percent * usable_length + self._buffer
@@ -210,11 +281,18 @@ class WireMarker(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """See ``objects_3d.wire_marker.WireMarker._update_position`` --
-        same two-trigger reasoning (the marker dragged directly, or one
-        of the wire's own peg-board endpoints moving), same db_id
-        comparison to tell them apart.
         """
+        Keep the marker on its wire after it or a segment end moved.
+
+        The point's ``db_id`` tells the two apart. A dragged marker is projected back
+        onto the line, inside the buffers, and its new percentage remembered. When an
+        end moved, the marker's position and angle are derived again from its stored
+        percentage. A segment that is too short leaves the marker as it was.
+
+        :param position: The point that moved.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         line = _line.Line(self._p2, self._p1)
 
         if self._wire_too_short(line.length()):
@@ -251,10 +329,16 @@ class WireMarker(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def rebind_wire(self, wire_db_obj: "_pjt_wire.PJTWire") -> None:
-        """See ``objects_3d.wire_marker.WireMarker.rebind_wire`` -- same
-        reasoning (a wire split creates two brand new rows, orphaning
-        this marker's own bindings unless re-pointed explicitly).
         """
+        Attach this marker to a different wire row.
+
+        A wire split deletes the original row and creates two new ones, which would
+        leave this marker bound to the old end points.
+
+        :param wire_db_obj: The wire row the marker now sits on.
+        :type wire_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
         self._p1.unbind(self._update_position)
         self._p2.unbind(self._update_position)
 

@@ -412,7 +412,8 @@ def calibrate_theta(limits: list[tuple[float, float]], r20: float, alpha: float,
     holding for anything cooler. Two rows at one ambient count as the lower
     limit. Rows with no current or no room below the rated maximum are ignored.
 
-    :param limits: ``(ambient in degrees Celsius, the most amps at it)`` pairs, in any order.
+    :param limits: ``(ambient in degrees Celsius, the most amps at it)`` pairs, in
+                   any order.
     :type limits: list[tuple[float, float]]
 
     :param r20: The part's resistance at 20 degrees Celsius, in ohms.

@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The outer widget of an editor canvas.
+
+It holds the fixed-size inner canvas, handles fit-to-project and forwards the
+canvas's public API.
+"""
+
 from typing import Union as _Union
 from collections.abc import Callable
 from typing import TYPE_CHECKING
@@ -38,7 +45,14 @@ _FIT_MIN_DISTANCE = 100.0
 
 class CanvasWindowBase(QtWidgets.QWidget):
     """
-    Represent a canvas 3D.
+    Wrapper widget around a fixed-size inner canvas.
+
+    The inner canvas has a fixed virtual render size. Resizing the wrapper only
+    moves the canvas to keep it centered; Qt clips the rest, and the camera and
+    viewport are not touched. The rest of the application is handed this wrapper,
+    so it forwards the canvas's API.
+
+    * config: The editor's config section.
     """
 
     # Closest a fit may zoom in -- see _FIT_MIN_DISTANCE.
@@ -55,16 +69,23 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: _Union["_ui.MainFrame", "_part_orientation.PartOrientationDialog", "_housing_editor.HousingEditorDialog", "_transition_editor.TransitionEditorDialog"], config: "_config.ConfigEditorBaseType", size: tuple[int, int]):
         """
-        Initialise the :class:`Canvas3D` instance.
+        Wrap the canvas a subclass has already created.
 
-        :param parent: Parent object.
-        :type parent: :class:`_ui.MainFrame`
+        A subclass must set ``self._canvas`` before calling this.
 
-        :param config: Value for ``config``.
-        :type config: UNKNOWN
+        :param parent: The main window, or the dialog the view is part of.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame` |
+            :class:`~harness_designer.ui.dialogs.part_orientation.PartOrientationDialog` |
+            :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog` |
+            :class:`~harness_designer.ui.dialogs.transition_editor.dialog.TransitionEditorDialog`
 
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
+        :param config: The editor's config section.
+        :type config: :class:`~harness_designer.config.Config.editor_3d` |
+                      :class:`~harness_designer.config.Config.editor_schematic` |
+                      :class:`~harness_designer.config.Config.editor_pegboard`
+
+        :param size: Virtual size of the canvas, ``(width, height)``.
+        :type size: tuple[int, int]
         """
 
         QtWidgets.QWidget.__init__(self, parent)
@@ -99,11 +120,16 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def set_virtual_size(self, w: int, h: int) -> None:
         """
-        Explicitly set the canvas's virtual (render) size.
+        Change the canvas's virtual (render) size.
 
-        The canvas will keep this size even if the surrounding panel is
-        made smaller or larger.  The aspect ratio and GL viewport are
-        therefore stable — exactly like wx SetVirtualSize.
+        The canvas keeps this size however the surrounding panel is resized, so the
+        aspect ratio and GL viewport are stable, like wx ``SetVirtualSize``.
+
+        :param w: Width.
+        :type w: int
+
+        :param h: Height.
+        :type h: int
         """
 
         self._virtual_size = QtCore.QSize(w, h)
@@ -114,9 +140,9 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def get_virtual_size(self) -> tuple[int, int]:
         """
-        Return the virtual size.
+        Get the canvas's virtual (render) size.
 
-        :returns: Return value. UNKNOWN details.
+        :returns: ``(width, height)``.
         :rtype: tuple[int, int]
         """
 
@@ -129,10 +155,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         """
-        Execute the resize event operation.
+        Recenter the canvas and re-apply a pending or active fit.
 
-        :param event: Event object.
-        :type event: :class:`QtGui.QResizeEvent`
+        :param event: The resize event.
+        :type event: PySide6.QtGui.QResizeEvent
         """
 
         QtWidgets.QWidget.resizeEvent(self, event)
@@ -153,14 +179,13 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def showEvent(self, event: QtGui.QShowEvent) -> None:
         """
-        Retry a pending fit-to-project (see :meth:`request_fit_all`) now
-        that this window is on screen.
+        Retry a pending fit-to-project now that the window is on screen.
 
-        Deferred one event-loop turn so the surrounding dock layout has
-        finished settling into its real size first.
+        See :meth:`request_fit_all`. It is deferred one event loop turn so that the
+        surrounding dock layout has settled into its real size.
 
-        :param event: Event object.
-        :type event: :class:`QtGui.QShowEvent`
+        :param event: The show event.
+        :type event: PySide6.QtGui.QShowEvent
         """
 
         QtWidgets.QWidget.showEvent(self, event)
@@ -174,10 +199,14 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @property
     @_check_types.do
     def is_fit_active(self) -> bool:
-        """True while this view is still showing the automatic
-        fit-to-project framing the user hasn't touched yet, including
-        the "waiting for the tab to be shown for the first time" period
-        before any fit has been applied.
+        """
+        Whether the view still shows an untouched automatic fit-to-project.
+
+        This includes the wait for the tab to be shown for the first time, before any
+        fit has been applied.
+
+        :returns: ``True`` while the fit request stands.
+        :rtype: bool
         """
 
         return self._fit_requested
@@ -187,21 +216,18 @@ class CanvasWindowBase(QtWidgets.QWidget):
         """
         Frame the whole project in this view.
 
-        *bounds* is the extent to frame, ``[[min x, y, z], [max x, y, z]]``
-        -- normally the project's stored bounds, which are known before any
-        object has loaded. Without it, the extent is read from this view's
-        AABB pool, so that form is only useful once the objects are in.
+        The fit needs the size of the *visible* window (not the fixed virtual canvas),
+        which is not known until the tab is actually shown: a tab not selected at
+        startup has no real size yet. So the fit is applied right away when it can be,
+        and otherwise remembered and applied on the first show or resize with a real
+        size. Until the user pans or zooms it is also applied again on every resize
+        (the dock settling, the main window being maximized), so the framing stays
+        correct.
 
-        The fit needs the size of the *visible* window (not the fixed
-        virtual canvas), which isn't known until the tab is actually
-        shown -- a tab that isn't selected at startup has no real size
-        yet. So this applies the fit right away when it can, and
-        otherwise remembers the request and applies it on the first
-        show/resize with a real size. Until the user pans or zooms it
-        also re-applies on every resize (the dock settling, the main
-        window being maximized), so the framing stays correct.
-
-        :param bounds: Extent to frame, or ``None`` to use the pool's.
+        :param bounds: Extent to frame, ``[[min x, y, z], [max x, y, z]]``, normally
+                       the project's stored bounds, which are known before any object
+                       has loaded. With ``None`` the extent is read from this view's
+                       AABB pool, which is only useful once the objects are in.
         :type bounds: list[list[float]] | None
         """
 
@@ -214,9 +240,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def clear_user_input(self) -> None:
         """
-        Start watching for the user taking over the camera: a fit
-        requested after this is skipped if a mouse button is pressed or
-        the wheel turned in the meantime. Called as a project load begins.
+        Start watching for the user taking over the camera.
+
+        A fit requested after this is skipped if a mouse button is pressed or the wheel
+        turned in the meantime. Called as a project load begins.
         """
 
         self._canvas.clear_user_input()
@@ -224,9 +251,13 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def _camera_state(self) -> tuple[float, ...]:
         """
-        Everything a fit sets on the camera, compared before/after to tell
-        whether something other than a fit has moved it since. (Distance,
-        focal x, focal z) here; the 3D window overrides it.
+        Get everything a fit sets on the camera.
+
+        It is compared before and after to tell whether something other than a fit has
+        moved the camera. The 3D window overrides this.
+
+        :returns: ``(distance, focal x, focal z)``.
+        :rtype: tuple[float, ...]
         """
 
         camera = self._canvas.camera
@@ -237,14 +268,15 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def _padded_bounds(self) -> tuple[np.ndarray, np.ndarray] | None:
         """
-        World-space ``(min corner, max corner)`` of everything this view
-        shows, each a float64 ``(3,)`` array, grown by :data:`_FIT_PADDING`
-        of the extent past each edge on every axis -- or ``None`` if there
-        is nothing to frame.
+        Get the padded world extent a fit has to show.
 
-        Taken from the bounds :meth:`request_fit_all` was given, else from
-        the view's AABB pool (``bounds_manager.aabb``), which already holds
-        every object's box, instead of walking the objects.
+        Taken from the bounds :meth:`request_fit_all` was given, else from the view's
+        AABB pool, which already holds every object's box. It is grown by
+        ``_FIT_PADDING`` of the extent past each edge on every axis.
+
+        :returns: ``(min corner, max corner)`` as float64 arrays, or ``None`` if there
+                  is nothing to frame.
+        :rtype: tuple[numpy.ndarray, numpy.ndarray] | None
         """
 
         if self._fit_bounds is not None:
@@ -264,9 +296,22 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def _apply_fit(self, lo: np.ndarray, hi: np.ndarray, width: int, height: int) -> None:
         """
-        Point the camera so the box *lo*..*hi* just fills a *width* x
-        *height* pixel window. This is the top-down 2D (schematic/pegboard)
-        version; the 3D window overrides it.
+        Point the camera so a box just fills the visible window.
+
+        This is the top-down 2D (schematic and peg board) version, working in the X/Z
+        plane; the 3D window overrides it.
+
+        :param lo: Minimum corner of the box.
+        :type lo: numpy.ndarray
+
+        :param hi: Maximum corner of the box.
+        :type hi: numpy.ndarray
+
+        :param width: Visible width of the window in pixels.
+        :type width: int
+
+        :param height: Visible height of the window in pixels.
+        :type height: int
         """
 
         # world units per pixel is distance / 1000 on these cameras (see
@@ -283,9 +328,11 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def _try_fit_all(self) -> None:
         """
-        Apply a requested fit if the window is ready for it; no-op if none
-        was requested, the window has no real size yet (still waiting), or
-        the user has already moved the camera (request dropped).
+        Apply a requested fit if the window is ready for it.
+
+        Does nothing if none was requested or the window is not visible with a real
+        size yet. The request is dropped if the user has used the mouse or moved the
+        camera since, or there is nothing to frame.
         """
 
         if not self._fit_requested:
@@ -327,13 +374,13 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def event(self, evt: QtCore.QEvent) -> bool:
         """
-        Execute the event operation.
+        Pass an event to ``QWidget.event``.
 
-        :param evt: Event object.
-        :type evt: UNKNOWN
+        :param evt: The event.
+        :type evt: PySide6.QtCore.QEvent
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: Whether the event was handled.
+        :rtype: bool
         """
 
         return QtWidgets.QWidget.event(self, evt)
@@ -342,10 +389,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def context(self) -> "_gl_context.GLContext":
         """
-        Return the context.
+        The inner canvas's GL context wrapper.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: Use it as ``with window.context:``.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
         """
 
         return self._canvas.context
@@ -354,10 +401,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def camera(self) -> "_camera_base.CameraBase":
         """
-        Return the camera.
+        The inner canvas's camera.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: The camera.
+        :rtype: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
         """
 
         return self._canvas.camera
@@ -365,37 +412,39 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @property
     @_check_types.do
     def mainframe(self) -> "_ui.MainFrame":
-        """The owning MainFrame -- forwarded from the inner canvas (see
-        ``CanvasBase.__init__``), needed by every drag/rotation/add
-        handler constructed with *this* wrapper as their own ``canvas``
-        (e.g. ``Base3D.handle_interaction`` arming a handler with
-        ``self.editor3d.editor``) -- they're never handed the inner
-        ``Canvas`` directly, only this outer window.
         """
+        The owning main window, forwarded from the inner canvas.
+
+        Every drag, rotation and add handler built with this wrapper as its ``canvas``
+        needs it (for example ``Base3D.handle_interaction`` arming a handler with
+        ``self.editor3d.editor``), as they are never handed the inner canvas.
+
+        :returns: The main window, or the dialog.
+        :rtype: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         return self._canvas.mainframe
 
     @_check_types.do
     def objects_in_window(self) -> list["_objects.ObjectBase"]:
-        """Objects drawn in the current pass (this canvas's bounds pool) that are
-        actually visible through this wrapper's on-screen window -- not just
-        anywhere in the camera's frustum.
-
-        The pool is culled against the full, fixed-size
-        *virtual* canvas (``self._virtual_size``) -- but the inner canvas
-        is never resized to match this wrapper; it's recentered inside it
-        via ``move()`` (see ``__init__``/``resizeEvent`` above) and
-        whatever doesn't fit is simply clipped by Qt at this wrapper's own
-        (usually much smaller) bounds. So an object can be squarely inside
-        the camera's frustum while sitting in the cropped-away part of the
-        virtual canvas the user can't actually see. This re-checks each
-        candidate's projected screen position against the real visible
-        rectangle. Used only for the "should this editor re-center on the
-        newly selected object" decision (see ``MainFrame._set_selected``)
-        -- everywhere else that cares about "is this in view" genuinely
-        means the frustum, not the visible window (e.g. accessory
-        placement gating on ``is_in_3dview``), so this is deliberately a
-        separate method rather than a change to ``objects_in_view`` itself.
         """
+        Get the drawn objects that are visible through the on-screen window.
+
+        The bounds pool is culled against the full, fixed-size virtual canvas, but the
+        canvas is recentered inside this wrapper and whatever does not fit is clipped.
+        So an object can be inside the camera frustum and still be in a part the user
+        cannot see. This checks each candidate's projected position against the visible
+        rectangle.
+
+        It is only used to decide whether an editor should re-center on a newly
+        selected object (``MainFrame._set_selected``). Elsewhere "in view" means the
+        frustum (for example accessory placement gating on ``is_in_3dview``), which is
+        why this is separate from ``objects_in_view``.
+
+        :returns: The visible objects.
+        :rtype: list[:class:`~harness_designer.objects.object_base.ObjectBase`]
+        """
+
         vw = self._virtual_size.width()
         vh = self._virtual_size.height()
 
@@ -425,16 +474,24 @@ class CanvasWindowBase(QtWidgets.QWidget):
 
     @_check_types.do
     def required_zoom_scale(self, aabb_min: np.ndarray, aabb_max: np.ndarray) -> float:
-        """Scale factor (>= 1.0) the current zoom needs to widen by so an
-        object with this world-space AABB fits inside the actually-
-        visible window (see :meth:`objects_in_window`'s own docstring on
-        why that's not the same as the camera's full frustum), with a 30%
-        margin. Returns ``1.0`` when it already fits at the current zoom
-        -- callers must never scale down (in) with this, only up (out),
-        matching ``center_on_object``'s "never surprise the user by
-        changing how zoomed in they are, beyond what's needed to actually
-        see the thing" rule.
         """
+        Get how much the zoom has to widen for a box to fit in the visible window.
+
+        A 30% margin is included. The result is never below 1.0: callers only scale up
+        (out), never in, matching ``center_on_object``'s rule of not changing how
+        zoomed in the user is beyond what is needed to see the thing. A tab that is not
+        showing has a placeholder size, so 1.0 is returned for it.
+
+        :param aabb_min: Minimum corner of the world box.
+        :type aabb_min: numpy.ndarray
+
+        :param aabb_max: Maximum corner of the world box.
+        :type aabb_max: numpy.ndarray
+
+        :returns: The scale factor, at least 1.0.
+        :rtype: float
+        """
+
         if not self.isVisible():
             # A tab that isn't showing has a placeholder size, not the
             # real one -- scaling against it zooms out absurdly far.
@@ -470,45 +527,68 @@ class CanvasWindowBase(QtWidgets.QWidget):
 
     @_check_types.do
     def get_selected(self) -> _Union["_objects.ObjectBase", None]:
-        """Forwarded from the inner canvas -- see :attr:`mainframe`'s own
-        docstring.
         """
+        Forwarded to :meth:`CanvasBase.get_selected`.
+
+        :returns: The selected object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
         return self._canvas.get_selected()
 
     @property
     @_check_types.do
     def active_handler_obj(self) -> _Union["_base_var.BaseVar", None]:
-        """Forwarded from the inner canvas -- see
-        ``objectsvar.base_var.BaseVar.handle_interaction`` and
-        :attr:`mainframe`'s own docstring on why outward-facing code
-        (every ``start_add`` classmethod, ``Base3D.handle_interaction``'s
-        own drag/rotation arming, ``MainFrame._cancel_active_handler_obj``)
-        needs this reachable through the wrapper it's actually handed,
-        not just internally on the inner canvas ``MouseHandlerBase``
-        itself already operates on directly.
         """
+        The armed view object, forwarded from the inner canvas.
+
+        Outward facing code (every ``start_add`` classmethod, the arming of drag and
+        rotation handlers in ``Base3D.handle_interaction``,
+        ``MainFrame._cancel_active_handler_obj``) is handed this wrapper, so it needs
+        to reach the value here. See
+        ``objectsvar.base_var.BaseVar.handle_interaction``.
+
+        :returns: The view object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar` | None
+        """
+
         return self._canvas.active_handler_obj
 
     @active_handler_obj.setter
     @_check_types.do
     def active_handler_obj(self, value: _Union["_base_var.BaseVar", None]) -> None:
+        """
+        Set the armed view object on the inner canvas.
+
+        :param value: The view object, or ``None``.
+        :type value: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar` | None
+        """
+
         self._canvas.active_handler_obj = value
 
     @property
     @_check_types.do
     def bounds_manager(self) -> _Union["_bounds_manager.Manager", "_bounds_manager.View"]:
-        """Forwarded from the inner canvas. ``gl.object_picker.find_object``
-        picks through it, and many handlers hand it this wrapper (their
-        ``self.canvas``) rather than the inner canvas."""
+        """
+        The inner canvas's bounds manager view.
+
+        ``gl.object_picker.find_object`` picks through it, and many handlers hand it
+        this wrapper (their ``self.canvas``) rather than the inner canvas.
+
+        :returns: The inner canvas's ``bounds_manager``.
+        :rtype: :class:`~harness_designer.bounds.manager.Manager` |
+                :class:`~harness_designer.bounds.manager.View`
+        """
+
         return self._canvas.bounds_manager
 
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the selected.
+        Forwarded to :meth:`CanvasBase.set_selected`.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         self._canvas.set_selected(obj)
@@ -516,9 +596,9 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def set_mode(self, mode: int) -> None:
         """
-        Set the mode.
+        Forwarded to :meth:`CanvasBase.set_mode`.
 
-        :param mode: Value for ``mode``.
+        :param mode: Mode number.
         :type mode: int
         """
 
@@ -527,10 +607,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Add an object.
+        Forwarded to :meth:`CanvasBase.add_object`.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object to draw.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._canvas.add_object(obj)
@@ -538,10 +618,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Remove the object.
+        Forwarded to :meth:`CanvasBase.remove_object`.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object to stop drawing.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._canvas.remove_object(obj)
@@ -549,7 +629,7 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def clear(self) -> None:
         """
-        Drop every scene object in bulk, without touching the database.
+        Forwarded to :meth:`CanvasBase.clear`, which drops every scene object.
         """
 
         self._canvas.clear()
@@ -557,7 +637,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def __enter__(self) -> "CanvasWindowBase":
         """
-        Enter the managed context.
+        Start a batch during which :meth:`Refresh` does nothing; it nests.
+
+        :returns: This window.
+        :rtype: :class:`CanvasWindowBase`
         """
 
         self._ref_count += 1
@@ -566,7 +649,16 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def __exit__(self, exc_type: type[BaseException] | None, exc_val: BaseException | None, exc_tb: types.TracebackType | None) -> None:
         """
-        Exit the managed context.
+        End one level of the batch. No repaint is made by this.
+
+        :param exc_type: Class of an exception raised in the block, or ``None``.
+        :type exc_type: type[BaseException] | None
+
+        :param exc_val: The exception raised in the block, or ``None``.
+        :type exc_val: BaseException | None
+
+        :param exc_tb: Traceback of that exception, or ``None``.
+        :type exc_tb: types.TracebackType | None
         """
 
         self._ref_count -= 1
@@ -574,7 +666,15 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def bind(self, signal_name: str, handler: Callable[..., None]) -> None:
         """
-        Forward signal connections to the inner QOpenGLWidget canvas.
+        Connect a handler to one of the inner canvas's GL event signals.
+
+        :param signal_name: Event type name, see :meth:`CanvasBase.event_signal`.
+        :type signal_name: str
+
+        :param handler: Slot to connect.
+        :type handler: Callable[..., None]
+
+        :raises KeyError: If the name is unknown.
         """
 
         self._canvas.event_signal(signal_name).connect(handler)
@@ -582,7 +682,11 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
         """
-        Execute the refresh operation.
+        Ask the inner canvas to repaint, unless inside a ``with`` batch.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
         """
 
         if self._ref_count:
@@ -593,10 +697,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Truck(self, delta: float) -> None:
         """
-        Execute the truck operation.
+        Move the camera sideways.
 
-        :param delta: Value for ``delta``.
-        :type delta: UNKNOWN
+        :param delta: Input, scaled as in :meth:`CanvasBase.TruckPedestal`.
+        :type delta: float
         """
 
         self._canvas.TruckPedestal(delta, 0.0)
@@ -604,10 +708,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Pedestal(self, delta: float) -> None:
         """
-        Execute the pedestal operation.
+        Move the camera up or down.
 
-        :param delta: Value for ``delta``.
-        :type delta: UNKNOWN
+        :param delta: Input, scaled as in :meth:`CanvasBase.TruckPedestal`.
+        :type delta: float
         """
 
         self._canvas.TruckPedestal(0.0, delta)
@@ -615,13 +719,13 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def TruckPedestal(self, truck_delta: float, pedestal_delta: float) -> None:
         """
-        Execute the truck pedestal operation.
+        Forwarded to :meth:`CanvasBase.TruckPedestal`.
 
-        :param truck_delta: Value for ``truck_delta``.
-        :type truck_delta: UNKNOWN
+        :param truck_delta: Sideways input.
+        :type truck_delta: float
 
-        :param pedestal_delta: Value for ``pedestal_delta``.
-        :type pedestal_delta: UNKNOWN
+        :param pedestal_delta: Vertical input.
+        :type pedestal_delta: float
         """
 
         self._canvas.TruckPedestal(truck_delta, pedestal_delta)
@@ -629,10 +733,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Zoom(self, delta: float) -> None:
         """
-        Execute the zoom operation.
+        Forwarded to :meth:`CanvasBase.Zoom`.
 
-        :param delta: Value for ``delta``.
-        :type delta: UNKNOWN
+        :param delta: Zoom input.
+        :type delta: float
         """
 
         self._canvas.Zoom(delta, None)
@@ -640,13 +744,13 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def RotateAbout(self, delta_x: float, delta_y: float) -> None:
         """
-        Execute the rotate about operation.
+        Orbit the camera, through :meth:`CanvasBase.Rotate`.
 
-        :param delta_x: Value for ``delta_x``.
-        :type delta_x: UNKNOWN
+        :param delta_x: Horizontal input.
+        :type delta_x: float
 
-        :param delta_y: Value for ``delta_y``.
-        :type delta_y: UNKNOWN
+        :param delta_y: Vertical input.
+        :type delta_y: float
         """
 
         self._canvas.Rotate(delta_x, delta_y)
@@ -654,10 +758,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Dolly(self, delta: float) -> None:
         """
-        Execute the dolly operation.
+        Call :meth:`CanvasBase.Walk` with the value as its *dx* and a *dy* of 0.
 
-        :param delta: Value for ``delta``.
-        :type delta: UNKNOWN
+        :param delta: Movement input.
+        :type delta: float
         """
 
         self._canvas.Walk(delta, 0.0)
@@ -665,13 +769,13 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Walk(self, delta_z: float, delta_x: float) -> None:
         """
-        Execute the walk operation.
+        Call :meth:`CanvasBase.Walk` with the two values in this order.
 
-        :param delta_z: Value for ``delta_z``.
-        :type delta_z: UNKNOWN
+        :param delta_z: Passed as the first argument (``dx``).
+        :type delta_z: float
 
-        :param delta_x: Value for ``delta_x``.
-        :type delta_x: UNKNOWN
+        :param delta_x: Passed as the second argument (``dy``).
+        :type delta_x: float
         """
 
         self._canvas.Walk(delta_z, delta_x)
@@ -679,10 +783,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Pan(self, delta: float) -> None:
         """
-        Execute the pan operation.
+        Pan the camera, through :meth:`CanvasBase.PanTilt`.
 
-        :param delta: Value for ``delta``.
-        :type delta: UNKNOWN
+        :param delta: Pan input.
+        :type delta: float
         """
 
         self._canvas.PanTilt(delta, 0.0)
@@ -690,10 +794,10 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def Tilt(self, delta: float) -> None:
         """
-        Execute the tilt operation.
+        Tilt the camera, through :meth:`CanvasBase.PanTilt`.
 
-        :param delta: Value for ``delta``.
-        :type delta: UNKNOWN
+        :param delta: Tilt input.
+        :type delta: float
         """
 
         self._canvas.PanTilt(0.0, delta)
@@ -701,13 +805,13 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def PanTilt(self, pan_delta: float, tilt_delta: float) -> None:
         """
-        Execute the pan tilt operation.
+        Forwarded to :meth:`CanvasBase.PanTilt`.
 
-        :param pan_delta: Value for ``pan_delta``.
-        :type pan_delta: UNKNOWN
+        :param pan_delta: Pan input.
+        :type pan_delta: float
 
-        :param tilt_delta: Value for ``tilt_delta``.
-        :type tilt_delta: UNKNOWN
+        :param tilt_delta: Tilt input.
+        :type tilt_delta: float
         """
 
         self._canvas.PanTilt(pan_delta, tilt_delta)
@@ -715,7 +819,7 @@ class CanvasWindowBase(QtWidgets.QWidget):
     @_check_types.do
     def cleanup(self) -> None:
         """
-        Clean up GL resources before widget destruction.
+        Forwarded to :meth:`CanvasBase.cleanup`.
         """
 
         self._canvas.cleanup()

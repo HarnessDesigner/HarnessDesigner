@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a wire service loop.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import weakref
@@ -20,10 +24,20 @@ if TYPE_CHECKING:
 
 @capturable()
 class WireServiceLoop(_ObjectBase):
-    """Represent a wire service loop in :mod:`harness_designer.objects.wire_service_loop`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A service loop that sits inline between two pieces of one wire.
+
+    It never branches and never sits directly against a terminal or splice, so
+    it has just a start side wire and a stop side wire.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The loop's project database row.
+    """
+
     objschematic: _wire_service_loop_schematic.WireServiceLoop = None
     obj3d: _wire_service_loop_3d.WireServiceLoop = None
     objpegboard: _wire_service_loop_pegboard.WireServiceLoop = None
@@ -32,14 +46,21 @@ class WireServiceLoop(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_wire_service_loop.PJTWireServiceLoop", project_load: bool = False):
-        """Initialise the :class:`WireServiceLoop` instance.
+        """
+        Build the views of a service loop and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The loop starts with no wires linked to it. A loop in a cable conductor's
+        lead also gets its two end markers.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_service_loop.PJTWireServiceLoop`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The loop's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoop`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
         """
 
         db_obj.set_object(self)
@@ -71,13 +92,17 @@ class WireServiceLoop(_ObjectBase):
 
     @_check_types.do
     def _make_conductor_markers(self) -> None:
-        """Draw a marker at each of the two points a loop in a cable conductor's lead is attached at (its start and stop point),
-        sized and coloured as the conductor, so the wire and the loop meet without a gap.
-
-        They are pseudo layouts (:class:`~harness_designer.database.project_db.pseudo_wire_layout.PseudoCableSplitLayout`, the kind
-        that marks where a conductor's lead meets the cable's trunk), not rows, not picked, and follow the loop's own live points.
-        Dropped when the loop is deleted.
         """
+        Draw the end markers of a loop in a cable conductor's lead.
+
+        There is one at the loop's start point and one at its stop point, sized and
+        coloured as the conductor, so that the wire and the loop meet without a gap.
+        They are pseudo layouts
+        (:class:`~harness_designer.database.project_db.pseudo_wire_layout.PseudoCableSplitLayout`,
+        the kind that marks where a conductor's lead meets the cable's trunk): not
+        rows, not picked, and they follow the loop's own live points.
+        """
+
         import uuid  # NOQA
 
         from . import wire_layout as _wire_layout_facade  # NOQA -- avoid a cycle at import time
@@ -95,7 +120,10 @@ class WireServiceLoop(_ObjectBase):
 
     @_check_types.do
     def _drop_conductor_markers(self) -> None:
-        """Take the drawn markers out of the views (they have no row to delete)."""
+        """
+        Take the end markers out of the views (they have no row to delete).
+        """
+
         for marker in self._conductor_markers:
             self.mainframe.remove_object(marker)
 
@@ -105,30 +133,49 @@ class WireServiceLoop(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def start_sibling(self) -> _Union["_wire_obj.Wire", None]:
+        """
+        The wire on the loop's start side.
+
+        :returns: The wire, or ``None`` when there is none.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         return None if self._start_sibling_ref is None else self._start_sibling_ref()
 
     @property
     @dump_property(severity=2)
     @_check_types.do
     def stop_sibling(self) -> _Union["_wire_obj.Wire", None]:
+        """
+        The wire on the loop's stop side.
+
+        :returns: The wire, or ``None`` when there is none.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         return None if self._stop_sibling_ref is None else self._stop_sibling_ref()
 
     @_check_types.do
     def set_siblings(self, wire_a: "_wire_obj.Wire", wire_b: "_wire_obj.Wire") -> None:
-        """Record *wire_a*/*wire_b* as this loop's two wire-facing ends.
-
-        Both must be actual wires -- a service loop only ever sits inline
-        on a single wire's own path, never directly against a terminal or
-        splice. Which of the two goes on the start side vs. stop side is
-        determined by matching against this loop's own
-        ``start_position3d_id``/``stop_position3d_id``, same technique as
-        ``objects.splice.Splice.set_siblings``.
-
-        One-sided, same as Wire.set_sibling: callers are also responsible
-        for calling ``wire.set_sibling(self, end)`` on each wire.
-
-        :raises TypeError: if either argument isn't a Wire.
         """
+        Record the two wires on either side of the loop.
+
+        Which wire goes on the start side and which on the stop side is found by
+        matching against the loop's ``start_position3d_id`` /
+        ``stop_position3d_id``, as in ``objects.splice.Splice.set_siblings``.
+
+        The link is one sided, as in ``Wire.set_sibling``: the caller also calls
+        ``wire.set_sibling(loop, end)`` on each wire.
+
+        :param wire_a: One of the two wires.
+        :type wire_a: :class:`~harness_designer.objects.wire.Wire`
+
+        :param wire_b: The other wire.
+        :type wire_b: :class:`~harness_designer.objects.wire.Wire`
+
+        :raises TypeError: Either argument is not a wire.
+        """
+
         from . import wire as _wire
 
         for wire in (wire_a, wire_b):
@@ -150,14 +197,20 @@ class WireServiceLoop(_ObjectBase):
 
     @_check_types.do
     def replace_wire(self, old_wire: "_wire_obj.Wire", new_wire: "_wire_obj.Wire") -> None:
-        """Swap *old_wire* for *new_wire* on whichever side it's
-        currently on, preserving position.
-
-        Used when a wire attached to this loop gets forked or merged
-        elsewhere along its length (handlers.wire_topology) -- this
-        loop's own end of the relationship doesn't change, only which
-        Wire object represents that end now.
         """
+        Swap one wire for another on whichever side it is on.
+
+        Used when a wire attached to the loop is forked or merged elsewhere along
+        its length (``handlers.wire_topology``): the loop's end of the relationship
+        does not change, only which object represents that end.
+
+        :param old_wire: The wire being replaced.
+        :type old_wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param new_wire: Its replacement.
+        :type new_wire: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         if self._start_sibling_ref is not None and self._start_sibling_ref() is old_wire:
             self._start_sibling_ref = weakref.ref(new_wire)
         elif self._stop_sibling_ref is not None and self._stop_sibling_ref() is old_wire:
@@ -165,11 +218,17 @@ class WireServiceLoop(_ObjectBase):
 
     @_check_types.do
     def remove_wire(self, wire: "_wire_obj.Wire") -> None:
-        """Forget *wire* on whichever side it is on -- called when the
-        wire is deleted, so start_sibling and stop_sibling never return a
-        deleted wire (the references are weak, and only die once the wire
-        is garbage collected).
         """
+        Forget a wire on whichever side it is on.
+
+        Called when the wire is deleted, so that the sibling properties never return
+        a deleted wire (the references are weak and only die once the wire is
+        garbage collected).
+
+        :param wire: The deleted wire.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         if self._start_sibling_ref is not None and self._start_sibling_ref() is wire:
             self._start_sibling_ref = None
 
@@ -178,15 +237,18 @@ class WireServiceLoop(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
-        """Take this loop out of the wire it sits in and close the wire back
-        up: the two wires either side of it are merged into one (see
-        handlers.wire_topology.merge_wires_in_place), the two WireLayouts
-        split_wire_for_loop put at the loop's points go with it, and then the
+        """
+        Take the loop out of its wire and close the wire back up.
+
+        The two wires either side of it are merged into one (see
+        ``handlers.wire_topology.merge_wires_in_place``), the two wire layouts that
+        ``split_wire_for_loop`` put at the loop's points are deleted, and then the
         loop itself.
 
-        No point row is deleted -- the loop's two points and the merged
-        wire's end points are shared with other things.
+        No point row is deleted: the loop's two points and the merged wire's end
+        points are shared with other things.
         """
+
         from ..handlers import wire_topology as _wire_topology
         from ..database.project_db import pjt_wire as _pjt_wire
 

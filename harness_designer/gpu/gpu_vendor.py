@@ -1,6 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Detect GPU vendor from OpenGL strings"""
+"""
+Detection of the GPU vendor from the OpenGL strings.
+"""
 
 from OpenGL import GL
 
@@ -16,11 +18,17 @@ GPU_INTEL = 0x04
 @_check_types.do
 def get() -> int:
     """
-    Get GPU vendor from OpenGL
+    Get the GPU vendor from the current OpenGL context.
 
-    Returns:
-        GPU_UNKNOWN, GPU_NVIDIA, GPU_AMD, GPU_APPLE, GPU_INTEL
+    The vendor string is checked first and the renderer string is used when the
+    vendor string does not decide it.
+
+    :returns: One of the module's ``GPU_*`` constants. The "vendor not
+              recognised" constant (0x00) is also returned when the strings cannot
+              be read.
+    :rtype: int
     """
+
     try:
         vendor = GL.glGetString(GL.GL_VENDOR)
         renderer = GL.glGetString(GL.GL_RENDERER)

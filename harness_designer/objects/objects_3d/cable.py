@@ -1,22 +1,34 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The 3D view of a placed cable (``TWISTED_WIRE_DESIGN.md`` section 8a).
+"""
+The 3D view of a placed cable (``TWISTED_WIRE_DESIGN.md`` section 8a).
 
-A cable's trunk is drawn exactly as a wire is, so this subclasses the 3D wire view and reuses all of it: the path, the
-mitred bends, and, for a part that ``is_twisted``, the twisted conductors. What differs is small:
+A cable's trunk is drawn exactly as a wire is, so this subclasses the 3D wire
+view and reuses all of it: the path, the bends and, for a part that
+``is_twisted``, the twisted conductors. What differs is small:
 
-* its ends are always free (the facade has no sibling), so a wire's crimp-end look never shows;
-* it is not tied to the peg-board slack handler (its peg-board view, :mod:`~harness_designer.objects.objects_pegboard.cable`,
-  is seeded from this route and has no slack: nothing attaches to a cable);
-* a click on it only selects it: dragging an end or a waypoint of an existing cable is not built yet;
-* its menu and its placement are its own (:meth:`Cable.start_add_cable`,
+* its ends are always free (the wrapper has no sibling), so a wire's crimp end
+  look never shows;
+* it has no peg board slack of its own (its peg board view,
+  :mod:`~harness_designer.objects.objects_pegboard.cable`, is seeded from this
+  route: nothing attaches to a cable), though the wrapper's slack handler is
+  told which points of this route to watch;
+* dragging it uses the cable's own drag plans
+  (``drag_handlers.editor_3d.cable``);
+* its ends can be split into leads, and its menu and its placement are its own
+  (:meth:`Cable.start_add_cable`,
   :mod:`~harness_designer.add_handlers.editor_3d.cable`).
 
-A cable is drawn by its style (``Wire.cable_style`` of the part): TWISTED as the wire view draws a twisted pair; RIBBON as a
-flat strip of touching round conductors side by side (``shapes.twisted_wire.ribbon_profile``, a rate-0 look through the same
-shader), turned about its axis by the cable's ``roll_deg`` and carried round bends by parallel transport, so its flat side keeps
-its direction; JACKETED as one round tube (at the part's ``od_mm``, or the diameter that holds its conductors when there is
-none).
+A cable is drawn by its style (``Wire.cable_style`` of the part):
+
+* TWISTED: As the wire view draws a twisted pair.
+* RIBBON: A flat strip of touching round conductors side by side
+          (``shapes.twisted_wire.ribbon_profile``, a rate 0 look through the
+          same shader), turned about its axis by the cable's ``roll_deg`` and
+          carried round bends by parallel transport, so its flat side keeps
+          its direction.
+* JACKETED: One round tube (at the part's ``od_mm``, or the diameter that
+            holds its conductors when there is none).
 """
 
 from typing import TYPE_CHECKING, Iterator, Union as _Union
@@ -53,16 +65,27 @@ at the split plane projected onto the cable's true end from a light behind it, a
 
 
 def fan_scale(radius: float, split: float) -> float:
-    """How much the cross-section of a split end grows when it is projected from the split plane onto the cable's true end.
+    """
+    How much a split end's cross-section grows when projected onto its true end.
 
-    The light sits on the cable's axis behind the plane, at the distance where the outermost conductor (*radius* from the axis)
-    is seen at :data:`FAN_ANGLE_DEG`; the screen is *split* mm beyond the plane, so everything on it is ``(reach + split) / reach``
-    times as far from the axis as it is in the plane. So the outermost lead always leaves at the same angle, whatever the cable's or
-    the conductors' diameter (a thin cable's cross-section is magnified more than a thick one's).
+    The light sits on the cable's axis behind the split plane, at the distance
+    where the outermost conductor (``radius`` from the axis) is seen at
+    :data:`FAN_ANGLE_DEG`; the screen is ``split`` mm beyond the plane, so
+    everything on it is ``(reach + split) / reach`` times as far from the axis as
+    it is in the plane. So the outermost lead always leaves at the same angle,
+    whatever the cable's or the conductors' diameter (a thin cable's cross-section
+    is magnified more than a thick one's).
 
     :param radius: How far the outermost conductor centre is from the axis, mm.
+    :type radius: float
+
     :param split: The distance from the split plane to the cable's true end, mm.
+    :type split: float
+
+    :returns: The magnification, 1.0 when ``radius`` is zero.
+    :rtype: float
     """
+
     if radius < 1e-9:
         return 1.0
 
@@ -78,7 +101,14 @@ MIN_TRUNK_MM = 2.0
 
 
 class _Slot(_NamedTuple):
-    """Where one conductor (or the shield) of a cable sits in its cross-section."""
+    """
+    Where one conductor, or the shield, sits in a cable's cross-section.
+
+    The attributes are:
+
+    * x: Position across, mm, in the frame of the trunk's end segment.
+    * y: Position up, mm.
+    """
 
     x: float
     """Where the conductor sits in the cable, across, mm (in the frame of the trunk's end segment)."""
@@ -89,7 +119,17 @@ class _Slot(_NamedTuple):
 
 @capturable()
 class Cable(_wire_3d.Wire):
-    """The 3D view of a placed cable."""
+    """
+    The 3D view of a placed cable.
+
+    A subclass of the 3D wire view, which draws the trunk. It adds the ribbon
+    look, the splitting of an end into separate conductor leads and the cable's
+    own menu, placement and drag.
+
+    The split distances are those of the cable's row: ``_start_split`` and
+    ``_stop_split`` are how far beyond each split end the cable's end was before
+    it was split. ``_slots`` holds one :class:`_Slot` per conductor row.
+    """
 
     parent: "_cable.Cable" = None
     db_obj: "_pjt_cable.PJTCable" = None
@@ -104,20 +144,37 @@ class Cable(_wire_3d.Wire):
 
     @staticmethod
     @_check_types.do
-    def _trunk_size(part: object) -> tuple[float, float]:
-        """How wide and how thick the trunk is drawn: a ribbon is ``count * pitch`` by one pitch, any other cable round (see
+    def _trunk_size(part) -> tuple[float, float]:
+        """
+        How wide and how thick the trunk is drawn.
+
+        A ribbon is ``count * pitch`` by one pitch, any other cable is round (see
         ``Wire.trunk_size``).
 
         :param part: The cable's catalog wire.
+        :type part: :class:`~harness_designer.database.global_db.wire.Wire`
+
+        :returns: ``(width, thickness)`` in mm.
+        :rtype: tuple[float, float]
         """
+
         return part.trunk_size
 
     @_check_types.do
     def _make_look(self, diameter: float) -> _Union[_tube.TwistLook, None]:
-        """A twisted cable's look as the wire's; a ribbon's is a row of conductors; any other cable is a plain tube.
+        """
+        Build the look the trunk is drawn with.
+
+        A ribbon is a row of conductors, a twisted cable is as the wire's and any
+        other cable is a plain tube.
 
         :param diameter: The cable's diameter, mm.
+        :type diameter: float
+
+        :returns: The look, or ``None`` for a plain tube.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook` | None
         """
+
         if self._part.is_ribbon:
             return self._build_ribbon()
 
@@ -125,15 +182,30 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def reload_look(self) -> None:
-        """Draw the trunk again after the part's conductors were edited (their colours are the catalog's, so the change is global)."""
+        """
+        Draw the trunk again after the part's conductors were edited.
+
+        Their colours are the catalog's, so such an edit is global.
+        """
+
         self._ribbon = False
         self._twist = self._make_look(self._trunk_size(self._part)[0])
         self.reload_splits()
 
     @_check_types.do
     def _build_ribbon(self) -> _tube.TwistLook:
-        """The look of a ribbon cable: its conductors in a row across the trunk (``shapes.twisted_wire.ribbon_profile``), no
-        twist. Colours come from the part's conductor rows; a part without them is drawn in the cable's colour."""
+        """
+        Build the look of a ribbon cable.
+
+        The conductors lie in a row across the trunk
+        (``shapes.twisted_wire.ribbon_profile``) with no twist. Colours come from the
+        part's conductor rows; a part without one per conductor is drawn in the
+        cable's colour.
+
+        :returns: The ribbon look.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook`
+        """
+
         part = self._part
         count = len(part.conductors) or max(1, part.num_conductors)
         pitch = part.ribbon_pitch_mm
@@ -150,28 +222,58 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def _recalculate_geometry(self) -> None:
-        """As the wire's; a ribbon's rolled segments are worked out again with the path."""
+        """
+        Recompute the geometry as the wire view does.
+
+        A ribbon's rolled segments are dropped so they are worked out again with the
+        path.
+        """
+
         self._rolled = None
         super()._recalculate_geometry()
 
     @_check_types.do
     def _update_position(self, _: _Union[_point.Point, None]) -> None:
-        """As the wire's, then keep the split points of a split end on the trunk's split plane: a waypoint of the route moved by a
-        drag (or any other change of the route) turns or shifts the trunk's end, and the leads end at those points."""
+        """
+        Follow a moved point of the route and keep split ends in step.
+
+        After the wire view's update the split points of a split end are put back on
+        the trunk's split plane: a waypoint moved by a drag (or any other change of
+        the route) turns or shifts the trunk's end, and the leads end at those points.
+
+        :param _: The point that moved.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         super()._update_position(_)
         self.parent.sync_split_ends()
 
     @_check_types.do
     def reload_roll(self) -> None:
-        """Draw the ribbon again after its ``roll_deg`` changed."""
+        """
+        Draw the ribbon again after its ``roll_deg`` changed.
+        """
+
         self._recalculate_geometry()
         self.editor3d.Refresh()
 
     @_check_types.do
     def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
-        """As the wire's; for a ribbon each segment's angle is turned about its direction by the roll of the flat side there
-        (the cable's ``roll_deg`` at the start, carried round every bend by parallel transport), so the flat side is the
-        segment's local X and the picking boxes are the strip's, and the shader needs no phase."""
+        """
+        Work out the transform of every segment of the path.
+
+        These are the wire view's, except that for a ribbon each segment's angle is
+        turned about its direction by the roll of the flat side there (the cable's
+        ``roll_deg`` at the start, carried round every bend by parallel transport).
+        The flat side is then the segment's local X and the picking boxes are the
+        strip's, and the shader needs no phase.
+
+        :returns: Yields ``(position, angle, scale, length)`` for each segment.
+        :rtype: Iterator[tuple[:class:`~harness_designer.geometry.point.Point`,
+                :class:`~harness_designer.geometry.angle.Angle`,
+                :class:`~harness_designer.geometry.point.Point`, float]]
+        """
+
         if not self._ribbon:
             yield from super()._segment_transforms()
             return
@@ -183,10 +285,17 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def _roll_segments(self, segments: list[tuple]) -> list[tuple]:
-        """The wire's segments with the angle of each turned by the ribbon's roll there.
-
-        :param segments: ``(position, angle, scale, length)`` per segment as the wire view yields them.
         """
+        Turn the angle of each segment by the ribbon's roll there.
+
+        :param segments: ``(position, angle, scale, length)`` per segment, as the wire
+                         view yields them.
+        :type segments: list[tuple]
+
+        :returns: The segments with the roll included in their angles.
+        :rtype: list[tuple]
+        """
+
         if not segments:
             return []
 
@@ -206,9 +315,15 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def reload_splits(self) -> None:
-        """Read the split distances and the conductors again after a split or a join. A split end of the cable lies AT the split
-        plane (the trunk ends there; the conductors go on as wires of their own, the cable's leads), and the split distance is how
-        far beyond it the cable's end was before it was split: where the conductors' ends fan out from."""
+        """
+        Read the split distances and the conductors again after a split or a join.
+
+        A split end of the cable lies AT the split plane (the trunk ends there; the
+        conductors go on as wires of their own, the cable's leads), and the split
+        distance is how far beyond it the cable's end was before it was split, which
+        is where the conductors' ends fan out from.
+        """
+
         self._start_split = float(self.db_obj.start_split_mm)
         self._stop_split = float(self.db_obj.stop_split_mm)
         self._slots = self._build_slots()
@@ -218,11 +333,17 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def _build_slots(self) -> list[_Slot]:
-        """One :class:`_Slot` per conductor row of the cable, then its shield.
-
-        The conductors sit where the twisted look puts them (``shapes.twisted_wire.profile``), the same circles whether or
-        not the cable is drawn twisted; a shield comes out of the jacket at the bottom.
         """
+        Make one :class:`_Slot` per conductor row of the cable, then its shield.
+
+        The conductors sit where the twisted look puts them
+        (``shapes.twisted_wire.profile``), the same circles whether or not the cable is
+        drawn twisted; a shield comes out of the jacket at the bottom.
+
+        :returns: The slots, empty when the cable has no conductor rows.
+        :rtype: list[:class:`_Slot`]
+        """
+
         conductors = list(self.db_obj.conductors)
 
         if not conductors:
@@ -259,9 +380,17 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def _lead_frames(self) -> dict[bool, tuple[np.ndarray, np.ndarray, float]]:
-        """Where the conductors leave the trunk: for the start (True) and the stop (False) end, the world position of the
-        trunk's axis at the split plane, the rotation of the trunk's end segment (columns are its axes) and the angle the
-        conductors have turned through by then (0 for a cable that is not twisted)."""
+        """
+        Work out the frame of the trunk where the conductors leave it at each end.
+
+        :returns: Keyed ``True`` for the start and ``False`` for the stop: the world
+                  position of the trunk's axis at the split plane, the rotation of the
+                  trunk's end segment (columns are its axes) and the angle the
+                  conductors have turned through by then (0 for a cable that is not
+                  twisted). Empty when the path has no segments.
+        :rtype: dict[bool, tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`, float]]
+        """
+
         if self._twist is not None:
             rate = self._twist.rate
             segments = [(np.asarray(s.position), s.matrix, s.length, s.twist.phase) for s in self._twist_segments()]
@@ -283,20 +412,32 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def _end_frame(self, start: bool) -> _Union[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float], None]:
-        """The frame at one end of the cable that the split is worked out in, from the points of the route and nothing else about
-        which end it is: the cable's end that was clicked, the point next to it on the route (the first waypoint from that end, or the
-        opposite end when the route has no waypoints), and from those the direction of travel into the cable. Both the split plane and the
-        projection of the fan-out are laid out along that direction.
-
-        The two axes across the trunk are those of the trunk's end segment (the conductors' places are in them, turned by the twist),
-        squared to the direction of travel.
-
-        :param start: Which end was clicked (the end of the route to start from; the choice of the end is only which of the cable's
-            two end points and which of its two lists of waypoints to read).
-        :returns: ``(end, inward, across, up, theta)``: the end as the cable has it now (the split plane, once the end is split), the
-            unit direction from it into the cable, the two unit axes across the trunk and the angle the conductors have turned through
-            there; ``None`` while the end segment has no length or the frame is not known.
         """
+        Work out the frame at one end of the cable that the split is laid out in.
+
+        It comes from the points of the route and nothing else about which end it is:
+        the cable's end that was clicked, the point next to it on the route (the first
+        waypoint from that end, or the opposite end when the route has no waypoints)
+        and from those the direction of travel into the cable. Both the split plane and
+        the projection of the fan-out are laid out along that direction.
+
+        The two axes across the trunk are those of the trunk's end segment (the
+        conductors' places are in them, turned by the twist), squared to the direction
+        of travel.
+
+        :param start: Which end was clicked. It only chooses which of the cable's two
+                      end points and which of its two lists of waypoints are read.
+        :type start: bool
+
+        :returns: ``(end, inward, across, up, theta)``: the end as the cable has it now
+                  (the split plane, once the end is split), the unit direction from it
+                  into the cable, the two unit axes across the trunk and the angle the
+                  conductors have turned through there. ``None`` while the end segment
+                  has no length or the frame is not known.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`,
+                :class:`numpy.ndarray`, :class:`numpy.ndarray`, float] | None
+        """
+
         frames = self._lead_frames()
         segments = list(self._segments())
 
@@ -336,12 +477,23 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def _cross_section(self, frame: tuple, scale: float) -> list[np.ndarray]:
-        """The conductors' places in the cross-section of the trunk, as offsets from the axis in the world: each slot turned by the
-        twist and scaled.
+        """
+        Place the conductors in the cross-section of the trunk.
+
+        Each slot is turned by the twist, scaled and expressed as a world offset from
+        the axis.
 
         :param frame: As :meth:`_end_frame` gives it.
-        :param scale: 1.0 for the trunk itself, the projection's scale for the fan-out.
+        :type frame: tuple
+
+        :param scale: 1.0 for the trunk itself, the projection's scale for the
+                      fan-out.
+        :type scale: float
+
+        :returns: One offset per slot.
+        :rtype: list[:class:`numpy.ndarray`]
         """
+
         _end, _inward, across, up, theta = frame
         cosine = math.cos(theta)
         sine = math.sin(theta)
@@ -351,13 +503,27 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def fan_out_positions(self, start: bool) -> list[np.ndarray]:
-        """Where each conductor's end lands when the clicked end of the cable is split: the cross-section at the split plane
-        (the conductors' centres, :meth:`split_positions`) projected onto the cable's true end (the split distance beyond the plane,
-        out against the direction of travel, :meth:`_end_frame`) as if lit from a point on the axis behind it, so the projection is
-        bigger (:func:`fan_scale`). In conductor order (shield last). The places are fixed (one per conductor row); which conductor
-        takes which is its ``start_order`` / ``stop_order`` (by default its ``idx``, so each lands straight out from where it sits).
+        """
+        Work out where each conductor's end lands when an end is split.
 
-        :param start: Which end was clicked."""
+        The cross-section at the split plane (the conductors' centres, see
+        :meth:`split_positions`) is projected onto the cable's true end (the split
+        distance beyond the plane, out against the direction of travel of
+        :meth:`_end_frame`) as if lit from a point on the axis behind it, so the
+        projection is bigger (:func:`fan_scale`).
+
+        The places are fixed, one per conductor row. Which conductor takes which is its
+        ``start_order`` / ``stop_order`` (by default its ``idx``, so each lands
+        straight out from where it sits). An order that is not a permutation of the
+        places is ignored.
+
+        :param start: Which end was clicked.
+        :type start: bool
+
+        :returns: One world position per conductor, in conductor order (shield last).
+        :rtype: list[:class:`numpy.ndarray`]
+        """
+
         frame = self._end_frame(start)
 
         if frame is None or not self._slots:
@@ -381,11 +547,19 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def split_positions(self, start: bool) -> list[np.ndarray]:
-        """Where each conductor leaves the trunk at the split plane of the clicked end: its place in the cable there, turned by the
-        twist, so that the lead meets the conductor without a jump. In conductor order (shield last). Only meaningful while that end
-        is split.
+        """
+        Work out where each conductor leaves the trunk at a split plane.
 
-        :param start: Which end was clicked."""
+        This is its place in the cable there, turned by the twist, so that the lead
+        meets the conductor without a jump. Only meaningful while that end is split.
+
+        :param start: Which end was clicked.
+        :type start: bool
+
+        :returns: One world position per conductor, in conductor order (shield last).
+        :rtype: list[:class:`numpy.ndarray`]
+        """
+
         frame = self._end_frame(start)
 
         if frame is None or not self._slots:
@@ -395,8 +569,13 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def refresh_waypoints(self) -> None:
-        """Call after the cable's own waypoint rows change so the live callbacks, the cached length and the geometry
-        catch up. As the wire's: the slack handler is told which points to watch now."""
+        """
+        Catch up after the cable's waypoint rows have changed.
+
+        The live callbacks, the cached length and the geometry are updated as for a
+        wire, and the slack handler is told which points to watch now.
+        """
+
         self._bind_waypoints()
         self._recalculate_geometry()
         self.editor3d.Refresh()
@@ -408,13 +587,21 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def add_waypoint(self, position: _point.Point, insert_idx: int) -> None:
-        """Add a waypoint to the cable's route at *position*, as the *insert_idx*-th (the segment of the route it lies on, as
-        ``get_closest_point`` gives it), and have the cable catch up. A cable has no layout at its waypoints: the route is
-        just the point, which the rounded corner is drawn round.
+        """
+        Add a waypoint to the cable's route and have the cable catch up.
+
+        A cable has no layout at its waypoints: the route is just the point, which the
+        rounded corner is drawn round.
 
         :param position: Where the waypoint goes, on the straight route.
-        :param insert_idx: How many of the cable's waypoints come before it.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param insert_idx: How many of the cable's waypoints come before it (the
+                           segment of the route it lies on, as ``get_closest_point``
+                           gives it).
+        :type insert_idx: int
         """
+
         ptables = self.mainframe.project.ptables
         point = ptables.pjt_points3d_table.insert(float(position.x), float(position.y), float(position.z))
 
@@ -424,8 +611,16 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def _delete_waypoint(self, point: _point.Point) -> None:
-        """Remove one waypoint of the cable's route: a cable has no layouts at its waypoints, so the point comes out of the route
-        and is deleted itself (the route is renumbered), then the cable catches up."""
+        """
+        Remove one waypoint of the cable's route.
+
+        A cable has no layouts at its waypoints, so the point is taken out of the route
+        (which is renumbered) and deleted itself, then the cable catches up.
+
+        :param point: The waypoint's point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         ptables = self.mainframe.project.ptables
         point_id = point.db_id[:-2]
 
@@ -438,22 +633,30 @@ class Cable(_wire_3d.Wire):
     @_check_types.do
     def start_add_cable(cls, mainframe: "_ui.MainFrame", canvas: "_editor_3d.Editor3DPanel",
                         part_id: bytes) -> "_cable.Cable":
-        """Begin placing a cable of the catalog wire *part_id* in free space.
+        """
+        Begin placing a cable of a catalog wire in free space.
 
-        Builds the cable at a placeholder start point and arms the placement session
-        (:class:`~harness_designer.add_handlers.editor_3d.cable.Cable`), which relocates it to the cursor. Same
-        shape as the wire's free-space start. The cable has no conductors until the session finishes, when
-        ``PJTCableConductorsTable.insert_for_cable`` makes them from its final end points.
+        The cable is built at a placeholder start point and hidden, and the placement
+        session (:class:`~harness_designer.add_handlers.editor_3d.cable.Cable`) is
+        armed, which moves it to the cursor. This is the same shape as the wire's free
+        space start. The cable has no conductors until the session finishes, when
+        ``PJTCableConductorsTable.insert_for_cable`` makes them from its final end
+        points.
 
         :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
         :param canvas: The 3D editor panel.
-        :type canvas: :class:`_editor_3d.Editor3DPanel`
-        :param part_id: The catalog wire (``Wire.is_cable`` is true for it).
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param part_id: Database id of the catalog wire (``Wire.is_cable`` is true for
+                        it).
         :type part_id: bytes
-        :returns: The new cable's facade.
-        :rtype: :class:`_cable.Cable`
+
+        :returns: The new cable's wrapper object.
+        :rtype: :class:`~harness_designer.objects.cable.Cable`
         """
+
         from .. import cable as _cable_facade  # NOQA -- avoid a cycle at import time
         from ...add_handlers.editor_3d import cable as _add_cable  # NOQA -- avoid a cycle at import time
 
@@ -484,10 +687,13 @@ class Cable(_wire_3d.Wire):
 
     @_check_types.do
     def get_context_menu(self) -> "CableMenu":
-        """Return the context menu.
+        """
+        Build the right click menu for this cable.
 
+        :returns: A new menu bound to this view.
         :rtype: :class:`CableMenu`
         """
+
         return CableMenu(self.mainframe.editor3d.editor, self)
 
     @_check_types.do
@@ -495,23 +701,34 @@ class Cable(_wire_3d.Wire):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forward to the placement session while there is one; otherwise drag the cable as a wire is dragged (a click and drag
-        on the selected cable's body moves what the click is near: a free end, the two waypoints round the segment, or the whole
-        cable, see ``drag_handlers.editor_3d.cable``); a plain click falls through to the default select / deselect.
+        """
+        Route a mouse event to the waypoint drag, placement session or cable drag.
 
-        :param last_pos: Where the mouse was.
-        :type last_pos: :class:`_point.Point`
-        :param current_pos: Where it is.
-        :type current_pos: :class:`_point.Point`
-        :param had_motion: Whether the mouse moved since the press.
+        A click and drag on the selected cable's body moves what the click is near: a
+        free end, the two waypoints round the segment, or the whole cable (see
+        ``drag_handlers.editor_3d.cable``). A press on a waypoint handle drags that
+        waypoint instead. A plain click falls through to the default select and
+        deselect.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
         :type had_motion: bool
-        :param interaction_type: What happened.
-        :type interaction_type: :class:`_interaction.MouseInteraction`
-        :param clicked_object: The object under the mouse.
-        :type clicked_object: :class:`_ObjectBase` | None
-        :returns: Whether the interaction was handled.
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: Whether the event was handled.
         :rtype: bool
         """
+
         from ...add_handlers.editor_3d import cable as _add_cable  # NOQA -- avoid a cycle at import time
         from ...drag_handlers.editor_3d import cable as _drag_cable  # NOQA -- avoid a cycle at import time
 
@@ -563,7 +780,20 @@ class Cable(_wire_3d.Wire):
 
 
 class CableMenu(QtWidgets.QMenu):
-    """The context menu of a placed cable. The peg board's (``objects_pegboard.cable``) is this one with the roll left out."""
+    """
+    The right click menu of a placed cable.
+
+    The peg board's menu (``objects_pegboard.cable``) is this one with some entries
+    left out. The class attributes say which are included:
+
+    * _has_roll: Roll Ribbon. A ribbon can be turned about its length in 3D; lying
+                 flat on the peg board it has no roll.
+    * _has_add_layout: Add Layout. A waypoint is placed in the 3D editor
+                       (``add_handlers/editor_3d/wire_layout.py``).
+    * _has_sleeve: The solder sleeve and clip shield entries. A sleeve on a
+                   shielded cable's split end is put on and taken off in the 3D
+                   editor (the board does not draw splices).
+    """
 
     # a ribbon can be turned about its length in 3D; lying flat on the peg board it has no roll
     _has_roll: bool = True
@@ -576,13 +806,16 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: Cable):
-        """Initialise the :class:`CableMenu` instance.
+        """
+        Build the entries for the cable end nearest the right click.
 
         :param canvas: The 3D editor panel.
-        :type canvas: :class:`_editor_3d.Editor3DPanel`
-        :param selected: The cable's 3D view.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The cable's view.
         :type selected: :class:`Cable`
         """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -658,14 +891,20 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def _nearer_start(self) -> bool:
-        """Whether the end the menu was opened at is the cable's start: the end the right click is nearer to along the cable (the
-        start when there was no click position).
-
-        The click is kept as a position in the canvas (pixels), so it is first put onto the cable (``get_closest_point``: a ray
-        through the click in 3D, the board position of the click on the board, as a waypoint is added), and what counts is how far
-        along the route that point is: nearer the start than the stop, by the length of the route, not by a straight line (a cable
-        that bends back has both ends close to its middle).
         """
+        Decide whether the menu was opened at the cable's start end.
+
+        The click is kept as a position in the canvas (pixels), so it is first put onto
+        the cable (``get_closest_point``: a ray through the click in 3D, the board
+        position of the click on the board, as when a waypoint is added). What counts
+        is how far along the route that point is, not the straight line distance, since
+        a cable that bends back has both ends close to its middle.
+
+        :returns: ``True`` when the start is the nearer end along the route, or when
+                  there was no usable click position.
+        :rtype: bool
+        """
+
         click = self.selected._context_menu_click_pos  # NOQA
 
         if click is None:
@@ -684,8 +923,15 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_layout(self) -> None:
-        """Start the interactive waypoint placement (``add_handlers/editor_3d/wire_layout.py``, as for a wire), seeded at the
-        point of the cable that was right-clicked (the middle of the cable when the menu was opened some other way)."""
+        """
+        Start placing a waypoint where the cable was right clicked.
+
+        This is the same placement as a wire's
+        (``add_handlers/editor_3d/wire_layout.py``), seeded at the clicked point of the
+        cable, or at the middle of its two ends when the menu was opened some other
+        way.
+        """
+
         from . import wire_layout as _wire_layout_3d  # NOQA -- avoid a cycle at import time
 
         mainframe = self.selected.mainframe
@@ -703,18 +949,28 @@ class CableMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the waypoint placement start.
+            """
+
             _wire_layout_3d.WireLayout.start_add(mainframe, cable, initial_pos)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_delete_layout(self) -> None:
-        """Remove the waypoint nearest the right click that opened this menu."""
+        """
+        Remove the waypoint nearest the right click that opened this menu.
+        """
+
         self.selected.delete_closest_waypoint(self.selected._context_menu_click_pos)  # NOQA
 
     @_check_types.do
     def on_split(self) -> None:
-        """Ask how far from the end the conductors split apart, and split them there."""
+        """
+        Ask how far from the end the conductors split apart, and split them there.
+        """
+
         cable = self.selected.parent
         start = self._start
         canvas = self.canvas
@@ -725,6 +981,10 @@ class CableMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Show the distance dialog and split the end when it is accepted.
+            """
+
             value, ok = QtWidgets.QInputDialog.getDouble(
                 canvas, 'Split Conductors', f'Distance from the {end_name} end where the conductors leave the cable (mm):',
                 default, MIN_SPLIT_MM, limit, 1)
@@ -736,13 +996,20 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_fan_out(self) -> None:
-        """Ask for the order the conductors of this end fan out in, and apply it."""
+        """
+        Ask for the order the conductors of this end fan out in, and apply it.
+        """
+
         cable = self.selected.parent
         start = self._start
         mainframe = self.selected.mainframe
 
         @_check_types.do
         def _do() -> None:
+            """
+            Show the fan-out order dialog and apply an accepted order.
+            """
+
             from ...ui.dialogs import fan_out_order as _fan_out_order  # NOQA -- avoid a cycle at import time
 
             ordered = cable.fan_order(start)
@@ -756,7 +1023,13 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_sleeve(self) -> None:
-        """Ask for the solder sleeve (the part picked in the splices page of the database editor, else a search) and put it on this end."""
+        """
+        Put a solder sleeve on this end of the cable.
+
+        The part picked in the splices page of the database editor is used when it is a
+        shielding sleeve that fits, else a search is opened.
+        """
+
         cable = self.selected.parent
         start = self._start
         mainframe = self.selected.mainframe
@@ -764,6 +1037,10 @@ class CableMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Choose the sleeve part and add it, warning when the cable refuses it.
+            """
+
             from ...ui.dialogs import part_search as _part_search  # NOQA -- avoid a cycle at import time
             from ...ui import editor_db as _editor_db  # NOQA
 
@@ -807,13 +1084,20 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_clip_shield(self) -> None:
-        """Cut the shield off at this end."""
+        """
+        Cut the shield off at this end.
+        """
+
         cable = self.selected.parent
         start = self._start
         canvas = self.canvas
 
         @_check_types.do
         def _do() -> None:
+            """
+            Clip the shield, warning when the cable refuses.
+            """
+
             try:
                 cable.clip_shield(start)
             except ValueError as err:
@@ -823,13 +1107,20 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_unclip_shield(self) -> None:
-        """Take the clip off the shield at this end."""
+        """
+        Take the clip off the shield at this end.
+        """
+
         cable = self.selected.parent
         start = self._start
         canvas = self.canvas
 
         @_check_types.do
         def _do() -> None:
+            """
+            Unclip the shield, warning when the cable refuses.
+            """
+
             try:
                 cable.unclip_shield(start)
             except ValueError as err:
@@ -839,25 +1130,39 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_remove_sleeve(self) -> None:
-        """Take the solder sleeve off this end."""
+        """
+        Take the solder sleeve off this end.
+        """
+
         cable = self.selected.parent
         start = self._start
 
         @_check_types.do
         def _do() -> None:
+            """
+            Remove the sleeve.
+            """
+
             cable.remove_shield_sleeve(start)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_roll(self) -> None:
-        """Ask how far to turn the ribbon about its length, and turn it."""
+        """
+        Ask how far to turn the ribbon about its length, and turn it.
+        """
+
         cable = self.selected.parent
         canvas = self.canvas
         current = float(cable.db_obj.roll_deg)
 
         @_check_types.do
         def _do() -> None:
+            """
+            Show the angle dialog and apply an accepted roll.
+            """
+
             value, ok = QtWidgets.QInputDialog.getDouble(
                 canvas, 'Roll Ribbon', 'Turn of the ribbon about its length at its start (degrees):',
                 current, -180.0, 180.0, 1)
@@ -869,22 +1174,35 @@ class CableMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_join(self) -> None:
-        """Bring the conductors of this end back into the cable."""
+        """
+        Bring the conductors of this end back into the cable.
+        """
+
         cable = self.selected.parent
         start = self._start
 
         @_check_types.do
         def _do() -> None:
+            """
+            Join the end.
+            """
+
             cable.join_end(start)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this cable the active selection."""
+        """
+        Make this cable the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this cable from the project."""
+        """
+        Delete this cable from the project.
+        """
+
         _menu_ops.delete_object(self.selected)

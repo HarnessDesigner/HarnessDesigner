@@ -1,5 +1,17 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Mouse picking shared by the 3D, schematic and peg-board canvases.
+
+A mouse position is turned into a world-space ray from the camera's current
+matrices, and the ray is tested against the objects' boxes and then their
+meshes. Nothing here depends on which camera class it is handed: only
+``.modelview``, ``.projection`` and ``.viewport`` are read.
+:func:`find_object` is the main entry point, :func:`build_ray` serves callers
+that need the ray itself, and :func:`find_object_in_list` picks from a private
+list of objects instead of from a canvas's bounds manager.
+"""
+
 from collections.abc import Callable, Iterable, Iterator
 from typing import Any, Union as _Union
 from typing import Union as _Union
@@ -25,8 +37,17 @@ if TYPE_CHECKING:
 @_check_types.do
 def _unproject_from_ndc(ndc: np.ndarray | tuple[float, float, float], inv_mvp: np.ndarray) -> np.ndarray | None:
     """
-    ndc: (x,y,z) in [-1,1]
-    inv_mvp: inverse of P*MV (row-major)
+    Turn a point in normalized device coordinates back into world space.
+
+    :param ndc: ``(x, y, z)``, each in the range -1.0 to 1.0.
+    :type ndc: numpy.ndarray | tuple[float, float, float]
+
+    :param inv_mvp: Inverse of ``projection * modelview`` (row-major).
+    :type inv_mvp: numpy.ndarray
+
+    :returns: The world-space ``(x, y, z)``, or ``None`` if the homogeneous ``w``
+              of the result is close to zero.
+    :rtype: numpy.ndarray | None
     """
 
     clip = np.array([ndc[0], ndc[1], ndc[2], 1.0], dtype=np.float32)
@@ -42,15 +63,27 @@ def _unproject_from_ndc(ndc: np.ndarray | tuple[float, float, float], inv_mvp: n
 
 @_check_types.do
 def build_ray(mouse_pos: "_point.Point", camera: _Union["_camera3d.Camera", "_camera2d.Camera"]) -> tuple[np.ndarray | None, np.ndarray | None]:
-    """Unproject *mouse_pos* into a world-space ray (*origin*, *direc*,
-    *direc* already normalized), or ``(None, None)`` if the camera's
-    current matrices can't be inverted (degenerate view -- callers treat
-    that as "nothing to pick"). Public (not module-private): called from
-    several other modules directly (every branch-ray-test site --
-    handlers.transition_handler, objects.objects_3d.transition,
-    add_handlers.editor_3d.bundle/transition, handlers.wire_routing_drag
-    -- that need a raw ray rather than going through find_object).
     """
+    Unproject a mouse position into a world-space ray.
+
+    Public, not module private, because other modules (add handlers, drag
+    handlers, :mod:`harness_designer.handlers.transition_handler` and others) need
+    the raw ray rather than the object :func:`find_object` would pick with it.
+
+    :param mouse_pos: Mouse position in window/viewport pixel coordinates.
+    :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param camera: Camera providing ``.modelview``, ``.projection`` and
+                   ``.viewport``.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera` |
+                  :class:`~harness_designer.gl.canvas_schematic.camera.Camera`
+
+    :returns: ``(origin, direc)``: the point on the near plane under the mouse and
+              the normalized ray direction. ``(None, None)`` if either end of the
+              ray cannot be unprojected, which callers treat as "nothing to pick".
+    :rtype: tuple[numpy.ndarray | None, numpy.ndarray | None]
+    """
+
     mx, my = mouse_pos.as_float[:-1]
 
     pj = camera.projection
@@ -91,9 +124,55 @@ _DEBUG_PICK = False
 
 @_check_types.do
 def _debug_pick_report(origin: np.ndarray, direc: np.ndarray, canvas: "_canvas_base.CanvasBase", obb_hits: list[tuple[int, float]], aabb_hits: list[tuple[int, float]], hits: list[tuple[Any, float]], picked: _Union["_objects.ObjectBase", None]) -> None:
-    """Print one block describing a pick -- see ``_DEBUG_PICK``."""
+    """
+    Print one block describing a pick, see ``_DEBUG_PICK``.
+
+    The block holds the ray, every candidate of the OBB and AABB passes, the
+    candidates that survived the mesh test and the object that was picked.
+
+    :param origin: World-space start of the pick ray.
+    :type origin: numpy.ndarray
+
+    :param direc: Normalized direction of the pick ray.
+    :type direc: numpy.ndarray
+
+    :param canvas: Canvas that was picked against; its bounds pools are read to
+                   describe each slot.
+    :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+
+    :param obb_hits: ``(slot index, t)`` pairs from the OBB pool's hit test.
+    :type obb_hits: list[tuple[int, float]]
+
+    :param aabb_hits: ``(slot index, t)`` pairs from the AABB pool's hit test.
+    :type aabb_hits: list[tuple[int, float]]
+
+    :param hits: View objects that passed the mesh test. Only the class name and
+                 ``_pick_priority`` of each one are printed.
+    :type hits: list[tuple[Any, float]]
+
+    :param picked: The object the pick returned, ``None`` if nothing was picked.
+    :type picked: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+    """
+
     @_check_types.do
     def describe(pool: "_array_pool.ArrayPool", index: int, t: float) -> str:
+        """
+        Format one line describing the object that owns a bounds pool slot.
+
+        :param pool: Bounds pool that the slot belongs to.
+        :type pool: :class:`~harness_designer.bounds.array_pool.ArrayPool`
+
+        :param index: Slot index in *pool*.
+        :type index: int
+
+        :param t: Distance along the ray at which the slot's box was hit.
+        :type t: float
+
+        :returns: The slot, distance, class names, pick priority and box extents, or a
+                  ``<no object>`` line if the slot's owner no longer exists.
+        :rtype: str
+        """
+
         obj = pool.resolve(index)
         if obj is None:
             return f'    slot {index:5d} t={t:9.3f}  <no object>'
@@ -131,17 +210,26 @@ def _debug_pick_report(origin: np.ndarray, direc: np.ndarray, canvas: "_canvas_b
 
 @_check_types.do
 def _render_id_of(wrapped: "_base_var.BaseVar") -> int:
-    """*wrapped*'s own ``render_id`` (see ``objects_pegboard.table.
-    Table._render_id_counter``) if it's a peg-board Table, else 0 for
-    every other object type -- an ``isinstance``-backed type check via
-    the facade's own ``is_pegboard_table`` (``wrapped.parent``, the
-    facade, is where every ``is_*`` property in this codebase lives; see
-    ``ObjectBase``), not a duck-typed ``getattr(wrapped, 'render_id', 0)``
-    probe: only a peg-board Table's own per-view class actually HAS a
-    ``render_id`` attribute at all, so branching on the real type here is
-    the correct way to decide whether reading it even makes sense, per
-    this codebase's own "no getattr/hasattr for control flow" rule.
     """
+    Get the draw-order id used to break ties between stacked floating panels.
+
+    Only a peg-board wire table and a concentric section widget have a
+    ``render_id``; both draw it from ``Table._render_id_counter``, so a section
+    widget stacks against the wire tables by the same counter. Every other object
+    gives 0. The decision is made with the ``is_pegboard_table`` and
+    ``is_pegboard_section`` properties of ``wrapped.parent`` (the facade, where
+    every ``is_*`` property lives, see
+    :class:`~harness_designer.objects.object_base.ObjectBase`) rather than with
+    ``getattr``, following the project's rule against ``getattr``/``hasattr`` for
+    control flow.
+
+    :param wrapped: View object of the candidate being ranked.
+    :type wrapped: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
+    :returns: The panel's ``render_id``, or 0 for any other object.
+    :rtype: int
+    """
+
     # a concentric section widget stacks against the wire tables by the same counter
     if wrapped.parent.is_pegboard_table or wrapped.parent.is_pegboard_section:
         return wrapped.render_id
@@ -153,35 +241,42 @@ def _render_id_of(wrapped: "_base_var.BaseVar") -> int:
 @_check_types.do
 def find_object(mouse_pos: "_point.Point", camera: _Union["_camera3d.Camera", "_camera2d.Camera"],
                 canvas: "_canvas_window_base.CanvasWindowBase", current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union["_objects.ObjectBase", None]:
-    """Ray-cast from *mouse_pos* against every object registered with
-    *canvas*'s own :class:`~harness_designer.bounds.Manager` view (see
-    ``canvas.bounds_manager.aabb``/``canvas.bounds_manager.obb`` --
-    identical API across the 3D/schematic/peg-board canvases) and
-    return the closest hit (or the next-closest, if the closest is
-    *current_selection* -- lets repeated clicks cycle through a stack
-    of overlapping objects).
+    """
+    Find the object under the mouse among everything registered with a canvas.
 
-    The coarse candidate list is produced by the bounds pool itself
-    (:meth:`~harness_designer.bounds.array_pool.ArrayPool.hit_test`) --
-    a single vectorized ray test against every currently-visible OBB
-    (falling back to AABB only if the OBB pass finds nothing, mirroring
-    the box degenerating to the same loose union-of-segments envelope a
-    multi-segment Wire/Bundle's own OBB already uses). Each surviving
-    candidate is then narrowed with its own real, precise
-    ``hit_test_step3`` (a per-triangle mesh test) -- the bounds-pool
-    pass is deliberately only the cheap first filter, never the final
-    answer on its own.
+    The coarse candidate list comes from the bounds pool itself
+    (:meth:`~harness_designer.bounds.array_pool.ArrayPool.hit_test`), a single
+    vectorized ray test against every currently visible OBB. The AABB pool is used
+    only if the OBB pass finds nothing. Each candidate is then narrowed with its
+    own precise ``hit_test_step3`` (a per-triangle mesh test); the pool pass is
+    only the cheap first filter, never the final answer. Candidates with a
+    negative ``_pick_priority`` are never picked.
+
+    The survivors are ranked by ``_pick_priority`` (highest first), then by the id
+    from :func:`_render_id_of` (highest first), then by distance along the ray.
 
     :param mouse_pos: Mouse position in window/viewport pixel coordinates.
-    :param camera: Camera providing ``.modelview``/``.projection``/``.viewport``.
-    :param canvas: The canvas being picked against -- only
-        ``canvas.bounds_manager.aabb``/``.obb`` are used, so any object
-        exposing that same pair works (matches ``canvas3d``/
-        ``canvas_schematic``/``canvas_pegboard`` today).
-    :param current_selection: Currently selected object, used to cycle to the
-        next closest overlapping object when the closest hit matches it.
+    :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param camera: Camera providing ``.modelview``, ``.projection`` and
+                   ``.viewport``.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera` |
+                  :class:`~harness_designer.gl.canvas_schematic.camera.Camera`
+
+    :param canvas: The canvas being picked against. Only
+                   ``canvas.bounds_manager.aabb`` and ``canvas.bounds_manager.obb``
+                   are used, so anything exposing that pair works.
+    :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_window_base.CanvasWindowBase`
+
+    :param current_selection: Currently selected object. If it is the best ranked
+                              hit the next one is returned, so repeated clicks
+                              cycle through overlapping objects.
+    :type current_selection: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
     :returns: The picked object, or ``None`` if nothing was hit.
+    :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
     """
+
     origin, direc = build_ray(mouse_pos, camera)
     if origin is None:
         return None
@@ -269,25 +364,33 @@ def find_object(mouse_pos: "_point.Point", camera: _Union["_camera3d.Camera", "_
 # Ray vs AABB (slab method)
 @_check_types.do
 def _ray_intersect_aabb(orig: np.ndarray, direc: np.ndarray, aabb_min: np.ndarray, aabb_max: np.ndarray, t0: float = 0.0, t1: float = inf) -> tuple[bool, float | None]:
-    """Execute the ray intersect AABB operation.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param orig: Value for ``orig``.
-    :type orig: UNKNOWN
-    :param direc: Value for ``direc``.
-    :type direc: UNKNOWN
-    :param aabb_min: Value for ``aabb_min``.
-    :type aabb_min: UNKNOWN
-    :param aabb_max: Value for ``aabb_max``.
-    :type aabb_max: UNKNOWN
-    :param t0: Value for ``t0``.
-    :type t0: UNKNOWN
-    :param t1: Value for ``t1``.
-    :type t1: UNKNOWN
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
     """
+    Test a ray against an axis-aligned bounding box (slab method).
+
+    :param orig: World-space start of the ray.
+    :type orig: numpy.ndarray
+
+    :param direc: Direction of the ray.
+    :type direc: numpy.ndarray
+
+    :param aabb_min: Minimum ``(x, y, z)`` corner of the box.
+    :type aabb_min: numpy.ndarray
+
+    :param aabb_max: Maximum ``(x, y, z)`` corner of the box.
+    :type aabb_max: numpy.ndarray
+
+    :param t0: Smallest distance along the ray to accept.
+    :type t0: float
+
+    :param t1: Largest distance along the ray to accept.
+    :type t1: float
+
+    :returns: ``(True, t)`` with the distance at which the ray enters the box, or
+              ``(False, None)`` if it misses. ``t`` is *t0* when the ray starts
+              inside the box.
+    :rtype: tuple[bool, float | None]
+    """
+
     tmin_vals = np.full(3, -inf, dtype=np.float32)
     tmax_vals = np.full(3, inf, dtype=np.float32)
 
@@ -321,16 +424,38 @@ def _ray_intersect_aabb(orig: np.ndarray, direc: np.ndarray, aabb_min: np.ndarra
 # holds for any BaseVar.obb regardless of orientation.
 @_check_types.do
 def _ray_intersect_obb(orig: np.ndarray, direc: np.ndarray, obb: np.ndarray, t0: float = 0.0, t1: float = inf) -> tuple[bool, float | None]:
-    """Test a ray against an oriented bounding box.
-
-    Needed because :func:`_ray_intersect_aabb` against the axis-aligned
-    envelope around a rotated OBB is a "loose fit" for diagonally-oriented
-    objects like wires -- a long diagonal wire's AABB balloons out well
-    past its actual thin cylindrical extent, so a ray can register a
-    nearer AABB hit than the true surface, stealing the pick from a
-    smaller object (e.g. a wire marker) that visually sits on top of it.
-    Testing the real oriented box fixes that at the source.
     """
+    Test a ray against an oriented bounding box.
+
+    This is the slab method using the box's own edge axes instead of world X/Y/Z.
+    It is needed because the axis-aligned envelope around a rotated box (see
+    :func:`_ray_intersect_aabb`) is a loose fit for diagonally oriented objects
+    like wires: a long diagonal wire's AABB reaches far past its thin cylinder, so
+    a ray can register a nearer AABB hit than the true surface and steal the pick
+    from a smaller object (such as a wire marker) that visually sits on top of it.
+
+    :param orig: World-space start of the ray.
+    :type orig: numpy.ndarray
+
+    :param direc: Direction of the ray.
+    :type direc: numpy.ndarray
+
+    :param obb: 8 x 3 array of box corners, in the order produced by
+                ``utils.bounding_boxes.compute_obb``. Corners 1, 3 and 4 differ
+                from corner 0 along the box's x, y and z edges.
+    :type obb: numpy.ndarray
+
+    :param t0: Smallest distance along the ray to accept.
+    :type t0: float
+
+    :param t1: Largest distance along the ray to accept.
+    :type t1: float
+
+    :returns: ``(True, t)`` with the distance at which the ray enters the box, or
+              ``(False, None)`` if it misses or the box has a zero length edge.
+    :rtype: tuple[bool, float | None]
+    """
+
     c0, c1, c3, c4 = obb[0], obb[1], obb[3], obb[4]
     center = c0 + 0.5 * ((c1 - c0) + (c3 - c0) + (c4 - c0))
 
@@ -372,9 +497,26 @@ def _ray_intersect_obb(orig: np.ndarray, direc: np.ndarray, obb: np.ndarray, t0:
 @_check_types.do
 def _aabb_screen_bbox_and_depth(bboxes: np.ndarray, camera: _Union["_camera3d.Camera", "_camera2d.Camera"]) -> Iterator[tuple[tuple[float, float, float, float], float]]:
     """
-    Build a 2D screen bbox from projecting ALL 8 AABB corners.
-    This is necessary for stability across camera yaw/pitch.
+    Project the corners of a bounding box to a screen rectangle with a depth.
+
+    Projected y is flipped so the origin is the top left, matching mouse
+    coordinates. The depth is the distance of the closest corner in front of the
+    camera, or infinity if no corner is in front of it. A corner whose clip space
+    ``w`` is close to zero is skipped.
+
+    :param bboxes: Box corners, one ``(x, y, z)`` row per corner.
+    :type bboxes: numpy.ndarray
+
+    :param camera: Camera providing ``.modelview``, ``.projection`` and
+                   ``.viewport``.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera` |
+                  :class:`~harness_designer.gl.canvas_schematic.camera.Camera`
+
+    :returns: A generator that yields
+              ``((min_x, min_y, max_x, max_y), depth)`` tuples.
+    :rtype: Iterator[tuple[tuple[float, float, float, float], float]]
     """
+
     screen_pts = []
     depths = []
     any_in_front = False
@@ -431,17 +573,41 @@ def _pick_candidates_at_mouse(mx: float, my: float, scene_objects: Iterable["_ob
                               camera: _Union["_camera3d.Camera", "_camera2d.Camera"],
                               get_view: Callable[["_objects.ObjectBase"], "_base_var.BaseVar"], tol_pixels: float = 3.0) -> list[tuple[float, "_objects.ObjectBase"]]:  # NOQA
     """
-    scene_objects: iterable of objects exposing a wrapper view object,
-        collected via *get_view* -- e.g. ``lambda obj: obj.obj3d`` for the
-        3D editor, ``lambda obj: obj.objschematic`` for the 2D schematic editor
-        (both objects.objectsvar.BaseVar subclasses) -- with ``.obb``/
-        ``.aabb``.
+    Collect the objects whose projected box lies under the mouse.
 
-    *get_view* is required, deliberately with no default -- every caller
-    must state explicitly which view object it means to pick against, so
-    a caller can never silently collect the wrong one (e.g. a 2D-plane
-    editor accidentally picking against ``obj3d``).
-    Returns list of (depth_metric, object, bbox2d) sorted by depth (closest first)
+    This is the screen-space coarse pass of :func:`find_object_in_list`. Objects
+    whose view has no ``obb`` are skipped.
+
+    *get_view* deliberately has no default: every caller must state which view
+    object it picks against, so it can never silently collect the wrong one (for
+    example a 2D-plane editor picking against ``obj3d``).
+
+    :param mx: Mouse x position in window/viewport pixels.
+    :type mx: float
+
+    :param my: Mouse y position in window/viewport pixels, from the top.
+    :type my: float
+
+    :param scene_objects: Objects to test.
+    :type scene_objects: Iterable[:class:`~harness_designer.objects.object_base.ObjectBase`]
+
+    :param camera: Camera providing ``.modelview``, ``.projection`` and
+                   ``.viewport``.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera` |
+                  :class:`~harness_designer.gl.canvas_schematic.camera.Camera`
+
+    :param get_view: Gives the view object to pick against for a scene object, for
+                     example ``lambda obj: obj.obj3d`` in the 3D editor or
+                     ``lambda obj: obj.objschematic`` in the schematic editor.
+    :type get_view: Callable[[:class:`~harness_designer.objects.object_base.ObjectBase`],
+                    :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`]
+
+    :param tol_pixels: Distance outside a screen rectangle, in pixels, that still
+                       counts as a hit.
+    :type tol_pixels: float
+
+    :returns: ``(depth, object)`` pairs sorted by depth, closest first.
+    :rtype: list[tuple[float, :class:`~harness_designer.objects.object_base.ObjectBase`]]
     """
 
     mx_screen = mx
@@ -474,39 +640,53 @@ def _pick_candidates_at_mouse(mx: float, my: float, scene_objects: Iterable["_ob
 def find_object_in_list(mouse_pos: "_point.Point", scene_objects: Iterable["_objects.ObjectBase"],
                         camera: _Union["_camera3d.Camera", "_camera2d.Camera"],
                         get_view: Callable[["_objects.ObjectBase"], "_base_var.BaseVar"], current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union["_objects.ObjectBase", None]:
-    """Ray-cast from *mouse_pos* against every object in *scene_objects*
-    and return the closest hit (or the next-closest, if the closest is
-    *current_selection* -- lets repeated clicks cycle through a stack of
-    overlapping objects).
+    """
+    Find the object under the mouse among a caller supplied list of objects.
 
-    Original list-based picker, kept for callers that pick against a
-    private candidate list that isn't registered with the canvas's bounds
-    manager (the rotation rings' tick facades used it until they moved to
-    their own array test, ``rotation_handlers.rotation_ring.outer_ring.
-    OuterRing.pick_tick_index``);
-    everything registered with a canvas goes through :func:`find_object`.
+    This is the original list based picker, kept for callers that pick against a
+    private candidate list that is not registered with a canvas's bounds manager
+    (the rotation rings' tick facades used it until they moved to their own array
+    test, ``rotation_handlers.rotation_ring.outer_ring.OuterRing.pick_tick_index``).
+    Everything registered with a canvas goes through :func:`find_object`.
 
-    Shared between the 3D editor (``get_view=lambda obj: obj.obj3d``) and
-    every 2D-plane editor (e.g. ``get_view=lambda obj: obj.objschematic``) --
-    every wrapper class collected by *get_view* (``Base3D``/``BaseSchematic``/...,
-    all ``objects.objectsvar.BaseVar`` subclasses) needs to expose the
-    same ``.obb``/``.aabb``/``._pick_priority`` contract this function
-    relies on, and *camera* only needs ``.modelview``/``.projection``/
-    ``.viewport`` (see ``gl.canvas2d.camera.Camera._update_views``).
+    Every view object returned by *get_view* (a subclass of
+    :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`) has to expose
+    ``.obb``, ``.aabb``, ``._pick_priority`` and ``hit_test_step3``.
+
+    Each screen-space candidate is tested against its oriented box, or against its
+    axis-aligned box when it has no usable one, and a box hit only counts if the
+    mesh test ``hit_test_step3`` also passes. Hits found through the AABB are used
+    only when no oriented box hit passed. The hits are ranked by
+    ``_pick_priority`` and then by distance.
 
     :param mouse_pos: Mouse position in window/viewport pixel coordinates.
-    :param scene_objects: Objects to test, each resolvable via *get_view*.
-    :param camera: Camera providing ``.modelview``/``.projection``/``.viewport``.
-    :param get_view: Callable that collects the wrapper view object to pick
-        against, given a scene object -- e.g. ``lambda obj: obj.obj3d`` or
-        ``lambda obj: obj.objschematic``. Required, deliberately with no default
-        -- every caller must state explicitly which view object it means
-        to pick against, so a caller can never silently collect the wrong
-        one (e.g. a 2D-plane editor accidentally picking against ``obj3d``).
-    :param current_selection: Currently selected object, used to cycle to the
-        next closest overlapping object when the closest hit matches it.
+    :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :param scene_objects: Objects to test, each resolvable through *get_view*.
+    :type scene_objects: Iterable[:class:`~harness_designer.objects.object_base.ObjectBase`]
+
+    :param camera: Camera providing ``.modelview``, ``.projection`` and
+                   ``.viewport``.
+    :type camera: :class:`~harness_designer.gl.canvas_3d.camera.Camera` |
+                  :class:`~harness_designer.gl.canvas_schematic.camera.Camera`
+
+    :param get_view: Gives the view object to pick against for a scene object, for
+                     example ``lambda obj: obj.obj3d`` or
+                     ``lambda obj: obj.objschematic``. It deliberately has no
+                     default: every caller must state which view object it picks
+                     against, so it can never silently collect the wrong one.
+    :type get_view: Callable[[:class:`~harness_designer.objects.object_base.ObjectBase`],
+                    :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`]
+
+    :param current_selection: Currently selected object. If it is the best ranked
+                              hit the next one is returned, so repeated clicks
+                              cycle through overlapping objects.
+    :type current_selection: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
     :returns: The picked object, or ``None`` if nothing was hit.
+    :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
     """
+
     mx, my = mouse_pos.as_float[:-1]
 
     pj = camera.projection

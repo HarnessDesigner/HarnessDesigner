@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a wire layout, a waypoint on a wire's board route.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from . import base_pegboard as _base_pegboard
@@ -28,22 +32,20 @@ Config = _config.Config.editor_pegboard
 
 class WireLayout(_base_pegboard.BasePegboard):
     """
-    Peg-board representation of a wire layout (grab handle) -- a small
-    sphere marker at a bend along its wire's path, sized/colored from
-    the wire's own catalog part. Mirrors
-    ``objects_3d.wire_layout.WireLayout`` exactly (same diameter/color
-    fallback, same ``_pick_priority``/``can_rotate`` override) -- built
-    fresh here rather than borrowed from ``obj3d``, same reasoning as
-    ``objects_pegboard.wire.Wire`` (see that class's own docstring).
+    Peg board view of a wire layout (grab handle) at a bend of its wire.
 
-    A bare position with no vbo of its own (the previous version of this
-    class) can never be rendered (``BaseVar.render()`` no-ops without
-    one) NOR picked (``_compute_obb``/``_compute_aabb`` both require a
-    real vbo too, so ``.obb`` stays ``None`` forever --
-    ``gl.object_picker._pick_candidates_at_mouse`` skips any object
-    whose ``.obb`` is ``None`` outright) -- a waypoint built that way was
-    silently invisible and unselectable in the peg-board view.
+    It follows the 3D wire layout (same diameter and color fallback, same
+    ``_pick_priority`` and ``can_rotate``) but is built independently of
+    ``obj3d``, as the peg board wire is.
+
+    A placed waypoint is data only: it has no VBO, so it is never drawn or picked,
+    and it is dragged and deleted through its wire
+    (``objects/mixins/waypoint_handles.py``). Only the marker where a cable
+    conductor leaves the trunk, and the preview of a waypoint being placed, keep a
+    sphere. Without a VBO nothing can be rendered or picked, because
+    ``BaseVar.render`` and the box code both need one.
     """
+
     _parent: "_wire_layout.WireLayout" = None
     db_obj: "_pjt_wire_layout.PJTWireLayout"
 
@@ -54,13 +56,26 @@ class WireLayout(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_wire_layout.WireLayout",
                  db_obj: "_pjt_wire_layout.PJTWireLayout"):
-        """Initialise the :class:`WireLayout` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_wire_layout.WireLayout`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_layout.PJTWireLayout`
         """
+        Build the waypoint, or an inert placeholder for another view's layout.
+
+        A layout row belongs to exactly one view, but the facade builds all three view
+        wrappers for every row, so a row without ``position_pegboard_id`` is the normal
+        case for one placed in the 3D or schematic view and gets no rendering presence.
+
+        Otherwise the diameter and color come from the attached wire (3 mm gray without
+        one). The diameter is scaled by the handle scale, except for a cable split
+        point, whose marker is the conductor's own size so it meets the lead without a
+        step and is only drawn, never picked. The view is registered with the waypoint
+        handles.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire_layout.WireLayout`
+
+        :param db_obj: Project database row of the layout.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayout`
+        """
+
         # A PJTWireLayout row is exclusive to exactly one view (see the
         # class docstring on PJTWireLayout itself) -- the facade always
         # builds all three view wrappers unconditionally for every row
@@ -114,52 +129,54 @@ class WireLayout(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def end_preview(self) -> None:
-        """The waypoint is placed: this layout keeps no geometry, the route draws its own corner (objects/mixins/waypoint_handles.py)."""
+        """
+        Drop the preview sphere once the waypoint is placed.
+
+        The layout keeps no geometry after that; the route draws its own corner.
+        """
+
         self._vbo = None
 
     @_check_types.do
     def can_rotate(self) -> bool:
-        """A layout waypoint has no independent orientation of its own
-        (its ``_angle`` above is a fresh, never-synced dummy purely to
-        satisfy ``BaseVar``'s constructor) -- mirrors
-        objects_3d.wire_layout.WireLayout.can_rotate exactly.
         """
+        A waypoint cannot be rotated; its angle only satisfies the base class.
+
+        :returns: Always False.
+        :rtype: bool
+        """
+
         return False
 
     @_check_types.do
     def _delete(self) -> None:
-        """Clean up this layout's own peg-board bend before deleting --
-        mirrors ``objects_3d.wire_layout.WireLayout._delete`` exactly,
-        one view down (peg-board waypoints are their own independent
-        set from 3D/schematic -- see ``PJTWire.waypoints_pegboard``'s
-        own docstring), since ``objects.object_base.ObjectBase.delete``
-        calls every view's own ``_delete`` unconditionally regardless of
-        which one this particular row actually belongs to.
         """
+        Remove this layout's bend from its wire, then tear the view down.
+
+        ``ObjectBase.delete`` calls every view's ``_delete`` whichever view the row
+        belongs to, and each view's waypoints are a separate set.
+        """
+
         self._reconnect_wires()
         super()._delete()
 
     @_check_types.do
     def _reconnect_wires(self) -> None:
-        """Remove this layout's own bend from whatever wire it sits on,
-        peg-board side -- see
-        ``objects_3d.wire_layout.WireLayout._reconnect_wires``'s own
-        docstring for the full two-vs-one-wire reasoning, which applies
-        identically here; only the table/column names differ
-        (``position_pegboard_id``/``waypoints_pegboard``/
-        ``pjt_points_pegboard_table``).
-
-        No-op when this layout isn't a peg-board waypoint at all
-        (``position_pegboard_id`` is ``None`` -- a row placed in the 3D
-        or schematic view instead), and (unlike the 3D version) also
-        when it IS a genuine two-wire seam -- merging two wires back
-        into one on peg-board removal isn't implemented yet
-        (``handlers.wire_topology.merge_wires`` only carries 3D/
-        schematic waypoints across the merge, not peg-board ones), so
-        this deliberately leaves a two-wire seam's own peg-board point
-        alone rather than silently dropping peg-board waypoint data a
-        real merge would otherwise need to preserve.
         """
+        Remove this layout's waypoint from the peg board route of its wire.
+
+        The route row is removed before the point, because a point that is still
+        referenced refuses to be deleted and would stay in the database for good.
+        The wire's view, if it has one of this kind, then refreshes its route
+        registration.
+
+        Nothing happens when the layout is not a peg board waypoint or is not on the
+        wire's route. A seam between two wires is also left alone: merging on the peg
+        board is not implemented (``handlers.wire_topology.merge_wires`` only carries
+        3D and schematic waypoints), and removing the point would lose data a real
+        merge needs.
+        """
+
         point_id = self.db_obj.position_pegboard_id
         if point_id is None:
             return
@@ -196,25 +213,19 @@ class WireLayout(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def can_drag(self) -> bool:
-        """A layout waypoint sitting at a terminal's or cavity's own
-        housing-derived wire-routing point (``terminal.wire_position_
-        pegboard``/``terminal.attach_position_pegboard``/``cavity.
-        wire_position_pegboard`` -- see ``objects.terminal.Terminal.
-        add_wire``, which drops a real ``WireLayout`` at each) must not
-        be independently draggable -- its position is derived from the
-        housing; the user has to move the housing itself instead
-        (confirmed 2026-09-13, the same rule ``objects_pegboard.wire.
-        Wire.is_housing_attached``'s own docstring already documented
-        for the wire's own segment-drag, but this ``BaseVar.can_drag``
-        override -- documented for exactly this case, never previously
-        used by any class -- had never actually been wired up for the
-        waypoint's own independent single-point drag).
-
-        Reuses ``WireDragMixin.is_anchor_point`` -- the exact same test
-        already used to keep the wire's own segment-drag from moving
-        these points, so this can never drift out of sync with that
-        rule.
         """
+        Whether this waypoint may be dragged by itself.
+
+        A wire guard (``BUNDLE_PLACEMENT.md`` section 12) only moves with the bundle end
+        beside it. A waypoint at a terminal's or cavity's own wire routing point gets
+        its position from the housing, so the housing has to be moved instead
+        (2026-09-13). The test is ``is_anchor_point``, the same one the wire's segment
+        drag uses, so the two rules cannot drift apart.
+
+        :returns: True when the waypoint can be dragged.
+        :rtype: bool
+        """
+
         point_pegboard_id = self.db_obj.position_pegboard_id
         if point_pegboard_id is not None:
             # A wire guard (BUNDLE_PLACEMENT.md section 12) can only ever
@@ -240,6 +251,14 @@ class WireLayout(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the handle is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for wires when it has
+                  none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -249,6 +268,13 @@ class WireLayout(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -258,15 +284,17 @@ class WireLayout(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def touching_budgets(self) -> list:
-        """Return the length budget(s) for the wire segment(s) touching
-        this waypoint -- always two (previous/next), since a wire-layout
-        point is always strictly interior to its wire's chain.
-
-        Resolves this waypoint's own row (``pjt_points_pegboard``) to
-        find which wire it belongs to, then delegates the actual chain
-        walk to that wire's own
-        ``objects.objects_pegboard.wire.Wire.touching_edges``.
         """
+        Get the length budgets of the wire segments on both sides of this waypoint.
+
+        A waypoint is always inside its wire's chain, so there are two. The waypoint's
+        row gives the wire, and ``chain_edges.touching_edges`` walks the chain.
+
+        :returns: One ``(neighbor_x, neighbor_z, max_length_mm)`` per segment, empty
+                  when this is not a peg board waypoint of a wire.
+        :rtype: list[tuple[float, float, float]]
+        """
+
         if self.point3d_id is None:
             return []
 
@@ -285,13 +313,26 @@ class WireLayout(_base_pegboard.BasePegboard):
         cls, mainframe: "_ui.MainFrame", wire: "_wire_facade.Wire",
         initial_pos: _point.Point | None = None
     ) -> "_wire_layout.WireLayout":
-        """Interactive placement of a new waypoint on *wire*'s own
-        pegboard chain, pinned to it for the whole session -- see
-        add_handlers.editor_pegboard.wire_layout's own module docstring.
-        *initial_pos* seeds the live preview's starting pegboard
-        position (the point that was right-clicked to open the "Add
-        Waypoint" menu item, when available).
         """
+        Start placing a new waypoint on a wire's peg board route.
+
+        The rows are inserted and a preview sphere made, and an add handler that stays
+        pinned to *wire* is armed (see ``add_handlers.editor_pegboard.wire_layout``).
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param wire: Wire the waypoint is added to.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param initial_pos: Where the preview starts, such as the point that was right
+                            clicked for the menu; None starts at the origin.
+        :type initial_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: The new layout facade.
+        :rtype: :class:`~harness_designer.objects.wire_layout.WireLayout`
+        """
+
         canvas = mainframe.editor_pegboard.editor
         ptables = mainframe.project.ptables
 
@@ -329,9 +370,29 @@ class WireLayout(_base_pegboard.BasePegboard):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to BasePegboard's own generic drag handling otherwise.
         """
+        Forward events to an active add session, else do the generic handling.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_pegboard import wire_layout as _add_wire_layout  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_wire_layout.WireLayout):

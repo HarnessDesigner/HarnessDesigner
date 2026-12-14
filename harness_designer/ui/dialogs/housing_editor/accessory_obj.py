@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The housing editor's own accessory position marker object.
+"""
+
 from typing import TYPE_CHECKING
 
 from .... import objects as _objects
@@ -18,25 +22,33 @@ if TYPE_CHECKING:
 
 
 class HousingAccessory(_objects.ObjectBase):
-    """Represent a housing accessory in :mod:`harness_designer.ui.dialogs.housing_editor.accessory_obj`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A marker for one accessory position of the housing being edited.
+
+    It belongs to the housing editor's own preview scene.
+
+    Public attributes:
+
+    * dialog: The housing editor dialog.
+    * obj3d: The :class:`HousingAccessory3D` sphere.
+    """
+
     obj3d: "HousingAccessory3D" = None
 
     @_check_types.do
     def __init__(self, parent: "_housing_editor.HousingEditorDialog",
                  position: _point.Point, color: _color.Color):
-        """Initialise the :class:`HousingAccessory` instance.
+        """
+        Create the marker and add it to the dialog's scene.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: The housing editor dialog.
+        :type parent: :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog`
 
-        :param parent: Parent object.
-        :type parent: :class:`_housing_editor.HousingEditorDialog`
-        :param position: Position value.
-        :type position: :class:`_point.Point`
-        :param color: Value for ``color``.
-        :type color: :class:`_color.Color`
+        :param position: Accessory position, the marker stays at this point.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param color: Color of the sphere.
+        :type color: :class:`~harness_designer.color.Color`
         """
 
         super().__init__(parent, None)
@@ -48,25 +60,26 @@ class HousingAccessory(_objects.ObjectBase):
 
 
 class HousingAccessory3D(_base_3d.Base3D):
-    """Represent a housing accessory 3D in :mod:`harness_designer.ui.dialogs.housing_editor.accessory_obj`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The sphere that shows an accessory position in the 3D preview.
+    """
+
     db_obj: "_housing.Housing" = None
 
     @_check_types.do
     def __init__(self, parent: HousingAccessory,
                  position: _point.Point, color: _color.Color):
-        """Initialise the :class:`HousingAccessory3D` instance.
+        """
+        Build the sphere and set up the 3D object.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
+        :param parent: The wrapper object.
         :type parent: :class:`HousingAccessory`
-        :param position: Position value.
-        :type position: :class:`_point.Point`
-        :param color: Value for ``color``.
-        :type color: :class:`_color.Color`
+
+        :param position: Accessory position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param color: Color of the sphere. A yellow material is used when selected.
+        :type color: :class:`~harness_designer.color.Color`
         """
 
         self.dialog = parent.dialog
@@ -90,12 +103,12 @@ class HousingAccessory3D(_base_3d.Base3D):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Update the position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param position: Position value.
-        :type position: :class:`_point.Point`
         """
+        Handle a change of position and redraw the dialog's canvas.
+
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
         self.dialog.canvas.Refresh()

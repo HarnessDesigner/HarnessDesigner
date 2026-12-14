@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A tab widget whose tabs can be renamed, added and deleted by the user.
+"""
+
 from typing import cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -9,10 +13,20 @@ from ... import check_types as _check_types
 
 
 class EditableTabBar(QtWidgets.QTabBar):
-    """Represent an editable tab bar in :mod:`harness_designer.ui.widgets.editable_tab_ctrl`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Tab bar with in-place renaming and a context menu for the tabs.
+
+    The widget only asks for tabs to be added or deleted through its signals; the
+    owner does it. Renaming changes the tab text here and then reports it.
+
+    Public attributes:
+
+    * tabRenamed: Signal (index, old name, new name, page widget).
+    * tabDeleteRequested: Signal (index, name, page widget).
+    * tabAddRequested: Signal carrying the index a new tab would get (the tab
+                       count).
+    """
+
     # index, old_name, new_name, widget
     tabRenamed: QtCore.SignalInstance = (
         QtCore.Signal(int, str, str, QtWidgets.QWidget))
@@ -26,13 +40,14 @@ class EditableTabBar(QtWidgets.QTabBar):
 
     @_check_types.do
     def __init__(self, parent: "EditableTabCtrl"):
-        """Initialise the :class:`EditableTabBar` instance.
+        """
+        Create the bar and its hidden pop-up line edit used for renaming.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
+        :param parent: The tab widget that owns the bar; it supplies the menu labels
+                       and the tooltip.
         :type parent: :class:`EditableTabCtrl`
         """
+
         self._tab_widget = parent
         super().__init__(parent)
         self._editor = QtWidgets.QLineEdit(self)
@@ -46,13 +61,17 @@ class EditableTabBar(QtWidgets.QTabBar):
 
     @_check_types.do
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
-        """Execute the context menu event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: UNKNOWN
         """
+        Show the menu of tab actions for the clicked place.
+
+        Over empty space there is only the add action. Over any tab but the first
+        there are rename, add and delete. An action whose label is empty is left out.
+        The first tab gets no actions.
+
+        :param event: The context menu event.
+        :type event: :class:`~PySide6.QtGui.QContextMenuEvent`
+        """
+
         index = self.tabAt(event.pos())
 
         menu = QtWidgets.QMenu(self)
@@ -96,26 +115,26 @@ class EditableTabBar(QtWidgets.QTabBar):
 
     @_check_types.do
     def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
-        """Execute the mouse double click event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: UNKNOWN
         """
+        Start renaming the double-clicked tab.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         index = self.tabAt(event.pos())
         if index >= 0:
             self._start_editing(index)
 
     @_check_types.do
     def _start_editing(self, index: int) -> None:
-        """Start the editing.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
         """
+        Show the line edit over a tab, holding its name selected.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         self._editing_index = index
         rect = self.tabRect(index)
         self._editor.setGeometry(rect)
@@ -126,10 +145,10 @@ class EditableTabBar(QtWidgets.QTabBar):
 
     @_check_types.do
     def _finish_editing(self) -> None:
-        """Execute the finish editing operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Apply the typed name, emit ``tabRenamed`` and hide the line edit.
+        """
+
         if self._editing_index >= 0:
             old_name = self.tabText(self._editing_index)
             new_name = self._editor.text()
@@ -142,13 +161,13 @@ class EditableTabBar(QtWidgets.QTabBar):
 
     @_check_types.do
     def _request_delete(self, index: int) -> None:
-        """Execute the request delete operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
         """
+        Emit ``tabDeleteRequested`` for a tab.
+
+        :param index: Index of the tab.
+        :type index: int
+        """
+
         tab_widget = cast(QtWidgets.QTabWidget, self.parent())
         name = self.tabText(index)
         widget = tab_widget.widget(index)
@@ -156,23 +175,36 @@ class EditableTabBar(QtWidgets.QTabBar):
 
     @_check_types.do
     def _request_add(self, _: int) -> None:
-        """Execute the request add operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
         """
+        Emit ``tabAddRequested`` with the current tab count.
+
+        :param _: Tab the menu was opened on; not used.
+        :type _: int
+        """
+
         tab_widget = cast(QtWidgets.QTabWidget, self.parent())
         new_index = tab_widget.count()
         self.tabAddRequested.emit(new_index)
 
 
 class EditableTabCtrl(QtWidgets.QTabWidget):
-    """Represent an editable tab ctrl in :mod:`harness_designer.ui.widgets.editable_tab_ctrl`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A tab widget that uses :class:`EditableTabBar`.
+
+    The bar's signals are passed on as signals of this widget.
+
+    Public attributes:
+
+    * tabRenamed: Signal (index, old name, new name, page widget).
+    * tabDeleteRequested: Signal (index, name, page widget).
+    * tabAddRequested: Signal carrying the index a new tab would get.
+    * rename_tab_label: Context menu text for renaming; override it in a subclass.
+    * add_tab_label: Context menu text for adding; override it in a subclass.
+    * delete_tab_label: Context menu text for deleting; override it in a subclass.
+    * tab_bar_tooltip: Tooltip of the tab bar, ``None`` for none; override it in a
+                       subclass.
+    """
+
     # index, old_name, new_name, widget
     tabRenamed: QtCore.SignalInstance = (
         QtCore.Signal(int, str, str, QtWidgets.QWidget))
@@ -195,13 +227,13 @@ class EditableTabCtrl(QtWidgets.QTabWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
-        """Initialise the :class:`EditableTabCtrl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Install the editable tab bar and forward its signals.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         tab_bar = EditableTabBar(self)
         tab_bar.tabRenamed.connect(self.tabRenamed)

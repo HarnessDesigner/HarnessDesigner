@@ -1,15 +1,21 @@
 # (c) 2025-2026 Kevin G. Schlosser
 
-"""One thread per canvas that does the canvas's drawing.
+"""
+One thread per canvas that does the canvas's drawing.
 
-The thread has its own GL context, sharing buffers, textures and shaders with the canvas's context, and draws into its own
-framebuffers. The canvas's context stays on the main thread, whose paint only copies the newest finished picture to the screen:
+The thread has its own GL context, sharing buffers, textures and shaders with
+the canvas's context, and draws into its own
+framebuffers. The canvas's context stays on the main thread, whose paint only
+copies the newest finished picture to the screen:
 
-* main thread, ``paintGL``: :meth:`RenderThread.request` when something changed, then :meth:`RenderThread.present`;
+* main thread, ``paintGL``: :meth:`RenderThread.request` when something changed,
+  then :meth:`RenderThread.present`;
 * render thread: wait for a request, draw a picture, emit ``frame_ready``;
-* main thread: ``frame_ready`` asks Qt to paint again, and that paint presents the new picture.
+* main thread: ``frame_ready`` asks Qt to paint again, and that paint presents
+  the new picture.
 
-There are three pictures, so the thread always has one to draw into that is neither on screen nor waiting to be shown.
+There are three pictures, so the thread always has one to draw into that is
+neither on screen nor waiting to be shown.
 
 Dialog canvases do not use this; they draw on the main thread.
 """
@@ -37,17 +43,56 @@ _PICTURES = 3
 
 
 class RenderThread(QtCore.QThread):
-    """Draws one canvas."""
+    """
+    Draws one canvas on its own thread, in its own GL context.
+
+    The thread sleeps until :meth:`request` wakes it, draws the canvas into a
+    multisampled framebuffer, resolves that into one of three picture
+    framebuffers and emits :attr:`frame_ready`. The main thread then copies the
+    newest finished picture to the screen with :meth:`present`.
+
+    Public attributes:
+
+    * canvas: The canvas that is drawn.
+    * requested_size: Size in pixels of the newest picture asked for, ``None``
+                      before the first request.
+    * frame_seconds: How long the thread spent drawing the last picture.
+    * frame_ready: Signal emitted after each :meth:`_draw` pass that was let in
+                   and had a size to draw.
+    """
 
     # a new picture is waiting; connected (queued) to the canvas, which lives on the main thread
     frame_ready = QtCore.Signal()
 
     @_check_types.do
-    def __init__(self, canvas: "_canvas_base.CanvasBase", share_context: QtGui.QOpenGLContext, texture_format: object,
+    def __init__(self, canvas: "_canvas_base.CanvasBase", share_context: QtGui.QOpenGLContext, texture_format,
                  samples: int):
-        """Main thread, with *share_context* current: made there and moved to this thread, the new context really shares (one
-        made on another thread while *share_context* is current says it shares and sees every buffer empty).
         """
+        Create the thread, its offscreen surface and its shared GL context.
+
+        This must be called on the main thread with *share_context* current: the
+        context is made there and then moved to this thread, so that it really
+        shares. One made on another thread while *share_context* is current says it
+        shares and sees every buffer empty.
+
+        :param canvas: The canvas this thread draws.
+        :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+
+        :param share_context: The canvas's context, which the new context shares
+                              buffers, textures and shaders with.
+        :type share_context: :class:`PySide6.QtGui.QOpenGLContext`
+
+        :param texture_format: Internal texture format used for the framebuffers.
+        :type texture_format: 
+
+        :param samples: Number of samples of the multisampled framebuffer that is
+                        drawn into.
+        :type samples: int
+
+        :raises RuntimeError: A GL context that shares with *share_context* could
+                              not be made.
+        """
+
         super().__init__()
 
         self.canvas = canvas
@@ -95,10 +140,18 @@ class RenderThread(QtCore.QThread):
 
     @_check_types.do
     def request(self, size: tuple[int, int]) -> int:
-        """Ask for a picture of *size* pixels. Asking again while one is being drawn gives one more after it.
+        """
+        Ask for a picture of the given size.
+
+        Asking again while one is being drawn gives one more after it.
+
+        :param size: Width and height of the picture in pixels.
+        :type size: tuple[int, int]
 
         :returns: The request's number, for :meth:`wait_for`.
+        :rtype: int
         """
+
         self._requests += 1
         self.requested_size = size
         self._wake.set()
@@ -106,10 +159,23 @@ class RenderThread(QtCore.QThread):
 
     @_check_types.do
     def wait_for(self, number: int, timeout: float) -> bool:
-        """Sleep until the picture for request *number* is finished. Not from the main thread.
-
-        :returns: ``False`` if it was not within *timeout* seconds.
         """
+        Sleep until the picture for a request is finished.
+
+        Must not be called from the main thread. Also returns as soon as the thread
+        is told to stop.
+
+        :param number: Request number returned by :meth:`request`.
+        :type number: int
+
+        :param timeout: Longest time to wait, in seconds.
+        :type timeout: float
+
+        :returns: ``False`` if the picture was not finished within *timeout*
+                  seconds, otherwise ``True``.
+        :rtype: bool
+        """
+
         end = time.monotonic() + timeout
 
         with self._drawn:
@@ -125,16 +191,32 @@ class RenderThread(QtCore.QThread):
 
     @_check_types.do
     def has_new(self) -> bool:
-        """``True`` if there is a finished picture that has not been shown."""
+        """
+        Tell whether there is a finished picture that has not been shown.
+
+        :returns: ``True`` if the newest finished picture is not the one shown.
+        :rtype: bool
+        """
+
         with self._swap_lock:
             return self._ready is not self._shown
 
     @_check_types.do
     def present(self, default_fbo: int) -> bool:
-        """Copy the newest finished picture to the canvas. Needs the canvas's context (``paintGL``).
-
-        :returns: ``True`` if it is one that has not been shown before.
         """
+        Copy the newest finished picture to the canvas.
+
+        Needs the canvas's context to be current (``paintGL``). If no picture has
+        been finished yet the colour buffer is only cleared.
+
+        :param default_fbo: Framebuffer object of the canvas that the picture is
+                            copied into.
+        :type default_fbo: int
+
+        :returns: ``True`` if the picture is one that has not been shown before.
+        :rtype: bool
+        """
+
         with self._swap_lock:
             new = self._ready is not self._shown
             self._shown = self._ready
@@ -159,7 +241,12 @@ class RenderThread(QtCore.QThread):
 
     @_check_types.do
     def stop(self) -> None:
-        """Let the thread finish the picture it is on and wait for it to end."""
+        """
+        Let the thread finish the picture it is on and wait for it to end.
+
+        Also wakes anything waiting on the scene gate or in :meth:`wait_for`.
+        """
+
         self._stopping.set()
         self._wake.set()
         # it may be waiting for a change to the scene to end
@@ -173,6 +260,15 @@ class RenderThread(QtCore.QThread):
     # ---- render thread -------------------------------------------------------------------------------------------------
 
     def run(self) -> None:
+        """
+        Thread body: draw a picture each time one is requested.
+
+        Makes the thread's own GL context current, then waits for requests until
+        :meth:`stop` is called. An exception raised while drawing a frame is logged
+        and the thread keeps running. The framebuffers are released before the
+        context is given up.
+        """
+
         try:
             threading.current_thread().name = f'render {self.canvas._editor_name}'  # NOQA
 
@@ -214,6 +310,26 @@ class RenderThread(QtCore.QThread):
 
     @_check_types.do
     def _framebuffer(self, width: int, height: int, samples: int, depth: bool) -> QtOpenGL.QOpenGLFramebufferObject:
+        """
+        Make a framebuffer object using the canvas's texture format.
+
+        :param width: Width in pixels.
+        :type width: int
+
+        :param height: Height in pixels.
+        :type height: int
+
+        :param samples: Number of samples, ``0`` for a framebuffer that is not
+                        multisampled.
+        :type samples: int
+
+        :param depth: Attach a combined depth and stencil buffer when ``True``.
+        :type depth: bool
+
+        :returns: The new framebuffer object.
+        :rtype: :class:`PySide6.QtOpenGL.QOpenGLFramebufferObject`
+        """
+
         fbo_format = QtOpenGL.QOpenGLFramebufferObjectFormat()
         fbo_format.setInternalTextureFormat(self._texture_format)
         fbo_format.setSamples(samples)
@@ -225,6 +341,18 @@ class RenderThread(QtCore.QThread):
 
     @_check_types.do
     def _draw(self) -> None:
+        """
+        Draw one picture and announce it.
+
+        Runs on the render thread, inside the scene gate so that no drag step is half
+        done while the frame is drawn. The canvas's ``frame_lock`` is held while
+        drawing. The frame is drawn into the multisampled framebuffer, resolved into
+        a picture framebuffer that is neither waiting nor on screen, and finished on
+        the GPU before it is published and :attr:`frame_ready` is emitted. Nothing is
+        done if the gate does not admit the frame or no usable size has been
+        requested.
+        """
+
         # no drag step is half done while this frame is drawn
         with _scene_gate.SCENE.frame(self._stopping) as admitted:
             if not admitted:

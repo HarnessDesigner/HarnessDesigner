@@ -1,34 +1,47 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Common vendor-backend interface for :mod:`harness_designer.gpu`.
+"""
+Common vendor backend interface for :mod:`harness_designer.gpu`.
 
-Every concrete backend (:class:`.nvidia.NvidiaBackend`, :class:`.amd.AMDBackend`,
-...) exposes this same set of plain attribute names -- one per
-:class:`.gpu.GPU` attribute -- so :class:`.gpu.GPU` never needs
-vendor-specific branching to collect metrics, only to pick which backend
-class to instantiate (see ``GPU.detect()``).
+Every concrete backend (:class:`~harness_designer.gpu.nvidia.backend.NvidiaBackend`,
+:class:`~harness_designer.gpu.amd.backend.AMDBackend`, ...) exposes this same
+set of plain attribute names -- one per
+:class:`~harness_designer.gpu.gpu.GPU` attribute -- so ``GPU`` never needs
+vendor specific branching to collect metrics, only to pick which backend class
+to instantiate (see ``GPU.detect()``).
 
 A backend queries everything it can once, at construction time, and leaves
-whatever its vendor API doesn't expose (or fails/isn't supported on the
-current driver/hardware -- a normal outcome, not an error) at this base
-class's default of ``None``. :class:`.gpu.GPU`'s generic collection step
-copies every non-``None`` attribute across; a ``None`` just leaves that
-:class:`.gpu_base.GPUAttribute` at its own default ``'Unknown'`` display
-value.
+whatever its vendor API does not expose (or fails or is not supported on the
+current driver/hardware -- a normal outcome, not an error) at the base class's
+default of ``None``. The generic collection step of ``GPU`` copies every
+non-``None`` attribute across; a ``None`` just leaves that
+:class:`~harness_designer.gpu.gpu_base.GPUAttribute` at its own default
+``'Unknown'`` display value.
 
 No vendor is expected to populate every attribute here -- ADL (AMD) in
-particular exposes a materially different, more control-oriented surface
-than NVML/NVAPI, so AMD's coverage is necessarily partial. Partial, honest
-coverage beats a wrong guess at a field that doesn't really mean what it's
-being mapped to.
+particular exposes a materially different, more control-oriented surface than
+NVML/NVAPI, so AMD's coverage is necessarily partial. Partial, honest coverage
+beats a wrong guess at a field that does not really mean what it is being
+mapped to.
 """
 
 
 class DisplayPortInfo:
-    """One physical display connector and whatever is plugged into it.
+    """
+    One physical display connector and whatever is plugged into it.
 
-    Every field defaults to ``None``/``False`` (not collected) same as
-    :class:`GPUBackend` itself -- a vendor populates whatever it can.
+    Every field defaults to ``None`` (not collected), as in :class:`GPUBackend`;
+    a vendor populates whatever it can.
+
+    Public attributes:
+
+    * index: Number of the connector.
+    * connector_type: Type of the connector as the vendor library reports it.
+    * is_connected: Whether something is plugged in.
+    * is_active: Whether the output is in use.
+    * monitor_name: Name of the attached monitor.
+    * edid_data: EDID data of the attached monitor.
+    * resolution: ``(width, height, refresh_hz)`` of the active mode.
     """
 
     index = None
@@ -42,7 +55,18 @@ class DisplayPortInfo:
 
 
 class GPUBackend:
-    """Base class: every metric defaults to ``None`` (not collected)."""
+    """
+    Base class of the vendor backends.
+
+    Every metric defaults to ``None`` (not collected).
+
+    Public attributes:
+
+    * displays: One :class:`DisplayPortInfo` per physical connector on the GPU,
+                empty if nothing was collected, never ``None``.
+    * ATTRIBUTE_NAMES: The metric attribute names, mirroring those of
+                       :class:`~harness_designer.gpu.gpu.GPU` one to one.
+    """
 
     # One DisplayPortInfo per physical connector on the GPU. Always a list
     # (empty if nothing was collected), never None.

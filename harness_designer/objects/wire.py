@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed wire.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import weakref
@@ -25,10 +29,25 @@ if TYPE_CHECKING:
 
 @capturable()
 class Wire(_ObjectBase):
-    """Represent a wire in :mod:`harness_designer.objects.wire`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed wire, its editor views and what its two ends attach to.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The wire's project database row.
+    * route_prefix: Interior schematic waypoints ``(x, z)`` the user placed by
+                    hand while drawing the wire (see
+                    ``add_handlers.editor_schematic.wire``). While set, the auto
+                    route that runs when the far end attaches keeps them and
+                    routes only from the last one onward (see
+                    ``wire_routing.reroute.on_wire_attached``). The add handler
+                    sets it just before attaching the end and clears it right
+                    after.
+    """
+
     __dump_schema__ = (
         Attr('route_prefix', severity=2),
     )
@@ -49,14 +68,21 @@ class Wire(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_wire.PJTWire", project_load: bool = False):
-        """Initialise the :class:`Wire` instance.
+        """
+        Build the views of a wire and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The wire also gets its own slack handler, which watches all of its points,
+        and starts with neither end attached.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire.PJTWire`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The wire's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
         """
 
         db_obj.set_object(self)
@@ -108,8 +134,18 @@ class Wire(_ObjectBase):
     @_check_types.do
     def start_sibling(
             self) -> _Union[_terminal.Terminal, _splice.Splice, "_wire_service_loop_obj.WireServiceLoop", "_cable_conductor_obj.CableConductor", None]:
-        """Whatever this wire's start end attaches to (Terminal, Splice,
-        WireServiceLoop), or None for a dangling/free-space end."""
+        """
+        What the wire's start end attaches to.
+
+        :returns: The terminal, splice, wire service loop or cable conductor, or
+                  ``None`` for a dangling, free space end.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal`
+                | :class:`~harness_designer.objects.splice.Splice`
+                | :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+                | :class:`~harness_designer.objects.cable_conductor.CableConductor`
+                | None
+        """
+
         return None if self._start_sibling_ref is None else self._start_sibling_ref()
 
     @property
@@ -117,18 +153,32 @@ class Wire(_ObjectBase):
     @_check_types.do
     def stop_sibling(
             self) -> _Union[_terminal.Terminal, _splice.Splice, "_wire_service_loop_obj.WireServiceLoop", "_cable_conductor_obj.CableConductor", None]:
-        """Whatever this wire's stop end attaches to (Terminal, Splice,
-        WireServiceLoop), or None for a dangling/free-space end."""
+        """
+        What the wire's stop end attaches to.
+
+        :returns: The terminal, splice, wire service loop or cable conductor, or
+                  ``None`` for a dangling, free space end.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal`
+                | :class:`~harness_designer.objects.splice.Splice`
+                | :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+                | :class:`~harness_designer.objects.cable_conductor.CableConductor`
+                | None
+        """
+
         return None if self._stop_sibling_ref is None else self._stop_sibling_ref()
 
     @property
     @_check_types.do
     def conductor_node(self) -> _Union["_cable_conductor_obj.CableConductor", None]:
-        """The junction object of the cable conductor this wire is a lead of; ``None`` for an ordinary wire. A lead's split end
-        (its stop) is attached to that object.
-
-        :rtype: :class:`_cable_conductor_obj.CableConductor` | None
         """
+        The conductor junction this wire is a lead of.
+
+        A lead's split end (its stop) is attached to that object.
+
+        :returns: The junction object, or ``None`` for an ordinary wire.
+        :rtype: :class:`~harness_designer.objects.cable_conductor.CableConductor` | None
+        """
+
         sibling = self.stop_sibling
 
         if sibling is not None and sibling.is_cable_conductor:
@@ -139,11 +189,16 @@ class Wire(_ObjectBase):
     @property
     @_check_types.do
     def lead_node(self) -> _Union["_cable_conductor_obj.CableConductor", None]:
-        """The junction object of the cable conductor this wire is a lead OR A PIECE OF A LEAD of: unlike :attr:`conductor_node`
-        it looks through wire service loops, which cut a lead into pieces. ``None`` for an ordinary wire.
-
-        :rtype: :class:`_cable_conductor_obj.CableConductor` | None
         """
+        The conductor junction this wire is a lead, or a piece of a lead, of.
+
+        Unlike :attr:`conductor_node` it looks through wire service loops, which cut
+        a lead into pieces.
+
+        :returns: The junction object, or ``None`` for an ordinary wire.
+        :rtype: :class:`~harness_designer.objects.cable_conductor.CableConductor` | None
+        """
+
         from . import cable_conductor as _cc  # NOQA -- avoid a cycle at import time
 
         return _cc.lead_node(self)
@@ -153,22 +208,35 @@ class Wire(_ObjectBase):
             self,
             other: _Union[_terminal.Terminal, _splice.Splice, "_wire_service_loop_obj.WireServiceLoop", "_cable_conductor_obj.CableConductor", None],
             end_position: _point.Point) -> None:
-        """Record *other* as what this wire's end attaches to, where
-        *end_position* is the actual ``Point`` of that end (this wire's
-        own ``obj3d.start_position``/``stop_position`` or the matching
-        ``objpegboard`` one -- not a 'start'/'stop' label).
-
-        One-sided: this only stores this wire's own side of the link. The
-        reverse direction (Terminal.add_wire, Splice.set_siblings/add_wire,
-        WireServiceLoop.set_siblings) is a separate, explicit call made by
-        whichever handler is wiring the two objects together -- see
-        handlers.splice_handler/handlers.wire_service_loop_handler.
-
-        :param other: The Terminal/Splice/WireServiceLoop object attached
-            at *end_position*, or None to clear it.
-        :param end_position: This wire's own start or stop ``Point``, in
-            whichever of its views (3D or peg-board) the caller has.
         """
+        Record what one end of this wire attaches to.
+
+        The end is named by its actual ``Point`` (this wire's own
+        ``obj3d.start_position`` / ``stop_position`` or the matching ``objpegboard``
+        one), not by a 'start' / 'stop' label.
+
+        The link is one sided: only this wire's own side is stored. The reverse
+        direction (``Terminal.add_wire``, ``Splice.set_siblings`` / ``add_wire``,
+        ``WireServiceLoop.set_siblings``) is a separate, explicit call made by
+        whichever handler wires the two objects together.
+
+        Clearing an end of a conductor's lead also redraws that conductor in the
+        schematic, since it is no longer attached at both ends.
+
+        :param other: The object attached at that end, or ``None`` to clear it.
+        :type other: :class:`~harness_designer.objects.terminal.Terminal`
+                     | :class:`~harness_designer.objects.splice.Splice`
+                     | :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+                     | :class:`~harness_designer.objects.cable_conductor.CableConductor`
+                     | None
+
+        :param end_position: This wire's own start or stop point, in whichever of
+                             its views (3D or peg board) the caller has.
+        :type end_position: :class:`~harness_designer.geometry.point.Point`
+
+        :raises ValueError: *end_position* is none of this wire's end points.
+        """
+
         ref = None if other is None else weakref.ref(other)
 
         if end_position is self.obj3d.start_position or end_position is self.objpegboard.start_position:
@@ -191,15 +259,18 @@ class Wire(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def is_connected(self) -> bool:
-        """Whether this wire has a completed connection (a Terminal or a
-        Splice, never a dangling/free-space end or a bare WireLayout) at
-        *both* its start and stop -- the schematic editor only ever
-        shows/picks a wire meeting this (see ``gl/canvas2d/canvas.py``'s
-        ``_render_vbo_objects``/``gl/canvas2d/mouse_handler.py``'s
-        ``_get_object_at_point``), and it's also what the auto-router
-        (``wire_routing/routing.py``) treats as a real obstacle to
-        route around -- an in-progress wire isn't really "there" yet.
         """
+        Whether both ends are on a terminal or a splice.
+
+        A dangling end, a wire service loop or a conductor junction does not count.
+        The schematic editor only shows and picks a wire meeting this, and the auto
+        router (``wire_routing/routing.py``) only treats such a wire as an obstacle:
+        a wire still being drawn is not really there yet.
+
+        :returns: ``True`` when both ends are connected.
+        :rtype: bool
+        """
+
         return (isinstance(self.start_sibling, (_terminal.Terminal, _splice.Splice))
                 and isinstance(self.stop_sibling, (_terminal.Terminal, _splice.Splice)))
 
@@ -207,8 +278,15 @@ class Wire(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def layouts(self) -> list["_wire_layout_obj.WireLayout"]:
-        """Every WireLayout marking a point on this wire's own path --
-        its true start/stop and every interior waypoint."""
+        """
+        Every wire layout marking a point on this wire's 3D path.
+
+        That is its start, its stop and every interior waypoint.
+
+        :returns: The layouts from the project's registry.
+        :rtype: list[:class:`~harness_designer.objects.wire_layout.WireLayout`]
+        """
+
         point_ids = {self.db_obj.start_position3d_id, self.db_obj.stop_position3d_id}
         point_ids.update(wp.db_id for wp in self.db_obj.waypoints3d)
 
@@ -219,11 +297,17 @@ class Wire(_ObjectBase):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Select this wire, and show every WireLayout on its own path
-        in the selected color too -- via identify(), not set_selected()
-        (the layouts themselves never become the true selection;
-        mainframe only ever tracks one at a time, see
-        ObjectBase.set_selected)."""
+        """
+        Select this wire and show its layouts in the selected material.
+
+        The layouts are shown with ``identify()``, not ``set_selected()``: they never
+        become the selection, since the main window tracks only one at a time (see
+        ``ObjectBase.set_selected``).
+
+        :param flag: ``True`` to select, ``False`` to deselect.
+        :type flag: bool
+        """
+
         super().set_selected(flag)
 
         for layout in self.layouts:
@@ -234,16 +318,19 @@ class Wire(_ObjectBase):
 
     @_check_types.do
     def trace_run(self) -> tuple[float, float]:
-        """Walk outward from both ends of this wire through any attached
-        Splice/WireServiceLoop, summing physical length (mm) and
-        resistance across every Wire in the same electrical run.
-
-        Stops at a Terminal or a dangling end -- continuing a run across a
-        mated connector interface (terminal-to-terminal) isn't supported
-        yet; there's no housing-mating model to walk through.
-
-        :returns: (total_length_mm, total_resistance)
         """
+        Total the length and resistance of the electrical run this wire is in.
+
+        The walk goes outward from both ends through splices, wire service loops
+        and cable conductors (whose own trunk length and resistance are added too).
+        It stops at a dangling end, and does not continue across a mated connector
+        interface: there is no housing mating model to walk through. The other
+        wires on a terminal are included.
+
+        :returns: ``(total_length_mm, total_resistance)``.
+        :rtype: tuple[float, float]
+        """
+
         seen = set()
         total_length = 0.0
         total_resistance = 0.0
@@ -287,6 +374,16 @@ class Wire(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the wire and leave whatever its ends are attached to.
+
+        The slack handler is released first: the wire object and the handler refer
+        to each other, so both live on until garbage collection, and until then the
+        handler would reconcile a wire whose row is gone. The wire is then taken out
+        of each sibling's wire list, a conductor that lost a lead is redrawn in the
+        schematic, and the views, registry entry and row are deleted.
+        """
+
         # TODO: If a wire segment is connected to other wire segments
         #       then the layouts at the ends that are attached shuld also be
         #       deleted.

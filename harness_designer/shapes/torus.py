@@ -26,11 +26,16 @@ FLAT_RING_TUBE_RADIUS = 0.09
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached torus VBO.
-
-    :returns: Cached VBO data for a default torus mesh.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
     """
+    Create or return the cached torus VBO.
+
+    The cached torus has a ring radius and a tube radius of 0.5 and lies in the XY
+    plane, with 360 samples in each direction.
+
+    :returns: Cached VBO for the default torus mesh.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
     global _vbo
 
     if _vbo is None:
@@ -52,20 +57,22 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create_flat_ring_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached flat ring VBO used for the schematic's
-    free-standing terminal glyph.
-
-    Built once and shared by every such terminal (the schematic draws them
-    all the same size, so there is never a reason to build another). Unlike
-    :func:`create_vbo`'s torus, which lies in the XY plane with its axis on
-    +Z, this one is rotated to lie flat in the XZ plane with its axis on +Y
-    -- the plane the schematic is drawn in. Unit sized (see
-    ``FLAT_RING_RADIUS``/``FLAT_RING_TUBE_RADIUS``) and coarse: a few
-    thousand vertices, not the 360 x 360 of the general torus.
-
-    :returns: Cached VBO data for the flat ring mesh.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
     """
+    Create or return the cached flat ring VBO of the schematic terminal glyph.
+
+    It is used for the schematic's free-standing terminals, built once and shared
+    by every one of them (the schematic draws them all the same size, so there is
+    never a reason to build another). Unlike the torus of :func:`create_vbo`,
+    which lies in the XY plane with its axis on +Z, this one is rotated to lie
+    flat in the XZ plane with its axis on +Y -- the plane the schematic is drawn
+    in. It is unit sized (see ``FLAT_RING_RADIUS`` and
+    ``FLAT_RING_TUBE_RADIUS``) and coarse: about a thousand grid vertices, not
+    the 360 x 360 of the general torus.
+
+    :returns: Cached VBO for the flat ring mesh.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
     global _flat_ring_vbo
 
     if _flat_ring_vbo is None:
@@ -91,16 +98,24 @@ def create_flat_ring_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(torus_radius: float = 1.0, tube_radius: float = 0.5, radial_resolution: int = 20, tubular_resolution: int = 20) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertices and faces for a torus mesh.
+    """
+    Create vertices and faces for a torus mesh.
 
-    :param torus_radius: Distance from the origin to the center of the tube.
+    The torus is centred on the origin, lies in the XY plane and has its axis on
+    +Z.
+
+    :param torus_radius: Distance from the origin to the centre of the tube.
     :type torus_radius: float
+
     :param tube_radius: Radius of the torus tube.
     :type tube_radius: float
+
     :param radial_resolution: Number of samples around the main torus ring.
     :type radial_resolution: int
+
     :param tubular_resolution: Number of samples around the tube cross-section.
     :type tubular_resolution: int
+
     :returns: Vertex and triangle index arrays for the torus mesh.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
@@ -111,15 +126,19 @@ def create(torus_radius: float = 1.0, tube_radius: float = 0.5, radial_resolutio
 
     @_check_types.do
     def vert_idx(uidx_: int, vidx_: int) -> int:
-        """Return the flattened vertex index for torus grid coordinates.
+        """
+        Return the flattened vertex index for torus grid coordinates.
 
         :param uidx_: Radial ring index.
         :type uidx_: int
+
         :param vidx_: Tube segment index.
         :type vidx_: int
+
         :returns: Flattened vertex index into ``vertices``.
         :rtype: int
         """
+
         return uidx_ * tubular_resolution + vidx_
 
     u_step = 2.0 * math.pi / float(radial_resolution)

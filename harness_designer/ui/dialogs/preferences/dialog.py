@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The Preferences dialog: a tree of topics beside a stack of settings panels.
+"""
+
 from typing import TYPE_CHECKING
 from collections.abc import Callable
 
@@ -42,13 +46,35 @@ _FACTORIES: dict[str, _PanelFactory] = {
 
 
 class _Node:
-    """One tree item: its title, the panel it shows (``None`` for a heading
-    that only groups its children), the notebook tab to bring forward in
-    that panel, and its children."""
+    """
+    One item of the topic tree.
+
+    * title: Text of the tree item.
+    * key: Which panel the item shows, ``None`` for a heading that only groups
+           its children.
+    * tab: Notebook tab to bring forward in that panel, or ``None``.
+    * children: Child nodes.
+    """
 
     @_check_types.do
     def __init__(self, title: str, key: str | None = None, tab: int | None = None,
                  children: list["_Node"] | None = None):
+        """
+        Describe a tree item.
+
+        :param title: Text of the tree item.
+        :type title: str
+
+        :param key: Panel key, ``None`` for a heading.
+        :type key: str | None
+
+        :param tab: Notebook tab index within the panel.
+        :type tab: int | None
+
+        :param children: Child nodes, none when ``None``.
+        :type children: list[_Node] | None
+        """
+
         self.title = title
         self.key = key
         self.tab = tab
@@ -61,7 +87,16 @@ class _Node:
 
 @_check_types.do
 def _editor_tabs(key: str) -> list[_Node]:
-    """One child per editor tab, in the order the notebook's tabs are."""
+    """
+    Create one child node per editor tab, in the order of the notebook tabs.
+
+    :param key: Panel key the nodes share.
+    :type key: str
+
+    :returns: The child nodes.
+    :rtype: list[_Node]
+    """
+
     return [_Node(title, key, index)
             for index, (_, title) in enumerate(_input_pages.EDITORS)]
 
@@ -90,19 +125,31 @@ _TREE: list[_Node] = [
 
 
 class PreferencesDialog(_dialog_base.BaseDialog):
-    """The application's preferences: a tree of topics on the left and the
-    settings of the selected topic on the right.
+    """
+    The application's preferences.
 
-    A panel is built the first time its topic is selected, in full: the
-    Mouse and Keyboard notebooks have all their tabs from the start, whichever
-    of their tree items opened them, and the tab matching the item that was
-    clicked is brought forward. Nothing is written to ``Config`` until
-    :meth:`SetValues` (OK or Apply); only the panels that were opened are
-    written.
+    A tree of topics on the left and the settings of the selected topic on the
+    right.
+
+    A panel is built the first time its topic is selected, in full: the Mouse
+    and Keyboard notebooks have all their tabs from the start, whichever of
+    their tree items opened them, and the tab matching the clicked item is
+    brought forward. Nothing is written to ``Config`` until :meth:`SetValues`
+    (OK or Apply), and only the panels that were opened are written.
+
+    * tree: The topic tree.
+    * stack: The stacked widget holding the built panels.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
+        """
+        Build the dialog and show the first topic.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         buttons = (QtWidgets.QDialogButtonBox.StandardButton.Ok |
                    QtWidgets.QDialogButtonBox.StandardButton.Cancel |
                    QtWidgets.QDialogButtonBox.StandardButton.Apply)
@@ -144,6 +191,16 @@ class PreferencesDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _add_nodes(self, parent_item: QtWidgets.QTreeWidgetItem, nodes: list[_Node]) -> None:
+        """
+        Add tree items for a list of nodes and their children.
+
+        :param parent_item: Item the new items go under.
+        :type parent_item: :class:`~PySide6.QtWidgets.QTreeWidgetItem`
+
+        :param nodes: Nodes to add.
+        :type nodes: list[_Node]
+        """
+
         for node in nodes:
             item = QtWidgets.QTreeWidgetItem(parent_item, [node.title])
             item.setData(0, QtCore.Qt.ItemDataRole.UserRole, (node.key, node.tab))
@@ -152,7 +209,13 @@ class PreferencesDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _add_plugin_pages(self) -> None:
-        """A Plugins heading with one topic per active plugin that has a settings page."""
+        """
+        Add a "Plugins" heading with a topic per plugin that has a settings
+        page.
+
+        The heading is only added when at least one active plugin has a page.
+        """
+
         children: list[_Node] = []
 
         for container, page in self.mainframe.plugin_host.settings_pages():
@@ -165,7 +228,16 @@ class PreferencesDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _panel(self, key: str) -> QtWidgets.QWidget:
-        """The panel for *key*, built (in full) the first time it is asked for."""
+        """
+        Return the panel for a key, building it the first time it is asked for.
+
+        :param key: Panel key.
+        :type key: str
+
+        :returns: The panel.
+        :rtype: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         panel = self._panels.get(key)
 
         if panel is None:
@@ -178,6 +250,19 @@ class PreferencesDialog(_dialog_base.BaseDialog):
     @_check_types.do
     def _on_item_changed(self, current: QtWidgets.QTreeWidgetItem | None,
                          previous: QtWidgets.QTreeWidgetItem | None) -> None:
+        """
+        Show the panel of the newly selected topic.
+
+        A heading with no panel of its own is expanded and its first child
+        selected.
+
+        :param current: Newly selected item.
+        :type current: :class:`~PySide6.QtWidgets.QTreeWidgetItem` | None
+
+        :param previous: Previously selected item, not used.
+        :type previous: :class:`~PySide6.QtWidgets.QTreeWidgetItem` | None
+        """
+
         if current is None:
             return
 
@@ -197,8 +282,13 @@ class PreferencesDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def SetValues(self) -> None:
-        """Write every changed setting of the panels that were opened to
-        ``Config``, then say which of them need a restart."""
+        """
+        Write every changed setting of the opened panels to ``Config``.
+
+        Afterwards a message lists the changed settings that need a restart, if
+        there are any.
+        """
+
         restart: list[str] = []
 
         for panel in self._panels.values():

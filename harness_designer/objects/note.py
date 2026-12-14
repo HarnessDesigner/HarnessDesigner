@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed note.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import ObjectBase as _ObjectBase
@@ -15,10 +19,17 @@ if TYPE_CHECKING:
 
 
 class Note(_ObjectBase):
-    """Represent a note in :mod:`harness_designer.objects.note`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed note and its editor views.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The note's project database row.
+    """
+
     objschematic: _note_schematic.Note = None
     obj3d: _note_3d.Note = None
     objpegboard: _note_pegboard.Note = None
@@ -27,15 +38,25 @@ class Note(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_note.PJTNote", project_load: bool = False):
-        """Initialise the :class:`Note` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_note.PJTNote`
         """
+        Build the views of a note and put it on the canvases.
+
+        Unless the note's angle is locked, camera tracking is started last. It
+        has to wait until ``obj3d`` is assigned and the note is registered on every
+        canvas: the tracking setup registers ``self.obj3d`` with the canvas, so
+        starting it from inside the 3D view's own constructor crashes.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The note's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_note.PJTNote`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
+        """
+
         db_obj.set_object(self)
         db_obj.add_object(self)
 
@@ -60,6 +81,10 @@ class Note(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the note's views, its registry entry and its database row.
+        """
+
         super().delete()
         self.mainframe.project.delete_note(self.db_obj.db_id)
         self.db_obj.delete()
@@ -67,25 +92,36 @@ class Note(_ObjectBase):
     @property
     @_check_types.do
     def is_angle_locked(self) -> bool:
-        """Whether this note's angle3d is user-locked rather than
-        continuously re-facing the 3D camera -- see :meth:`lock_angle`/
-        :meth:`unlock_angle`. Delegates to :attr:`obj3d` -- the 3D view
-        is the only one with a camera to face at all (2D/pegboard are
-        both a locked top-down projection).
         """
+        Whether the note's 3D angle is locked.
+
+        An unlocked note keeps turning to face the 3D camera. This asks
+        :attr:`obj3d`: the 3D view is the only one with a camera to face, the
+        schematic and peg board are locked top down projections.
+
+        :returns: ``True`` when the angle is user locked.
+        :rtype: bool
+        """
+
         return self.obj3d.is_angle_locked
 
     @_check_types.do
     def lock_angle(self) -> None:
-        """Freeze this note's current camera-facing angle as its new
-        real, persisted one, and stop tracking the camera -- see
-        ``objects_3d.note.Note.lock_angle``'s own docstring.
         """
+        Lock the note at its current angle and stop following the camera.
+
+        The current camera facing angle becomes the real, persisted one, see
+        ``objects_3d.note.Note.lock_angle``.
+        """
+
         self.obj3d.lock_angle()
 
     @_check_types.do
     def unlock_angle(self) -> None:
-        """Clear the lock and resume tracking the camera -- see
-        ``objects_3d.note.Note.unlock_angle``.
         """
+        Clear the angle lock and follow the camera again.
+
+        See ``objects_3d.note.Note.unlock_angle``.
+        """
+
         self.obj3d.unlock_angle()

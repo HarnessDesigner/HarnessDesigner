@@ -45,17 +45,41 @@ _DOCUMENT_PROPERTY = {
 
 
 class _ParseCache:
-    """Remembers the last few parsed documents (parsing a large page is
-    slow, and a model often tests several selectors on the same one)."""
+    """
+    Remembers the last few parsed documents.
+
+    Parsing a large page is slow, and a model often tests several selectors on the
+    same one.
+    """
 
     @_check_types.do
     def __init__(self, parse: Callable[[str], Any], size: int = 4):
+        """
+        Create an empty cache.
+
+        :param parse: Function that parses a document's text.
+        :type parse: Callable[[str], Any]
+
+        :param size: Number of documents remembered.
+        :type size: int
+        """
+
         self._parse = parse
         self._size = size
         self._entries: list[tuple[str, Any]] = []
 
     @_check_types.do
     def get(self, text: str) -> Any:
+        """
+        Return the parsed form of a document, parsing it if it is not cached.
+
+        :param text: The document text.
+        :type text: str
+
+        :returns: What the parse function returned for it.
+        :rtype: Any
+        """
+
         for cached_text, parsed in self._entries:
             if cached_text is text or cached_text == text:
                 return parsed
@@ -72,11 +96,22 @@ _TREES = _ParseCache(lambda text: lxml.html.fromstring(text))
 
 @_check_types.do
 def document_text(context: _assistant.AssistantContext, which: str) -> str:
-    """The text of the named document.
-
-    :raises ValueError: There is no such document right now (the message
-        goes back to the model, which should tell the user).
     """
+    Return the text of a named document.
+
+    :param context: The page the user is working on.
+    :type context: :class:`~harness_designer.scraping.assistant.AssistantContext`
+
+    :param which: ``'page'`` or ``'response'``.
+    :type which: str
+
+    :returns: The document text.
+    :rtype: str
+
+    :raises ValueError: There is no such document right now (the message goes back
+                        to the model, which should tell the user).
+    """
+
     if which == 'page':
         text = context.page_source()
         if not text:
@@ -99,7 +134,23 @@ def document_text(context: _assistant.AssistantContext, which: str) -> str:
 
 @_check_types.do
 def find_text(text: str, needle: str) -> dict[str, Any]:
-    """Where *needle* occurs in *text*."""
+    """
+    Find where a string occurs in text.
+
+    :param text: Text to search.
+    :type text: str
+
+    :param needle: Exact, case-sensitive string to find.
+    :type needle: str
+
+    :returns: ``count``, ``shown`` and ``matches``; each match has an ``offset``
+              and the surrounding ``context``. Only the first
+              :data:`MAX_MATCHES` are shown.
+    :rtype: dict[str, Any]
+
+    :raises ValueError: *needle* is empty.
+    """
+
     if not needle:
         raise ValueError('text must not be empty')
 
@@ -120,8 +171,25 @@ def find_text(text: str, needle: str) -> dict[str, Any]:
 
 @_check_types.do
 def run_css(text: str, selector: str) -> dict[str, Any]:
-    """The elements *selector* matches in the HTML *text* (parsed with
-    ``lxml`` through BeautifulSoup, as the generated code does)."""
+    """
+    Run a CSS selector against HTML.
+
+    The text is parsed with ``lxml`` through BeautifulSoup, as the generated code
+    does.
+
+    :param text: The HTML.
+    :type text: str
+
+    :param selector: CSS selector.
+    :type selector: str
+
+    :returns: ``count``, ``shown`` and ``matches``; each match has the element's
+              ``tag``, ``text``, ``attributes`` and ``html``.
+    :rtype: dict[str, Any]
+
+    :raises ValueError: The selector is invalid.
+    """
+
     soup = _SOUPS.get(text)
     try:
         found = soup.select(selector)
@@ -144,7 +212,22 @@ def run_css(text: str, selector: str) -> dict[str, Any]:
 
 @_check_types.do
 def run_xpath(text: str, expression: str) -> dict[str, Any]:
-    """What the XPath *expression* selects in the HTML *text*."""
+    """
+    Run an XPath expression against HTML.
+
+    :param text: The HTML.
+    :type text: str
+
+    :param expression: XPath expression.
+    :type expression: str
+
+    :returns: ``count``, ``shown`` and ``matches``; an element match has ``tag``,
+              ``text``, ``attributes`` and ``html``, any other has ``value``.
+    :rtype: dict[str, Any]
+
+    :raises ValueError: The expression is invalid.
+    """
+
     tree = _TREES.get(text)
     try:
         found = tree.xpath(expression)
@@ -169,9 +252,23 @@ def run_xpath(text: str, expression: str) -> dict[str, Any]:
 
 
 @_check_types.do
-def lookup_json(value: object, path: list[str | int]) -> dict[str, Any]:
-    """The part of *value* at *path* (keys and list indexes), shown as a
-    digest if it is large."""
+def lookup_json(value, path: list[str | int]) -> dict[str, Any]:
+    """
+    Return the part of a JSON value at a path.
+
+    :param value: The top-level JSON value.
+    :type value: 
+
+    :param path: Keys and list indexes from the top; empty for the top level.
+    :type path: list[str | int]
+
+    :returns: ``path``, ``type`` (the Python type name) and ``value``, a digest
+              clipped to :data:`MAX_JSON_CHARS`.
+    :rtype: dict[str, Any]
+
+    :raises ValueError: A step of the path does not exist.
+    """
+
     current = value
     for step in path:
         try:
@@ -186,11 +283,31 @@ def lookup_json(value: object, path: list[str | int]) -> dict[str, Any]:
 
 @_check_types.do
 def make_tools(get_context: Callable[[], _assistant.AssistantContext | None]) -> list[_claude.Tool]:
-    """The assistant's tools, reading the page through *get_context* at the
-    moment they are called."""
+    """
+    Make the assistant's tools.
+
+    The page is read through *get_context* at the moment a tool is called, because
+    a conversation's tool definitions are fixed when it starts.
+
+    :param get_context: Returns the current context, or ``None``.
+    :type get_context: Callable[[], :class:`~harness_designer.scraping.assistant.AssistantContext` | None]
+
+    :returns: ``find_text``, ``test_css_selector``, ``test_xpath`` and
+              ``inspect_json``.
+    :rtype: list[:class:`~harness_designer.plugins.plugins.claude_ai.Tool`]
+    """
 
     @_check_types.do
     def context() -> _assistant.AssistantContext:
+        """
+        Return the current context.
+
+        :returns: The context, or an
+                  :class:`~harness_designer.scraping.assistant.EmptyContext` when there
+                  is none.
+        :rtype: :class:`~harness_designer.scraping.assistant.AssistantContext`
+        """
+
         current = get_context()
         if current is None:
             return _assistant.EmptyContext()
@@ -199,18 +316,60 @@ def make_tools(get_context: Callable[[], _assistant.AssistantContext | None]) ->
 
     @_check_types.do
     def do_find_text(arguments: dict[str, Any]) -> dict[str, Any]:
+        """
+        Handle a ``find_text`` tool call.
+
+        :param arguments: ``document`` and ``text``.
+        :type arguments: dict[str, Any]
+
+        :returns: The result of :func:`find_text`.
+        :rtype: dict[str, Any]
+        """
+
         return find_text(document_text(context(), arguments['document']), arguments['text'])
 
     @_check_types.do
     def do_css(arguments: dict[str, Any]) -> dict[str, Any]:
+        """
+        Handle a ``test_css_selector`` tool call.
+
+        :param arguments: ``document`` and ``selector``.
+        :type arguments: dict[str, Any]
+
+        :returns: The result of :func:`run_css`.
+        :rtype: dict[str, Any]
+        """
+
         return run_css(document_text(context(), arguments['document']), arguments['selector'])
 
     @_check_types.do
     def do_xpath(arguments: dict[str, Any]) -> dict[str, Any]:
+        """
+        Handle a ``test_xpath`` tool call.
+
+        :param arguments: ``document`` and ``xpath``.
+        :type arguments: dict[str, Any]
+
+        :returns: The result of :func:`run_xpath`.
+        :rtype: dict[str, Any]
+        """
+
         return run_xpath(document_text(context(), arguments['document']), arguments['xpath'])
 
     @_check_types.do
     def do_json(arguments: dict[str, Any]) -> dict[str, Any]:
+        """
+        Handle an ``inspect_json`` tool call.
+
+        :param arguments: ``path``, a list of keys and indexes.
+        :type arguments: dict[str, Any]
+
+        :returns: The result of :func:`lookup_json`.
+        :rtype: dict[str, Any]
+
+        :raises ValueError: No request is selected, or its response is not JSON.
+        """
+
         request = context().selected_request()
         if request is None:
             raise ValueError('No network request is selected. Ask the user to select one in the Network tab.')

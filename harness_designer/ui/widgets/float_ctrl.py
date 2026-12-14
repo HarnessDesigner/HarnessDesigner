@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A labelled decimal number control with an optional slider.
+"""
+
 from PySide6 import QtCore, QtWidgets
 from PySide6 import QtCore
 
@@ -10,11 +14,18 @@ from ... import check_types as _check_types
 
 class FloatCtrl(QtWidgets.QWidget):
     """
-    Label + QDoubleSpinBox + optional QSlider composite widget.
+    Label, double spin box and optional slider composite widget.
 
-    Replaces the wx.BoxSizer-based FloatCtrl.  Emits value_changed(float)
-    whenever the spin or slider changes; call sites should connect to that
-    signal instead of binding EVT_SPINCTRLDOUBLE.
+    Values are snapped to multiples of the increment, and the number of decimals
+    shown is worked out from the increment.
+
+    Public attributes:
+
+    * value_changed: Signal carrying the new value, emitted when the user changes
+                     the spin box or the slider.
+    * st: The label.
+    * ctrl: The :class:`~PySide6.QtWidgets.QDoubleSpinBox`.
+    * slider: The :class:`~PySide6.QtWidgets.QSlider`, or ``None``.
     """
 
     value_changed: QtCore.SignalInstance = QtCore.Signal(float)
@@ -22,21 +33,25 @@ class FloatCtrl(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, min_val: float, max_val: float,
                  inc: float, slider: bool = True):
-        """Initialise the :class:`FloatCtrl` instance.
+        """
+        Build the controls, starting at the middle of the range.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
+        :param label: Text of the label.
         :type label: str
-        :param min_val: Value for ``min_val``.
+
+        :param min_val: Smallest value.
         :type min_val: float
-        :param max_val: Value for ``max_val``.
+
+        :param max_val: Largest value.
         :type max_val: float
-        :param inc: Value for ``inc``.
+
+        :param inc: Step of the value.
         :type inc: float
-        :param slider: Value for ``slider``.
+
+        :param slider: ``True`` to add a slider under the spin box.
         :type slider: bool
         """
 
@@ -105,6 +120,18 @@ class FloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def setRange(self, min_val: float, max_val: float) -> None:
+        """
+        Change the range and move the value to the middle of it.
+
+        No signal is emitted.
+
+        :param min_val: Smallest value.
+        :type min_val: float
+
+        :param max_val: Largest value.
+        :type max_val: float
+        """
+
         self.__min_val = min_val
         self.__max_val = max_val
 
@@ -143,13 +170,16 @@ class FloatCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _on_slider(self, slider_val: int) -> None:
-        """Handle the slider event.
+        """
+        Put the slider position into the spin box and announce the value.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The position is mapped onto the value range and rounded up to the next
+        multiple of the increment.
 
-        :param slider_val: Value for ``slider_val``.
+        :param slider_val: Slider position.
         :type slider_val: int
         """
+
         spin_value = _utils.remap(slider_val, 0, self.__s_max,
                                   self.__min_val, self.__max_val)
 
@@ -170,13 +200,13 @@ class FloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_spin(self, spin_value: float) -> None:
-        """Handle the spin event.
+        """
+        Move the slider to match the spin box and announce the value.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param spin_value: Value for ``spin_value``.
+        :param spin_value: New value of the spin box.
         :type spin_value: float
         """
+
         spin_value = round(spin_value, self.__precision)
 
         if self.slider is not None:
@@ -194,13 +224,13 @@ class FloatCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def Enable(self, flag: bool = True) -> None:
-        """Execute the enable operation.
+        """
+        Enable or disable the label, spin box and slider.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to enable, ``False`` to disable.
         :type flag: bool
         """
+
         self.ctrl.setEnabled(flag)
         self.st.setEnabled(flag)
 
@@ -209,13 +239,15 @@ class FloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetToolTip(self, text: str) -> None:
-        """Execute the set tool tip operation.
+        """
+        Set the tooltip on the label, spin box and slider.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        ``SetToolTipString`` is an alias.
 
-        :param text: Text value.
+        :param text: Tooltip text.
         :type text: str
         """
+
         self.ctrl.setToolTip(text)
         self.st.setToolTip(text)
 
@@ -226,13 +258,16 @@ class FloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetValue(self, value: float) -> None:
-        """Execute the set value operation.
+        """
+        Show a value without emitting ``value_changed``.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The value is rounded, snapped up to a multiple of the increment and limited to
+        the range.
 
-        :param value: Value to store or process.
+        :param value: The value.
         :type value: float
         """
+
         value = round(value, self.__precision)
         d = _d(str(value))
         d_inc = _d(str(self.__increment))
@@ -257,13 +292,13 @@ class FloatCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> float:
-        """Execute the get value operation.
+        """
+        The value of the spin box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The value, rounded to the control's precision.
         :rtype: float
         """
+
         value = self.ctrl.value()
         return round(value, self.__precision)
 

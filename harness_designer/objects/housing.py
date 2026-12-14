@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed connector housing.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from . import ObjectBase as _ObjectBase
@@ -21,10 +25,20 @@ if TYPE_CHECKING:
 
 @capturable()
 class Housing(_ObjectBase):
-    """Represent a housing in :mod:`harness_designer.objects.housing`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed connector housing and its editor views.
+
+    A housing owns the cavities, and through them the terminals and seals,
+    plus the CPA lock, the TPA locks, the cover and the boot attached to it.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The housing's project database row.
+    """
+
     objschematic: _housing_schematic.Housing = None
     obj3d: _housing_3d.Housing = None
     objpegboard: _housing_pegboard.Housing = None
@@ -34,14 +48,30 @@ class Housing(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_housing.PJTHousing", project_load: bool = False):
-        """Initialise the :class:`Housing` instance.
+        """
+        Build the cavities and views of a housing and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The order matters. Cavities are built first, and synchronously (see
+        :meth:`_construct_cavities`), when the housing is added interactively.
+        The 3D view's constructor starts the part's model download, whose callback
+        runs synchronously, calling ``match_cavity_surfaces()``, whenever the
+        model file is already cached on disk. That needs this housing's cavities
+        to exist as real objects, or every cavity is left unclickable and without a
+        selection overlay until the project is reloaded.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_housing.PJTHousing`
+        ``db_obj.cache_names()`` runs in both cases. It is a pure database layer
+        operation that pre-seeds the name and cross reference caches of the cavity
+        and terminal rows.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The housing's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :param project_load: Whether the housing is being built while its project
+                             loads, when the cavities have already been built.
+        :type project_load: bool
         """
 
         # Synchronous, not deferred -- see _construct_cavities' own
@@ -83,25 +113,28 @@ class Housing(_ObjectBase):
 
     @_check_types.do
     def _construct_cavities(self, mainframe: "_ui.MainFrame", db_obj: "_pjt_housing.PJTHousing") -> None:
-        """Construct every ``Cavity`` wrapper for this housing's own
-        existing cavity rows.
-
-        Called synchronously from :meth:`__init__` (interactive add only
-        -- project load builds every ``Cavity`` itself, before any
-        ``Housing`` loads, see ``objects.project.Project.__init__``) --
-        not deferred, unlike an earlier version of this method. Safe and
-        cheap to do inline: this housing's own ``PJTCavity`` rows already
-        exist by this point (``database.project_db.pjt_housing.
-        PJTHousingsTable.insert()`` batch-inserts them immediately,
-        alongside the housing row itself, before this ``Housing`` facade
-        is ever constructed), and building their Python wrappers here
-        (rather than after the fact) is what lets them track this
-        housing's position/angle for free during an interactive
-        add-and-drag preview, the same as they do for a committed housing
-        -- see the "Rigid-child positioning convention" note. ``__init__``
-        already called ``db_obj.cache_names()``, so ``self.db_obj.cavities``
-        below hits the pre-populated cache instead of querying per cavity.
         """
+        Build a cavity object for each of this housing's cavity rows.
+
+        Called synchronously from :meth:`__init__` for an interactive add only. A
+        project load builds every cavity itself, before any housing, see
+        :class:`~harness_designer.objects.project.Project`.
+
+        Doing it inline is safe and cheap: the ``PJTCavity`` rows already exist
+        (``PJTHousingsTable.insert()`` batch inserts them with the housing row,
+        before this object is constructed), and having the wrappers early lets
+        them follow the housing's position and angle during an add-and-drag
+        preview, the same as for a committed housing (the rigid child positioning
+        convention). ``__init__`` has already called ``db_obj.cache_names()``, so
+        reading ``db_obj.cavities`` here does not query per cavity.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param db_obj: The housing's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+        """
+
         for cavity in db_obj.cavities:
             if cavity is None:
                 continue
@@ -113,6 +146,13 @@ class Housing(_ObjectBase):
     @dump_property(severity=2)
     @_check_types.do
     def cavities(self) -> list[_cavity.Cavity]:
+        """
+        The cavity objects of this housing, in the row order of the database.
+
+        :returns: One object per cavity row; empty slots are skipped.
+        :rtype: list[:class:`~harness_designer.objects.cavity.Cavity`]
+        """
+
         res = []
         for cavity in self.db_obj.cavities:
             if cavity is None:
@@ -124,16 +164,15 @@ class Housing(_ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
-        """Cascade-delete every part attached to this housing.
+        """
+        Delete the housing and every part attached to it.
 
-        Nothing else walks this ownership graph -- cavities (and any
-        terminal seated in one), the seal, the CPA lock, both TPA locks,
-        the cover, and the boot are all rows that only exist by virtue of
-        this housing's db_id, but none of that is expressed as attributes
-        Python holds onto (see the dead ``self.seals``/``self.tpa_locks``/
-        ``self.cpa_locks`` lists above, never populated by any handler) --
-        it is only queryable through the housing_id lookups on db_obj. Skip
-        straight to ``super().delete()`` for a part with none of these.
+        Nothing else walks this ownership graph. The cavities (and any terminal and
+        seal in them), the housing's seal, the CPA lock, both TPA locks, the cover
+        and the boot are rows that only exist by virtue of this housing's id, and
+        none of that is held as attributes in Python (the ``seals``,
+        ``tpa_locks`` and ``cpa_locks`` lists on this object are never filled), so
+        it is only queryable through the lookups on ``db_obj``.
         """
 
         # TODO: we should figure out how to hold references to the accessory
@@ -142,6 +181,13 @@ class Housing(_ObjectBase):
 
         @_check_types.do
         def _delete_child(db_row: _Union["_pjt_bases.PJTEntryBase", None]) -> None:
+            """
+            Delete the live object of an attached part, if there is one.
+
+            :param db_row: The attached part's row, or ``None`` when the slot is empty.
+            :type db_row: :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase` | None
+            """
+
             if db_row is None:
                 return
 

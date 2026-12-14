@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a circuit, an inert placeholder so it can be selected.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_pegboard as _base_pegboard
@@ -19,13 +23,19 @@ class Circuit(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def __init__(self, parent: "_circuit.Circuit", db_obj: "_pjt_circuit.PJTCircuit"):
-        """Initialise the :class:`Circuit` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_circuit.Circuit`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_circuit.PJTCircuit`
         """
+        Build the hidden placeholder view.
+
+        A circuit row has no peg board visibility column, so visibility is set to
+        False here, as for a note that was never placed.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.circuit.Circuit`
+
+        :param db_obj: Project database row of the circuit.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
+        """
+
         super().__init__(parent, db_obj)
 
         # a circuit row has no peg-board visibility column; say so directly, the same way an unplaced Note does

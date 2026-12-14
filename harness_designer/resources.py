@@ -256,7 +256,7 @@ def handle_cookie(response: requests.Response) -> None:
 def requests_get(
     url: str,
     is_retry: bool = False,
-    **kwargs: object
+    **kwargs
 ) -> tuple[requests.Response, str | None, str]:
 
     """
@@ -274,7 +274,7 @@ def requests_get(
     :type is_retry: bool
 
     :param kwargs: Extra keyword arguments passed to :func:`requests.get`.
-    :type kwargs: object
+    :type kwargs: 
 
     :returns: The response, the content type without its parameters
               (``None`` if there is none) and the URL actually used.

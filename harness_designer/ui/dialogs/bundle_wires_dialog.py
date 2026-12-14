@@ -24,6 +24,16 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _color_name(color_obj: _Union["_global_color.Color", None]) -> str:
+    """
+    Get the display name of a color.
+
+    :param color_obj: The color, or ``None``.
+    :type color_obj: :class:`~harness_designer.database.global_db.color.Color` | None
+
+    :returns: The color's name, or ``'None'``.
+    :rtype: str
+    """
+
     if color_obj is None:
         return 'None'
     return str(color_obj.name)
@@ -31,6 +41,20 @@ def _color_name(color_obj: _Union["_global_color.Color", None]) -> str:
 
 @_check_types.do
 def _wire_label(conc_wire: "_pjt_wire.PJTWire") -> str:
+    """
+    Build the list text for one wire of a bundle.
+
+    The text has the circuit name, conductor count, size in mm² and AWG, and the
+    primary and stripe colors.
+
+    :param conc_wire: The wire as the bundle holds it, whose ``wire`` attribute is
+                      the project wire that is described.
+    :type conc_wire: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :returns: The label.
+    :rtype: str
+    """
+
     pjt_wire = conc_wire.wire
     part = pjt_wire.part
 
@@ -49,6 +73,20 @@ def _wire_label(conc_wire: "_pjt_wire.PJTWire") -> str:
 
 @_check_types.do
 def _effective_diameter(conc_wires: list["_pjt_wire.PJTWire"]) -> float:
+    """
+    Estimate the diameter of the packed wires of a bundle.
+
+    The wires' cross-section areas are summed with 15 percent added for packing
+    gaps, and the diameter of a circle of that area is returned. Wires with no part
+    or no outer diameter are left out.
+
+    :param conc_wires: The wires as the bundle holds them.
+    :type conc_wires: list[:class:`~harness_designer.database.project_db.pjt_wire.PJTWire`]
+
+    :returns: The diameter in mm, 0.0 when no wire has a diameter.
+    :rtype: float
+    """
+
     total_area = sum(
         math.pi * (cw.wire.part.od_mm / 2.0) ** 2
         for cw in conc_wires
@@ -64,19 +102,41 @@ def _effective_diameter(conc_wires: list["_pjt_wire.PJTWire"]) -> float:
 # ---------------------------------------------------------------------------
 
 class BundleWiresDialog(_dialog_base.BaseDialog):
-    """Read-only view of all wires contained in a bundle.
+    """
+    A read-only view of all the wires contained in a bundle.
 
-    Styled after the transition routing dialog (group box + scroll area) but
-    with no drag-and-drop — wires are shown for reference only.
+    It is styled after the transition routing dialog (group box and scroll area),
+    but with no drag-and-drop: the wires are shown for reference only.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", bundle_3d: "_bundle_3d.Bundle"):
+        """
+        Build the dialog for a bundle.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param bundle_3d: The bundle whose wires are listed.
+        :type bundle_3d: :class:`~harness_designer.objects.objects_3d.bundle.Bundle`
+        """
+
         super().__init__(parent, 'Bundle Wire Contents', size=(620, 420))
         self._build_ui(bundle_3d)
 
     @_check_types.do
     def _build_ui(self, bundle_3d: "_bundle_3d.Bundle") -> None:
+        """
+        Build the group box that lists the bundle's wires.
+
+        A label above the list shows the estimated packed diameter. When the bundle
+        cover has a maximum diameter the label also shows it and the percentage used,
+        in red if it is exceeded and otherwise in green.
+
+        :param bundle_3d: The bundle whose wires are listed.
+        :type bundle_3d: :class:`~harness_designer.objects.objects_3d.bundle.Bundle`
+        """
+
         bundle_db = bundle_3d.db_obj
         g_part = bundle_db.part  # BundleCover global part
 
@@ -151,4 +211,8 @@ class BundleWiresDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self) -> None:
+        """
+        Return nothing, since the dialog is read-only.
+        """
+
         return None

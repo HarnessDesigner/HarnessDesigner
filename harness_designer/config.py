@@ -269,7 +269,7 @@ class _ConfigTable:
         :type item: str
 
         :returns: Stored value.
-        :rtype: object
+        :rtype: 
 
         :raises IndexError: If the key is not in the table.
         """
@@ -300,7 +300,7 @@ class _ConfigTable:
                 return value
 
     @_check_types.do
-    def __setitem__(self, key: str, value: object) -> None:
+    def __setitem__(self, key: str, value) -> None:
         """
         Insert or update a stored value.
 
@@ -311,7 +311,7 @@ class _ConfigTable:
         :type key: str
 
         :param value: Value to persist.
-        :type value: object
+        :type value: 
         """
 
         value = str(value)
@@ -444,7 +444,7 @@ class _ConfigDB:
             return ret
 
     @_check_types.do
-    def __setitem__(self, key: str, value: object) -> None:
+    def __setitem__(self, key: str, value) -> None:
         """
         Create the table ``key`` if it does not exist.
 
@@ -452,7 +452,7 @@ class _ConfigDB:
         :type key: str
 
         :param value: Ignored.
-        :type value: object
+        :type value: 
         """
 
         with _lock:
@@ -744,7 +744,7 @@ class ConfigDB(type):
         :type item: str
 
         :returns: The attribute value.
-        :rtype: object
+        :rtype: 
 
         :raises AttributeError: If the attribute is not defined anywhere.
         """
@@ -767,7 +767,7 @@ class ConfigDB(type):
         :type item: str
 
         :returns: Attribute value.
-        :rtype: object
+        :rtype: 
 
         :raises AttributeError: If neither the class nor its table has the name.
         """
@@ -797,7 +797,7 @@ class ConfigDB(type):
         raise AttributeError(item)
 
     @_check_types.do
-    def __setitem__(cls, key: str, value: object) -> None:
+    def __setitem__(cls, key: str, value) -> None:
         """
         Assign a setting by name, as ``Config['name'] = value``.
 
@@ -805,7 +805,7 @@ class ConfigDB(type):
         :type key: str
 
         :param value: Value to store.
-        :type value: object
+        :type value: 
         """
 
         DEBUG('__setitem__:', cls.__table_name__,
@@ -814,7 +814,7 @@ class ConfigDB(type):
         setattr(cls, key, value)
 
     @_check_types.do
-    def __setattr__(cls, key: str, value: object) -> None:
+    def __setattr__(cls, key: str, value) -> None:
         """
         Assign a configuration attribute and store it.
 
@@ -826,7 +826,7 @@ class ConfigDB(type):
         :type key: str
 
         :param value: Value to store.
-        :type value: object
+        :type value: 
         """
 
         if key.startswith('_'):

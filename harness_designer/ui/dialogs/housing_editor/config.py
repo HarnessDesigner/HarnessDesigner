@@ -1,23 +1,34 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Canvas and scene configuration of the housing editor dialog's 3D preview.
+
+The dialog keeps its own settings, partly shared with the main 3D editor, so
+that its standalone scene does not change the real editor's configuration.
+"""
+
 from .... import config as _config
 
 
 class _Config:
-    """Represent a config in :mod:`harness_designer.ui.dialogs.housing_editor.config`.
+    """
+    Container for the housing editor dialog's configuration.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
-
-    ``editor_3d`` is a ``ConfigDB`` class, because that is what the canvas's ``config`` is checked against.
-    The outer name starts with an underscore so it is never stored (a stored ``editor_3d`` would share the
-    real editor's table); ``Config``, below the class, is the name the dialog imports.
+    ``editor_3d`` is a ``ConfigDB`` class, because that is what the canvas's
+    ``config`` is checked against.  The outer name starts with an underscore so
+    it is never stored (a stored ``editor_3d`` would share the real editor's
+    table); ``Config``, below the class, is the name the dialog imports.
     """
 
     class editor_3d(metaclass=_config.ConfigDB):
-        """Represent an editor 3D in :mod:`harness_designer.ui.dialogs.housing_editor.config`.
-
-        UNKNOWN details are inferred from the class name and surrounding code.
         """
+        3D preview settings of the housing editor dialog.
+
+        ``lighting``, ``keyboard_settings``, ``input``, ``selected_color`` and
+        ``background_color`` are the main 3D editor's own settings.  Everything
+        else is defined here.
+        """
+
         lighting = _config.Config.editor_3d.lighting
         keyboard_settings = _config.Config.editor_3d.keyboard_settings
 
@@ -26,32 +37,38 @@ class _Config:
         background_color = _config.Config.editor_3d.background_color
 
         class headlight:
-            """Represent a headlight in :mod:`harness_designer.ui.dialogs.housing_editor.config`.
-
-            UNKNOWN details are inferred from the class name and surrounding code.
             """
+            Camera headlight settings.
+            """
+
             enable = False
             cutoff = 8.0
             dissipate = 50.0
             color = [0.6, 0.6, 0.4, 0.8]
 
         class virtual_canvas:
-            """Represent a virtual canvas in :mod:`harness_designer.ui.dialogs.housing_editor.config`.
-
-            UNKNOWN details are inferred from the class name and surrounding code.
             """
+            Size of the virtual canvas in pixels.
+            """
+
             width = 1920
             height = 1080
 
         class floor:
-            """Floor plane, grid, and reflection settings for the 3D editor."""
+            """
+            Floor plane, grid and reflection settings of the preview scene.
+            """
+
             enable = False
             ground_height = 0.0
             size = 2000
             enable_floor_lock = False
 
             class grid:
-                """Floor grid appearance settings."""
+                """
+                Floor grid appearance settings.
+                """
+
                 primary_color = [0.2039, 0.2549, 0.2902, 0.0]
                 secondary_color = [0.2925, 0.3430, 0.3430, 0.0]
 
@@ -70,15 +87,18 @@ class _Config:
                 enable = False
 
             class reflections:
-                """Floor reflection settings in the 3D editor."""
+                """
+                Floor reflection settings.
+                """
+
                 enable = False
                 strength = 50.0
 
         class renderer:
-            """Represent a renderer in :mod:`harness_designer.ui.dialogs.housing_editor.config`.
-
-            UNKNOWN details are inferred from the class name and surrounding code.
             """
+            Smooth shading switches, one per kind of object.
+            """
+
             smooth_covers = False
             smooth_boots = True
             smooth_housings = False
@@ -90,19 +110,19 @@ class _Config:
             smooth_terminals = False
 
         class focal_target:
-            """Represent a focal target in :mod:`harness_designer.ui.dialogs.housing_editor.config`.
-
-            UNKNOWN details are inferred from the class name and surrounding code.
             """
+            Settings of the camera focal point marker.
+            """
+
             enable = False
             color = [1.0, 0.4, 0.4, 1.0]
             radius = 0.25
 
         class axis_overlay:
-            """Represent an axis overlay in :mod:`harness_designer.ui.dialogs.housing_editor.config`.
-
-            UNKNOWN details are inferred from the class name and surrounding code.
             """
+            Settings of the orientation axis overlay.
+            """
+
             is_visible = False
             size = (35, 35)
             position = (0, 0)

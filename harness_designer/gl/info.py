@@ -32,15 +32,17 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _safe_gl_get_string(param: int) -> str:
-    """Execute the safe GL get string operation.
+    """
+    Query a GL string without letting a failure propagate.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    :param param: GL enum of the string.
+    :type param: int
 
-    :param param: Value for ``param``.
-    :type param: UNKNOWN
-    :returns: Return value. UNKNOWN details.
+    :returns: The string, ``'N/A'`` when GL returns nothing, or ``'Error: ...'``
+              when the query raised.
     :rtype: str
     """
+
     try:
         result = GL.glGetString(param)
         if result is None:
@@ -52,15 +54,16 @@ def _safe_gl_get_string(param: int) -> str:
 
 @_check_types.do
 def _safe_gl_get_integer(param: int) -> int | None:
-    """Execute the safe GL get integer operation.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param param: Value for ``param``.
-    :type param: UNKNOWN
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
     """
+    Query a GL integer without letting a failure propagate.
+
+    :param param: GL enum of the value.
+    :type param: int
+
+    :returns: The value, or ``None`` when the query raised.
+    :rtype: int | None
+    """
+
     try:
         return GL.glGetInteger(param)
     except Exception:  # NOQA
@@ -69,15 +72,16 @@ def _safe_gl_get_integer(param: int) -> int | None:
 
 @_check_types.do
 def _safe_gl_get_integerv(param: int) -> np.ndarray | None:
-    """Execute the safe GL get integerv operation.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param param: Value for ``param``.
-    :type param: UNKNOWN
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
     """
+    Query GL integer values without letting a failure propagate.
+
+    :param param: GL enum of the values.
+    :type param: int
+
+    :returns: The values, or ``None`` when the query raised.
+    :rtype: :class:`numpy.ndarray` | None
+    """
+
     try:
         return GL.glGetIntegerv(param)
     except Exception:  # NOQA
@@ -90,16 +94,19 @@ _info = None
 @_check_types.do
 def get(parent: _Union["QtWidgets.QWidget", None] = None) -> dict[str, dict[str, np.intc] | np.intc | str] | None:
     """
-    Get or collect OpenGL information.
+    Collect the OpenGL information on the first call, return it afterwards.
 
-    When called WITH a parent (any QWidget or None):
-        Creates a QOffscreenSurface + QOpenGLContext, activates it,
-        queries GL capabilities, caches, and returns None.
+    While nothing is cached, a ``QOffscreenSurface`` and ``QOpenGLContext`` are made
+    with the default surface format, the capabilities are queried and cached, and
+    ``None`` is returned. Once cached, every call returns the dict.
 
-    When called WITHOUT a parent:
-        Returns the previously cached dict.
-        Raises RuntimeError if info was never collected.
+    :param parent: Not used.
+    :type parent: :class:`PySide6.QtWidgets.QWidget` | None
+
+    :returns: The cached information, or ``None`` on the call that collects it.
+    :rtype: dict[str, dict[str, :class:`numpy.intc`] | :class:`numpy.intc` | str] | None
     """
+
     global _info
 
     if _info is not None:

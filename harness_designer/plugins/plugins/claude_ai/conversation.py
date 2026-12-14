@@ -37,9 +37,16 @@ ToolCallback = Callable[[str, dict[str, Any], str, bool], None]
 
 
 class Conversation:
-    """Create one with :meth:`~harness_designer.claude.ClaudeClient.conversation`.
+    """
+    An exchange with Claude: one question, or a long back-and-forth with tools.
 
-    One :meth:`send` at a time: a second thread calling it waits.
+    Create one with
+    :meth:`~harness_designer.plugins.plugins.claude_ai.client.ClaudeClient.conversation`.
+
+    A conversation is append-only: its model, tools and system prompt are fixed
+    when it is created, and its history only ever grows (see the module
+    description for why). Only one :meth:`send` runs at a time: a second thread
+    calling it waits.
     """
 
     @_check_types.do
@@ -48,6 +55,39 @@ class Conversation:
                  context: list[_context.ContextProvider] | None = None, topic: str = '',
                  output_schema: dict[str, Any] | None = None,
                  max_tool_rounds: int = DEFAULT_MAX_TOOL_ROUNDS):
+        """
+        Fix the settings, tools and system prompt of the conversation.
+
+        The tools are sent sorted by name, because a different order is a
+        different prompt prefix.
+
+        :param client: Client that makes the requests.
+        :type client: :class:`~harness_designer.plugins.plugins.claude_ai.client.ClaudeClient`
+
+        :param settings: Settings for every request of this conversation.
+        :type settings: :class:`~harness_designer.plugins.plugins.claude_ai.settings.ClaudeSettings`
+
+        :param system: System prompt.
+        :type system: str | None
+
+        :param tools: Tools Claude may use.
+        :type tools: list[:class:`~harness_designer.plugins.plugins.claude_ai.messages.Tool`] | None
+
+        :param context: Providers of background, asked once, here.
+        :type context: list[:class:`~harness_designer.plugins.plugins.claude_ai.context.ContextProvider`] | None
+
+        :param topic: What the conversation is about, passed to the providers.
+        :type topic: str
+
+        :param output_schema: JSON Schema the answer must follow.
+        :type output_schema: dict[str, Any] | None
+
+        :param max_tool_rounds: Most requests one :meth:`send` may make.
+        :type max_tool_rounds: int
+
+        :raises ValueError: If two tools have the same name.
+        """
+
         settings.validate()
         tools = list(tools or [])
 
@@ -74,35 +114,66 @@ class Conversation:
     @property
     @_check_types.do
     def settings(self) -> _settings.ClaudeSettings:
-        """The settings this conversation was created with (a copy)."""
+        """
+        The settings this conversation was created with.
+
+        :returns: A copy of them.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.settings.ClaudeSettings`
+        """
+
         return self._settings.changed()
 
     @property
     @_check_types.do
     def system_prompt(self) -> str | None:
-        """The frozen system prompt, background included."""
+        """
+        The frozen system prompt, background included.
+
+        :returns: The prompt, or ``None`` when there is none.
+        :rtype: str | None
+        """
+
         return self._system
 
     @property
     @_check_types.do
     def usage(self) -> _messages.Usage:
-        """Tokens used by every send() so far, failed ones included."""
+        """
+        Tokens used by every :meth:`send` so far, failed ones included.
+
+        :returns: The running total.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Usage`
+        """
+
         return self._usage
 
     @property
     @_check_types.do
     def turns(self) -> int:
-        """How many messages are in the history."""
+        """
+        How many messages are in the history.
+
+        :returns: The count.
+        :rtype: int
+        """
+
         return len(self._messages)
 
     # -- talking ------------------------------------------------------------
 
     @_check_types.do
     def note(self, text: str) -> None:
-        """Tell Claude something it should take into account from the next
-        :meth:`send` on -- a decision the user just made, a fact that turned
-        up. It is added as an operator note after the user's next message;
-        the system prompt is never touched."""
+        """
+        Tell Claude something to take into account from the next send on.
+
+        This is for a decision the user just made or a fact that turned up. It
+        is added as an operator note after the user's next message; the system
+        prompt is never touched. Blank text is ignored.
+
+        :param text: The note.
+        :type text: str
+        """
+
         text = text.strip()
         if text:
             self._notes.append(text)
@@ -110,18 +181,34 @@ class Conversation:
     @_check_types.do
     def send(self, content: str | list[dict[str, Any]], *, on_text: TextCallback | None = None,
              on_tool: ToolCallback | None = None, cancel: _cancel.CancelToken | None = None) -> _messages.Response:
-        """Say *content* and run until Claude has finished answering.
+        """
+        Say something and run until Claude has finished answering.
+
+        If anything goes wrong the conversation is left exactly as it was before
+        this call (the failed exchange is not kept, and pending notes are kept
+        for later), so it can be sent again.
 
         :param content: Text, or a list of content blocks.
-        :param on_text: Called with each piece of Claude's answer as it
-            arrives (on the calling thread).
-        :param on_tool: Called after each tool ran: (name, arguments,
-            result text, is_error).
-        :param cancel: Stop the call from another thread.
-        :raises ClaudeError: Anything that went wrong; the conversation is
-            left exactly as it was before this call (the failed exchange is
-            not kept), so it can be sent again.
+        :type content: str | list[dict[str, Any]]
+
+        :param on_text: Called with each piece of Claude's answer as it arrives,
+                        on the calling thread.
+        :type on_text: Callable[[str], None] | None
+
+        :param on_tool: Called after each tool ran with its name, arguments,
+                        result text and ``is_error``.
+        :type on_tool: Callable[[str, dict[str, Any], str, bool], None] | None
+
+        :param cancel: Token that stops the call from another thread.
+        :type cancel: :class:`~harness_designer.plugins.plugins.claude_ai.cancel.CancelToken` | None
+
+        :returns: The finished answer.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Response`
+
+        :raises harness_designer.plugins.plugins.claude_ai.errors.ClaudeError:
+            Anything that went wrong.
         """
+
         token = cancel or _cancel.CancelToken()
 
         with self._turn_lock:
@@ -145,6 +232,30 @@ class Conversation:
     @_check_types.do
     def _run(self, token: _cancel.CancelToken, on_text: TextCallback | None,
              on_tool: ToolCallback | None) -> _messages.Response:
+        """
+        Make requests, running the tools asked for, until the answer is
+        complete.
+
+        :param token: Token that stops the loop.
+        :type token: :class:`~harness_designer.plugins.plugins.claude_ai.cancel.CancelToken`
+
+        :param on_text: Called with each piece of the answer.
+        :type on_text: Callable[[str], None] | None
+
+        :param on_tool: Called after each tool ran.
+        :type on_tool: Callable[[str, dict[str, Any], str, bool], None] | None
+
+        :returns: The finished answer.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Response`
+
+        :raises harness_designer.plugins.plugins.claude_ai.errors.Refused:
+            If Claude declines the request.
+        :raises harness_designer.plugins.plugins.claude_ai.errors.Truncated:
+            If the answer hits ``max_tokens``.
+        :raises harness_designer.plugins.plugins.claude_ai.errors.ToolLoopLimit:
+            If the allowed number of rounds is used up.
+        """
+
         usage = _messages.Usage()
         tool_calls = 0
         rounds = 0
@@ -187,6 +298,25 @@ class Conversation:
 
     @_check_types.do
     def _run_tools(self, uses: list, token: _cancel.CancelToken, on_tool: ToolCallback | None) -> list[dict[str, Any]]:
+        """
+        Run the tools Claude asked for and build the result blocks.
+
+        A tool that raises, or that does not exist, is reported to Claude as an
+        error result; cancellation is passed on.
+
+        :param uses: The tool use blocks of the reply.
+        :type uses: list
+
+        :param token: Token checked before each tool.
+        :type token: :class:`~harness_designer.plugins.plugins.claude_ai.cancel.CancelToken`
+
+        :param on_tool: Called after each tool ran.
+        :type on_tool: Callable[[str, dict[str, Any], str, bool], None] | None
+
+        :returns: One ``tool_result`` block per tool use.
+        :rtype: list[dict[str, Any]]
+        """
+
         results: list[dict[str, Any]] = []
 
         for block in uses:
@@ -219,8 +349,15 @@ class Conversation:
 
     @_check_types.do
     def _params(self) -> dict[str, Any]:
-        """The request, built fresh each round from fixed pieces plus the
-        history."""
+        """
+        Build the request from the fixed pieces plus the history.
+
+        It is built fresh for each round.
+
+        :returns: Keyword arguments for the SDK's ``messages.stream``.
+        :rtype: dict[str, Any]
+        """
+
         settings = self._settings
         output_config: dict[str, Any] = {'effort': settings.effort}
         if self._schema is not None:
@@ -249,6 +386,20 @@ class Conversation:
 
     @_check_types.do
     def _refusal(self, message: Any, request_id: str | None) -> _errors.Refused:
+        """
+        Build the error for a refused request.
+
+        :param message: The SDK message whose ``stop_reason`` is ``refusal``.
+        :type message: Any
+
+        :param request_id: The API's id for the request.
+        :type request_id: str | None
+
+        :returns: The error, with the category and explanation when they are
+                  given.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.errors.Refused`
+        """
+
         category = None
         explanation = None
         if message.stop_details is not None:
@@ -261,6 +412,36 @@ class Conversation:
     @_check_types.do
     def _response(self, message: Any, request_id: str | None, usage: _messages.Usage, tool_calls: int,
                   rounds: int, beta: bool) -> _messages.Response:
+        """
+        Build the result of a finished send.
+
+        When the conversation has an output schema the text is parsed as JSON.
+
+        :param message: The last SDK message.
+        :type message: Any
+
+        :param request_id: The API's id for the last request.
+        :type request_id: str | None
+
+        :param usage: Tokens used by this send.
+        :type usage: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Usage`
+
+        :param tool_calls: How many tools ran.
+        :type tool_calls: int
+
+        :param rounds: How many requests were made.
+        :type rounds: int
+
+        :param beta: Whether the beta endpoint was used.
+        :type beta: bool
+
+        :returns: The answer.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Response`
+
+        :raises harness_designer.plugins.plugins.claude_ai.errors.InvalidStructuredReply:
+            If an output schema was given and the reply is not valid JSON.
+        """
+
         text = _wire.message_text(message)
         data = None
 

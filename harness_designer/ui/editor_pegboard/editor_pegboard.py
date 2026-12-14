@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The peg board editor dock: a top-down formboard view of the harness.
+
+The rendering itself lives in :mod:`harness_designer.gl.canvas_pegboard`; this
+module is the dock and the thin forwarding methods the main window calls.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -24,23 +31,26 @@ Config = _config.Config.editor_pegboard
 
 class EditorPegboard(_dock_base.DockBase):
     """
-    Represent a peg board editor in
-    :mod:`harness_designer.ui.editor_pegboard.editor_pegboard`.
+    The peg board editor's dock, titled "Pegboard Editor".
 
-    Structural mirror of :class:`harness_designer.ui.editor_2d.editor2d.Editor2D`
-    -- same dock-creation shape and same thin forwarding methods, so
-    :class:`harness_designer.ui.mainframe.MainFrame`'s existing per-editor
-    fan-out pattern can treat this editor uniformly alongside ``editor2d``
-    and ``editor3d`` without special-casing it.
+    Structural mirror of
+    :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematic`:
+    same dock-creation shape and same thin forwarding methods, so that
+    :class:`~harness_designer.ui.mainframe.MainFrame`'s per-editor fan-out can
+    treat this editor uniformly alongside the schematic and 3D editors without
+    special-casing it.
+
+    * wire_highlight: Lights up in blue what the wire selected in a wire table
+                      touches on the peg board.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`EditorPegboard` instance.
+        Build the canvas panel, the dock around it and the wire highlighter.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self._ui_obj = EditorPegboardPanel(mainframe)
@@ -55,41 +65,42 @@ class EditorPegboard(_dock_base.DockBase):
     @property
     @_check_types.do
     def context(self) -> "_gl_context.GLContext":
-        """Return the GL context manager owned by the inner canvas.
-
-        Mirrors ``ui.editor_3d.editor3d.Editor3D.context`` -- needed by
-        ``objects.objects_pegboard.base_pegboard.BasePegboard._set_model``'s
-        ``self.pegboard.context.acquire()``/``.release()`` calls, which
-        otherwise have nowhere to resolve to.
-
-        :returns: Property value.
-        :rtype: UNKNOWN
         """
+        The GL context manager owned by the inner canvas.
+
+        Mirrors ``Editor3D.context``. The peg board views call
+        ``context.acquire()`` / ``release()`` through it when they load their models.
+
+        :returns: The GL context.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         return self._ui_obj.context
 
     @property
     @_check_types.do
     def camera(self) -> "_camera.Camera":
-        """Return the camera owned by the inner canvas.
-
-        Mirrors ``ui.editor_3d.editor3d.Editor3D.camera``.
-
-        :returns: Property value.
-        :rtype: UNKNOWN
         """
+        The camera owned by the inner canvas.
+
+        Mirrors ``Editor3D.camera``.
+
+        :returns: The camera.
+        :rtype: :class:`~harness_designer.gl.canvas_pegboard.camera.Camera`
+        """
+
         return self._ui_obj.camera
 
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the selected.
+        Show *obj* as selected on the peg board.
 
-        Forwards to :class:`EditorPegboardPanel`'s ``set_selected`` so
-        callers (``mainframe._set_selected``) can treat this editor the
-        same as ``editor2d``/``editor3d`` without special-casing.
+        Forwards to the panel so that the main window can treat this editor like the
+        others.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The selected object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         self._ui_obj.set_selected(obj)
@@ -97,14 +108,13 @@ class EditorPegboard(_dock_base.DockBase):
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Add an object.
+        Add an object to the peg board.
 
-        Incremental now -- forwards to :class:`EditorPegboardPanel`, which
-        registers ``obj.objpegboard`` with the inner ``Canvas`` (skipping every
-        type that isn't a real, active anchor).
+        Forwards to the panel, which registers ``obj.objpegboard`` with the inner
+        canvas; objects without an active peg board view are skipped.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object to draw.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._ui_obj.add_object(obj)
@@ -112,14 +122,13 @@ class EditorPegboard(_dock_base.DockBase):
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Remove the object.
+        Remove an object from the peg board.
 
-        Incremental now -- forwards to :class:`EditorPegboardPanel`, which
-        unregisters ``obj.objpegboard`` from the inner ``Canvas`` (skipping every
-        type that isn't a real, active anchor).
+        Forwards to the panel, which unregisters ``obj.objpegboard`` from the inner
+        canvas.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object to stop drawing.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._ui_obj.remove_object(obj)
@@ -127,12 +136,13 @@ class EditorPegboard(_dock_base.DockBase):
     @_check_types.do
     def bind(self, signal_name: str, handler: Callable[..., None]) -> None:
         """
-        Execute the bind operation.
+        Connect a handler to one of the canvas's GL event signals.
 
-        :param signal_name: Value for ``signal_name``.
-        :type signal_name: UNKNOWN
-        :param handler: Value for ``handler``.
-        :type handler: UNKNOWN
+        :param signal_name: Event type name.
+        :type signal_name: str
+
+        :param handler: Slot to connect.
+        :type handler: collections.abc.Callable[..., None]
         """
 
         self._ui_obj.bind(signal_name, handler)
@@ -140,13 +150,12 @@ class EditorPegboard(_dock_base.DockBase):
     @_check_types.do
     def set_clone_obj(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Set the clone obj.
+        Accept a clone object and do nothing with it.
 
-        Phase 1 has no clone/paste model for the peg board -- forwards to
-        :class:`EditorPegboardPanel`'s no-op stub.
+        The peg board has no clone/paste model yet; this forwards to the panel's no-op.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object being cloned, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
 
         self._ui_obj.set_clone_obj(obj)
@@ -154,7 +163,7 @@ class EditorPegboard(_dock_base.DockBase):
     @_check_types.do
     def clear(self) -> None:
         """
-        Drop every anchor/strand in bulk, without touching the database.
+        Drop every anchor and strand in bulk, without touching the database.
 
         See :meth:`harness_designer.gl.canvas_pegboard.canvas.Canvas.clear`.
         """
@@ -164,28 +173,38 @@ class EditorPegboard(_dock_base.DockBase):
     @property
     @_check_types.do
     def editor(self) -> "EditorPegboardPanel":
+        """
+        The canvas panel shown in the dock.
+
+        :returns: The panel.
+        :rtype: :class:`EditorPegboardPanel`
+        """
+
         return self._ui_obj
 
 
 class EditorPegboardPanel(_canvas_pegboard.CanvasPegboard):
     """
-    Represent a peg board editor panel in
-    :mod:`harness_designer.ui.editor_pegboard.editor_pegboard`.
+    The GL canvas of the peg board editor.
 
     Structural mirror of
-    :class:`harness_designer.ui.editor_2d.editor2d.Editor2DPanel` -- same
-    virtual-canvas auto-sizing logic, reading from
-    ``Config.editor_pegboard.virtual_canvas`` instead of
-    ``Config.editor_schematic.virtual_canvas``.
+    :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`:
+    same virtual-canvas auto-sizing, reading from
+    ``Config.editor_pegboard.virtual_canvas``.
     """
 
     @_check_types.do
     def __init__(self, parent: "_mainframe.MainFrame"):
-        """Initialise the :class:`EditorPegboardPanel` instance.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Size the virtual canvas if needed and create the canvas.
+
+        When no size is stored yet, the width of the desktop (all screens together) is
+        used with a 16:9 height, and saved to the settings.
+
+        :param parent: Main application window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         if not Config.virtual_canvas.width or not Config.virtual_canvas.height:
             max_x = 0
             max_y = 0
@@ -213,42 +232,37 @@ class EditorPegboardPanel(_canvas_pegboard.CanvasPegboard):
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        Record *obj* as the canvas's selected object and repaint so the
-        peg board's selection highlight picks up a cross-editor selection
-        change.
+        Record the canvas's selected object and repaint.
 
-        ``gl.canvas_base.canvas_base.CanvasBase._draw_scene``/
-        ``_render_selected_overlay`` key off a single ``self._selected``
-        attribute (set only via ``Canvas.set_selected``), not a per-object
-        ``is_selected`` flag read live during the render loop -- without
-        the ``self._canvas.set_selected(obj)`` call below, that attribute
-        never changes, so the previously-selected anchor keeps being
-        treated as "the selected one" (and never repainted back to its
-        unselected color) even after a different object is selected.
+        This picks up a selection made in another editor.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        The canvas's drawing keys off its single ``_selected`` attribute (set only via
+        ``set_selected``), not a per-object ``is_selected`` flag read live during the
+        render loop. Without this call that attribute never changes, so the previously
+        selected anchor keeps being treated as the selected one (and is never repainted
+        back to its unselected colour) after a different object is selected.
+
+        :param obj: The selected object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
+
         self._canvas.set_selected(obj)
         self._canvas.update()
 
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Register *obj*'s peg-board anchor with the inner canvas, if it has
-        a real, active one.
+        Register an object's peg board anchor with the inner canvas.
 
-        Every :class:`~harness_designer.objects.object_base.ObjectBase`
-        subclass has its own dedicated
+        Every :class:`~harness_designer.objects.object_base.ObjectBase` subclass has its
+        own
         :class:`~harness_designer.objects.objects_pegboard.base_pegboard.BasePegboard`
-        subclass (never a shared stub), but most construct it with
-        ``vbo=None`` -- inert, ``is_active`` is ``False`` -- so this just
-        skips those, matching
-        :meth:`harness_designer.gl.canvas_pegboard.canvas.Canvas._collect_anchors`'s
-        own gate.
+        subclass, but most construct it with ``vbo=None``: inert, ``is_active`` is
+        ``False``. Those are skipped, matching the gate in the canvas's anchor
+        collection.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object to draw.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._canvas.add_object(obj)
@@ -256,13 +270,12 @@ class EditorPegboardPanel(_canvas_pegboard.CanvasPegboard):
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Unregister *obj*'s peg-board anchor from the inner canvas, if it
-        has a real, active one.
+        Unregister an object's peg board anchor from the inner canvas.
 
-        Skips every inactive anchor (see :meth:`add_object`).
+        Inactive anchors are skipped (see :meth:`add_object`).
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object to stop drawing.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
 
         self._canvas.remove_object(obj)
@@ -270,11 +283,12 @@ class EditorPegboardPanel(_canvas_pegboard.CanvasPegboard):
     @_check_types.do
     def set_clone_obj(self, obj: _Union["_objects.ObjectBase", None]) -> None:
         """
-        No-op: Phase 1 has no clone/paste model for the peg board yet.
+        Do nothing: the peg board has no clone/paste model yet.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The object being cloned, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
         """
+
         pass
 
     @_check_types.do
@@ -284,23 +298,26 @@ class EditorPegboardPanel(_canvas_pegboard.CanvasPegboard):
 
         See :meth:`harness_designer.gl.canvas_pegboard.canvas.Canvas.clear`.
         """
+
         self._canvas.clear()
 
     @_check_types.do
     def center_on_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Pan the peg board camera to bring *obj* into view, then zoom out
-        (never in) just enough to fit it if it wouldn't otherwise fit in
-        the visible window -- mirrors ``editor_schematic.
-        EditorSchematicPanel.center_on_object``/``editor_3d.
-        Editor3DPanel.center_on_object`` exactly, forwarded here (rather
-        than exposed as a raw ``.camera`` call at the mainframe level)
-        since the peg board's own anchor position lives on
-        ``obj.objpegboard``, not on ``obj`` itself.
+        Pan to an object, zooming out only if it would not fit.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        The camera never zooms in. Nothing happens for an object with no peg board
+        position, or while the automatic whole-project framing is still showing, since
+        everything is already in view and panning would only cancel that framing.
+
+        Mirrors ``center_on_object`` of the schematic and 3D editor panels. It is here
+        rather than a raw ``.camera`` call in the main window because the peg board's
+        anchor position lives on ``obj.objpegboard``, not on ``obj`` itself.
+
+        :param obj: The object to bring into view.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
+
         if obj.objpegboard is None or obj.objpegboard.position is None:
             return
 

@@ -40,21 +40,30 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def touching_edges(db_obj: _Union["_pjt_wire.PJTWire", "_pjt_bundle.PJTBundle"], point_pegboard_id: bytes) -> list:
-    """Return every ``(neighbor_x, neighbor_z, max_length_mm)`` edge in
-    *db_obj*'s peg-board chain that touches *point_pegboard_id*.
+    """
+    Find the chain edges of a wire or bundle that touch a peg board point.
 
-    :param db_obj: A :class:`PJTWire` or :class:`PJTBundle` row -- both
-        expose the same ``start_position_pegboard``/
-        ``stop_position_pegboard``/``waypoints_pegboard``/``length_mm``
-        shape, so this works unchanged for either.
-    :param point_pegboard_id: The dragged point's own
-        ``pjt_points_pegboard`` row id (for a waypoint) or the anchor's
-        own point id (for a start/stop anchor).
-    :returns: One tuple per touching edge (one for an anchor endpoint,
-        two for an interior waypoint), or an empty list if
-        *point_pegboard_id* isn't part of this chain at all.
+    The chain is the start anchor, each interior waypoint in order and the stop
+    anchor. Each edge's length budget is the real ``length_mm`` split in
+    proportion to the edge's current 2D distance (evenly when every node
+    coincides), and is worked out on every call.
+
+    :param db_obj: Wire or bundle row. Both have the same
+                   ``start_position_pegboard``, ``stop_position_pegboard``,
+                   ``waypoints_pegboard`` and ``length_mm`` members.
+    :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :param point_pegboard_id: Id of the dragged point's ``pjt_points_pegboard``
+                              row (a waypoint) or of the anchor's own point (a
+                              start or stop anchor).
+    :type point_pegboard_id: bytes
+
+    :returns: One ``(neighbor_x, neighbor_z, max_length_mm)`` tuple per touching
+              edge: one for an end point, two for a waypoint, and an empty list
+              when the point is not in this chain.
     :rtype: list[tuple[float, float, float]]
     """
+
     start = db_obj.start_position_pegboard
     stop = db_obj.stop_position_pegboard
     waypoints = db_obj.waypoints_pegboard

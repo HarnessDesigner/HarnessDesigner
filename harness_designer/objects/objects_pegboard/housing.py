@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a housing and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 
@@ -31,9 +35,12 @@ Config = _config.Config.editor_pegboard
 @capturable()
 class Housing(_base_pegboard.BasePegboard):
     """
-    Peg Board Editor representation of a housing -- reuses the real 3D
-    mesh/material/scale the 3D editor already holds, laid flat via its
-    part's OBB-derived "up" face (see ``gl.canvas_pegboard.flatten``).
+    Peg board view of a housing.
+
+    A housing is one of the anchors wires and bundles attach to. It is drawn as a
+    box of the housing's size until its 3D model has loaded, then with that
+    model. Its position and angle are the peg board ones, its scale is the shared
+    ``db_obj.scale3d`` and its material is its own, built from the part's color.
     """
 
     __dump_schema__ = (
@@ -46,13 +53,19 @@ class Housing(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_housing.Housing",
                  db_obj: "_pjt_housing.PJTHousing"):
-        """Initialise the :class:`Housing` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_housing.Housing`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_housing.PJTHousing`
         """
+        Build the view with a placeholder box and start loading the real model.
+
+        Scale and material are never borrowed from ``obj3d``: those are another
+        view's live objects, and sharing them would couple the two views.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.housing.Housing`
+
+        :param db_obj: Project database row of the housing.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+        """
+
         self._part = db_obj.part
         self._model = self._part.model3d
 
@@ -101,14 +114,26 @@ class Housing(_base_pegboard.BasePegboard):
     def start_add(
         cls, mainframe: "_ui.MainFrame", mouse_pos: _point.Point | None = None
     ) -> _Union["_housing.Housing", None]:
-        """Single-click free placement, pegboard-native -- mirrors
-        objects_3d.housing.Housing.start_add/objects_schematic.housing.
-        Housing.start_add. Unlike those two, this housing's own
-        position_pegboard needs no explicit placeholder at all --
-        PositionPegboardMixin.position_pegboard_id lazily creates one
-        the first time anything reads it (this class's own __init__
-        already does, to seed its initial position from position3d).
         """
+        Start adding a housing on the peg board with a single click placement.
+
+        The part is the one selected in the database editor, else one picked in a
+        search dialog. The housing is inserted into the project and an add handler is
+        made active. Its peg board point is created the first time it is read.
+
+        :param mainframe: Application main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param mouse_pos: Screen position to place it at straight away (the click of
+                          the empty space context menu). When None it follows the
+                          cursor.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: Wrapper object of the new housing, or None when the part dialog was
+                  cancelled.
+        :rtype: :class:`~harness_designer.objects.housing.Housing` | None
+        """
+
         canvas = mainframe.editor_pegboard.editor
 
         part_id = mainframe.editor_db.editor.housings.GetSelection()
@@ -160,9 +185,32 @@ class Housing(_base_pegboard.BasePegboard):
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to BasePegboard's own generic drag handling otherwise.
         """
+        Pass mouse input to an active add session, else to the base class.
+
+        A finished add handler is released. The handler is held in a local because a
+        CANCEL can delete this object's facade, which clears ``_active_handler``
+        before the call returns.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_pegboard import housing as _add_housing  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_housing.Housing):
@@ -186,6 +234,16 @@ class Housing(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the housing is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_housings`` setting when the row
+        has no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_housings
@@ -195,6 +253,13 @@ class Housing(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -204,17 +269,37 @@ class Housing(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def get_context_menu(self) -> "HousingMenu":
-        """Return this housing's own right-click context menu (see
-        ``ui/mainframe.py``'s ``_on_obj_right_click_pegboard``).
         """
+        Build the right click menu for this housing.
+
+        :returns: New menu for this housing.
+        :rtype: :class:`HousingMenu`
+        """
+
         return HousingMenu(self.pegboard.editor, self)
 
 
 class HousingMenu(QtWidgets.QMenu):
-    """Right-click menu for a pegboard Housing."""
+    """
+    Right click menu of a housing on the peg board.
+
+    Offers Show Table, Select, Delete and Properties.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_pegboard.EditorPegboardPanel", selected: "Housing"):
+        """
+        Build the menu actions.
+
+        Show Table is disabled while the table is already shown.
+
+        :param canvas: Peg board canvas the menu is shown on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param selected: Housing view the menu acts on.
+        :type selected: :class:`Housing`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -237,26 +322,35 @@ class HousingMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_show_table(self) -> None:
-        """Show this housing's own peg-board wire table -- creating it
-        the first time, or just re-showing it (see
-        ``BasePegboard.show_table``).
         """
+        Show this housing's wire table, creating it the first time.
+        """
+
         self.selected.show_table()
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this housing the active selection."""
+        """
+        Make this housing the active selection.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.select_object_for_object(self.selected.parent.mainframe, self.selected.parent)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this housing from the project."""
+        """
+        Delete this housing from the project.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this housing's properties in the object editor."""
+        """
+        Show this housing's properties in the object editor.
+        """
+
         from ...objects.objects_3d import menu_ops as _menu_ops
         _menu_ops.show_properties_for_object(self.selected.parent.mainframe, self.selected.parent)

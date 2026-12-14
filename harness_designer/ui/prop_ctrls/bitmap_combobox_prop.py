@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a combo box whose entries carry pictures.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -9,24 +13,29 @@ from ... import check_types as _check_types
 
 
 class BitmapComboBoxProperty(QtWidgets.QWidget):
-    """Represent a bitmap combo box property in :mod:`harness_designer.ui.prop_ctrls.bitmap_combobox_prop`.
+    """
+    Captioned auto completing combo box with a picture per entry.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    whenever the combo box text
+    changes, including each typed character, and on Enter.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`BitmapComboBoxProperty` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
         """
+        Build the caption and combo box.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Caption shown beside the control.
+        :type label: str
+        """
+
         self._choices = []
         self._value = ''
         self._units = None
@@ -60,13 +69,13 @@ class BitmapComboBoxProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_change(self, value: str | None = None) -> None:
-        """Handle the change event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
-        :type value: UNKNOWN
         """
+        Store a changed text and emit ``propertyChanged``.
+
+        :param value: New text; the combo box's current text when ``None``.
+        :type value: str | None
+        """
+
         if value is None:
             value = self._ctrl.currentText()
 
@@ -83,13 +92,13 @@ class BitmapComboBoxProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetValue(self, value: str) -> None:
-        """Execute the set value operation.
+        """
+        Show a value without emitting ``propertyChanged``.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Entry to select, or free text for the edit field.
         :type value: str
         """
+
         self._value = value
         self._ctrl.blockSignals(True)
 
@@ -103,43 +112,43 @@ class BitmapComboBoxProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
+        """
+        Return the text now in the combo box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The text.
         :rtype: str
         """
+
         return self._ctrl.currentText()
 
     @_check_types.do
     def Clear(self) -> None:  # NOQA
-        """Execute the clear operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Remove all entries through ``QComboBox.clear``.
+        """
+
         self._ctrl.clear()
 
     @_check_types.do
     def GetItems(self) -> list:
-        """Execute the get items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: list
         """
+        Return the text of every combo box entry.
+
+        :returns: The entry texts.
+        :rtype: list[str]
+        """
+
         return [self._ctrl.itemText(i) for i in range(self._ctrl.count())]
 
     @_check_types.do
     def SetItems(self, items: list[str]) -> None:
-        """Execute the set items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: list
         """
+        Replace the combo box entries without emitting signals.
+
+        :param items: Entry texts.
+        :type items: list[str]
+        """
+
         self._ctrl.blockSignals(True)
 
         self._ctrl.clear()
@@ -149,9 +158,25 @@ class BitmapComboBoxProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

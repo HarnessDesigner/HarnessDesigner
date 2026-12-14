@@ -18,6 +18,18 @@ _PER_KM = {'km': 1.0, '1000 m': 1.0, 'm': 1000.0, '1000 ft': 3.28084, 'ft': 3280
 
 @_check_types.do
 def _resistance_1km(record: _record.Record) -> float | None:
+    """
+    Return the resistance per kilometre from TE's maximum resistance rating.
+
+    Values given per metre or per foot, and in milliohms, are converted.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: Ohms per km, or ``None`` when no rating can be read.
+    :rtype: float | None
+    """
+
     for value in record.values('Resistance Rating Conditions (Max)'):
         match = _RESISTANCE.search(value)
 
@@ -37,6 +49,17 @@ def _resistance_1km(record: _record.Record) -> float | None:
 
 @_check_types.do
 def _core_material(text: str | None) -> str | None:
+    """
+    Return the catalog name of a conductor material.
+
+    :param text: TE's conductor material.
+    :type text: str | None
+
+    :returns: ``Copper`` or ``Aluminum``, with a plating prefix such as
+              ``Tin-plated``, or ``None`` when it is neither metal.
+    :rtype: str | None
+    """
+
     if not text:
         return None
 
@@ -58,6 +81,20 @@ def _core_material(text: str | None) -> str | None:
 
 @_check_types.do
 def _conductor_count(record: _record.Record, style: str) -> int:
+    """
+    Work out how many conductors a cable has.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :param style: TE's cable style values joined together.
+    :type style: str
+
+    :returns: The stated count, else twice the number of pairs, else a count
+              implied by the style or category, else ``1``.
+    :rtype: int
+    """
+
     count = record.number('Number of Conductors')
     pairs = record.number('Number of Pairs')
 
@@ -78,6 +115,18 @@ def _conductor_count(record: _record.Record, style: str) -> int:
 
 @_check_types.do
 def _read(record: _record.Record) -> dict[str, Any]:
+    """
+    Read the ``wires`` fields from a TE record.
+
+    A record without features gives only the identity fields.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: Field values by name; ``None`` where TE did not say.
+    :rtype: dict[str, Any]
+    """
+
     if not record.has_features:
         return _common.identity(record)
 
@@ -174,8 +223,22 @@ def _read(record: _record.Record) -> dict[str, Any]:
 
 
 class WireReader(_scraper.PartReader):
+    """
+    Read TE records that belong in the ``wires`` table.
+    """
+
     table = 'wires'
 
     @_check_types.do
     def read(self, record: dict) -> dict[str, Any]:
+        """
+        Read one record as a ``wires`` part.
+
+        :param record: TE's raw product record.
+        :type record: dict
+
+        :returns: Field values by name.
+        :rtype: dict[str, Any]
+        """
+
         return _read(_record.Record(record))

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The OpenGL surface of the 3D view.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from OpenGL import GL
@@ -41,20 +45,26 @@ FOV_DEGREES = 65.0
 def _build_perspective_matrix(fov_deg: float, aspect: float,
                               near: float, far: float) -> np.ndarray:
     """
-    Row-major (``matrix @ column_vector``) perspective projection matrix,
-    equivalent to what ``gluPerspective`` would produce -- built locally
-    here instead of applied via GLU and read back from GL.
+    Build a perspective projection matrix, like ``gluPerspective`` would.
 
-    This is what replaced the old ``GLU.gluPerspective(65, aspect, 0.1,
-    1000.0)`` call that used to run once in ``initializeGL()`` -- that
-    call wrote into the legacy fixed-function ``GL_PROJECTION_MATRIX``
-    register, which nothing reads anymore (no immediate-mode rendering
-    exists in this codebase, and ``_set_shader_programs()`` uploads
-    ``camera.projection`` -- the numpy array this function returns,
-    stored via ``camera.set_view()`` -- directly as a shader uniform
-    instead of reading that register back). Unlike the old call, this
-    one runs every frame from ``_set_view()`` with the *current* aspect
-    ratio, not a stale one frozen at construction time.
+    The matrix is row-major (``matrix @ column_vector``) and goes to the shaders as
+    a uniform; nothing reads the fixed-function ``GL_PROJECTION_MATRIX``. It is
+    built on every draw with the current aspect ratio.
+
+    :param fov_deg: Vertical field of view in degrees.
+    :type fov_deg: float
+
+    :param aspect: Width divided by height.
+    :type aspect: float
+
+    :param near: Distance to the near clip plane.
+    :type near: float
+
+    :param far: Distance to the far clip plane.
+    :type far: float
+
+    :returns: The 4 x 4 projection matrix.
+    :rtype: numpy.ndarray
     """
 
     f = 1.0 / math.tan(math.radians(fov_deg) / 2.0)
@@ -71,13 +81,17 @@ def _build_perspective_matrix(fov_deg: float, aspect: float,
 
 class Canvas(_canvas_base.CanvasBase):
     """
-    3D perspective GL canvas -- the free-orbit camera view (housing/wire
-    editor). See CanvasBase for the shared wx->Qt QOpenGLWidget lifecycle
-    notes (paintGL/resizeGL/initializeGL, signals replacing wx events).
+    The 3D perspective GL canvas with a free-orbit camera.
 
-    Owns the perspective Camera, the floor grid, the headlight, and the
-    focal-target indicator; _set_view() builds the perspective/look-at
-    matrices this view specifically needs.
+    It owns the camera, floor, headlight and focal-target indicator, and builds
+    the perspective and look-at matrices of this view in ``_set_view()``. See
+    :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase` for the shared
+    widget lifecycle.
+
+    * camera: The :class:`~harness_designer.gl.canvas_3d.camera.Camera`.
+    * axis_angle_changed: Signal carrying the camera's new direction to the axis
+                          overlay. It is a signal because the overlay is a widget
+                          and has to be told on the main thread.
     """
 
     camera: _camera.Camera = None
@@ -93,16 +107,19 @@ class Canvas(_canvas_base.CanvasBase):
                  config: _config.ConfigEditor3DType,
                  size: QtCore.QSize | None = None):
         """
-        Initialise the :class:`Canvas` instance.
+        Create the canvas, its camera and its mouse handler.
 
-        :param mainframe: Mainframe object.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: The main window, or the dialog the canvas is part of.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame` |
+            :class:`~harness_designer.ui.dialogs.part_orientation.PartOrientationDialog` |
+            :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog` |
+            :class:`~harness_designer.ui.dialogs.transition_editor.dialog.TransitionEditorDialog`
 
-        :param config: Value for ``config``.
-        :type config: :class:`_config.Config.editor_3d`
+        :param config: The 3D editor's config section.
+        :type config: :class:`~harness_designer.config.Config.editor_3d`
 
-        :param size: Value for ``size``.
-        :type size: :class:`QSize` | `None`
+        :param size: Initial widget size.
+        :type size: PySide6.QtCore.QSize | None
         """
 
         self.bounds_manager = mainframe.bounds_manager.editor_3d
@@ -122,9 +139,10 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def axis_overlay(self) -> _axis_overlay.Overlay | None:
         """
-        Return the axis overlay.
+        The axis gizmo held by the wrapping window.
 
-        :rtype: :class:`_axis_overlay.Overlay`
+        :returns: The overlay, or ``None`` if the window was built without one.
+        :rtype: :class:`~harness_designer.gl.canvas_3d.axis_overlay.Overlay` | None
         """
 
         return self.parent()._axis_overlay  # NOQA
@@ -132,8 +150,10 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def initializeGL(self) -> None:
         """
-        Called once by Qt after the GL context is created.
-        Qt guarantees the context is already current here — no makeCurrent needed.
+        Create the floor, headlight and focal target in the new GL context.
+
+        Qt calls this with the context already current. It also binds the camera
+        position so camera-tracking text follows the camera.
         """
 
         try:
@@ -163,10 +183,15 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def _on_camera_moved_for_notes(self, *_args) -> None:
         """
-        Bound to ``self.camera.position`` in :meth:`initializeGL` --
-        must be a real bound method (not a lambda/free function):
-        ``Point.bind()`` stores it as a ``weakref.WeakMethod``, which
-        only works against an actual bound method's own ``__self__``.
+        Turn all camera-tracking text to face the camera.
+
+        Bound to ``self.camera.position`` in :meth:`initializeGL`. One binding is used
+        rather than one per note, so a camera move recomputes every tracked text in a
+        single batch. It has to be a real bound method (not a lambda or free
+        function): ``Point.bind()`` stores a ``weakref.WeakMethod``, which only works
+        with a bound method.
+
+        :param _args: Whatever the point callback passes; ignored.
         """
 
         _text.update_camera_tracking(self.camera)
@@ -174,9 +199,9 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def _create_focal_target(self) -> None:
         """
-        Build the focal target if there isn't one and apply the persisted
-        visibility. Needs the GL context (its sphere VBO), which
-        :meth:`initializeGL` already has current.
+        Build the focal target if there is none and apply its saved visibility.
+
+        It needs the GL context for its sphere VBO.
         """
 
         if self._focal_target is not None:
@@ -190,10 +215,11 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def create_focal_target(self) -> None:
         """
-        Recreate the focal target after :meth:`delete_focal_target` -- when
-        a project loads. A no-op if it already exists, and if this canvas
-        hasn't created its GL context yet (nothing has shown it): then
-        :meth:`initializeGL` builds the target itself when it does.
+        Recreate the focal target after :meth:`delete_focal_target`.
+
+        Used when a project loads. Does nothing if it exists already, or if this canvas
+        has no GL context yet (nothing has shown it); :meth:`initializeGL` then builds
+        it.
         """
 
         if not self.isValid():
@@ -204,10 +230,10 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def delete_focal_target(self) -> None:
         """
-        Delete the focal target, releasing its slots in every view's
-        bounds pools -- when a project unloads, before those pools are
-        reset. Recreated by :meth:`create_focal_target`. A no-op if there
-        isn't one.
+        Delete the focal target, if there is one.
+
+        This releases its slots in every view's bounds pools, so it is done when a
+        project unloads, before those pools are reset.
         """
 
         focal_target = self._focal_target
@@ -222,15 +248,12 @@ class Canvas(_canvas_base.CanvasBase):
     @_check_types.do
     def set_focal_target(self, flag: bool) -> None:
         """
-        Show/hide the focal-target indicator -- called from the
-        focal-target toggle button, and once at startup from
-        initializeGL() with the persisted config value.
+        Show or hide the focal-target indicator.
 
-        Sets FocalTarget.is_visible directly; render() already checks
-        that internally (`if not self.is_visible: return`), so nothing
-        else needs to gate on it separately.
+        Called by the toggle button and once at startup with the saved setting. The
+        target's own ``render()`` checks ``is_visible``, so nothing else has to.
 
-        :param flag: Whether the focal target should be visible.
+        :param flag: Whether the focal target is visible.
         :type flag: bool
         """
 
@@ -239,6 +262,12 @@ class Canvas(_canvas_base.CanvasBase):
 
     @_check_types.do
     def _set_view(self) -> None:
+        """
+        Clear the frame and give the camera this draw's matrices.
+
+        The far clip distance is the floor grid size squared.
+        """
+
         if self.size:
             w, h = self.size
         else:
@@ -266,17 +295,40 @@ class Canvas(_canvas_base.CanvasBase):
         self.camera.set_view(projection, modelview, fov_deg)
 
     @_check_types.do
-    def _set_axis_angle(self, angle: object) -> None:
+    def _set_axis_angle(self, angle) -> None:
+        """
+        Pass a new camera direction on to the axis overlay, if there is one.
+
+        :param angle: The direction vector (the camera's forward direction).
+        :type angle: 
+        """
+
         if self.axis_overlay is not None:
             self.axis_overlay.set_angle(angle)
 
     @staticmethod
     @_check_types.do
     def _get_view_object(obj: "_objects.ObjectBase") -> "_base_3d.Base3D":
+        """
+        Get the 3D view of an object.
+
+        :param obj: The object.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :returns: ``obj.obj3d``.
+        :rtype: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D`
+        """
+
         return obj.obj3d
 
     @_check_types.do
     def _render_floor_after(self) -> None:
+        """
+        Draw the floor, after the scene objects.
+
+        An exception is printed and raised again.
+        """
+
         try:
             self._floor.render(self._shaders)
         except:  # NOQA
@@ -287,6 +339,12 @@ class Canvas(_canvas_base.CanvasBase):
     @_debug.logfunc
     @_check_types.do
     def _on_draw(self) -> None:
+        """
+        Draw a frame: the base scene, then the headlight and focal target.
+
+        The camera's direction is then sent out for the axis overlay.
+        """
+
         super()._on_draw()
 
         try:

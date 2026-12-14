@@ -18,7 +18,7 @@ from . import check_types as _check_types
 
 # Previously exported by this module — kept as a no-op for any callers.
 @_check_types.do
-def get_offsets(_hwnd: object) -> tuple[int, int, int, int]:
+def get_offsets(_hwnd) -> tuple[int, int, int, int]:
     """
     Return zero window border offsets.
 
@@ -26,7 +26,7 @@ def get_offsets(_hwnd: object) -> tuple[int, int, int, int]:
     sizes its windows correctly, so there is nothing to correct.
 
     :param _hwnd: Native window handle. It is ignored.
-    :type _hwnd: object
+    :type _hwnd: 
 
     :returns: Four zero offsets.
     :rtype: tuple[int, int, int, int]

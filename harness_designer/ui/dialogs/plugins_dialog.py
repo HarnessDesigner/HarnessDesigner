@@ -23,16 +23,30 @@ _TYPE_COLUMN = 1
 
 
 class PluginsDialog(_dialog_base.BaseDialog):
-    """Every plugin that was found, with a check box to turn it on.
+    """
+    Every plugin that was found, with a check box to turn it on.
 
-    The list comes from reading each plugin up to its ``RegisterPlugin`` call, so nothing in it
-    has been installed or run beyond that. The details under the list say what turning a plugin on
-    installs. A plugin that could not be read is listed in red with the reason and cannot be
-    ticked. :meth:`selected_ids` is the choice, for ``PluginHost.apply_selection``.
+    The list comes from reading each plugin up to its ``RegisterPlugin`` call, so
+    nothing in it has been installed or run beyond that. The details under the list
+    say what turning a plugin on installs. A plugin that could not be read is
+    listed in red with the reason and cannot be ticked. :meth:`selected_ids` is the
+    choice, for ``PluginHost.apply_selection``.
+
+    Public attributes:
+
+    * tree: The list of plugins.
+    * details: Details of the selected plugin.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
+        """
+        List the plugins of the plugin manager, ordered by type and name.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent, 'Plugins', size=(980, 600))
 
         manager = parent.plugin_host.manager
@@ -83,7 +97,12 @@ class PluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def selected_ids(self) -> list[str]:
-        """The ``plugin_id`` of every ticked plugin."""
+        """
+        Get the choice the user made.
+
+        :returns: The ``plugin_id`` of every ticked plugin.
+        :rtype: list[str]
+        """
 
         found = []
 
@@ -99,14 +118,47 @@ class PluginsDialog(_dialog_base.BaseDialog):
     @staticmethod
     @_check_types.do
     def _type_text(container: _plugins.PluginContainer) -> str:
+        """
+        Get the text of a plugin's types.
+
+        :param container: The plugin.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+
+        :returns: The type names, separated by commas.
+        :rtype: str
+        """
+
         return ', '.join(_plugins.plugin_type_names(container.plugin_type))
 
     @_check_types.do
     def _sort_key(self, container: _plugins.PluginContainer) -> tuple[str, str]:
+        """
+        Get the key that orders plugins by type, then name.
+
+        :param container: The plugin.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+
+        :returns: The type text and the lower case name.
+        :rtype: tuple[str, str]
+        """
+
         return self._type_text(container), container.registration.name.lower()
 
     @_check_types.do
     def _status(self, container: _plugins.PluginContainer, enabled: bool) -> str:
+        """
+        Get the status shown for a plugin.
+
+        :param container: The plugin.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+
+        :param enabled: Whether the plugin is turned on.
+        :type enabled: bool
+
+        :returns: ``'Active'``, ``'Error'``, ``'On'`` or ``'Off'``.
+        :rtype: str
+        """
+
         if container.active:
             return 'Active'
 
@@ -120,6 +172,16 @@ class PluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _add_row(self, container: _plugins.PluginContainer, enabled: bool) -> None:
+        """
+        Add the row of a plugin that could be read.
+
+        :param container: The plugin.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+
+        :param enabled: Whether to tick its check box.
+        :type enabled: bool
+        """
+
         registration = container.registration
 
         item = QtWidgets.QTreeWidgetItem(self.tree, [
@@ -143,6 +205,13 @@ class PluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _add_failed_row(self, container: _plugins.PluginContainer) -> None:
+        """
+        Add a red row, without a check box, for a plugin that could not be read.
+
+        :param container: The plugin.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+        """
+
         item = QtWidgets.QTreeWidgetItem(self.tree, [container.plugin_id, '', '', '', '', 'Error'])
         item.setData(0, QtCore.Qt.ItemDataRole.UserRole, container.plugin_id)
         item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsUserCheckable)
@@ -160,6 +229,16 @@ class PluginsDialog(_dialog_base.BaseDialog):
         current: QtWidgets.QTreeWidgetItem | None,
         previous: QtWidgets.QTreeWidgetItem | None
     ) -> None:
+        """
+        Show the details of the newly selected plugin.
+
+        :param current: The selected item.
+        :type current: QtWidgets.QTreeWidgetItem | None
+
+        :param previous: The item selected before, not used.
+        :type previous: QtWidgets.QTreeWidgetItem | None
+        """
+
         if current is None:
             return
 
@@ -168,6 +247,20 @@ class PluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _describe(self, container: _plugins.PluginContainer) -> str:
+        """
+        Build the details text of a plugin.
+
+        For a readable plugin it has the description, author, license, where it came
+        from, links, the libraries turning it on installs, any loading error and a
+        warning about trust. Otherwise it has the reason the plugin could not be read.
+
+        :param container: The plugin.
+        :type container: :class:`~harness_designer.plugins.PluginContainer`
+
+        :returns: The HTML.
+        :rtype: str
+        """
+
         parts = []
 
         if container.registration is None:

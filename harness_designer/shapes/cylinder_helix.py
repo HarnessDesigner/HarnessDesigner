@@ -66,18 +66,21 @@ _LOOP_STRIPE_OFFSET_DEG = 180.0
 
 @_check_types.do
 def create_vbo() -> "_vbo_handler.VBOHandlerBase":
-    """Create or return the cached cylinder-helix VBO.
+    """
+    Create or return the cached cylinder-helix (wire service loop) VBO.
 
-    The generated part combines two cylinders with a swept helix loop, each
-    with its own decorative twist stripe. The returned VBO also stores a
-    secondary connection point, the far end of the lead-out. The
-    tessellated mesh itself (skipping the OCCT work, not the VBO upload)
-    is also cached to disk across app launches -- see
-    shapes/mesh_cache.py.
+    The part is a straight lead-in, one turn of helix and a straight lead-out,
+    built by :func:`~harness_designer.ocp_ops.build_service_loop_mesh`. The twist
+    stripe is not part of it (see :func:`create_stripe_vbo`). The returned VBO
+    also stores a second connection point, the far end of the lead-out, passed as
+    its ``endpoint``. The tessellated mesh itself (skipping the OCCT work, not the
+    VBO upload) is also cached to disk across app launches -- see
+    ``shapes/mesh_cache.py``.
 
     :returns: Cached VBO for the composite cylinder/helix part.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
+
     global _vbo
 
     if _vbo is not None:
@@ -116,17 +119,19 @@ def create_vbo() -> "_vbo_handler.VBOHandlerBase":
 
 @_check_types.do
 def create_stripe_vbo() -> "_vbo_handler.VBOHandlerBase":
-    """Create or return the cached cylinder-helix stripe VBO -- the
-    decorative twist stripe rendered as its own mesh, overlaid on top of
-    the plain body from :func:`create_vbo` (see
-    ``objects_3d.wire_service_loop.WireServiceLoopStripe``). The
-    tessellated mesh itself (skipping the OCCT work, not the VBO upload)
-    is also cached to disk across app launches -- see
-    shapes/mesh_cache.py.
+    """
+    Create or return the cached cylinder-helix stripe VBO.
+
+    This is the decorative twist stripe rendered as its own mesh, overlaid on top
+    of the plain body from :func:`create_vbo` (see
+    ``objects_3d.wire_service_loop.WireServiceLoopStripe``). The tessellated mesh
+    itself (skipping the OCCT work, not the VBO upload) is also cached to disk
+    across app launches -- see ``shapes/mesh_cache.py``.
 
     :returns: Cached VBO for the stripe part.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
+
     global _stripe_vbo
 
     if _stripe_vbo is not None:

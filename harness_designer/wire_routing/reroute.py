@@ -44,45 +44,53 @@ def on_wire_attached(project: "_project.Project",
                      wire: "_wire_obj.Wire") -> None:
 
     """
-    Call once, right after a fresh Terminal/Splice attach completes on
-    either of *wire*'s ends -- ``objects.terminal.Terminal.add_wire``'s own
-    internal ``set_sibling`` call for a terminal, or the explicit
-    ``wire.set_sibling(splice, end)`` each splice-attach call site makes
-    right after ``objects.splice.Splice.add_wire`` (``handlers.wire_snap
-    .commit_snap``, and the ``_attach_splice``-shaped code in every
-    editor's wire add-handler) -- covers a fresh attach regardless of
-    which editor (3D, schematic, peg board) performed it, and regardless
-    of whether it happens during the wire's own initial add session or
-    much later (a dangling end dragged onto a terminal/splice separately).
+    Show and route a wire that has just been attached and is now complete.
 
-    If *wire* just became fully connected (both ends now a real Terminal/
-    Splice -- see :attr:`objects.wire.Wire.is_connected`), marks it
-    visible in the schematic (``PJTWire.is_visible2d`` -- both wire-
-    creation paths, ``objects.objects_3d.wire.Wire._start_from_terminal``/
-    ``_start_from_splice`` and ``objects.objects_schematic.wire.Wire
-    .start_add``, insert a brand-new wire row with this ``False``, and
-    nothing else ever flips it back -- ``objects_schematic/base_schematic
-    .py``'s ``BaseSchematic.__init__`` seeds ``_is_visible`` straight from
-    it, and ``BaseVar.render`` skips drawing entirely while it's ``False``,
-    so a wire stayed permanently invisible in the schematic regardless of
-    connection state until this call sets it), routes its schematic path,
-    and registers it with the schematic canvas, which otherwise never
-    draws/picks an unconnected wire at all (see
-    ``gl/canvas_schematic/canvas.py``'s ``Canvas.add_object``). A no-op if
-    the wire isn't (yet) fully connected -- safe to call unconditionally
-    from every attach call site, including the end that doesn't complete
-    the connection.
+    Call once, right after a fresh terminal or splice attach completes on either of
+    the wire's ends: ``objects.terminal.Terminal.add_wire``'s own internal
+    ``set_sibling`` call for a terminal, or the explicit
+    ``wire.set_sibling(splice, end)`` each splice-attach call site makes right after
+    ``objects.splice.Splice.add_wire`` (``handlers.wire_snap.commit_snap``, and the
+    ``_attach_splice``-shaped code in every editor's wire add-handler). This covers
+    a fresh attach regardless of which editor (3D, schematic, peg board) performed
+    it, and regardless of whether it happens during the wire's own initial add
+    session or much later (a dangling end dragged onto a terminal or splice
+    separately).
 
-    Deliberately NOT hooked into ``Wire.set_sibling`` itself -- that also
-    runs during project-reload sibling-graph reconciliation
-    (``Project._reconcile_wire_sibling_graph``), which must never re-route
-    or re-touch the canvas for a wire whose path is already persisted.
+    If the wire just became fully connected (both ends now a real terminal or
+    splice, see :attr:`~harness_designer.objects.wire.Wire.is_connected`), marks it
+    visible in the schematic (``PJTWire.is_visible2d``), routes its schematic path
+    and registers it with the schematic canvas, which otherwise never draws or picks
+    an unconnected wire at all (see ``gl/canvas_schematic/canvas.py``'s
+    ``Canvas.add_object``). Both wire-creation paths
+    (``objects.objects_3d.wire.Wire._start_from_terminal`` /
+    ``_start_from_splice`` and ``objects.objects_schematic.wire.Wire.start_add``)
+    insert a brand-new wire row with ``is_visible2d`` false, and nothing else ever
+    flips it back: ``objects_schematic/base_schematic.py``'s
+    ``BaseSchematic.__init__`` seeds ``_is_visible`` straight from it, and
+    ``BaseVar.render`` skips drawing entirely while it is false, so a wire stayed
+    permanently invisible in the schematic regardless of connection state until
+    this call sets it. A no-op if the wire is not (yet) fully connected, so it is
+    safe to call unconditionally from every attach call site, including the end
+    that does not complete the connection.
 
-    A lead of a cable's conductor is never drawn in the schematic. What is drawn
-    is the conductor, as one wire from the terminal or splice one lead ends on to
-    the one the other ends on (:class:`~harness_designer.objects.cable_conductor.
-    ConductorRun`): attaching a lead is the moment that wire may have become
-    complete, so the conductor is asked.
+    Deliberately NOT hooked into ``Wire.set_sibling`` itself: that also runs during
+    project-reload sibling-graph reconciliation
+    (``Project._reconcile_wire_sibling_graph``), which must never re-route or
+    re-touch the canvas for a wire whose path is already persisted.
+
+    A lead of a cable's conductor is never drawn in the schematic. What is drawn is
+    the conductor, as one wire from the terminal or splice one lead ends on to the
+    one the other ends on
+    (:class:`~harness_designer.objects.cable_conductor.ConductorRun`): attaching a
+    lead is the moment that wire may have become complete, so the conductor is
+    asked.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire that was attached.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
     """
 
     # (a piece of a lead cut by a wire service loop counts: the conductor looks past the loop)
@@ -115,13 +123,21 @@ _SLEEVE_STUB_FACTOR = 4.0
 
 @_check_types.do
 def _show_attached_shield_sleeve(wire: "_wire_obj.Wire") -> None:
-    """A fully connected wire that has a solder sleeve on one end (the shield wire, the pigtail) shows the sleeve's ring in the schematic (a
-    sleeve is hidden until its pigtail is connected) and has the cable's wires routed through it (:func:`route_shield_group`: the ring is
-    placed where the cable's wires leave their terminals). While none of the cable's wires is drawn there is no ring to place, and the
-    sleeve's point (where the shield wire ends) is put beside what the wire is connected to, out along the terminal's wire stub.
+    """
+    Show the shield ring for a newly connected shield wire (pigtail).
+
+    A fully connected wire that has a solder sleeve on one end (the shield wire,
+    the pigtail) shows the sleeve's ring in the schematic (a sleeve is hidden until
+    its pigtail is connected) and has the cable's wires routed through it
+    (:func:`route_shield_group`: the ring is placed where the cable's wires leave
+    their terminals). While none of the cable's wires is drawn there is no ring to
+    place, and the sleeve's point (where the shield wire ends) is put beside what
+    the wire is connected to, out along the terminal's wire stub.
 
     :param wire: A wire that has just become fully connected.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
     """
+
     for end, sibling in (('start', wire.start_sibling), ('stop', wire.stop_sibling)):
         if sibling is None or not getattr(sibling, 'is_splice', False):
             continue
@@ -167,41 +183,50 @@ def _terminal_exit_stub_point(wire: "_wire_obj.Wire",
                               end: str) -> tuple[float, float] | None:
 
     """
-    If *wire*'s *end* ('start'/'stop') is attached to a Terminal, the
-    world ``(x, z)`` point ``Config.layout.terminal_stub_length`` out
-    from that end along the terminal's own wire-stub cylinder's real
-    direction -- ``cylinder_start -> wire_position``, the same two
-    already-housing-rotation-correct world points
-    ``objects_schematic/terminal.py``'s ``Terminal`` itself renders that
-    black cylinder between (the *only* place this direction is
-    authoritatively defined -- deriving it independently from the
-    housing's own angle would be duplicating that same math and risk
-    drifting out of sync with it).
+    The point a wire must pass through when leaving a terminal at one end.
 
-    A mandatory first/last waypoint any route must pass through, so a
-    wire always leaves/arrives at a terminal running straight in the
-    terminal's own direction for at least that distance before it's
-    allowed to turn -- otherwise a wire departing a terminal at a hard
-    right angle immediately can cut across a neighboring terminal's own
-    wire attachment point.
+    If the wire's end is attached to a terminal, this is the world ``(x, z)`` point
+    ``Config.layout.terminal_stub_length`` out from that end along the terminal's
+    own wire-stub cylinder's real direction, ``cylinder_start -> wire_position``:
+    the same two already-housing-rotation-correct world points
+    ``objects_schematic/terminal.py``'s ``Terminal`` itself renders that black
+    cylinder between. That is the *only* place this direction is authoritatively
+    defined; deriving it independently from the housing's own angle would duplicate
+    that same math and risk drifting out of sync with it.
 
-    ``None`` if this end isn't attached to a Terminal at all (a splice
-    has no fixed exit direction of its own), the terminal has more than
-    one wire (see below), or the direction isn't resolvable yet (e.g. a
-    bare terminal with no seated cavity).
+    It is a mandatory first or last waypoint any route must pass through, so a wire
+    always leaves or arrives at a terminal running straight in the terminal's own
+    direction for at least that distance before it is allowed to turn. Otherwise a
+    wire departing a terminal at a hard right angle immediately can cut across a
+    neighboring terminal's own wire attachment point.
 
-    A terminal with more than one wire is a junction, not a single fixed
-    exit, the moment it gains its second one (see ``objects.terminal.
-    Terminal._make_room_for_second_wire``/``objects_schematic.terminal.
-    Terminal.render``'s own ``wire_junction`` sphere) -- every wire on it
-    shares the SAME ``wire_position2d``, so forcing each one through its
-    own copy of this same mandatory straight run made them overlap each
-    other along the whole stretch out to it (worse than before the
-    junction point existed, not better) instead of just meeting there like
-    a splice's own wires already do (a splice has no exit stub of its own
-    either, for exactly this reason). None of a junction terminal's wires
-    get a stub any more, the first (now shared) one included -- not only
-    whichever arrived after the second.
+    ``None`` if this end is not attached to a terminal at all (a splice has no
+    fixed exit direction of its own), the terminal has more than one wire (see
+    below), or the direction is not resolvable yet (e.g. a bare terminal with no
+    seated cavity).
+
+    A terminal with more than one wire is a junction, not a single fixed exit, the
+    moment it gains its second one (see
+    ``objects.terminal.Terminal._make_room_for_second_wire`` and
+    ``objects_schematic.terminal.Terminal.render``'s own ``wire_junction`` sphere).
+    Every wire on it shares the SAME ``wire_position2d``, so forcing each one
+    through its own copy of this same mandatory straight run made them overlap each
+    other along the whole stretch out to it (worse than before the junction point
+    existed, not better) instead of just meeting there like a splice's own wires
+    already do (a splice has no exit stub of its own either, for exactly this
+    reason). None of a junction terminal's wires get a stub any more, the first
+    (now shared) one included, not only whichever arrived after the second.
+
+    The direction is snapped to the dominant axis (see the comment in the code).
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param end: Which end of the wire: ``'start'`` or ``'stop'``.
+    :type end: str
+
+    :returns: The stub point as ``(x, z)``, or ``None``.
+    :rtype: tuple[float, float] | None
     """
 
     from ..objects import terminal as _terminal
@@ -265,20 +290,30 @@ def wire_ends(project: "_project.Project",
               wire: "_wire_obj.Wire") -> _wire_routing.WireEnds:
 
     """
-    *wire*'s two true 2D ends, the terminal exit stub (if any) at each,
-    and the splice/terminal-cylinder rects it's attached to -- what a
-    routing frame needs to know about it.
+    Collect what a routing frame needs to know about one wire.
 
-    ``ignore_rects`` carries both the splices (:func:`~.routing.
-    attached_splice_rects`) AND the terminal cylinders (:func:`~.routing.
-    attached_terminal_cylinder_rects`) *wire* is directly attached to --
-    :class:`~.routing.RoutingFrame` bakes every terminal's cylinder into
-    its shared grid as a hard obstacle (see :func:`~.routing.
-    _obstacle_rects`), same as it does housings/splices/notes, so a wire's
-    own attach point -- which legitimately sits right on/at its own
-    terminal's cylinder rect -- needs the same "un-paint just for my own
+    That is the wire's two true 2D ends, the terminal exit stub (if any) at each,
+    and the splice and terminal-cylinder rectangles it is attached to.
+
+    ``ignore_rects`` carries both the splices
+    (:func:`~.routing.attached_splice_rects`) AND the terminal cylinders
+    (:func:`~.routing.attached_terminal_cylinder_rects`) the wire is directly
+    attached to. :class:`~.routing.RoutingFrame` bakes every terminal's cylinder
+    into its shared grid as a hard obstacle (see
+    :func:`~.routing._obstacle_rects`), the same as it does housings, splices and
+    notes, so a wire's own attach point, which legitimately sits right on or at its
+    own terminal's cylinder rectangle, needs the same "un-paint just for my own
     search turn" treatment a splice-attached end already gets (see
     :meth:`~.routing.RoutingFrame.route`).
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: The wire's ends, stubs and rectangles to ignore.
+    :rtype: :class:`~harness_designer.wire_routing.routing.WireEnds`
     """
 
     db_obj = wire.db_obj
@@ -302,15 +337,27 @@ def build_frame(
 ) -> _Union["_wire_routing.RoutingFrame", None]:
 
     """
-    One shared routing grid for *wires* (see
-    :class:`~.routing.RoutingFrame`), to pass to :func:`reroute_wire` as
-    ``frame`` for each of them -- or ``None`` if it can't be built (nothing
-    to route, or the compiled search isn't available), in which case
-    :func:`reroute_wire` simply routes each wire on its own.
+    Build one shared routing grid for a batch of wires.
 
-    :param pack_with: Wires outside *wires* that sit on the same housing --
-        the routes prefer to run right alongside these (and alongside each
-        other as they settle); see :meth:`~.routing.RoutingFrame.__init__`.
+    The frame (:class:`~.routing.RoutingFrame`) is passed to :func:`reroute_wire`
+    as ``frame`` for each of the wires.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wires: The wires to be routed.
+    :type wires: list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :param pack_with: Wires outside *wires* that sit on the same housing; the
+                      routes prefer to run right alongside these (and alongside
+                      each other as they settle), see
+                      :meth:`~.routing.RoutingFrame.__init__`.
+    :type pack_with: list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: The frame, or ``None`` if it cannot be built (nothing to route, or
+              the compiled search is not available), in which case
+              :func:`reroute_wire` simply routes each wire on its own.
+    :rtype: :class:`~harness_designer.wire_routing.routing.RoutingFrame` | None
     """
 
     if not wires:
@@ -328,14 +375,25 @@ def shift_targets(
 ) -> list[tuple["_point.Point", float, float]]:
 
     """
-    Turn a wire's *updates* -- ``(index into the wire's path with the
-    moving end first, new (x, z))``, as :func:`~.routing.plan_shift` returns
-    them -- into ``(waypoint Point, x, z)`` triples.
+    Turn a wire's planned point updates into waypoint targets.
 
-    *waypoint_points* is the wire's interior waypoint ``Point`` objects in
-    stored order (start to stop). The planner numbers points from the MOVING
-    end, so for a wire that moves at its stop end the numbering runs the
-    other way.
+    The updates are ``(index, (x, z))`` as :func:`~.routing.plan_shift` returns
+    them, the index counting along the wire's path with the MOVING end first, so
+    for a wire that moves at its stop end the numbering runs the other way from the
+    stored order.
+
+    :param waypoint_points: The wire's interior waypoint points in stored order
+                            (start to stop).
+    :type waypoint_points: list
+
+    :param at_start: ``True`` when the moving end is the wire's start.
+    :type at_start: bool
+
+    :param updates: ``(path index, new (x, z))`` pairs.
+    :type updates: list[tuple[int, tuple[float, float]]]
+
+    :returns: ``(waypoint point, x, z)`` triples.
+    :rtype: list[tuple[:class:`~harness_designer.geometry.point.Point`, float, float]]
     """
 
     count = len(waypoint_points)
@@ -358,20 +416,25 @@ def apply_shifts(project: "_project.Project",
                  targets: list[tuple["_point.Point", float, float]]) -> None:
 
     """
-    Move every ``(waypoint Point, x, z)`` in *targets* -- across ALL the
-    wires being shifted.
+    Move waypoints to their new places, across all the wires being shifted.
+
+    Each point is moved and its callbacks are fired.
 
     Every caller of this function (a wire's own schematic drag, and
-    ``follow_moved`` nested inside a housing's own schematic move) opens a
-    move gesture before it ever runs (WRITE_DESIGN.md section 4.12), so
-    each point's own ``_update_point``/``table.update()`` call below
-    defers into its table's cache instead of running real SQL -- no
-    explicit batch write needed here anymore. The gesture's end flushes
-    every waypoint any wire in this drag touched, across every nested
-    caller, in one batched ``UPDATE``, the same "one commit no matter how
-    many rows" property this function used to provide by hand with its
-    own ``batch_update`` call. Outside a gesture this runs exactly as it
-    always has: one real ``UPDATE`` per point.
+    :func:`follow_moved` nested inside a housing's own schematic move) opens a move
+    gesture before it ever runs (WRITE_DESIGN.md section 4.12), so each point's own
+    ``_update_point`` / ``table.update()`` call defers into its table's cache
+    instead of running real SQL, and no explicit batch write is needed here. The
+    gesture's end flushes every waypoint any wire in this drag touched, across
+    every nested caller, in one batched ``UPDATE``: the same "one commit no matter
+    how many rows" property this function used to provide by hand with its own
+    ``batch_update`` call. Outside a gesture each point gets one real ``UPDATE``.
+
+    :param project: The open project (not used).
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param targets: ``(waypoint point, x, z)`` triples.
+    :type targets: list[tuple[:class:`~harness_designer.geometry.point.Point`, float, float]]
     """
 
     if not targets:
@@ -396,17 +459,31 @@ def follow_moved(
 ) -> list["_wire_obj.Wire"]:
 
     """
-    Let the wires of a housing that has just moved by *delta* follow it
-    without a new route wherever their existing path can (see
-    :func:`~.routing.plan_shift`), and return the ones that can't -- those
-    still need :func:`reroute_wire`. A route is worth keeping until it
-    collides: nothing is searched here.
+    Let a moved housing's wires follow it without a new route where possible.
 
-    Only a housing has terminals with exit stubs to follow; for anything else
-    (a splice, a lone terminal) every wire is returned.
+    A wire whose existing path can follow the move (see
+    :func:`~.routing.plan_shift`) has its waypoints shifted. A route is worth
+    keeping until it collides: nothing is searched here.
 
-    :param wires: The wires attached to *obj* (see :func:`wires_attached_to`),
-        in the order they should be placed -- shortest first.
+    Only a housing has terminals with exit stubs to follow; for anything else (a
+    splice, a lone terminal) every wire is returned.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param obj: The object that moved.
+    :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+    :param wires: The wires attached to *obj* (see :func:`wires_attached_to`), in
+                  the order they should be placed, shortest first.
+    :type wires: list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :param delta: How far the object moved, as ``(x, z)``.
+    :type delta: tuple[float, float]
+
+    :returns: The wires that cannot follow and still need :func:`reroute_wire`, in
+              the order given.
+    :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
     """
 
     from ..objects import housing as _housing
@@ -489,14 +566,20 @@ def _skipped_stub_segments(
 ) -> list[tuple[tuple[float, float], tuple[float, float]]]:
 
     """
-    The fixed terminal-exit stubs (true end -> stub point) of every wire
-    in *skip_wires*, as ``((x1, z1), (x2, z2))`` segments.
+    The fixed terminal exit stubs of the wires being skipped.
 
-    A skipped (unsettled) sibling's current path is deliberately ignored,
-    but the short straight run out of each of its terminals is mandatory
-    geometry that will exist whatever route it ends up with -- a wire
-    routed before it must keep out of that lane, or it can leave the
-    sibling's own start boxed in (terminals are only a few mm apart).
+    A skipped (unsettled) sibling's current path is deliberately ignored, but the
+    short straight run out of each of its terminals is mandatory geometry that will
+    exist whatever route it ends up with. A wire routed before it must keep out of
+    that lane, or it can leave the sibling's own start boxed in (terminals are only
+    a few mm apart).
+
+    :param skip_wires: The wires whose paths are being ignored.
+    :type skip_wires: Iterable[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: Segments ``((x1, z1), (x2, z2))`` from each true end to its stub
+              point.
+    :rtype: list[tuple[tuple[float, float], tuple[float, float]]]
     """
 
     segments = []
@@ -524,11 +607,29 @@ def add_waypoint(
 ) -> _pjt_point2d.PJTPoint2D:
 
     """
-    Append a new interior 2D waypoint at ``(x, z)`` as index *idx* of
-    *wire*'s path, with its own WireLayout handle -- every interior bend has
-    one, so it is a real selectable/draggable object. Returns the new point
-    row. The caller refreshes the wire (``objschematic.refresh_waypoints()``)
-    once it is done adding.
+    Insert a new interior 2D waypoint into a wire's path.
+
+    The waypoint gets its own wire layout handle: every interior bend has one, so
+    it is a real selectable and draggable object. The caller refreshes the wire
+    (``objschematic.refresh_waypoints()``) once it is done adding.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param x: X of the waypoint.
+    :type x: float
+
+    :param z: Z of the waypoint.
+    :type z: float
+
+    :param idx: Index of the waypoint in the wire's path.
+    :type idx: int
+
+    :returns: The new point row.
+    :rtype: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`
     """
 
     from ..objects import wire_layout as _wire_layout
@@ -551,12 +652,17 @@ def remove_waypoint(project: "_project.Project",
                     point: "_pjt_point2d.PJTPoint2D") -> None:
 
     """
-    Delete a waypoint row *point* (a ``PJTPoint2D``) and its WireLayout.
+    Delete a waypoint row and its wire layout.
 
-    The point has to come out of its wire's route first: a route row counts
-    as a reference on its own, and ``PJTPoint2D.delete()`` silently refuses
-    while the point is still referenced (see the note in
-    :func:`reroute_wire`). The caller refreshes the wire afterwards.
+    The point has to come out of its wire's route first: a route row counts as a
+    reference on its own, and ``PJTPoint2D.delete()`` silently refuses while the
+    point is still referenced. The caller refreshes the wire afterwards.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param point: The waypoint row.
+    :type point: :class:`~harness_designer.database.project_db.pjt_point2d.PJTPoint2D`
     """
 
     ptables = project.ptables
@@ -576,25 +682,35 @@ def set_waypoints(project: "_project.Project", wire: "_wire_obj.Wire",
                   waypoints: list[tuple[float, float]]) -> None:
 
     """
-    Reconcile *wire*'s interior 2D waypoint rows to match *waypoints*
-    exactly, in order -- the shared "make the DB match this exact path"
-    tail of :func:`reroute_wire`, factored out so a caller that already
-    knows the exact path it wants (not one that needs A* to find it) can
-    reuse the same reconciliation instead of hand-rolling its own
-    delete/insert bookkeeping. Used by :func:`reroute_wire` itself, and
-    by ``drag_handlers.editor_schematic.wire``'s own partial-move jog,
-    which inserts 2 new waypoints mid-chain by hand (splitting a segment
-    that's only partly blocked) rather than rerouting.
+    Make a wire's interior 2D waypoint rows match a list exactly, in order.
 
-    Reuses whatever old waypoint rows it can -- one DB write per point
-    moved, no delete/insert at all -- and only deletes/inserts the
-    DIFFERENCE in count against *waypoints*' own length. Positional, not
-    by identity: row *k* is simply repointed at ``waypoints[k]``,
-    whatever it meant before, so a caller that wants a specific existing
-    point left exactly where it is must include that point's own
-    current position in *waypoints* at the same slot it already
-    occupies -- this doesn't try to detect or preserve "the same
-    logical bend" on its own.
+    This is the shared "make the database match this exact path" tail of
+    :func:`reroute_wire`, factored out so a caller that already knows the exact
+    path it wants (not one that needs A* to find it) can reuse the same
+    reconciliation instead of hand-rolling its own delete/insert bookkeeping. It is
+    used by :func:`reroute_wire` itself and by
+    ``drag_handlers.editor_schematic.wire``'s own partial-move jog, which inserts 2
+    new waypoints mid-chain by hand (splitting a segment that is only partly
+    blocked) rather than rerouting.
+
+    Old waypoint rows are reused where possible (one database write per point
+    moved, no delete or insert) and only the DIFFERENCE in count is deleted or
+    inserted. The reuse is positional, not by identity: row *k* is simply repointed
+    at ``waypoints[k]``, whatever it meant before, so a caller that wants a
+    specific existing point left exactly where it is must include that point's own
+    current position in *waypoints* at the same slot it already occupies. This does
+    not try to detect or preserve "the same logical bend" on its own.
+
+    The wire's schematic view is refreshed at the end.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param waypoints: The interior waypoints as ``(x, z)``, start to stop.
+    :type waypoints: list[tuple[float, float]]
     """
 
     ptables = project.ptables
@@ -640,7 +756,16 @@ def set_waypoints(project: "_project.Project", wire: "_wire_obj.Wire",
 @_check_types.do
 def _axis_aligned(a: tuple[float, float], b: tuple[float, float]) -> bool:
     """
-    Whether *a* -> *b* is a real horizontal or vertical run (not a point).
+    Whether two points form a real horizontal or vertical run (not a point).
+
+    :param a: First point, ``(x, z)``.
+    :type a: tuple[float, float]
+
+    :param b: Second point, ``(x, z)``.
+    :type b: tuple[float, float]
+
+    :returns: ``True`` for a horizontal or vertical segment of nonzero length.
+    :rtype: bool
     """
 
     dx = abs(a[0] - b[0])
@@ -662,50 +787,61 @@ def reroute_wire(
 ) -> None:
 
     """
-    Recompute *wire*'s orthogonal 2D path and reconcile its interior
-    waypoint rows against the result -- moves whatever old waypoints can
-    be reused (one DB write per point moved, no delete/insert at all)
-    and only deletes/inserts the DIFFERENCE in count when the new path
-    has more or fewer bends than the current one, never the whole set.
-    Always runs, even when the new path needs zero interior waypoints,
-    so stale bindings never linger.
+    Recompute a wire's orthogonal 2D path and update its waypoint rows.
 
-    Routes between each end's own :func:`_terminal_exit_stub_point`
-    (falling back to the end itself when not attached to a Terminal)
-    rather than directly between the wire's own true start/stop --
-    guarantees the mandatory straight terminal-exit run without needing
-    A*/the compressed grid to know anything about it, since a stub leg
-    is a straight cardinal-direction hop by construction. The stub
-    points aren't unconditionally kept as real waypoints, though --
-    :func:`routing._collapse` runs over the FULL point list
-    (true start, stub(s), routed interior bends, true stop) so a stub
-    that doesn't actually represent a turn (the common case: a route
-    that continues straight past it, or needs no bend at all) is
-    dropped, same as any other non-turning node.
+    Old waypoints are reused where possible (one database write per point moved, no
+    delete or insert) and only the DIFFERENCE in count is deleted or inserted when
+    the new path has more or fewer bends, never the whole set (see
+    :func:`set_waypoints`). The update always runs, even when the new path needs no
+    interior waypoints, so stale bindings never linger.
+
+    The route runs between each end's own :func:`_terminal_exit_stub_point`
+    (falling back to the end itself when not attached to a terminal) rather than
+    directly between the wire's true start and stop. That guarantees the mandatory
+    straight terminal-exit run without needing A* or the compressed grid to know
+    anything about it, since a stub leg is a straight cardinal-direction hop by
+    construction. The stub points are not unconditionally kept as real waypoints,
+    though: :func:`routing._collapse` runs over the FULL point list (true start,
+    stub(s), routed interior bends, true stop), so a stub that does not actually
+    represent a turn (the common case: a route that continues straight past it, or
+    needs no bend at all) is dropped, the same as any other non-turning node.
 
     Whenever an end has a stub, its true endpoint is passed to
-    :func:`routing.route` as that end's anchor -- forbids the interior
-    route from immediately folding back over that already-placed stub
-    segment (see ``routing.route``'s own ``start_anchor``/``stop_anchor``
-    docs), which nothing else here would otherwise catch: A* itself
-    physically can't retrace its own interior (a simple grid path can't
-    revisit a node), so the stub seam -- glued on before/after the A*
-    call, invisible to it -- is the only place a wire could ever
+    :func:`routing.route` as that end's anchor. This forbids the interior route
+    from immediately folding back over the already-placed stub segment (see
+    ``routing.route``'s own ``start_anchor`` / ``stop_anchor`` docs), which nothing
+    else here would catch: A* itself physically cannot retrace its own interior (a
+    simple grid path cannot revisit a node), so the stub seam, glued on before and
+    after the A* call and invisible to it, is the only place a wire could ever
     literally double back over itself.
 
-    :param skip_wires: See :func:`routing._wire_segments` -- forwarded
-        unchanged to :func:`routing.route`.
+    A wire of a shielded cable (:func:`is_shield_group_wire`) whose start was not
+    placed by hand is routed in legs so that it crosses the shield ring of its
+    sleeve straight (see ``shield_ring.gates``).
 
-    :param frame: A :class:`~.routing.RoutingFrame` (see :func:`build_frame`)
-        that *wire* is part of. When given, the route comes from it -- one
-        grid shared by the whole batch, which also tracks which of the
-        batch are settled -- and *skip_wires* isn't needed.
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
 
-    :param fixed_prefix: The first interior waypoints of the path, already
-        placed by hand, as ``(x, z)`` in order from the start end (a terminal
-        exit stub included, if the user's path starts with one). They are kept
-        exactly, whatever their angle, and only the rest of the path -- from the
-        last of them to the stop end -- is routed. Not used with *frame*.
+    :param wire: The wire to route.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param skip_wires: See :func:`routing._wire_segments`; forwarded unchanged to
+                       :func:`routing.route`.
+    :type skip_wires: frozenset[:class:`~harness_designer.objects.wire.Wire`] | set[:class:`~harness_designer.objects.wire.Wire`]
+
+    :param frame: A :class:`~.routing.RoutingFrame` (see :func:`build_frame`) that
+                  the wire is part of. When given, the route comes from it: one
+                  grid shared by the whole batch, which also tracks which of the
+                  batch are settled, so *skip_wires* is not needed.
+    :type frame: :class:`~harness_designer.wire_routing.routing.RoutingFrame` | None
+
+    :param fixed_prefix: The first interior waypoints of the path, already placed
+                         by hand, as ``(x, z)`` in order from the start end (a
+                         terminal exit stub included, if the user's path starts
+                         with one). They are kept exactly, whatever their angle,
+                         and only the rest of the path, from the last of them to
+                         the stop end, is routed. Not used with *frame*.
+    :type fixed_prefix: list[tuple[float, float]] | None
     """
 
     db_obj = wire.db_obj
@@ -823,14 +959,26 @@ def reroute_wire(
 @_check_types.do
 def is_shield_group_wire(wire: "_wire_obj.Wire") -> bool:
     """
-    Whether *wire* is the drawn conductor (a :class:`~harness_designer.objects.cable_conductor.ConductorRun`) of a cable that has a
-    solder sleeve on one of its ends, i.e. one of the wires the shield is connected to (user, 2026-11-12).
+    Whether a wire is one of the wires a cable shield is connected to.
 
-    Those wires are routed FIRST (user, 2026-11-12), before every other wire, so that the ring and the cable's wires claim their place close
-    to the housing and everything else routes around them. A wire that is not shielded but leaves the housing between the cable's wires needs
-    room to get out first: ``shield_ring.auto_place`` pushes the ring away from the housing by one pitch for each such pin
-    (``shield_ring.foreign_pins``). See :func:`route_shield_group`, the housing drag, the housing rotation and
+    That is a drawn conductor (a
+    :class:`~harness_designer.objects.cable_conductor.ConductorRun`) of a cable
+    that has a solder sleeve on one of its ends (user, 2026-11-12).
+
+    Those wires are routed FIRST (user, 2026-11-12), before every other wire, so
+    that the ring and the cable's wires claim their place close to the housing and
+    everything else routes around them. A wire that is not shielded but leaves the
+    housing between the cable's wires needs room to get out first:
+    ``shield_ring.auto_place`` pushes the ring away from the housing by one pitch
+    for each such pin (``shield_ring.foreign_pins``). See
+    :func:`route_shield_group`, the housing drag, the housing rotation and
     ``objects_schematic.auto_arrange.auto_arrange``.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: ``True`` for a conductor of a shielded cable.
+    :rtype: bool
     """
 
     from ..objects import cable_conductor as _cable_conductor
@@ -855,7 +1003,18 @@ def is_shield_group_wire(wire: "_wire_obj.Wire") -> bool:
 
 @_check_types.do
 def shield_cables(wires: list["_wire_obj.Wire"]) -> list["_objects.ObjectBase"]:
-    """The cables that have a shield group wire (:func:`is_shield_group_wire`) among *wires*, each once."""
+    """
+    The cables that have a shield group wire among the given wires, each once.
+
+    See :func:`is_shield_group_wire`.
+
+    :param wires: The wires to look through.
+    :type wires: list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: The cables, in the order first met.
+    :rtype: list[:class:`~harness_designer.objects.object_base.ObjectBase`]
+    """
+
     cables = {}
 
     for wire in wires:
@@ -868,21 +1027,35 @@ def shield_cables(wires: list["_wire_obj.Wire"]) -> list["_objects.ObjectBase"]:
 @_check_types.do
 def route_shield_group(project: "_project.Project", cable: "_objects.ObjectBase") -> bool:
     """
-    Route a shielded *cable* again (user, 2026-11-12): put the shield ring of each of its sleeves where it belongs (``shield_ring.auto_place``:
-    the closest place beyond the terminals where it circles all of the cable's wires and no other wire passes through it; a hard set ring is
-    left where the user put it), route every drawn conductor of the cable through its ring or rings (:func:`reroute_wire` does the
-    crossing), shortest first, then route the shield wires (the pigtails: black wires) to the ring's connected end.
+    Route a shielded cable again: its ring, its conductors and its pigtails.
 
-    Without a ring (the cable has no sleeve, or no place was found) the conductors are routed together through one shared grid instead, so
-    they run side by side. Nothing else is rerouted: the group is routed FIRST, before the wires that are not shielded
-    (:func:`is_shield_group_wire`), which route around the ring.
+    (User, 2026-11-12.) The shield ring of each of the cable's sleeves is put where
+    it belongs (``shield_ring.auto_place``: the closest place beyond the terminals
+    where it circles all of the cable's wires and no other wire passes through it;
+    a hard set ring is left where the user put it), every drawn conductor of the
+    cable is routed through its ring or rings (:func:`reroute_wire` does the
+    crossing), shortest first, and then the shield wires (the pigtails: black
+    wires) are routed to the ring's connected end.
+
+    Without a ring (the cable has no sleeve, or no place was found) the conductors
+    are routed together through one shared grid instead, so they run side by side.
+    Nothing else is rerouted: the group is routed FIRST, before the wires that are
+    not shielded (:func:`is_shield_group_wire`), which route around the ring.
 
     :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
     :param cable: The cable (the facade).
-    :returns: ``False`` when a ring that had a place could not be placed again (nothing frees a place for it where the wires are now: the
-        move that caused this must not be allowed, user 2026-11-12, see ``drag_handlers.editor_schematic.generic.Generic``); ``True``
-        otherwise.
+    :type cable: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+    :returns: ``False`` when a ring that had a place could not be placed again
+              (nothing frees a place for it where the wires are now: the move that
+              caused this must not be allowed, user 2026-11-12, see
+              ``drag_handlers.editor_schematic.generic.Generic``); ``True``
+              otherwise.
+    :rtype: bool
     """
+
     from . import shield_ring as _shield_ring
 
     db_obj = cable.db_obj
@@ -930,21 +1103,27 @@ def route_shield_group(project: "_project.Project", cable: "_objects.ObjectBase"
 @_check_types.do
 def is_junction_wire(wire: "_wire_obj.Wire") -> bool:
     """
-    Whether either of *wire*'s own ends is attached to a Terminal that
-    currently has more than one wire -- a schematic-view wire-junction
-    (see ``objects.terminal.Terminal._make_room_for_second_wire``).
+    Whether either end of a wire is on a terminal that has more than one wire.
 
-    Used to route/settle a junction terminal's own wires FIRST in any
-    same-batch multi-wire routing pass, before every other wire, so they
-    claim their lanes around the junction's own (pushed-out)
-    ``wire_position2d`` and everything else routes around the result --
-    rather than a junction's own wires and some unrelated neighbour's wire
-    settling in whatever order they happened to be given in and landing
-    their own 90-degree turns on top of each other (confirmed 2026-09-22,
-    Kevin, from a live capture: two such wires' bends coincided exactly).
-    See ``drag_handlers.editor_schematic.generic.Generic``'s own
-    ``_attached`` sort and ``objects_schematic.auto_arrange.auto_arrange``'s
-    own wire loop, both of which sort on this first.
+    Such a terminal is a schematic-view wire junction (see
+    ``objects.terminal.Terminal._make_room_for_second_wire``).
+
+    This is used to route and settle a junction terminal's own wires FIRST in any
+    same-batch multi-wire routing pass, before every other wire, so they claim
+    their lanes around the junction's own (pushed-out) ``wire_position2d`` and
+    everything else routes around the result, rather than a junction's own wires
+    and some unrelated neighbour's wire settling in whatever order they happened to
+    be given in and landing their own 90-degree turns on top of each other
+    (confirmed 2026-09-22, Kevin, from a live capture: two such wires' bends
+    coincided exactly). See ``drag_handlers.editor_schematic.generic.Generic``'s own
+    ``_attached`` sort and ``objects_schematic.auto_arrange.auto_arrange``'s own
+    wire loop, both of which sort on this first.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: ``True`` when an end is on a junction terminal.
+    :rtype: bool
     """
 
     from ..objects import terminal as _terminal
@@ -959,14 +1138,20 @@ def is_junction_wire(wire: "_wire_obj.Wire") -> bool:
 @_check_types.do
 def crow_flies_distance(wire: "_wire_obj.Wire") -> float:
     """
-    Straight-line world distance between *wire*'s own true start and
-    stop 2D points -- used to order a same-frame multi-wire routing
-    batch shortest-first (see ``drag_handlers.editor_schematic.generic
-    .Generic``): the shortest, most-constrained run gets first pick of
-    the available lanes while its longer siblings are still unsettled
-    (and so still excluded as obstacles for it -- see
-    :func:`routing._wire_segments`'s own ``skip_wires``) rather than the
-    other way around.
+    Straight-line distance between a wire's true start and stop 2D points.
+
+    It is used to order a same-frame multi-wire routing batch shortest first (see
+    ``drag_handlers.editor_schematic.generic.Generic``): the shortest, most
+    constrained run gets first pick of the available lanes while its longer
+    siblings are still unsettled (and so still excluded as obstacles for it, see
+    :func:`routing._wire_segments`'s own ``skip_wires``) rather than the other way
+    around.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: The distance.
+    :rtype: float
     """
 
     start = wire.db_obj.start_position2d
@@ -979,15 +1164,21 @@ def crow_flies_distance(wire: "_wire_obj.Wire") -> float:
 @_check_types.do
 def wires_attached_to(obj: "_objects.ObjectBase") -> list["_wire_obj.Wire"]:
     """
-    Every wire directly attached to *obj* -- a ``Terminal``/``Splice``
-    exposes ``.wires`` directly; a ``Housing`` has none of its own, so
-    it's built from every seated terminal across its cavities (those
-    already have correct live positions by the time this is called each
-    drag frame -- ``objects_schematic/housing.py``'s ``Housing._update_position``/
-    ``_update_angle`` cascade to every child first). Anything else
-    (a bare wire segment/handle, dragged through its own dedicated
-    segment-drag interaction, not this generic path) returns an empty
-    list.
+    Every wire of the schematic that is directly attached to an object.
+
+    A terminal or splice exposes ``.wires`` directly. A housing has none of its
+    own, so the list is built from every seated terminal across its cavities (those
+    already have correct live positions by the time this is called each drag frame:
+    ``objects_schematic/housing.py``'s ``Housing._update_position`` /
+    ``_update_angle`` cascade to every child first). Anything else (a bare wire
+    segment or handle, dragged through its own dedicated segment-drag interaction,
+    not this generic path) gives an empty list.
+
+    :param obj: The object.
+    :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+    :returns: The wires as the schematic has them (see :func:`_schematic_wires`).
+    :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
     """
 
     from ..objects import terminal as _terminal
@@ -1012,11 +1203,19 @@ def wires_attached_to(obj: "_objects.ObjectBase") -> list["_wire_obj.Wire"]:
 @_check_types.do
 def _schematic_wires(wires: list["_wire_obj.Wire"]) -> list:
     """
-    *wires* as the schematic has them: an ordinary wire is itself, a lead of a
-    cable's conductor is not drawn but the conductor it belongs to is (one wire
-    between the terminals its two leads end on), so the lead is replaced by that
-    conductor's :class:`~harness_designer.objects.cable_conductor.ConductorRun`,
-    once, and a lead whose conductor is not drawn is left out.
+    Convert a list of wires into the wires the schematic draws.
+
+    An ordinary wire is itself. A lead of a cable's conductor is not drawn but the
+    conductor it belongs to is (one wire between the terminals its two leads end
+    on), so the lead is replaced by that conductor's
+    :class:`~harness_designer.objects.cable_conductor.ConductorRun`, once, and a
+    lead whose conductor is not drawn is left out.
+
+    :param wires: The wires.
+    :type wires: list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: The drawn wires and conductor runs.
+    :rtype: list
     """
 
     result = []
@@ -1036,11 +1235,20 @@ def _schematic_wires(wires: list["_wire_obj.Wire"]) -> list:
 def _path_overlaps_rect(wire: "_wire_obj.Wire",
                         rect: tuple[float, float, float, float]) -> bool:
     """
-    Cheap check: does any of *wire*'s current 2D sub-segments cross
-    or run inside *rect* (``(min_x, min_z, max_x, max_z)``)? Used to
-    filter which wires actually need the expensive
-    :func:`reroute_wire`/A* call during :func:`sweep_for_overlaps`,
-    rather than blindly rerouting every wire in the project.
+    Whether any 2D segment of a wire's path crosses or runs inside a rectangle.
+
+    This is a cheap bounding box check, used by :func:`sweep_for_overlaps` to pick
+    the wires that need the expensive :func:`reroute_wire` / A* call, rather than
+    blindly rerouting every wire in the project.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param rect: ``(min_x, min_z, max_x, max_z)``.
+    :type rect: tuple[float, float, float, float]
+
+    :returns: ``True`` when a segment's bounding box touches the rectangle.
+    :rtype: bool
     """
 
     min_x, min_z, max_x, max_z = rect
@@ -1069,23 +1277,32 @@ def sweep_for_overlaps(project: "_project.Project",
                        already_rerouted: list["_wire_obj.Wire"]) -> None:
 
     """
-    Run once, on drag/rotate release: for every connected wire *not*
-    already live-rerouted this operation, reroute it if its current
-    path now comes within ``Config.layout.housing_spacing`` of
-    *moved_obj*'s new footprint -- a cheap AABB-vs-segment check first,
-    the real (expensive) A* reroute only for wires actually violated.
+    Reroute the wires that an object's new footprint now intrudes on.
 
-    *moved_obj*'s bounds are grown by that same margin before the
-    check -- the same technique the router itself already uses to keep
-    a margin around an obstacle (see ``wire_routing.routing``'s own
-    housing-obstacle-rect expansion) -- so this catches a wire that's
-    now merely too CLOSE to the new footprint, not only one that
-    literally crosses into it. An un-padded bounds check would silently
-    miss exactly the violation this function exists to catch: confirmed
-    2026-09-24 (Kevin) as a real gap, found while wiring this same
-    sweep into the rotation gizmo (see rotation_handlers.
-    editor_schematic.generic.Rings2D.detach) alongside the drag handler
-    that already called this.
+    Run once, on drag or rotate release: every connected wire *not* already
+    live-rerouted in this operation is rerouted if its current path now comes
+    within ``Config.layout.housing_spacing`` of the moved object's new footprint.
+    A cheap bounding box check comes first; the real A* reroute is only for wires
+    actually violated.
+
+    The object's bounds are grown by that same margin before the check (the
+    technique the router itself uses to keep a margin around an obstacle, see
+    ``wire_routing.routing``'s own housing obstacle rectangle expansion), so this
+    catches a wire that is now merely too CLOSE to the new footprint, not only one
+    that literally crosses into it. An un-padded bounds check would silently miss
+    exactly the violation this function exists to catch: confirmed 2026-09-24
+    (Kevin) as a real gap, found while wiring this same sweep into the rotation
+    gizmo (see ``rotation_handlers.editor_schematic.generic.Rings2D.detach``)
+    alongside the drag handler that already called it.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param moved_obj: The object that was moved or rotated.
+    :type moved_obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+    :param already_rerouted: Wires already rerouted in this operation.
+    :type already_rerouted: list[:class:`~harness_designer.objects.wire.Wire`]
     """
 
     bounds = moved_obj.objschematic.get_bounds()

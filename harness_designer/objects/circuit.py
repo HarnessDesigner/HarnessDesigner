@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a circuit.
+
+The rest of the file is a commented out ``WireInfo`` class (electrical and
+wire size logic) kept for a later port.
+"""
+
 from typing import TYPE_CHECKING
 
 # import math
@@ -636,12 +643,15 @@ if TYPE_CHECKING:
 
 
 class Circuit(_ObjectBase):
-    """Represent a circuit in :mod:`harness_designer.objects.circuit`.
+    """
+    A circuit: a logical grouping of wires and the parts they join.
 
-    A circuit is a logical grouping, not a placed part, but it has a view in every editor (``objects_3d/circuit.py``,
-    ``objects_schematic/circuit.py``, ``objects_pegboard/circuit.py``): inert placeholders that are never drawn and never
-    pickable with the mouse. They exist so each canvas can hold the circuit as its one selected object, which is what makes
-    selecting anything else in a view deselect the circuit and so clear its highlight.
+    A circuit is not a placed part, but it has a view in every editor
+    (``objects_3d/circuit.py``, ``objects_schematic/circuit.py``,
+    ``objects_pegboard/circuit.py``): inert placeholders that are never drawn
+    and never pickable with the mouse. They exist so each canvas can hold the
+    circuit as its one selected object, which is what makes selecting anything
+    else in a view deselect the circuit and so clear its highlight.
     """
 
     objschematic: _circuit_schematic.Circuit = None
@@ -652,14 +662,18 @@ class Circuit(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  db_obj: "_pjt_circuit.PJTCircuit", project_load: bool = False):
-        """Initialise the :class:`Circuit` instance.
+        """
+        Build the placeholder views of a circuit and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_circuit.PJTCircuit`
+        :param db_obj: The circuit's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
         """
 
         db_obj.set_object(self)
@@ -675,13 +689,18 @@ class Circuit(_ObjectBase):
 
     @_check_types.do
     def highlight(self, flag: bool) -> None:
-        """Show every wire, service loop, splice and terminal in this circuit
-        in every editor with the circuit material, or put them back to normal.
-        The members are not selected: ``identify()`` only overrides their material.
+        """
+        Show or clear the circuit highlight on every member in every editor.
+
+        Every wire, wire service loop, splice and terminal in the circuit is given
+        the circuit material, or put back to normal. The members are not
+        selected: ``identify()`` only overrides their material. All three editors
+        are then redrawn.
 
         :param flag: ``True`` to highlight the members, ``False`` to clear it.
         :type flag: bool
         """
+
         if flag:
             material = _materials.Circuit()
         else:
@@ -703,11 +722,16 @@ class Circuit(_ObjectBase):
 
     @_check_types.do
     def deselect_in_editor(self) -> None:
-        """Tell the circuit editor that this circuit was deselected, so its table stops showing the circuit's row as selected.
-
-        The circuit editor clears its selection only when the selected row is this circuit's, and otherwise does nothing. Called by the
-        circuit's three views when they are deselected (see ``objects_3d/circuit.py``).
         """
+        Tell the circuit editor that this circuit was deselected.
+
+        Its table then stops showing the circuit's row as selected. The circuit
+        editor clears its selection only when the selected row is this circuit's.
+        Called by the circuit's three views when they are deselected (see
+        ``objects_3d/circuit.py``). Does nothing while the circuit editor does not
+        exist.
+        """
+
         editor = getattr(self.mainframe, 'editor_circuit', None)
 
         if editor is not None:
@@ -715,28 +739,33 @@ class Circuit(_ObjectBase):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Select or deselect this circuit. A selected circuit shows all of its
-        members highlighted (see :meth:`highlight`), so choosing one in the
-        object browser or the circuit editor traces it. The canvases hold this
-        circuit as their selected object (through its placeholder views), so
-        selecting anything else in a view calls ``set_selected(False)`` here and
-        clears the highlight.
+        """
+        Select or deselect the circuit.
+
+        A selected circuit shows all of its members highlighted (see
+        :meth:`highlight`), so choosing one in the object browser or the circuit
+        editor traces it. The canvases hold this circuit as their selected object
+        (through its placeholder views), so selecting anything else in a view
+        calls ``set_selected(False)`` here and clears the highlight.
 
         :param flag: ``True`` to select, ``False`` to deselect.
         :type flag: bool
         """
+
         super().set_selected(flag)
 
         self.highlight(flag)
 
     @_check_types.do
     def delete(self) -> None:
-        """Delete this circuit.
+        """
+        Delete the circuit without deleting its members.
 
         ``PJTCircuit.delete`` clears ``circuit_id`` on every member first, so
-        deleting a circuit detaches its wires, splices, terminals and service
-        loops; it never deletes them.
+        deleting a circuit detaches its wires, splices, terminals and wire service
+        loops; it never deletes them. A selected circuit is deselected first.
         """
+
         if self.is_selected:
             # clears the members' circuit material and the canvases' selection
             self.set_selected(False)

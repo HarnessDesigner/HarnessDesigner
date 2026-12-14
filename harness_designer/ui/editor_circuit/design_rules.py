@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Design rule checks (DRT) of the circuit table.
+
+Holds the severity levels, the records the checks work on, the ampacity and
+metric wire size tables, the rule evaluation (:func:`run_drt`) and the
+suggestions to split an oversized wire in a bundle
+(:func:`generate_suggestions`).
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from enum import Enum, auto
@@ -20,10 +29,10 @@ MAX_VDROP_PCT = 5.0   # design-rule voltage-drop limit
 # DRT severity
 # ---------------------------------------------------------------------------
 class Severity(Enum):
-    """Represent a severity in :mod:`harness_designer.ui.editor_circuit.design_rules`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    How serious a design rule issue is, from ``OK`` up to ``ERROR``.
+    """
+
     OK = auto()
     INFO = auto()
     WARNING = auto()
@@ -42,10 +51,14 @@ SEV_ICO = {Severity.OK: "✓", Severity.INFO: "ℹ",
 
 @dataclass
 class DRTIssue:
-    """Represent a drt issue in :mod:`harness_designer.ui.editor_circuit.design_rules`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    One finding of the design rule check.
+
+    * severity: How serious it is.
+    * code: Short identifier of the rule, e.g. ``"OVERCURRENT"``.
+    * message: Text shown to the user.
+    """
+
     severity: Severity
     code: str
     message: str
@@ -53,10 +66,18 @@ class DRTIssue:
 
 @dataclass
 class SplitSuggestion:
-    """Represent a split suggestion in :mod:`harness_designer.ui.editor_circuit.design_rules`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A proposal to replace one thick wire with several thinner parallel wires.
+
+    * original_awg: Gauge of the wire being replaced.
+    * original_mm2: Its conductor cross section in mm².
+    * suggested_awg: Gauge of each replacement wire.
+    * suggested_mm2: Cross section of each replacement wire in mm².
+    * num_parallel: Number of replacement wires.
+    * combined_mm2: Total cross section of the replacement wires in mm².
+    * reason: Explanation shown to the user.
+    """
+
     original_awg: int
     original_mm2: float
     suggested_awg: int
@@ -68,7 +89,15 @@ class SplitSuggestion:
 
 @dataclass
 class WireLoad:
-    """One wire of a circuit and the current the solver finds in it."""
+    """
+    One wire of a circuit and the current the solver finds in it.
+
+    * name: Name of the wire.
+    * awg: Gauge of the wire, ``None`` when unknown.
+    * amps: Current in the wire.
+    * bundled: Whether the wire is in a bundle.
+    """
+
     name: str
     awg: int | None
     amps: float
@@ -77,7 +106,14 @@ class WireLoad:
 
 @dataclass
 class HotPart:
-    """A part of a circuit that the solver finds hotter than it is rated for."""
+    """
+    A part that the solver finds hotter than it is rated for.
+
+    * name: Name of the part.
+    * temperature_c: Temperature the solver finds, in degrees Celsius.
+    * rated_c: Rated maximum temperature in degrees Celsius.
+    """
+
     name: str
     temperature_c: float
     rated_c: float
@@ -85,7 +121,14 @@ class HotPart:
 
 @dataclass
 class DropCheck:
-    """The voltage drop the solver finds to a load terminal, and the drop the user allows there (0 = none set)."""
+    """
+    The voltage drop to a load terminal and the drop the user allows there.
+
+    * name: Name of the terminal.
+    * drop_v: Voltage drop the solver finds, in volts.
+    * allowed_v: Largest allowed drop in volts, 0 when none is set.
+    """
+
     name: str
     drop_v: float
     allowed_v: float
@@ -143,15 +186,16 @@ MM2_TO_AWG: dict[float, int] = {
 # ---------------------------------------------------------------------------
 @_check_types.do
 def awg_to_mm2(awg: int) -> float:
-    """Execute the awg to mm 2 operation.
+    """
+    Return the conductor cross section of a wire gauge.
 
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param awg: Value for ``awg``.
+    :param awg: American wire gauge.
     :type awg: int
-    :returns: Return value. UNKNOWN details.
+
+    :returns: Cross section in mm².
     :rtype: float
     """
+
     d_in = 0.005 * (92 ** ((36 - awg) / 39))
     d_mm = d_in * 25.4
     return (math.pi / 4) * (d_mm ** 2)
@@ -159,30 +203,38 @@ def awg_to_mm2(awg: int) -> float:
 
 @_check_types.do
 def awg_to_od_mm(awg: int) -> float:
-    """Execute the awg to od mm operation.
+    """
+    Estimate the outside diameter of a wire from its gauge.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    This is the conductor diameter plus 2 mm for the insulation, used when the
+    part has no outside diameter of its own.
 
-    :param awg: Value for ``awg``.
+    :param awg: American wire gauge.
     :type awg: int
-    :returns: Return value. UNKNOWN details.
+
+    :returns: Diameter in millimetres.
     :rtype: float
     """
+
     d_in = 0.005 * (92 ** ((36 - awg) / 39))
     return d_in * 25.4 + 2.0
 
 
 @_check_types.do
 def nearest_wire_at_least(target_mm2: float) -> tuple[int | None, float | None]:
-    """Execute the nearest wire at least operation.
+    """
+    Find the smallest metric wire size that reaches a cross section.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    A size that is up to 10 % smaller than the target is accepted.
 
-    :param target_mm2: Value for ``target_mm2``.
+    :param target_mm2: Wanted cross section in mm².
     :type target_mm2: float
-    :returns: Return value. UNKNOWN details.
+
+    :returns: Gauge and cross section of the size, ``(None, None)`` when the
+              table has none that is large enough.
     :rtype: tuple[int | None, float | None]
     """
+
     for mm2 in sorted(MM2_TO_AWG):
         if mm2 >= target_mm2 * 0.90:
             return MM2_TO_AWG[mm2], mm2
@@ -192,17 +244,22 @@ def nearest_wire_at_least(target_mm2: float) -> tuple[int | None, float | None]:
 
 @_check_types.do
 def resolve_awg(awg: float | int | str | None, mm2: float | int | str | None) -> int | None:
-    """Execute the resolve awg operation.
+    """
+    Determine a wire's gauge from whichever size value is available.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    The gauge is used when it is a number; otherwise the gauge of the metric
+    size nearest to the cross section is taken from :data:`MM2_TO_AWG`.
 
-    :param awg: Value for ``awg``.
-    :type awg: UNKNOWN
-    :param mm2: Value for ``mm2``.
-    :type mm2: UNKNOWN
-    :returns: Return value. UNKNOWN details.
+    :param awg: American wire gauge.
+    :type awg: float | int | str | None
+
+    :param mm2: Cross section in mm².
+    :type mm2: float | int | str | None
+
+    :returns: The gauge, or ``None`` when neither value can be used.
     :rtype: int | None
     """
+
     if awg is not None:
         try:
             return int(awg)
@@ -222,15 +279,16 @@ def resolve_awg(awg: float | int | str | None, mm2: float | int | str | None) ->
 
 @_check_types.do
 def worst_severity(issues: list[DRTIssue]) -> Severity:
-    """Execute the worst severity operation.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param issues: Value for ``issues``.
-    :type issues: list[DRTIssue]
-    :returns: Return value. UNKNOWN details.
-    :rtype: :class:`Severity`
     """
+    Return the most serious severity of a list of issues.
+
+    :param issues: Issues to look through.
+    :type issues: list[DRTIssue]
+
+    :returns: The worst severity, :attr:`Severity.OK` for an empty list.
+    :rtype: Severity
+    """
+
     order = [Severity.OK, Severity.INFO, Severity.WARNING, Severity.ERROR]
     sev = Severity.OK
     for i in issues:
@@ -245,19 +303,30 @@ def worst_severity(issues: list[DRTIssue]) -> Severity:
 # ---------------------------------------------------------------------------
 @_check_types.do
 def _check_current(issues: list[DRTIssue], awg: int | None, amps: float, bundled: bool, label: str = "") -> None:
-    """Add an issue when *amps* is over what the ampacity table allows for *awg*, or close to it.
+    """
+    Add an issue when a current is over, or close to, the ampacity of a gauge.
+
+    Above the limit of :data:`AWG_AMPACITY` is an error, above 85 % of it a
+    warning.
 
     :param issues: The list to add to.
     :type issues: list[DRTIssue]
-    :param awg: The wire's gauge; nothing is checked when it is unknown or not in the table.
+
+    :param awg: The wire's gauge; nothing is checked when it is unknown or not
+                in the table.
     :type awg: int | None
+
     :param amps: The current in the wire.
     :type amps: float
+
     :param bundled: Whether the wire is in a bundle, which has the lower limit.
     :type bundled: bool
-    :param label: The wire, named in the message; empty for the circuit as a whole.
+
+    :param label: The wire, named in the message; empty for the circuit as a
+                  whole.
     :type label: str
     """
+
     amp = AWG_AMPACITY.get(awg) if awg is not None else None
 
     if not amp or amps <= 0:
@@ -282,15 +351,27 @@ def _check_current(issues: list[DRTIssue], awg: int | None, amps: float, bundled
 
 @_check_types.do
 def run_drt(row: "_editor_circuit.CircuitRow") -> list[DRTIssue]:
-    """Execute the run drt operation.
+    """
+    Check one circuit against the design rules.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    A circuit without a wire gauge only reports that no wire is assigned.
+    Otherwise these are reported:
 
-    :param row: Value for ``row``.
-    :type row: :class:`_editor_circuit.CircuitRow`
-    :returns: Return value. UNKNOWN details.
+    * Missing data: no load defined, or no system voltage set.
+    * Current: each wire's current from the solver against that wire's gauge, or
+               the total load against the row's gauge when there are no per wire
+               loads.
+    * Voltage drop: over, or above 80 % of, :data:`MAX_VDROP_PCT`.
+    * Allowed drop: a terminal whose drop is larger than the user allows there.
+    * Temperature: parts that run above their rating.
+
+    :param row: Circuit to check.
+    :type row: :class:`~harness_designer.ui.editor_circuit.editor_widget.CircuitRow`
+
+    :returns: The issues found, empty when there are none.
     :rtype: list[DRTIssue]
     """
+
     issues: list[DRTIssue] = []
     awg = resolve_awg(row.wire_gauge_awg, row.wire_gauge_mm2)
     load = row.total_load_a
@@ -353,13 +434,18 @@ def run_drt(row: "_editor_circuit.CircuitRow") -> list[DRTIssue]:
 
 @_check_types.do
 def bundle_wire_ods(bundle: "_pjt_bundle.PJTBundle") -> list[float]:
-    """The outside diameter, in millimetres, of every wire in *bundle*; a wire whose part has none is left out.
+    """
+    Return the outside diameter of every wire in a bundle.
+
+    A wire whose part has no diameter is left out.
 
     :param bundle: The bundle.
-    :type bundle: :class:`_pjt_bundle.PJTBundle`
-    :returns: The diameters, one per wire.
+    :type bundle: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :returns: Diameters in millimetres, one per wire.
     :rtype: list[float]
     """
+
     ods = []
 
     for wire in bundle.wires:
@@ -375,15 +461,21 @@ def bundle_wire_ods(bundle: "_pjt_bundle.PJTBundle") -> list[float]:
 @_check_types.do
 def generate_suggestions(row: "_editor_circuit.CircuitRow",
                          project_db: "_project_db.PJTTables") -> list[SplitSuggestion]:
-    """Execute the generate suggestions operation.
+    """
+    Suggest splitting a wire that is much thicker than the rest of its bundle.
 
-    UNKNOWN details are inferred from the callable name and signature.
+    For each bundle the circuit runs through, a wire at least 1.5 times as wide
+    as the next largest wire (and wider than 2 mm) is proposed to be replaced by
+    two parallel wires of about half the cross section, so that the bundle packs
+    better.  The same replacement gauge is only proposed once.
 
-    :param row: Value for ``row``.
-    :type row: :class:`_editor_circuit.CircuitRow`
-    :param project_db: Value for ``project_db``.
-    :type project_db: UNKNOWN
-    :returns: Return value. UNKNOWN details.
+    :param row: Circuit to look at.
+    :type row: :class:`~harness_designer.ui.editor_circuit.editor_widget.CircuitRow`
+
+    :param project_db: Tables of the open project.
+    :type project_db: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :returns: The suggestions, empty when there is nothing to suggest.
     :rtype: list[SplitSuggestion]
     """
 

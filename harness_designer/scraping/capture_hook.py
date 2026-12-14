@@ -1,21 +1,23 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The JavaScript that records the page's own ``fetch`` / ``XMLHttpRequest``
+"""
+The JavaScript that records the page's own ``fetch`` / ``XMLHttpRequest``
 calls (the XHR traffic the Network tab shows).
 
-It is injected into the page's JS world at document creation, in every
-frame, and wraps the two request APIs. Each finished request is sent to
-Python as one JSON string through a ``QWebChannel`` object named
-:data:`BRIDGE_NAME` whose only slot is ``record(str)``. The wrapper hands
-the page its original promise / events untouched, and everything it does is
-inside ``try``/``catch`` -- a capture problem must never break the page
+It is injected into the page's JS world at document creation, in every frame,
+and wraps the two request APIs. Each finished request is sent to Python as one
+JSON string through the ``record(str)`` slot of a ``QWebChannel`` object named
+:data:`BRIDGE_NAME`. It also defines ``window.__hdPageSource()``, which
+downloads the current page again and hands its text to the same object's
+``pageSource(url, text)`` slot without showing up as a captured request. The
+wrapper hands the page its original promise / events untouched, and the capture
+code is inside ``try``/``catch``: a capture problem must never break the page
 being scraped.
 
-Not captured (see SCRAPER_DESIGN.md): requests made by Web or Service
-Workers, requests made before this script runs, ``sendBeacon``, and
-non-XHR resources (images, scripts, CSS). Binary response bodies are
-skipped; text bodies longer than :data:`MAX_BODY_CHARS` are cut short and
-flagged.
+Not captured (see SCRAPER_DESIGN.md): requests made by Web or Service Workers,
+requests made before this script runs, ``sendBeacon``, and non-XHR resources
+(images, scripts, CSS). Binary response bodies are skipped; text bodies longer
+than :data:`MAX_BODY_CHARS` are cut short and flagged.
 """
 
 from .. import check_types as _check_types
@@ -239,7 +241,13 @@ _SOURCE = r'''
 
 @_check_types.do
 def hook_source() -> str:
-    """The capture script with its limits filled in."""
+    """
+    Return the capture script with its limits and bridge name filled in.
+
+    :returns: The JavaScript source.
+    :rtype: str
+    """
+
     return (_SOURCE
             .replace('__MAX_BODY__', str(MAX_BODY_CHARS))
             .replace('__MAX_QUEUED__', str(_MAX_QUEUED))

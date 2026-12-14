@@ -20,7 +20,14 @@ from ... import check_types as _check_types
 
 
 class Session:
-    """Holds history and runs Jobs one at a time, on its own thread."""
+    """
+    Hold a conversation's settings and run Jobs one at a time on its own thread.
+
+    * name: Name of the Session.
+    * system: System prompt, the same for every Job.
+    * tools: Tools the AI may use, the same for every Job.
+    * output_schema: JSON Schema of the answer, or ``None``.
+    """
 
     @_check_types.do
     def __init__(
@@ -31,6 +38,26 @@ class Session:
         tools: list[_messages.Tool] | None = None,
         output_schema: dict[str, Any] | None = None
     ):
+        """
+        Create a Session; its thread is started by ``AIBase``.
+
+        What is given here stays the same for every Job of the Session (a
+        provider's own conversation object is built from these once and only
+        ever grows).
+
+        :param name: Name of the Session.
+        :type name: str
+
+        :param system: System prompt.
+        :type system: str | None
+
+        :param tools: Functions the AI may ask the application to run; copied.
+        :type tools: list[:class:`~harness_designer.plugins.ai.messages.Tool`] | None
+
+        :param output_schema: JSON Schema the answer must follow.
+        :type output_schema: dict[str, Any] | None
+        """
+
         self.name = name
 
         # What stays the same for every Job of the Session (a provider's own conversation object is
@@ -52,11 +79,24 @@ class Session:
     @property
     @_check_types.do
     def is_closed(self) -> bool:
+        """
+        Whether :meth:`close` has been called.
+
+        :returns: ``True`` once closed.
+        :rtype: bool
+        """
+
         return self._closed
 
     @_check_types.do
     def current_cancel_token(self) -> _cancel.CancelToken:
-        """A fresh token for the call about to start; replaces the last one."""
+        """
+        Make a fresh token for the call about to start, replacing the last one.
+
+        :returns: The new token.
+        :rtype: :class:`~harness_designer.plugins.ai.cancel.CancelToken`
+        """
+
         with self._lock:
             token = _cancel.CancelToken()
             self._cancel_token = token
@@ -64,13 +104,18 @@ class Session:
 
     @_check_types.do
     def steer(self, message: str) -> None:
-        """"Send now": fold *message* into the Job currently running.
-
-        Cancels whatever call is in flight (reason=STEER) and stashes
-        *message* for the plugin's run loop to pick up (see
-        :meth:`take_steer_message`) and re-send with -- the Job keeps
-        running, nothing is reported to it as an error.
         """
+        "Send now": fold a message into the Job that is running.
+
+        Cancels whatever call is in flight (reason ``REASON_STEER``) and stashes
+        *message* for the plugin's run loop to pick up (see
+        :meth:`take_steer_message`) and re-send with -- the Job keeps running
+        and nothing is reported to it as an error.
+
+        :param message: The text to add.
+        :type message: str
+        """
+
         with self._lock:
             self._pending_steer = message
             token = self._cancel_token
@@ -80,7 +125,13 @@ class Session:
 
     @_check_types.do
     def take_steer_message(self) -> str | None:
-        """Consume and clear whatever :meth:`steer` last stashed, if any."""
+        """
+        Return and clear whatever :meth:`steer` last stashed.
+
+        :returns: The message, or ``None`` when there is none.
+        :rtype: str | None
+        """
+
         with self._lock:
             message = self._pending_steer
             self._pending_steer = None
@@ -88,7 +139,12 @@ class Session:
 
     @_check_types.do
     def close(self) -> None:
-        """The user closed the AI dialog -- stop the current call and the thread."""
+        """
+        Stop the current call and end the thread.
+
+        Used when the user closes the AI dialog. Calling it again does nothing.
+        """
+
         with self._lock:
             if self._closed:
                 return
@@ -103,15 +159,35 @@ class Session:
 
     @_check_types.do
     def _start(self, loop: Callable) -> None:
-        """Start the session's own worker thread. Called once, by AIBase."""
+        """
+        Start the Session's own worker thread; called once, by ``AIBase``.
+
+        :param loop: Thread body, called with this Session.
+        :type loop: Callable
+        """
+
         thread = threading.Thread(target=loop, args=(self,), daemon=True)
         self._thread = thread
         thread.start()
 
     @_check_types.do
-    def _put(self, item: object) -> None:
+    def _put(self, item) -> None:
+        """
+        Add an item to the Session's queue.
+
+        :param item: A Job, or ``None`` to end the thread.
+        :type item: 
+        """
+
         self._queue.put(item)
 
     @_check_types.do
     def _get(self) -> object:
+        """
+        Take the next item from the queue, blocking until there is one.
+
+        :returns: A Job, or ``None`` to end the thread.
+        :rtype: 
+        """
+
         return self._queue.get()

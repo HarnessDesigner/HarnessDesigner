@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a seal.
+"""
+
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -28,28 +32,19 @@ Config = _config.Config.editor_pegboard
 @capturable()
 class Seal(_base_pegboard.BasePegboard):
     """
-    Peg Board Editor representation of a seal -- reuses the real 3D
-    mesh/scale the 3D editor already holds, laid flat (no rotation seed
-    needed -- only Transition needs one). Visibility on the peg board is
-    driven entirely by ``is_visible_pegboard`` -- whether that's on by
-    default only while a seal's housing is selected is handled elsewhere
-    (out of scope here), not by any selection-aware logic in this class.
+    Peg board view of a seal.
 
-    Like ``objects_3d.seal.Seal``, no async ``Model3D.load()`` step --
-    every seal type (SWS/Plug/other) is built synchronously, so the vbo
-    is picked up immediately at construction time:
+    It uses its own peg board position and angle. The mesh is built at once, by
+    the seal's type category:
 
-    - SWS: a part-specific mesh, pooled by id
-      (``objects_3d.seal.Seal._vbo_id``) via ``PooledVBOHandler`` --
-      re-resolved here through that same id (not aliased from ``obj3d.
-      _vbo`` directly) to get this object its own properly ref-counted
-      handle on the pool, since ``PooledVBOHandler`` entries are held by
-      weakref (see ``gl.vbo.VBOSingleton.__call__``) and only stay alive
-      as long as something holds a strong reference.
-    - Plug: a plain shared unit cylinder (not part-specific, no pooling
-      needed -- built directly, same as ``objects_pegboard.terminal``'s
-      own round-terminal case).
-    - Anything else: a plain shared unit box, same rationale.
+    * SWS: a mesh made for the part, pooled under the manufacturer and part number
+           with a ``:pegboard`` suffix.
+    * PLUG: a shared unit cylinder scaled to the part's diameter and length.
+    * anything else: a shared unit box scaled to the part's size.
+
+    When the part has a 3D model it is loaded afterwards and replaces that mesh.
+    Visibility is driven only by ``is_visible_pegboard``; nothing here depends on
+    whether the seal's housing is selected.
     """
 
     __dump_schema__ = (
@@ -60,12 +55,18 @@ class Seal(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def __init__(self, parent: "_seal.Seal", db_obj: "_pjt_seal.PJTSeal"):
-        """Initialise the :class:`Seal` instance.
+        """
+        Build the seal's mesh and material and start loading its model, if any.
 
-        :param parent: Parent object.
-        :type parent: :class:`_seal.Seal`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_seal.PJTSeal`
+        The position is always the seal's own ``position_pegboard``, whether it sits
+        on a terminal, a cavity or a housing, as in the 3D view; a housing move
+        updates that value. Y is honoured, not locked to 0.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.seal.Seal`
+
+        :param db_obj: Project database row of the seal.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_seal.PJTSeal`
         """
 
         with parent.mainframe.editor_pegboard.context:
@@ -139,6 +140,16 @@ class Seal(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the seal is drawn smooth shaded.
+
+        Falls back to the peg board editor's ``smooth_seals`` setting when the row has
+        no value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_seals
@@ -148,6 +159,13 @@ class Seal(_base_pegboard.BasePegboard):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:

@@ -50,13 +50,9 @@ class InnerRing(ProtractorRingBase):
     """
     One axis's object-space protractor ring.
 
-    :param axis: ``'x'``, ``'y'`` or ``'z'`` -- which Euler slot this
-                 ring displays/drives.
-
-    :param obj_angle: The tracked object's own :class:`Angle` instance
-                      (shared reference, not copied -- read directly every
-                      time this ring's orientation is needed, per the "just
-                      use the object's angle" design).
+    Its own spin follows the object's Euler value for the axis, so its ``0`` tick
+    points at the object's local zero. Dragging anywhere on its band
+    free-rotates the object about the axis.
     """
 
     @_check_types.do
@@ -64,6 +60,42 @@ class InnerRing(ProtractorRingBase):
                  outer_radius: float, depth: float, material: "_material.GLMaterial", label_size: float,
                  obj_angle: _angle.Angle, context: "_gl_context.GLContext", camera: _Union["_camera_base.CameraBase", None] = None,
                  local_tilt: _angle.Angle | None = None):
+        """
+        Build the ring, place it and start following the camera.
+
+        :param axis: ``'x'``, ``'y'`` or ``'z'``: the Euler slot shown and driven.
+        :type axis: str
+
+        :param center: Shared world-space centre.
+        :type center: :class:`~harness_designer.geometry.point.Point`
+
+        :param inner_radius: Inner radius (ID).
+        :type inner_radius: float
+
+        :param outer_radius: Outer radius (OD).
+        :type outer_radius: float
+
+        :param depth: Thickness along the ring's normal.
+        :type depth: float
+
+        :param material: Washer material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+
+        :param label_size: Font size of the degree labels.
+        :type label_size: float
+
+        :param obj_angle: The tracked object's own angle (shared, read directly).
+        :type obj_angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+
+        :param camera: Camera the labels face, or ``None`` for the 2D views.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase` | None
+
+        :param local_tilt: Fixed label tilt, or ``None``.
+        :type local_tilt: :class:`~harness_designer.geometry.angle.Angle` | None
+        """
 
         self._obj_angle = obj_angle
 
@@ -87,25 +119,27 @@ class InnerRing(ProtractorRingBase):
 
     @_check_types.do
     def _get_label_color(self) -> tuple[float, float, float, float]:
+        """
+        Return the label colour of this ring's axis.
+
+        :returns: RGBA colour.
+        :rtype: tuple[float, float, float, float]
+        """
+
         return _LABEL_COLORS[self.axis]
 
     @_check_types.do
     def _disc_rotation(self) -> _angle.Angle:
         """
-        This axis's own Euler value, applied as an extra spin about
-        the ring's own local-Z normal, composed UNDER
-        ``slot_ring_angle``'s nesting transform (spin first in local
-        space, then place the already-spun ring into world space via
-        the other two axes' current values).
+        Return the ring orientation, including this axis's own spin.
 
-        ``slot_ring_angle`` alone deliberately leaves this axis's own
-        value out -- it was written for the always-on torus ring, a
-        plain tube that's rotationally symmetric about its own normal,
-        so that value never showed up in its orientation regardless.
-        This ring is not symmetric -- it has real tick marks with an
-        actual ``0`` that has to visibly track this axis's current
-        value (that's the entire point of it being the free-rotate
-        ring) -- so that spin has to be added back in here.
+        This axis's Euler value is applied as a spin about the ring's local Z, under
+        the nesting transform from ``slot_ring_angle``. That function leaves the own
+        value out (it was written for the rotationally symmetric torus), but this
+        ring has tick marks whose ``0`` has to track the value, so it is added back.
+
+        :returns: The orientation.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
         """
 
         ex, ey, ez = self._obj_angle.as_euler_float
@@ -127,9 +161,10 @@ class InnerRing(ProtractorRingBase):
     @_check_types.do
     def on_object_angle_changed(self) -> None:
         """
-        Refresh tick/label placement -- call whenever ``obj_angle``'s
-        callback fires (the assembler owns the bind/unbind lifecycle so
-        this stays a plain method, not a callback itself).
+        Re-place the ring after the object's angle changed.
+
+        The assembler owns the bind/unbind, so this is a plain method and not itself a
+        callback.
         """
 
         self.reposition_all(self._disc_rotation())
@@ -138,11 +173,17 @@ class InnerRing(ProtractorRingBase):
     def begin_drag(self, mouse_pos: _point.Point,
                    camera: _camera_base.CameraBase) -> None:
         """
-        Start a free-rotation drag anywhere along the ring's band.
+        Start a free-rotation drag on the ring's band.
 
-        Mirrors the retired ``DragRotate.__init__``'s screen-space
-        angle-tracking approach, just re-homed onto this ring instance
-        instead of a standalone drag-session object.
+        The drag tracks the mouse's screen angle around the projected ring centre
+        (the mouse position itself when the centre cannot be projected). Which side of
+        the ring the camera is on decides the drag's sign.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
         """
 
         self._dragging = True
@@ -177,22 +218,34 @@ class InnerRing(ProtractorRingBase):
 
     @_check_types.do
     def _screen_phi(self, mouse_pos: _point.Point) -> float:
+        """
+        Return the mouse's screen angle around the ring centre.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Angle in radians, counter-clockwise positive.
+        :rtype: float
+        """
+
         return math.atan2(-(float(mouse_pos.y) - self._drag_cy),
                           float(mouse_pos.x) - self._drag_cx)
 
     @_check_types.do
     def update_drag(self, mouse_pos: _point.Point) -> float | None:
         """
-        Advance the active drag and return the new Euler value for
-        this axis, or ``None`` if no drag is active or this is the
-        drag's first sample (matching ``DragRotate.__call__``'s own
-        first-sample-establishes-baseline behavior).
+        Advance the drag and return the new Euler value for this axis.
 
-        The caller (the per-axis :class:`~..rotation_ring.RotationRing`
-        assembler) is responsible for actually writing the value back
-        to ``obj_angle`` -- this method only computes it, so the
-        assembler can unbind/rebind its own change-tracking callback
-        around the write exactly like the old ``apply_drag_angle`` did.
+        This only computes the value; the gizmo writes it, so that it can unbind and
+        rebind its own change callback around the write. The first sample after
+        :meth:`begin_drag` only sets the baseline.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The new value in degrees, or ``None`` when no drag is active or this
+                  is the first sample.
+        :rtype: float | None
         """
 
         if not self._dragging:
@@ -215,6 +268,10 @@ class InnerRing(ProtractorRingBase):
 
     @_check_types.do
     def end_drag(self) -> None:
+        """
+        End the drag and clear the accumulated angle.
+        """
+
         self._dragging = False
         self._drag_prev_phi = None
         self._drag_total = 0.0
@@ -222,12 +279,26 @@ class InnerRing(ProtractorRingBase):
     @property
     @_check_types.do
     def drag_sign(self) -> float:
-        """``1.0`` when turning the mouse counter clockwise raises the angle of the drag in progress, ``-1.0`` when it lowers it."""
+        """
+        Which way the angle of the current drag grows on screen.
+
+        :returns: ``1.0`` when turning the mouse counter-clockwise raises the angle,
+                  ``-1.0`` when it lowers it.
+        :rtype: float
+        """
+
         return self._drag_sign
 
     @property
     @_check_types.do
     def is_dragging(self) -> bool:
+        """
+        Whether a drag is in progress.
+
+        :returns: ``True`` while dragging.
+        :rtype: bool
+        """
+
         return self._dragging
 
     @_check_types.do
@@ -235,15 +306,26 @@ class InnerRing(ProtractorRingBase):
                  camera: _camera_base.CameraBase, tolerance: float = 8.0,
                  samples: int = 64) -> bool:
         """
-        Grab anywhere within the band's full radial extent (ID to OD),
-        not just a thin nominal circumference -- for each angular sample,
-        projects both the outer- and inner-edge points and accepts a hit
-        within *tolerance* screen pixels of either edge polyline or the
-        radial spoke between them (approximating the wide annulus as a
-        strip of quads -- same "sample the circumference, check segment
-        proximity" approach :meth:`.torus_ring.TorusRing.hit_test` uses
-        for a thin ring, just applied to both edges of a wide one so it
-        stays correct regardless of viewing angle).
+        Test whether the mouse is on the band, anywhere from ID to OD.
+
+        Points round both edges are projected to the screen; a hit is within
+        *tolerance* pixels of either edge polyline or of the radial spoke between
+        them, which stays correct at any viewing angle.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :param tolerance: Hit distance in pixels.
+        :type tolerance: float
+
+        :param samples: Number of steps round the ring.
+        :type samples: int
+
+        :returns: ``True`` on a hit; ``False`` also when the ring is hidden.
+        :rtype: bool
         """
 
         if not self.is_visible:
@@ -315,4 +397,11 @@ class InnerRing(ProtractorRingBase):
 
     @_check_types.do
     def delete(self, context: "_gl_context.GLContext") -> None:
+        """
+        Release the ring's GL buffers.
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         super().delete(context)

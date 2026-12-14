@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Dialog that exports the project's visible 3D models to a file.
+"""
+
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -46,7 +50,20 @@ _FORMAT_DISPLAY_NAMES = [name for _, name in _FORMAT_LIST]
 
 @_check_types.do
 def _wx_to_qt_filter(wx_wildcard: str) -> str:
-    """Convert 'Desc|*.ext;*.ext2|' (wx) to 'Desc (*.ext *.ext2)' (Qt)."""
+    """
+    Convert a wx file wildcard to a Qt file filter.
+
+    ``'Desc|*.ext;*.ext2|'`` (wx) becomes ``'Desc (*.ext *.ext2)'`` (Qt). Only the
+    first description and pattern pair is used. A string with no pair is returned
+    unchanged.
+
+    :param wx_wildcard: The wx style wildcard.
+    :type wx_wildcard: str
+
+    :returns: The Qt style filter.
+    :rtype: str
+    """
+
     parts = [p for p in wx_wildcard.rstrip('|').split('|') if p]
     if len(parts) >= 2:
         exts = parts[1].replace(';', ' ')
@@ -56,6 +73,17 @@ def _wx_to_qt_filter(wx_wildcard: str) -> str:
 
 @_check_types.do
 def _obj_label(obj: "_objects.ObjectBase") -> str:
+    """
+    Build the log label of an object.
+
+    :param obj: The project object.
+    :type obj: :class:`~harness_designer.objects.ObjectBase`
+
+    :returns: The class name followed by the part number, or by the database id when
+              there is no part number, or alone when there is neither.
+    :rtype: str
+    """
+
     try:
         return f'{type(obj).__name__} [{obj.db_obj.part.part_number}]'
     except AttributeError:
@@ -70,9 +98,19 @@ def _obj_label(obj: "_objects.ObjectBase") -> str:
 # ---------------------------------------------------------------------------
 
 class _FilePickerRow(QtWidgets.QWidget):
+    """
+    A row with the output file path and a Browse button.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None):
+        """
+        Build the label, line edit and button.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         super().__init__(parent)
 
         self._qt_filter = 'All Files (*)'
@@ -95,10 +133,21 @@ class _FilePickerRow(QtWidgets.QWidget):
 
     @_check_types.do
     def set_filter(self, qt_filter: str) -> None:
+        """
+        Set the file filter used by the Browse dialog.
+
+        :param qt_filter: Qt style file filter.
+        :type qt_filter: str
+        """
+
         self._qt_filter = qt_filter
 
     @_check_types.do
     def _on_browse(self) -> None:
+        """
+        Let the user pick the output file with a save dialog.
+        """
+
         start = self._edit.text().strip() or ''
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self, 'Save Export', start, self._qt_filter)
@@ -107,6 +156,13 @@ class _FilePickerRow(QtWidgets.QWidget):
 
     @_check_types.do
     def get_path(self) -> str:
+        """
+        Get the entered output path.
+
+        :returns: The path without surrounding white space, empty when none.
+        :rtype: str
+        """
+
         return self._edit.text().strip()
 
 
@@ -115,6 +171,17 @@ class _FilePickerRow(QtWidgets.QWidget):
 # ---------------------------------------------------------------------------
 
 class _ExportWorker(QtCore.QThread):
+    """
+    A thread that writes the collected mesh to a file.
+
+    Signals:
+
+    * log_appended: A line for the log.
+    * step_started: Description and total number of steps of a new phase.
+    * step_progressed: Current step of the phase.
+    * export_finished: Success flag and error message.
+    """
+
     log_appended = QtCore.Signal(str)
     step_started = QtCore.Signal(str, int)   # (description, total_steps)
     step_progressed = QtCore.Signal(int)     # current step value
@@ -123,6 +190,23 @@ class _ExportWorker(QtCore.QThread):
     @_check_types.do
     def __init__(self, verts: np.ndarray, normals: np.ndarray,
                  path: str, export_type: int):
+        """
+        Store what is to be exported.
+
+        :param verts: Vertex positions in world space, shape ``(N, 3)``.
+        :type verts: numpy.ndarray
+
+        :param normals: Vertex normals, shape ``(N, 3)``.
+        :type normals: numpy.ndarray
+
+        :param path: Output file path.
+        :type path: str
+
+        :param export_type: One of the ``EXPORT_TYPE_*`` values of
+                            ``harness_designer.exporter.exporter``.
+        :type export_type: int
+        """
+
         super().__init__()
         self._verts = verts
         self._normals = normals
@@ -132,6 +216,22 @@ class _ExportWorker(QtCore.QThread):
 
     @_check_types.do
     def _progress_cb(self, current: int, total: int, phase: str) -> None:
+        """
+        Turn the exporter's progress calls into signals.
+
+        A negative total marks the file write phase, which is only logged. A current
+        value of 0 starts a new phase.
+
+        :param current: Current step.
+        :type current: int
+
+        :param total: Number of steps in the phase, negative for the write phase.
+        :type total: int
+
+        :param phase: Description of the phase.
+        :type phase: str
+        """
+
         if total < 0:
             # File-write phase — log only, bar stays at max
             self.log_appended.emit(f'  {phase}...')
@@ -143,6 +243,13 @@ class _ExportWorker(QtCore.QThread):
 
     @_check_types.do
     def run(self) -> None:
+        """
+        Run the export with the OCP or the Assimp exporter.
+
+        The exporter is chosen by the export type. The outcome, including any
+        exception, is reported with ``export_finished``.
+        """
+
         try:
             n_verts = len(self._verts)
             n_tris = n_verts // 3
@@ -183,10 +290,22 @@ class _ExportWorker(QtCore.QThread):
 # ---------------------------------------------------------------------------
 
 class ExportDialog(_dialog_base.BaseDialog):
-    """Non-modal dialog for exporting all visible 3-D model data."""
+    """
+    Dialog for exporting the visible 3D models of the project.
+
+    The user picks a format and an output file; the progress and a log are shown
+    while a worker thread writes the file.
+    """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
+        """
+        Build the format choice, file picker, progress bar and log.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(
             parent, 'Export Models', size=(720, 560),
             button_ids=QtWidgets.QDialogButtonBox.StandardButton.Close)
@@ -249,12 +368,26 @@ class ExportDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _log_line(self, text: str) -> None:
+        """
+        Add a line to the log and scroll to it.
+
+        :param text: The line.
+        :type text: str
+        """
+
         self._log.appendPlainText(text)
         self._log.verticalScrollBar().setValue(
             self._log.verticalScrollBar().maximum())
 
     @_check_types.do
     def _selected_export_type(self) -> int:
+        """
+        Get the export type of the selected format.
+
+        :returns: One of the ``EXPORT_TYPE_*`` values.
+        :rtype: int
+        """
+
         return _FORMAT_TYPES[self._format_ctrl.GetSelection()]
 
     # ------------------------------------------------------------------
@@ -263,6 +396,13 @@ class ExportDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_format_changed(self, _display_name: str) -> None:
+        """
+        Set the Browse dialog's file filter for the selected format.
+
+        :param _display_name: Name of the selected format, not used.
+        :type _display_name: str
+        """
+
         export_type = self._selected_export_type()
         wx_wildcard = _exporter.FILE_WILDCARDS.get(export_type, 'All Files (*.*)')
         qt_filter = _wx_to_qt_filter(wx_wildcard)
@@ -270,6 +410,13 @@ class ExportDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_export(self) -> None:
+        """
+        Collect the mesh data and start the export thread.
+
+        Nothing happens while an export is running. A missing project, output file or
+        visible model is written to the log instead.
+        """
+
         if self._worker and self._worker.isRunning():
             return
 
@@ -330,16 +477,43 @@ class ExportDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_step_started(self, description: str, total: int) -> None:
+        """
+        Show a new phase and reset the progress bar.
+
+        :param description: Name of the phase.
+        :type description: str
+
+        :param total: Number of steps in the phase.
+        :type total: int
+        """
+
         self._phase_label.setText(description)
         self._progress.setRange(0, max(total, 1))
         self._progress.setValue(0)
 
     @_check_types.do
     def _on_step_progressed(self, current: int) -> None:
+        """
+        Update the progress bar.
+
+        :param current: Current step.
+        :type current: int
+        """
+
         self._progress.setValue(current)
 
     @_check_types.do
     def _on_export_finished(self, success: bool, error_msg: str) -> None:
+        """
+        Show the outcome and enable the Export button again.
+
+        :param success: Whether the export worked.
+        :type success: bool
+
+        :param error_msg: Error message when it did not.
+        :type error_msg: str
+        """
+
         if success:
             self._phase_label.setText('Done')
             self._progress.setValue(self._progress.maximum())
@@ -356,12 +530,22 @@ class ExportDialog(_dialog_base.BaseDialog):
     @_check_types.do
     def _collect_mesh_data(self, project: "_project.Project") -> tuple[np.ndarray | None, np.ndarray | None, int, int, int]:
         """
-        Walk all visible 3D objects, apply their world transforms, and
-        concatenate all vertices and normals into two (N,3) float32 arrays.
+        Gather the world space mesh of all visible 3D objects.
 
-        Returns (all_verts, all_normals, obj_count, total_verts, total_tris)
-        or (None, None, 0, 0, 0) when nothing visible was found.
+        The boots, covers, housings, seals, splices, terminals and transitions of the
+        project are walked. Each model's vertices are scaled, rotated and moved to
+        world space, its normals are rotated and normalized, and everything is
+        concatenated into two ``(N, 3)`` float32 arrays. Each model found is written to
+        the log.
+
+        :param project: The open project.
+        :type project: :class:`~harness_designer.objects.project.Project`
+
+        :returns: ``(vertices, normals, object_count, vertex_count, triangle_count)``,
+                  or ``(None, None, 0, 0, 0)`` when nothing visible was found.
+        :rtype: tuple[numpy.ndarray | None, numpy.ndarray | None, int, int, int]
         """
+
         verts_list = []
         normals_list = []
         obj_count = 0
@@ -432,10 +616,21 @@ class ExportDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self) -> None:
+        """
+        Return nothing, since the dialog has no result.
+        """
+
         return None
 
     @_check_types.do
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        """
+        Give a running export up to 2 seconds to finish, then close.
+
+        :param event: The close event.
+        :type event: QtGui.QCloseEvent
+        """
+
         if self._worker and self._worker.isRunning():
             self._worker.wait(2000)
         super().closeEvent(event)

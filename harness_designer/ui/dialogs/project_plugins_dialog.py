@@ -27,10 +27,28 @@ _REQUIRED_COLUMN = 4
 
 
 class _AddPluginsDialog(_dialog_base.BaseDialog):
-    """The installed plugins the project does not list yet; the user picks any number."""
+    """
+    The installed plugins the project does not list yet.
+
+    The user picks any number of them.
+
+    Public attributes:
+
+    * list: The list of candidates.
+    """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", candidates: list[_project_plugins.Listed]):
+        """
+        List the candidate plugins.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param candidates: Installed plugins the project does not list.
+        :type candidates: list[:class:`~harness_designer.plugins.project_plugins.Listed`]
+        """
+
         super().__init__(parent, 'Add Plugins', size=(520, 360))
 
         self._candidates = candidates
@@ -45,11 +63,30 @@ class _AddPluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def chosen(self) -> list[_project_plugins.Listed]:
+        """
+        Get the selected candidates.
+
+        :returns: The selected plugins.
+        :rtype: list[:class:`~harness_designer.plugins.project_plugins.Listed`]
+        """
+
         return [self._candidates[self.list.row(item)] for item in self.list.selectedItems()]
 
 
 class ProjectPluginsDialog(_dialog_base.BaseDialog):
-    """Edit the list of plugins a project lists. :meth:`entries` is the edited list."""
+    """
+    Edit the list of plugins a project lists.
+
+    :meth:`entries` is the edited list.
+
+    Public attributes:
+
+    * table: One row per listed plugin.
+    * add_button: Adds installed plugins.
+    * remove_button: Removes the selected entries.
+    * update_button: Brings the selected entries to the installed version.
+    * note: Explains what "Required" means.
+    """
 
     @_check_types.do
     def __init__(
@@ -59,6 +96,22 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
         containers: list,
         enabled: list[str]
     ):
+        """
+        Build the table of listed plugins and its buttons.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param entries: The plugins the project lists.
+        :type entries: list[:class:`~harness_designer.plugins.project_plugins.Listed`]
+
+        :param containers: The plugin manager's containers, one per installed plugin.
+        :type containers: list[:class:`~harness_designer.plugins.PluginContainer`]
+
+        :param enabled: Ids of the plugins that are turned on.
+        :type enabled: list[str]
+        """
+
         super().__init__(parent, 'Project Plugins', size=(860, 460))
 
         self._entries = list(entries)
@@ -105,16 +158,34 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def entries(self) -> list[_project_plugins.Listed]:
-        """The list as the user left it."""
+        """
+        Get the list as the user left it.
+
+        :returns: A copy of the edited list.
+        :rtype: list[:class:`~harness_designer.plugins.project_plugins.Listed`]
+        """
 
         return list(self._entries)
 
     @_check_types.do
     def _statuses(self) -> list[_project_plugins.PluginStatus]:
+        """
+        Work out how each listed plugin stands in this installation.
+
+        :returns: One status per entry.
+        :rtype: list[:class:`~harness_designer.plugins.project_plugins.PluginStatus`]
+        """
+
         return _project_plugins.evaluate(self._entries, self._containers, self._enabled)
 
     @_check_types.do
     def _rebuild(self) -> None:
+        """
+        Fill the table from the entries.
+
+        Missing and failed plugins are shown in red.
+        """
+
         self.table.blockSignals(True)
         statuses = self._statuses()
         self.table.setRowCount(len(statuses))
@@ -155,6 +226,13 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _selected_ids(self) -> list[str]:
+        """
+        Get the ids of the selected rows.
+
+        :returns: The plugin ids.
+        :rtype: list[str]
+        """
+
         ids = []
 
         for index in self.table.selectionModel().selectedRows():
@@ -167,6 +245,13 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_item_changed(self, item: QtWidgets.QTableWidgetItem) -> None:
+        """
+        Store a change of a Required check box in the entries.
+
+        :param item: The changed table item.
+        :type item: QtWidgets.QTableWidgetItem
+        """
+
         if item.column() != _REQUIRED_COLUMN:
             return
 
@@ -181,6 +266,12 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_add(self) -> None:
+        """
+        Let the user add installed plugins that are not listed.
+
+        A message box says so when every installed plugin is already listed.
+        """
+
         listed = {entry.plugin_id for entry in self._entries}
         candidates = [
             entry for entry in _project_plugins.installed(self._containers) if entry.plugin_id not in listed
@@ -198,6 +289,10 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_remove(self) -> None:
+        """
+        Remove the selected entries from the list.
+        """
+
         gone = self._selected_ids()
 
         if gone:
@@ -206,7 +301,11 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_use_installed(self) -> None:
-        """Bring the selected entries to the name and version that is installed."""
+        """
+        Bring the selected entries to the name and version that are installed.
+
+        Entries whose plugin is not installed are left as they are.
+        """
 
         chosen = self._selected_ids()
         installed = {entry.plugin_id: entry for entry in _project_plugins.installed(self._containers)}
@@ -226,10 +325,19 @@ class ProjectPluginsDialog(_dialog_base.BaseDialog):
 
 @_check_types.do
 def edit_project_plugins(mainframe: "_ui.MainFrame") -> bool:
-    """The "Project Plugins..." action: edit the plugin list of the open project.
+    """
+    Run the "Project Plugins..." action for the open project.
+
+    The list is saved only when it changed. A message box says so when no project
+    is open.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
 
     :returns: ``True`` when the list was changed and saved.
+    :rtype: bool
     """
+
     from ...handlers import project_plugins_handler as _handler  # NOQA -- avoid a cycle at import time
 
     if getattr(mainframe, '_project', None) is None:

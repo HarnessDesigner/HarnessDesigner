@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a seal, its placement start and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -39,8 +43,25 @@ Config = _config.Config.editor_3d
 @capturable()
 class Seal(_base_3d.Base3D):
     """
-    Represent a seal in :mod:`harness_designer.objects.objects_3d.seal`.
+    The 3D view of a seal.
+
+    The mesh depends on the part's seal category:
+
+    * SWS: A mesh built from the part's length and diameters, pooled under the
+           manufacturer and part number.
+    * PLUG: The shared unit cylinder scaled to the part's outside diameter and
+            length.
+    * anything else: The shared unit box scaled to the part's width, height and
+                     length.
+
+    The material is rubber in the part's colour, and a 3D model, when the part
+    has one, replaces the mesh once it has loaded.
+
+    ``_vbo_id`` is the pool id of the SWS mesh and ``None`` for the other
+    categories. It is exposed so the peg board's seal view can look up the same
+    pooled buffer and hold its own reference counted handle on it.
     """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_vbo_id', severity=2),
@@ -59,14 +80,15 @@ class Seal(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_seal.Seal", db_obj: "_pjt_seal.PJTSeal"):
         """
-        Initialise the :class:`Seal` instance.
+        Build the seal's mesh and start loading the part's model.
 
-        :param parent: Parent object.
-        :type parent: :class:`_seal.Seal`
+        :param parent: The seal wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.seal.Seal`
 
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_seal.PJTSeal`
+        :param db_obj: The seal's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_seal.PJTSeal`
         """
+
         with parent.mainframe.editor3d.context:
             self._part = db_obj.part
 
@@ -121,6 +143,14 @@ class Seal(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the seal is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_seals`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_seals
@@ -130,6 +160,14 @@ class Seal(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -144,18 +182,46 @@ class Seal(_base_3d.Base3D):
         terminal: _Union["_terminal_facade.Terminal", None] = None,
         cavity: _Union["_cavity_facade.Cavity", None] = None
     ) -> _Union["_seal.Seal", None]:
-        """Four placement modes -- see add_handlers.editor_3d.seal's own
-        module docstring; ported from handlers.seal_handler.AddSealHandler.
-
-        *housing* alone no longer branches on a separate ``for_cavity``
-        flag decided before the user even picks a part -- what the user
-        actually selects in the search dialog now decides the session
-        (MAT/ACC -> instant; PLUG -> this housing's own empty cavities;
-        SWS -> this housing's own seated terminals), matching the
-        housing "Seal" toolbar button's own design (see TODO.md's own
-        "Seal placement design spec" entry for the full spec this was
-        built against).
         """
+        Create a seal and arm the session that places it.
+
+        There are four placement modes (see the module docstring of
+        ``add_handlers.editor_3d.seal``), chosen by which target is given:
+
+        * housing: What the user picks in the search dialog decides the session. A
+                   PLUG seal snaps to this housing's own empty cavities, an SWS seal
+                   to this housing's own seated terminals, and any other category
+                   (MAT, ACC) is attached to the housing at once.
+        * terminal: An SWS seal placed at once on the terminal's wire position.
+        * cavity: A plug seal or dummy pin placed at once in the cavity.
+        * none: Free placement. The category decides what is highlighted as a target:
+                sealing terminals (SWS), sealing housings (MAT) or empty cavities
+                (plugs and dummy pins).
+
+        A housing alone does not branch on a separate ``for_cavity`` flag decided
+        before the user has even picked a part, so that this matches the housing
+        "Seal" toolbar button (see the "Seal placement design spec" entry in
+        TODO.md).
+
+        With a target the part search dialog is always opened, pre-filtered for that
+        target; without one the database editor's selection is used first.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param housing: Housing the seal is being added to, or ``None``.
+        :type housing: :class:`~harness_designer.objects.housing.Housing` | None
+
+        :param terminal: Terminal the seal is being added to, or ``None``.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal` | None
+
+        :param cavity: Cavity the seal is being added to, or ``None``.
+        :type cavity: :class:`~harness_designer.objects.cavity.Cavity` | None
+
+        :returns: The new wrapper object, or ``None`` when a dialog was cancelled.
+        :rtype: :class:`~harness_designer.objects.seal.Seal` | None
+        """
+
         from ...handlers import handler_base as _handler_base
         from ...handlers import seal_handler as _seal_handler
         from ...ui.dialogs import part_search as _part_search
@@ -419,9 +485,33 @@ class Seal(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import seal as _add_seal  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_seal.Seal):
@@ -444,33 +534,36 @@ class Seal(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "SealMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this seal.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`SealMenu`
+        """
+
         return SealMenu(self.mainframe.editor3d.editor, self)
 
 
 class SealMenu(QtWidgets.QMenu):
-    """Represent a seal menu in :mod:`harness_designer.objects.objects_3d.seal`.
+    """
+    The right click menu of a seal in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers the rotate and mirror submenus, then Select, Clone, Delete and
+    Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Seal"):
-        """Initialise the :class:`SealMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The seal view the menu was opened on.
+        :type selected: :class:`Seal`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -498,20 +591,32 @@ class SealMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this seal the active selection."""
+        """
+        Make this seal the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this seal as the template."""
+        """
+        Arm clone mode using this seal as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this seal from the project."""
+        """
+        Delete this seal from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this seal's properties in the object editor."""
+        """
+        Open the properties dialog for this seal.
+        """
+
         _menu_ops.show_properties(self.selected)

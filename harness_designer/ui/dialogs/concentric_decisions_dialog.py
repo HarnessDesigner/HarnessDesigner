@@ -31,10 +31,27 @@ _SOURCE_TEXT = {
 
 
 class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
-    """The user's saved concentric decisions, with edit, delete and forget-everything."""
+    """
+    The user's saved concentric decisions, with edit, delete and forget-everything.
+
+    Public attributes:
+
+    * tree: One row per decision.
+    * details: Full text of the selected decision.
+    * edit_button: Edits the selected decision's answer and reason.
+    * delete_button: Deletes the selected decision.
+    * forget_button: Deletes every saved decision.
+    """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
+        """
+        Build the dialog and list the current user's decisions.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent, 'Concentric Decisions', size=(980, 600),
                          button_ids=QtWidgets.QDialogButtonBox.StandardButton.Close)
 
@@ -79,6 +96,12 @@ class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _reload(self) -> None:
+        """
+        Read the decisions again and fill the list.
+
+        The last row is selected. With no decisions, an explanation is shown instead.
+        """
+
         self.tree.clear()
         self._decisions = {}
 
@@ -101,12 +124,29 @@ class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _enable(self, enabled: bool) -> None:
+        """
+        Enable or disable the buttons.
+
+        "Forget everything" does not follow *enabled*; it is enabled whenever the list
+        has rows.
+
+        :param enabled: Whether Edit and Delete are enabled.
+        :type enabled: bool
+        """
+
         self.edit_button.setEnabled(enabled)
         self.delete_button.setEnabled(enabled)
         self.forget_button.setEnabled(self.tree.topLevelItemCount() > 0)
 
     @_check_types.do
     def _current(self) -> _decisions.Decision | None:
+        """
+        Get the decision of the selected row.
+
+        :returns: The decision, or ``None`` when no row is selected.
+        :rtype: :class:`~harness_designer.concentric.decisions.Decision` | None
+        """
+
         item = self.tree.currentItem()
 
         if item is None:
@@ -116,6 +156,13 @@ class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_item_changed(self, *_) -> None:
+        """
+        Show the details of the newly selected decision.
+
+        :param _: The current and previous items sent by the signal, not used.
+        :type _: QtWidgets.QTreeWidgetItem
+        """
+
         decision = self._current()
         self._enable(decision is not None)
 
@@ -123,6 +170,16 @@ class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
             return
 
         def esc(text: str) -> str:
+            """
+            Escape text for the details view, keeping its line breaks.
+
+            :param text: Plain text.
+            :type text: str
+
+            :returns: The HTML.
+            :rtype: str
+            """
+
             return html.escape(text).replace('\n', '<br>')
 
         options = ' | '.join(esc(o) for o in decision.options) or '(none)'
@@ -136,6 +193,12 @@ class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_edit(self) -> None:
+        """
+        Ask for a new answer and reason for the selected decision and save them.
+
+        Cancelling either question changes nothing.
+        """
+
         decision = self._current()
 
         if decision is None:
@@ -156,6 +219,10 @@ class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_delete(self) -> None:
+        """
+        Delete the selected decision.
+        """
+
         decision = self._current()
 
         if decision is not None:
@@ -164,6 +231,10 @@ class ConcentricDecisionsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_forget(self) -> None:
+        """
+        Delete all of the saved decisions, after asking the user to confirm.
+        """
+
         count = self.tree.topLevelItemCount()
         reply = QtWidgets.QMessageBox.question(
             self, 'Forget everything',

@@ -40,14 +40,21 @@ _MODEL_LAST_STEP = 11
 
 class ProcessManager:
     """
-    Runs the image and model download pools for the main UI thread.
+    Run the image and model download pools for the main UI thread.
+
+    * mainframe: Main application frame.
     """
 
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        :param mainframe: Main application frame that receives the progress
-                          and the error dialogs.
-        :type mainframe: '_ui.MainFrame'
+        Set up the manager; no threads are started yet.
+
+        On a machine with fewer than 4 cpu cores an error dialog is shown, the
+        main frame is closed and the application exits.
+
+        :param mainframe: Main application frame that receives the progress and
+                          the error dialogs.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
         """
 
         self.mainframe = mainframe
@@ -83,11 +90,9 @@ class ProcessManager:
         Start the first thread of each pool.
 
         :param credentials: How the threads open their own connections to the
-                            database, as ``db_broker.connect_to_database``
-                            wants it.
+                            database, as ``db_broker.connect_to_database`` wants
+                            it.
         :type credentials: dict[str, Any]
-
-        :raises RuntimeError: Raised when the pools were already started.
         """
 
         from . import image_process
@@ -114,6 +119,30 @@ class ProcessManager:
         part_number: str,
         path: str
     ) -> None:
+        """
+        Queue a file download on the image pool.
+
+        :param priority: Lower numbers are done first.
+        :type priority: int
+
+        :param obj_type: One of the ``resources.RESOURCE_TYPE_*`` values.
+        :type obj_type: int
+
+        :param db_obj: Row of the file.
+        :type db_obj: :class:`~harness_designer.database.global_db.image.Image` | :class:`~harness_designer.database.global_db.datasheet.Datasheet` | :class:`~harness_designer.database.global_db.cad.CAD`
+
+        :param resource_db: Resource state row of the download.
+        :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
+
+        :param mfg: Manufacturer name.
+        :type mfg: str
+
+        :param part_number: Part number.
+        :type part_number: str
+
+        :param path: Source path or address of the file.
+        :type path: str
+        """
 
         data = {
             'id': db_obj.db_id,
@@ -138,10 +167,10 @@ class ProcessManager:
         :type priority: int
 
         :param image_db: The image row.
-        :type image_db: _image.Image
+        :type image_db: :class:`~harness_designer.database.global_db.image.Image`
 
         :param resource_db: The resource state row of the download.
-        :type resource_db: _resource_state.ResourceState
+        :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
 
         :param mfg: Manufacturer name.
         :type mfg: str
@@ -149,7 +178,7 @@ class ProcessManager:
         :param part_number: Part number.
         :type part_number: str
 
-        :param path: Folder the file is saved in.
+        :param path: Source path or address of the file.
         :type path: str
         """
 
@@ -161,16 +190,16 @@ class ProcessManager:
                       part_number: str, path: str) -> None:
 
         """
-        Queue a datasheet for background collection.
+        Queue a data sheet for background collection.
 
         :param priority: Lower numbers are done first.
         :type priority: int
 
-        :param datasheet_db: The datasheet row.
-        :type datasheet_db: _datasheet.Datasheet
+        :param datasheet_db: The data sheet row.
+        :type datasheet_db: :class:`~harness_designer.database.global_db.datasheet.Datasheet`
 
         :param resource_db: The resource state row of the download.
-        :type resource_db: _resource_state.ResourceState
+        :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
 
         :param mfg: Manufacturer name.
         :type mfg: str
@@ -178,7 +207,7 @@ class ProcessManager:
         :param part_number: Part number.
         :type part_number: str
 
-        :param path: Folder the file is saved in.
+        :param path: Source path or address of the file.
         :type path: str
         """
 
@@ -196,10 +225,10 @@ class ProcessManager:
         :type priority: int
 
         :param cad_db: The CAD row.
-        :type cad_db: _cad.CAD
+        :type cad_db: :class:`~harness_designer.database.global_db.cad.CAD`
 
         :param resource_db: The resource state row of the download.
-        :type resource_db: _resource_state.ResourceState
+        :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
 
         :param mfg: Manufacturer name.
         :type mfg: str
@@ -207,7 +236,7 @@ class ProcessManager:
         :param part_number: Part number.
         :type part_number: str
 
-        :param path: Folder the file is saved in.
+        :param path: Source path or address of the file.
         :type path: str
         """
 
@@ -221,11 +250,13 @@ class ProcessManager:
         """
         Queue a model for download and conversion.
 
+        Models are converted in the order they were asked for.
+
         :param model_db: The model row.
-        :type model_db: _model3d.Model3D
+        :type model_db: :class:`~harness_designer.database.global_db.model3d.Model3D`
 
         :param resource_db: The resource state row of the download.
-        :type resource_db: _resource_state.ResourceState
+        :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
 
         :param mfg: Manufacturer name.
         :type mfg: str
@@ -251,13 +282,13 @@ class ProcessManager:
 
     def model_step(self, job: _pool.Job, step: int) -> None:
         """
-        A conversion reached a step. Called on a pool thread.
+        Report that a conversion reached a step; called on a pool thread.
 
-        With several conversions running, the bar shows whichever reported
-        last, and goes away with the last one.
+        With several conversions running, the bar shows whichever reported last,
+        and goes away with the last one.
 
         :param job: The conversion.
-        :type job: _pool.Job
+        :type job: :class:`~harness_designer.process.pool.Job`
 
         :param step: The step it reached.
         :type step: int
@@ -296,7 +327,28 @@ class ProcessManager:
     ) -> None:
 
         """
-        Runs on the main thread.
+        Show a conversion step; runs on the main thread.
+
+        On the last step the resource state row is deleted and the model row is
+        told the download is complete.
+
+        :param start: Whether the progress bar has to be started first.
+        :type start: bool
+
+        :param bar_step: Step the progress bar shows.
+        :type bar_step: int
+
+        :param bar_part: Part number the progress bar shows.
+        :type bar_part: str
+
+        :param step: Step the reporting conversion reached.
+        :type step: int
+
+        :param model_db: Row of the reporting conversion's model.
+        :type model_db: :class:`~harness_designer.database.global_db.model3d.Model3D`
+
+        :param resource_db: Resource state row of that download.
+        :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
         """
 
         if start:
@@ -313,10 +365,10 @@ class ProcessManager:
                     title: str) -> None:
 
         """
-        A conversion failed. Called on a pool thread.
+        Report that a conversion failed; called on a pool thread.
 
         :param job: The conversion.
-        :type job: _pool.Job
+        :type job: :class:`~harness_designer.process.pool.Job`
 
         :param message: What is known about the error.
         :type message: dict[str, Any]
@@ -342,7 +394,20 @@ class ProcessManager:
     ) -> None:
 
         """
-        Runs on the main thread.
+        Record a failed conversion and show it; runs on the main thread.
+
+        :param resource_db: Resource state row of the download.
+        :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
+
+        :param message: What is known about the error.
+        :type message: dict[str, Any]
+
+        :param title: Title of the error dialog.
+        :type title: str
+
+        :param last: Whether no conversion is left running, so the progress bar
+                     is ended.
+        :type last: bool
         """
 
         from ..ui.dialogs import error as _error
@@ -360,7 +425,10 @@ class ProcessManager:
     @property
     def is_stopped(self) -> bool:
         """
-        True when every worker thread has ended.
+        Whether every worker thread has ended.
+
+        :returns: ``True`` when they all have, or none were started.
+        :rtype: bool
         """
 
         for pool in (self._images, self._models):
@@ -371,8 +439,9 @@ class ProcessManager:
 
     def stop(self) -> None:
         """
-        Drop what is queued and tell the worker threads to end. A model that
-        is being converted is finished first.
+        Drop what is queued and tell the worker threads to end.
+
+        A model that is being converted is finished first.
         """
 
         for pool in (self._images, self._models):

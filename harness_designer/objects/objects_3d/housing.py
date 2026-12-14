@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a connector housing and its context menu.
+
+Besides drawing the housing, this works out which surfaces of its mesh belong
+to which cavity, builds stand-in markers where there is no distinct surface,
+picks cavities with a ray and draws the highlight decals on the mesh.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from dataclasses import dataclass
 
@@ -44,12 +52,27 @@ Config = _config.Config.editor_3d
 
 @dataclass
 class _CavityMarker:
-    """A synthetic circle/rectangle decal standing in for a cavity that has
-    no distinguishable recessed mesh surface of its own (single-plane
-    housings).  Position/orientation/size come from the cavity's stored OBB;
-    all vectors are in the housing's local mesh space (same frame
-    ``MeshSurfacePicker.vertices`` uses).
     """
+    A decal standing in for a cavity face with no mesh surface of its own.
+
+    A circle or rectangle used for single plane housings. Its position, direction
+    and size come from the cavity's stored OBB, and all vectors are in the
+    housing's local mesh space (the frame ``MeshSurfacePicker.vertices`` uses).
+
+    The attributes are:
+
+    * cavity_3d: The cavity view the marker belongs to.
+    * kind: ``'circle'`` or ``'rect'``.
+    * normal: Unit normal of the decal's plane.
+    * u: Unit vector across the decal.
+    * v: Unit vector along the decal's other side.
+    * center: Centre of the decal.
+    * half_w: Half the width; for a circle the radius.
+    * half_h: Half the height.
+    * local_verts: ``(3N, 3)`` float32 triangle soup in local space.
+    * side: ``'terminal'`` or ``'wire'``, the face this stands in for.
+    """
+
     cavity_3d: "_cavity3d.Cavity"
     kind: str                # 'circle' | 'rect'
     normal: np.ndarray
@@ -67,9 +90,38 @@ def _build_marker_local_verts(
     kind: str, center: np.ndarray, u: np.ndarray, v: np.ndarray,
     half_w: float, half_h: float, segments: int = 24,
 ) -> np.ndarray:
-    """Triangle soup for a marker decal, in the same local space as the OBB
-    it was derived from.  Winding doesn't matter — these are drawn unlit.
     """
+    Build the triangle soup of a marker decal.
+
+    The result is in the same local space as the OBB the values were derived from.
+    Winding does not matter, since the decals are drawn unlit.
+
+    :param kind: ``'circle'`` for a fan of triangles, anything else for a
+                 rectangle.
+    :type kind: str
+
+    :param center: Centre of the decal.
+    :type center: :class:`numpy.ndarray`
+
+    :param u: Unit vector across the decal.
+    :type u: :class:`numpy.ndarray`
+
+    :param v: Unit vector along the decal's other side.
+    :type v: :class:`numpy.ndarray`
+
+    :param half_w: Half the width; for a circle the radius.
+    :type half_w: float
+
+    :param half_h: Half the height, not used for a circle.
+    :type half_h: float
+
+    :param segments: Number of triangles a circle is made of.
+    :type segments: int
+
+    :returns: ``(3N, 3)`` float32 array of triangle corners.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     if kind == 'circle':
         r = half_w  # half_w == half_h for round cavities
         angles = np.linspace(0.0, 2.0 * np.pi, segments, endpoint=False)
@@ -89,10 +141,22 @@ def _build_marker_local_verts(
 
 @capturable()
 class Housing(_base_3d.Base3D):
-    """Represent a housing in :mod:`harness_designer.objects.objects_3d.housing`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a connector housing.
+
+    The housing starts out as a box of the part's width, height and length in the
+    part's colour; when the part has a 3D model, the model is loaded and replaces
+    the box. A part with a zero dimension makes the user enter the dimensions
+    first.
+
+    The view owns the ray picker over its mesh, which every one of its cavities
+    shares. Each cavity's selection, overlay and marker state lives on the cavity
+    view itself (see ``objects_3d/cavity.py``); ``_surf_to_cavity`` is only a
+    derived surface index to cavity lookup used to send a ray hit to the right
+    cavity, rebuilt on every :meth:`match_cavity_surfaces` pass and never treated
+    as selection state.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_picker', severity=2),
@@ -105,15 +169,31 @@ class Housing(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_housing.Housing",
                  db_obj: "_pjt_housing.PJTHousing"):
-        """Initialise the :class:`Housing` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_housing.Housing`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_housing.PJTHousing`
         """
+        Build the placeholder box, the surface picker and start loading the model.
+
+        It also sets up the caches of the overlay decals. The decals are redrawn every
+        frame (persistent cavity markers, every seated terminal's overlay), and this
+        housing's ``render()`` runs more than once per frame while selected (see the
+        deferred colour and depth only passes of ``CanvasBase._draw_scene`` for a
+        selected translucent object), so recomputing and uploading on every call made
+        camera movement stutter visibly:
+
+        * _overlay_vbos: One persistent vertex buffer per decal, keyed by
+                         ``('surf', surf_idx)`` or ``('marker', id(marker))``.
+        * _overlay_positions: The exact positions array last drawn for each key, kept
+                              alive so that an ``is`` check can skip the normal, pack
+                              and upload work when the same array comes back.
+        * _overlay_geom_cache: Set up for transformed decal geometry; nothing
+                               currently stores anything in it.
+
+        :param parent: The housing wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.housing.Housing`
+
+        :param db_obj: The housing's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+        """
+
         with parent.mainframe.editor3d.context:
             self._part = db_obj.part
 
@@ -180,6 +260,14 @@ class Housing(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the housing is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_housings`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_housings
@@ -189,6 +277,14 @@ class Housing(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -200,11 +296,40 @@ class Housing(_base_3d.Base3D):
     @dump_property(severity=2)
     @_check_types.do
     def cavities(self) -> list["_cavity3d.Cavity"]:
+        """
+        The 3D views of this housing's cavities.
+
+        :returns: One view per cavity that has a 3D view.
+        :rtype: list[:class:`~harness_designer.objects.objects_3d.cavity.Cavity`]
+        """
+
         return [c.obj3d for c in self.parent.cavities
                 if c is not None and c.obj3d is not None]
 
     @_check_types.do
     def _set_model(self, model: "_model3d.Model3D") -> None:
+        """
+        Take over a loaded model and match the cavities to its surfaces.
+
+        This callback runs from the background model download dispatch
+        (``process.manager``), which never acquires a GL context before calling it,
+        unlike ``__init__``, which already works inside one.
+
+        For a part that has no cavities yet the housing editor is opened first, to
+        create them, and the project cavity rows that could not be made at insert time
+        (the model was still downloading then) are backfilled.
+
+        The context is deliberately not held across that dialog:
+        ``HousingEditorDialog`` has its own preview canvas with its own context, which
+        repaints throughout the modal loop and takes the thread's current context away
+        every time. Everything inside the dialog acquires its own context before
+        touching GL, so only the parts directly in this method need one.
+        ``match_cavity_surfaces`` does, since this callback has no context current.
+
+        :param model: The loaded catalog 3D model.
+        :type model: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         # This callback runs from the background model-download dispatch
         # (process.manager), which never acquires a GL context before
         # calling it -- unlike the normal __init__ path, which already
@@ -246,8 +371,17 @@ class Housing(_base_3d.Base3D):
             self.match_cavity_surfaces()
 
     @_check_types.do
-    def _edit_new_part(self, mainframe_ctx: object) -> None:
-        """Main thread: the housing editor, for a catalog part that has no cavities yet."""
+    def _edit_new_part(self, mainframe_ctx) -> None:
+        """
+        Show the housing editor for a catalog part that has no cavities yet.
+
+        Runs on the main thread.
+
+        :param mainframe_ctx: GL context of the 3D editor, held while the dialog is
+                              built.
+        :type mainframe_ctx: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         from ...ui.dialogs import housing_editor
 
         with mainframe_ctx:
@@ -260,28 +394,34 @@ class Housing(_base_3d.Base3D):
     @property
     @_check_types.do
     def seal_position(self) -> _point.Point:
-        """Return the seal position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The position a seal on the housing goes to.
+
+        :returns: The row's 3D seal position point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.db_obj.seal_position3d
 
     @_check_types.do
     def _build_wire_marker(self, cavity_3d: "_cavity3d.Cavity") -> None:
-        """Build this cavity's synthetic wire-side marker (the click target
-        for a wire-side wall it shares with other cavities).
-
-        Shape/orientation come from the cavity's own OBB back face (corners
-        0-3; 4-7 are the terminal face -- see Cavity3D.apply_analysis). That
-        face sits wherever the cavity's length ends, which is short of the
-        wall whenever the length slider was under 100%, so when the stored
-        wire surface is known the face is projected along the cavity axis
-        onto that surface's plane -- the marker then lies on the wall the
-        wire actually exits through.
         """
+        Build a cavity's synthetic wire side marker.
+
+        It is the click target for a wire side wall the cavity shares with others.
+        Its shape and direction come from the back face of the cavity's OBB (corners 0
+        to 3; 4 to 7 are the terminal face, see ``Cavity3D.apply_analysis``). That
+        face sits where the cavity's length ends, which is short of the wall whenever
+        the length slider was under 100%, so when the stored wire surface is known the
+        face is projected along the cavity axis onto that surface's plane, and the
+        marker then lies on the wall the wire actually leaves through.
+
+        Nothing is built for a cavity with no OBB or a degenerate face.
+
+        :param cavity_3d: Cavity whose ``_wire_marker`` is set.
+        :type cavity_3d: :class:`~harness_designer.objects.objects_3d.cavity.Cavity`
+        """
+
         part = cavity_3d.db_obj.part
         obb = part.obb
         if obb is None:
@@ -335,16 +475,20 @@ class Housing(_base_3d.Base3D):
 
     @_check_types.do
     def _match_marker_cavity_wire_side(self, cavity_3d: "_cavity3d.Cavity") -> None:
-        """Wire side of a cavity whose *terminal* side is a synthetic marker
-        (hand-drawn or hole-derived -- ``render_terminal_marker``).
-
-        These skip the normal-cavity surface matching entirely, so without
-        this they'd have no wire-side click target at all. Shared wall ->
-        projected wire marker; own wall -> that real surface, replayed from
-        the mapping stored when the cavity was accepted in the housing
-        editor (or, if that's missing/stale, the nearest wire-parallel
-        surface to the cavity's wire face).
         """
+        Find the wire side of a cavity whose terminal side is a marker.
+
+        Cavities with a hand drawn or hole derived terminal marker skip the normal
+        surface matching, so without this they would have no wire side click target.
+        A shared wall gets the projected wire marker. An own wall uses that real
+        surface: the mapping stored when the cavity was accepted in the housing editor
+        or, when that is missing or stale, the nearest unclaimed wire parallel surface
+        to the cavity's wire face.
+
+        :param cavity_3d: Cavity to match.
+        :type cavity_3d: :class:`~harness_designer.objects.objects_3d.cavity.Cavity`
+        """
+
         part = cavity_3d.db_obj.part
         if part.render_wire_marker:
             self._build_wire_marker(cavity_3d)
@@ -392,6 +536,31 @@ class Housing(_base_3d.Base3D):
     @_debug.logfunc
     @_check_types.do
     def match_cavity_surfaces(self) -> None:
+        """
+        Match the cavities to surfaces of the housing mesh and build the markers.
+
+        Finding the surfaces (coplanar grouping and connected components) depends only
+        on the part's mesh, so it is the same for every placement of a catalog part.
+        The part object is shared by all of them, so the first placement computes the
+        surfaces and later ones reuse them.
+
+        The assignments of every cavity are cleared first, since this can run again
+        (for example after the model is simplified again). Then:
+
+        * Cavities that render a terminal marker get one built from their OBB, so they
+          do not compete for a real surface.
+        * The wire side of each cavity is either a synthetic marker (a wall shared
+          with other cavities) or a real surface of its own.
+        * Cavities whose surfaces were picked by hand in the housing editor (stored on
+          the catalog cavity row) just replay that mapping, bounds checked so a stale
+          mapping from before a re-simplification falls back to the search below.
+        * The rest are matched by distance from the OBB's faces to the surface
+          centroids, only among surfaces parallel to the cavity axis. Terminal faces
+          are assigned one surface each, nearest pairs first. Wire faces are matched
+          per cavity without exclusivity, since many cavities legitimately share one
+          flat wall, though surfaces already taken as a terminal face stay off limits.
+        """
+
         # Surface computation (coplanar grouping + connected components) is
         # purely a function of this part's mesh geometry -- identical for
         # every placement of the same catalog part regardless of its own
@@ -609,17 +778,24 @@ class Housing(_base_3d.Base3D):
     def _pick_marker(
             self, x: int, y: int
     ) -> _Union[tuple["_cavity3d.Cavity", "_CavityMarker"], tuple[None, None]]:
-        """Ray-cast against every one of this housing's cavities' own
-        synthetic marker decals (``Cavity3D._terminal_marker``/
-        ``_wire_marker``).
-
-        Returns ``(cavity_3d, marker)`` for the closest hit, or
-        ``(None, None)`` on a miss. Checked before the real mesh surfaces
-        in ``try_pick_cavity`` so markers act as the click target for
-        cavities with no distinguishable recessed geometry of their own.
-        Pure lookup -- does not select/highlight anything itself, see
-        ``try_pick_cavity``.
         """
+        Cast a ray at every cavity's synthetic markers.
+
+        Markers are checked before the real mesh surfaces (see
+        :meth:`try_pick_cavity`) so they act as the click target for cavities with no
+        recessed geometry of their own. This is a lookup only; nothing is selected.
+
+        :param x: Mouse x position in the canvas, pixels.
+        :type x: int
+
+        :param y: Mouse y position in the canvas, pixels.
+        :type y: int
+
+        :returns: ``(cavity_3d, marker)`` for the closest hit, or ``(None, None)``.
+        :rtype: tuple[:class:`~harness_designer.objects.objects_3d.cavity.Cavity`,
+                :class:`_CavityMarker`] | tuple[None, None]
+        """
+
         origin_w, direction_w = self._picker.compute_ray_world(x, y)
         if origin_w is None:
             return None, None
@@ -664,16 +840,22 @@ class Housing(_base_3d.Base3D):
 
     @_check_types.do
     def on_surface_selected(self, idx: int) -> _Union["_cavity3d.Cavity", None]:
-        """Resolve a real mesh-surface hit to the cavity it belongs to.
-
-        Pure lookup -- records which side was hit
-        (``cavity_3d._selected_is_wire_side``, read by ``CavityMenu`` to
-        decide whether "Add Wire" belongs on the menu) but otherwise
-        leaves selection/overlay state alone; the cavity's own
-        ``is_selected``/``render_selected_overlay()`` (driven generically
-        by whatever calls ``.set_selected(True)`` on the returned cavity's
-        facade) is what actually shows the highlight now.
         """
+        Resolve a hit on a mesh surface to the cavity it belongs to.
+
+        A lookup that also records which side was hit
+        (``_selected_is_wire_side``, read by ``CavityMenu`` to decide whether "Add
+        Wire" is offered). Selection and overlay state are left alone: the cavity's
+        own ``is_selected`` and ``render_selected_overlay`` show the highlight once
+        the caller selects it.
+
+        :param idx: Index of the surface that was hit.
+        :type idx: int
+
+        :returns: The cavity, or ``None`` when no cavity owns the surface.
+        :rtype: :class:`~harness_designer.objects.objects_3d.cavity.Cavity` | None
+        """
+
         cavity_3d = self._surf_to_cavity.get(idx)
         if cavity_3d is not None:
             cavity_3d._selected_is_wire_side = (idx != cavity_3d.surf_idx)  # NOQA
@@ -681,13 +863,24 @@ class Housing(_base_3d.Base3D):
 
     @_check_types.do
     def try_pick_cavity(self, x: int, y: int) -> _Union["_cavity3d.Cavity", None]:
-        """Ray-cast at pixel (x, y); resolve to whichever cavity (real
-        surface or synthetic marker) was hit, if any. Markers are checked
-        first — they are the only click target for cavities that have no
-        distinguishable recessed mesh surface of their own. Pure lookup,
-        same as ``on_surface_selected`` -- the caller is responsible for
-        actually selecting the returned cavity (``.set_selected(True)``).
         """
+        Find the cavity under a canvas position.
+
+        Markers are checked first, being the only click target for cavities with no
+        recessed surface of their own. Only surfaces already matched to a cavity are
+        tested, since the rest of the housing shell can never be a cavity hit. Nothing
+        is selected; that is up to the caller.
+
+        :param x: Mouse x position in the canvas, pixels.
+        :type x: int
+
+        :param y: Mouse y position in the canvas, pixels.
+        :type y: int
+
+        :returns: The cavity hit, or ``None``.
+        :rtype: :class:`~harness_designer.objects.objects_3d.cavity.Cavity` | None
+        """
+
         cavity_3d, marker = self._pick_marker(x, y)
         if cavity_3d is not None:
             cavity_3d._selected_is_wire_side = (marker.side == 'wire')  # NOQA
@@ -705,38 +898,41 @@ class Housing(_base_3d.Base3D):
     @_check_types.do
     def _draw_overlay_faces(self, shaders: "_shaders.ShaderProgram", key: tuple[str, int],
                             positions_world: np.ndarray, color: tuple[float, float, float, float] | np.ndarray) -> None:
-        """Draw a translucent decal directly on top of already-rendered
-        geometry, through the same modern faces shader pipeline every
-        other mesh face in the scene renders through.
-
-        Replaces a legacy fixed-function immediate-mode draw
-        (``glEnableClientState``/``glVertexPointer``/``glColor4f`` after
-        ``glUseProgram(0)``) that silently stopped producing any visible
-        pixels once the renderer moved to this shader-based pipeline --
-        those calls target the old client-side-array pipeline, which this
-        canvas no longer drives any state for. *positions_world* is
-        already fully world-space (transformed from the housing's own
-        local mesh data by the caller), so this draws it with an identity
-        object transform; a flat per-triangle normal is computed on the
-        fly since a decal has no real surface curvature of its own to
-        shade smoothly. *color* is an RGBA sequence with components in
-        the 0.0-1.0 range (matches ``GLMaterial.diffuse``).
-
-        *key* identifies this decal's own persistent VBO (e.g.
-        ``('surf', surf_idx)``/``('marker', marker_idx)`` -- the same
-        underlying mesh surface/marker always reuses the same key
-        regardless of which caller is currently coloring it) --
-        re-uploaded to the GPU only when *positions_world* actually
-        differs from what's already there, not on every call. These
-        decals are redrawn every single frame (persistent cavity markers,
-        every seated terminal's overlay) and this housing's own render()
-        already runs more than once per frame while selected (see
-        ``CanvasBase._draw_scene``'s deferred color + depth-only passes
-        for a selected translucent object) -- reallocating a fresh GL
-        buffer on every one of those calls made camera movement visibly
-        stutter whenever a housing with any cavities/terminals was
-        selected.
         """
+        Draw a translucent decal on top of geometry that is already rendered.
+
+        It goes through the same faces shader as every other mesh face. This replaced
+        a fixed function immediate mode draw (``glEnableClientState`` /
+        ``glVertexPointer`` / ``glColor4f`` after ``glUseProgram(0)``) that silently
+        stopped producing visible pixels once the renderer moved to the shader
+        pipeline.
+
+        ``positions_world`` is already in world space, so it is drawn with an identity
+        transform and a flat normal per triangle, a decal having no curvature of its
+        own to shade. Depth is not written and a polygon offset keeps it above the
+        surface under it.
+
+        The decal's buffer is kept per ``key`` and uploaded again only when a
+        different positions array is passed. Allocating a new buffer on each of the
+        several calls per frame made camera movement stutter whenever a housing with
+        cavities or terminals was selected.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+
+        :param key: Identifies the decal's buffer, ``('surf', surf_idx)`` or
+                    ``('marker', id(marker))``; the same surface or marker always
+                    uses the same key whoever is colouring it.
+        :type key: tuple[str, int]
+
+        :param positions_world: Triangle corners in world space, a multiple of three.
+        :type positions_world: :class:`numpy.ndarray`
+
+        :param color: RGBA with components from 0.0 to 1.0 (as
+                      ``GLMaterial.diffuse``).
+        :type color: tuple[float, float, float, float] | :class:`numpy.ndarray`
+        """
+
         vert_count = len(positions_world)
         if vert_count == 0 or vert_count % 3 != 0:
             return
@@ -801,14 +997,23 @@ class Housing(_base_3d.Base3D):
     def render_surface_overlay(
             self, shaders: "_shaders.ShaderProgram", surf_idx: int,
             color: tuple[float, float, float, float] | np.ndarray) -> None:
-        """Draw an overlay on one of this housing's mesh surfaces.
-
-        *color* is an RGBA sequence with components in the 0.0-1.0 range
-        (matches ``GLMaterial.diffuse``).  Used by objects that want to
-        persistently mark one of the housing's surfaces (e.g. a terminal
-        marking its cavity's wire-side/pin-side faces), independent of the
-        picker's single-selection hover/click highlight.
         """
+        Draw a colour overlay on one of the housing's mesh surfaces.
+
+        Used by objects that keep a surface marked (for example a terminal marking the
+        wire side and pin side faces of its cavity), independently of the picker's own
+        single selection highlight. An index out of range draws nothing.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+
+        :param surf_idx: Index of the surface in the picker.
+        :type surf_idx: int
+
+        :param color: RGBA with components from 0.0 to 1.0.
+        :type color: tuple[float, float, float, float] | :class:`numpy.ndarray`
+        """
+
         picker = self._picker
         if picker is None or surf_idx is None or surf_idx < 0:
             return
@@ -834,21 +1039,27 @@ class Housing(_base_3d.Base3D):
     def render_marker_overlay(
             self, shaders: "_shaders.ShaderProgram", marker: _CavityMarker,
             color: tuple[float, float, float, float] | np.ndarray) -> None:
-        """Draw an override-color overlay on one synthetic cavity marker --
-        the marker equivalent of ``render_surface_overlay``. Used by a
-        placed terminal to color-match its cavity's synthetic wire-side
-        marker (Cavity.render_wire_marker) the same way it does for a real
-        wire-side surface, and by ``Cavity3D`` itself for its own
-        persistent/selected marker decals.
-
-        *marker* is the ``_CavityMarker`` instance itself (owned by the
-        ``Cavity3D`` it belongs to -- ``_terminal_marker``/``_wire_marker``),
-        not an index -- markers no longer live in a shared list on this
-        housing. Cached by ``id(marker)`` (a ``_CavityMarker`` is a plain
-        ``@dataclass``, unhashable by default) -- stable for the marker's
-        lifetime since it's built once by ``match_cavity_surfaces()`` and
-        held by its owning cavity.
         """
+        Draw a colour overlay on one synthetic cavity marker.
+
+        The marker counterpart of :meth:`render_surface_overlay`. A placed terminal
+        uses it to colour match its cavity's wire side marker, and the cavity view for
+        its own persistent and selected decals.
+
+        The buffer is cached by ``id(marker)`` (a plain ``@dataclass`` is unhashable),
+        which is stable while the marker lives, since it is built once by
+        :meth:`match_cavity_surfaces` and held by its cavity.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+
+        :param marker: The marker, owned by its cavity view. ``None`` draws nothing.
+        :type marker: :class:`_CavityMarker`
+
+        :param color: RGBA with components from 0.0 to 1.0.
+        :type color: tuple[float, float, float, float] | :class:`numpy.ndarray`
+        """
+
         if marker is None:
             return
 
@@ -864,6 +1075,19 @@ class Housing(_base_3d.Base3D):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw the housing and then the overlays of its seated terminals.
+
+        ``CanvasBase._draw_scene`` renders a selected translucent object a second time
+        per frame, a depth only pass with the colour mask off. The overlay decals are
+        invisible on that pass and never write depth, so they are skipped there.
+        Drawing them twice is what made camera movement stutter with a housing
+        selected.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         super().render(shaders)
 
         # CanvasBase._draw_scene runs a selected translucent object's own
@@ -889,12 +1113,17 @@ class Housing(_base_3d.Base3D):
 
     @_check_types.do
     def _render_terminal_overlays(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw every seated terminal's cavity wire-side/pin-side overlay,
-        immediately after this housing's own base mesh (just above) so the
-        draw order between the two is always deterministic -- see
-        ``Terminal.render_cavity_overlay`` for why this can't be left to
-        each terminal's own render() call instead.
         """
+        Draw the cavity overlay of every seated terminal.
+
+        Done right after the housing's own mesh so the order of the two draws is
+        always the same; see ``Terminal.render_cavity_overlay`` for why this can't be
+        left to each terminal's own ``render()``.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         for cavity in self.db_obj.cavities:
             terminal_db = cavity.terminal
             if terminal_db is None:
@@ -908,8 +1137,10 @@ class Housing(_base_3d.Base3D):
 
     @_check_types.do
     def _delete(self) -> None:
-        """Clean up the picker and every overlay-decal VBO before
-        delegating to Base3D."""
+        """
+        Free the picker and the overlay buffers, then do the base teardown.
+        """
+
         self._picker.cleanup()
         self._picker = None
 
@@ -926,20 +1157,44 @@ class Housing(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "HousingMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this housing.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`HousingMenu`
+        """
+
         return HousingMenu(self.mainframe, self)
 
     @staticmethod
     @_check_types.do
     def _ask_dimensions(mainframe: "_ui.MainFrame", db_obj: "_pjt_housing.PJTHousing",
                         length: float, width: float, height: float) -> tuple[float, float, float]:
-        """Main thread: ask for the dimensions of a part that has none, and store them."""
+        """
+        Ask for the dimensions of a part that has none, and store them.
+
+        Runs on the main thread. The dialog is shown again until none of the three
+        values is zero, and the values are then written to ``db_obj``.
+
+        :param mainframe: Main application frame, used as the dialog's owner.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param db_obj: The housing row the dimensions are stored through.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :param length: Current length in mm, shown as the starting value.
+        :type length: float
+
+        :param width: Current width in mm, shown as the starting value.
+        :type width: float
+
+        :param height: Current height in mm, shown as the starting value.
+        :type height: float
+
+        :returns: The ``(length, width, height)`` that were entered.
+        :rtype: tuple[float, float, float]
+        """
+
         length_ctrl = _float_ctrl.FloatCtrl(
             None, 'Length', 0.00, 500.0, 0.01)
 
@@ -975,12 +1230,26 @@ class Housing(_base_3d.Base3D):
     def start_add(
         cls, mainframe: "_ui.MainFrame", mouse_pos: _point.Point | None = None
     ) -> _Union["_housing.Housing", None]:
-        """Resolve the part (a preselected part-library row wins over the
-        dialog, same as every other Add* entry point), build the real
-        facade at a placeholder position, and arm its single-click
-        placement session -- see add_handlers.editor_3d.housing.Housing.
-        None if the part-search dialog was cancelled.
         """
+        Create a housing and arm the single click session that places it.
+
+        The part selected in the database editor is used, else a part search dialog is
+        opened, and the part's dimensions are asked for when it has none. The housing
+        is made at a placeholder position (see
+        ``add_handlers.editor_3d.housing.Housing``).
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param mouse_pos: Canvas position of the click that opened the empty space
+                          menu. When given the housing is placed there at once instead
+                          of following the cursor.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: The new wrapper object, or ``None`` when a dialog was cancelled.
+        :rtype: :class:`~harness_designer.objects.housing.Housing` | None
+        """
+
         canvas = mainframe.editor3d.editor
 
         part_id = mainframe.editor_db.editor.housings.GetSelection()
@@ -1037,11 +1306,34 @@ class Housing(_base_3d.Base3D):
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add) the same way
-        every migrated object type does -- falls back to Base3D's own
-        generic drag/rotation handling otherwise (a housing has no
-        bespoke drag of its own).
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies, a
+        housing having no drag of its own.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import housing as _add_housing  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_housing.Housing):
@@ -1065,22 +1357,25 @@ class Housing(_base_3d.Base3D):
 
 class HousingMenu(QtWidgets.QMenu):
     """
-    Represent a housing menu in :mod:`harness_designer.objects.objects_3d.housing`.
+    The right click menu of a housing in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers adding a mat seal (only for a sealing housing whose seal type is MAT),
+    terminals, CPA and TPA locks, a cover and a boot, then the rotate and mirror
+    submenus, Select, Clone, Delete, Properties and the Housing Editor.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame", obj: Housing):
-        """Initialise the :class:`HousingMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
+        """
+        Build the menu entries.
 
         :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param obj: Object instance to operate on.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param obj: The housing view the menu was opened on.
         :type obj: :class:`Housing`
         """
+
         QtWidgets.QMenu.__init__(self)
         self.mainframe = mainframe
         self.canvas = mainframe.editor3d.editor
@@ -1135,19 +1430,21 @@ class HousingMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_housing_editor(self) -> None:
-        """Handle the housing editor event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Open the housing editor on this housing's catalog part.
+
+        The dialog is opened after the menu has closed.
+        """
+
         @_check_types.do
         def _do(housing) -> None:
-            """Execute the do operation.
-
-            UNKNOWN details are inferred from the callable name and signature.
-
-            :param housing: Value for ``housing``.
-            :type housing: UNKNOWN
             """
+            Show the housing editor dialog for a part.
+
+            :param housing: Catalog housing part to edit.
+            :type housing: :class:`~harness_designer.database.global_db.housing.Housing`
+            """
+
             dlg = _housing_editor.HousingEditorDialog(self.mainframe)
 
             QtCore.QTimer.singleShot(0, lambda: dlg.SetValue(housing))
@@ -1158,7 +1455,10 @@ class HousingMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_mat_seal(self) -> None:
-        """Attach a MAT seal to this housing."""
+        """
+        Attach a mat seal to this housing.
+        """
+
         from . import seal as _seal_3d
 
         mainframe = self.mainframe
@@ -1166,13 +1466,20 @@ class HousingMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the seal's placement start for this housing.
+            """
+
             _seal_3d.Seal.start_add(mainframe, housing=housing)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_terminal(self) -> None:
-        """Add terminals to this housing's cavities with a snapping preview."""
+        """
+        Add terminals into this housing's cavities with a snapping preview.
+        """
+
         from . import terminal as _terminal_3d
 
         mainframe = self.mainframe
@@ -1180,13 +1487,20 @@ class HousingMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the terminal's placement start for this housing.
+            """
+
             _terminal_3d.Terminal.start_add(mainframe, housing=housing)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_cpa_lock(self) -> None:
-        """Attach a CPA lock to this housing."""
+        """
+        Attach a CPA lock to this housing.
+        """
+
         from . import cpa_lock as _cpa_lock_3d
 
         mainframe = self.mainframe
@@ -1194,13 +1508,20 @@ class HousingMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the CPA lock's placement start for this housing.
+            """
+
             _cpa_lock_3d.CPALock.start_add(mainframe, housing=housing)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_tpa_lock(self) -> None:
-        """Attach a TPA lock to this housing."""
+        """
+        Attach a TPA lock to this housing.
+        """
+
         from . import tpa_lock as _tpa_lock_3d
 
         mainframe = self.mainframe
@@ -1208,13 +1529,20 @@ class HousingMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the TPA lock's placement start for this housing.
+            """
+
             _tpa_lock_3d.TPALock.start_add(mainframe, housing=housing)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_cover(self) -> None:
-        """Attach a cover to this housing."""
+        """
+        Attach a cover to this housing.
+        """
+
         from . import cover as _cover_3d
 
         mainframe = self.mainframe
@@ -1222,15 +1550,28 @@ class HousingMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the cover's placement start for this housing.
+            """
+
             _cover_3d.Cover.start_add(mainframe, housing=housing)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_boot(self) -> None:
-        """Attach a boot to this housing."""
+        """
+        Attach a boot to this housing.
+
+        The part choice is made after the menu has closed.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Pick a boot part and add it to the housing.
+            """
+
             from .. import boot as _boot_obj
             from ...ui.dialogs import part_search as _part_search
 
@@ -1262,20 +1603,32 @@ class HousingMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this housing the active selection."""
+        """
+        Make this housing the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.obj)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this housing as the template."""
+        """
+        Arm clone mode using this housing as the template.
+        """
+
         _menu_ops.clone_object(self.obj)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this housing from the project."""
+        """
+        Delete this housing from the project.
+        """
+
         _menu_ops.delete_object(self.obj)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this housing's properties in the object editor."""
+        """
+        Open the properties dialog for this housing.
+        """
+
         _menu_ops.show_properties(self.obj)

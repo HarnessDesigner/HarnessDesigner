@@ -36,7 +36,22 @@ if TYPE_CHECKING:
 @_check_types.do
 def _build_quad(left: float | _d, right: float | _d, bottom: float, top: float | _d) -> np.ndarray:
     """
-    Two triangles covering the given world-space rectangle, flat vec2 array.
+    Build two triangles covering a world-space rectangle.
+
+    :param left: Smallest horizontal coordinate.
+    :type left: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param right: Largest horizontal coordinate.
+    :type right: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :param bottom: Smallest vertical coordinate.
+    :type bottom: float
+
+    :param top: Largest vertical coordinate.
+    :type top: float | :class:`~harness_designer.geometry.decimal.Decimal`
+
+    :returns: Flat ``float32`` array of six 2D vertices.
+    :rtype: numpy.ndarray
     """
 
     return np.array([
@@ -51,16 +66,34 @@ def _build_quad(left: float | _d, right: float | _d, bottom: float, top: float |
 
 
 class Floor(_floor_base.FloorBase):
-    """Procedural top-down dot grid."""
+    """
+    Procedural top-down dot grid.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas"):
+        """
+        Create the floor with a placeholder grid spacing.
+
+        :param canvas: Canvas the floor is drawn on.
+        :type canvas: :class:`~harness_designer.gl.canvas_pegboard.canvas.Canvas`
+        """
+
         super().__init__(canvas)
 
         self.grid_spacing = 1.0
 
     @_check_types.do
     def _initialize_grid(self) -> int:
+        """
+        Create the vertex buffer that holds the quad.
+
+        The bounds put in it are placeholders; :meth:`render` replaces them.
+
+        :returns: Name of the new GL buffer.
+        :rtype: int
+        """
+
         # placeholder bounds, updated every render()
         verts = _build_quad(-1.0, 1.0, -1.0, 1.0)
 
@@ -74,6 +107,10 @@ class Floor(_floor_base.FloorBase):
 
     @_check_types.do
     def _describe_vertices(self) -> None:
+        """
+        Set the attribute pointer of the bound vertex array to the quad buffer.
+        """
+
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self._vbo)
         GL.glEnableVertexAttribArray(0)
         GL.glVertexAttribPointer(0, 2, GL.GL_FLOAT, GL.GL_FALSE, 2 * 4, ctypes.c_void_p(0))
@@ -83,6 +120,9 @@ class Floor(_floor_base.FloorBase):
     def set(self, flag: bool) -> None:
         """
         Enable or disable the floor, rebuilding GPU resources as needed.
+
+        :param flag: ``True`` to create the grid, ``False`` to remove it.
+        :type flag: bool
         """
 
         with self.canvas.context, _vbo_lock.VBO_LOCK.write():
@@ -103,21 +143,27 @@ class Floor(_floor_base.FloorBase):
 
     @_check_types.do
     def _current_spacing(self, world_per_pixel: float) -> float:
-        """Return the current world-space dot spacing: ``2**n`` for
-        whatever integer *n* (positive, negative, or zero) keeps this
-        tier's own on-screen spacing within ``[target/2, target]`` (see
-        Config.floor.target_dot_pixel_spacing's own docstring for the
-        exact rule and why) -- unbounded in both directions, so zooming
-        in past 1.0 keeps subdividing (0.5, 0.25, ...) exactly the same
-        way zooming out keeps doubling.
-
-        ``raw`` is the spacing that would put dots *exactly* at the
-        target pixel spacing at the current zoom; flooring
-        ``log2(raw)`` picks the largest power-of-2 tier at or below
-        that, which is what keeps the *current* tier's on-screen size
-        inside that half-to-full-target window instead of jumping past
-        it in either direction.
         """
+        Get the world-space dot spacing for the current zoom.
+
+        The spacing is ``2**n`` for whatever integer *n* (positive, negative or zero)
+        keeps this tier's on-screen spacing within ``[target/2, target]`` (see the
+        docstring of ``Config.floor.target_dot_pixel_spacing`` for the exact rule and
+        why). It is unbounded in both directions, so zooming in past 1.0 keeps
+        subdividing (0.5, 0.25, ...) the same way zooming out keeps doubling.
+
+        The spacing that would put dots *exactly* at the target pixel spacing is
+        found first; flooring its ``log2`` picks the largest power-of-2 tier at or
+        below it, which is what keeps the current tier's on-screen size inside that
+        half to full target window instead of jumping past it in either direction.
+
+        :param world_per_pixel: World units covered by one screen pixel.
+        :type world_per_pixel: float
+
+        :returns: Dot spacing in world units, 1.0 if the zoom is not positive.
+        :rtype: float
+        """
+
         target_px = float(self.config.target_dot_pixel_spacing)
         raw = target_px * world_per_pixel
 
@@ -129,7 +175,16 @@ class Floor(_floor_base.FloorBase):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the procedural floor in a single pass."""
+        """
+        Draw the procedural floor in a single pass.
+
+        The quad is resized to cover exactly the visible area, then drawn with the
+        grid shader. Nothing is drawn if the floor is disabled or the canvas has no
+        size.
+
+        :param shaders: Shader programs of the canvas.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
 
         if not self.config.enable or self._vbo is None:
             return

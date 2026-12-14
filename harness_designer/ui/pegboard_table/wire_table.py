@@ -1,41 +1,40 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The peg-board floating wire table -- an :class:`EditorList` subclass so
-it inherits the SAME virtual row loading (dynamic buffer sizing via
-:class:`ScrollTracker`), multi-column sort stack, and paginated SQL query
-machinery every other editor-db list already uses, instead of
-reimplementing any of it.
+"""
+The peg board floating wire table.
+
+The table is an :class:`~harness_designer.ui.editor_db.base.EditorList`
+subclass, so it inherits the same virtual row loading (dynamic buffer sizing),
+multi-column sort stack and paginated SQL query machinery every other editor
+database list uses, instead of reimplementing any of it.
 
 What this subclass adds on top:
 
-- A custom :meth:`WireTable._build_query` -- the base class's own
-  auto-generator only supports one-hop FK lookups (column -> a single
-  JOINed lookup table), but this table's columns span TWO hops
-  (``pjt_wires.part_id -> wires.mfg_id -> manufacturers.name``) plus a
-  second, independent join (``pjt_wires.circuit_id -> pjt_circuits``), so
-  the JOINs are hand-written instead of generated.
-- ``column_mapping`` built PER-INSTANCE (not a class attribute like
-  :class:`WiresPage`) from whichever :data:`column_defs.COLUMN_DEFS`
-  indices are in ``PJTPegboardTable.visible_columns``, in that order --
-  this is what makes the add/remove-column popup and drag-to-reorder
-  header actually change what's queried and displayed.
-- :meth:`_get_cell_text` overridden for the 7 circuit "math" columns
-  (resistance/volts/load/voltage-drop/weight/length) that
-  :class:`PJTCircuit` computes in Python by walking terminals/splices/
-  wire-service-loops -- no single JOINed SELECT can express them, so the
-  query selects a NULL placeholder at their position (to keep every other
-  column's row-index position aligned) and this looks up the real
-  :class:`PJTCircuit` object on demand instead.
-- :meth:`_on_header_context_menu` replaced entirely (column checklist
-  popup instead of the inherited per-column search popup -- see the
-  module-level design conversation this was built from: the two features
-  wanted the same right-click trigger, and the checklist was chosen to win
-  for this table).
-- Column drag-to-reorder via native ``QHeaderView.setSectionsMovable``,
-  persisted back to ``PJTPegboardTable.visible_columns`` on every drop.
-- Cross-table wire selection: selecting a row in one table selects (and
-  scrolls into view) the row for the same wire in every other live table of
-  the same project -- see :meth:`_on_row_selected`/:meth:`_select_wire`.
+* Rows: One per plain wire, cable or cable conductor, worked out in Python and
+        written into the query as a VALUES table.
+* Query: A hand-written :meth:`WireTable._build_query`. The base class's
+         generator only supports one-hop FK lookups, but this table's columns
+         span two hops (``pjt_wires.part_id -> wires.mfg_id ->
+         manufacturers.name``) plus a second, independent join
+         (``pjt_wires.circuit_id -> pjt_circuits``).
+* Columns: ``column_mapping`` is built per instance from the
+           ``COLUMN_DEFS`` indices in ``PJTPegboardTable.visible_columns``, in
+           that order, which is what makes the add/remove column popup and the
+           drag-to-reorder header change what is queried and displayed.
+* Computed cells: :meth:`WireTable._cell_text` fills the columns no single
+                  SELECT can express (the circuit aggregates, the cavity name
+                  and the branch); the query selects ``NULL`` at their position
+                  so every other column's row index stays aligned.
+* Header menu: :meth:`WireTable._on_header_context_menu` shows a column
+               checklist instead of the inherited per-column search popup,
+               because both features wanted the same right-click.
+* Column order: Columns are dragged live by :class:`_HeaderLiveMoveFilter` and
+                the order is persisted to
+                ``PJTPegboardTable.visible_columns``.
+* Selection: Selecting a row selects (and scrolls to) the row for the same
+             wire in every other live table of the project, see
+             :meth:`WireTable._on_row_selected` and
+             :meth:`WireTable._select_wire`.
 """
 
 import weakref
@@ -56,36 +55,43 @@ if TYPE_CHECKING:
 
 
 class _ColumnPickerPopup(QtWidgets.QFrame):
-    """Right-click-header checklist of every optional column, checked
-    state mirroring what's currently shown. Toggling one applies
-    immediately (no OK/Cancel) -- same instant-apply feel as a normal
-    column-visibility menu.
+    """
+    Right-click-header checklist of the optional columns.
 
-    A plain child widget of the :class:`WireTable` (deliberately NOT a
-    ``Qt.Popup`` -- that's a separate top-level window, which the hosted
-    table's ``grab()`` never captures), so it renders into the same
-    texture as the table itself and stays inside the table's bounds. That
-    also means Qt won't auto-close it on an outside click the way it
-    would a real popup -- :meth:`WireTable.close_column_picker` is called
-    by whoever routes the mouse (see ``objects_pegboard.table``).
+    The checked state mirrors what is currently shown, and toggling a box applies
+    immediately (no OK/Cancel), like a normal column visibility menu.
+
+    It is a plain child widget of the :class:`WireTable` and deliberately NOT a
+    ``Qt.Popup``: that would be a separate top-level window, which the hosted
+    table's ``grab()`` never captures. As a child it renders into the same texture
+    as the table and stays inside the table's bounds. That also means Qt will not
+    close it on an outside click the way it would a real popup, so whoever routes
+    the mouse (see :mod:`~harness_designer.objects.objects_pegboard.table`) calls
+    :meth:`WireTable.close_column_picker`.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, visible_indices: list[int],
                  available_indices: list[int], on_toggle: Callable[[int, bool], None]):
-        """Initialise the popup.
+        """
+        Build one checkbox for every column the table can show.
 
         :param parent: The table this popup lives inside.
-        :type parent: QWidget
-        :param visible_indices: COLUMN_DEFS indices currently shown.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param visible_indices: ``COLUMN_DEFS`` indices currently shown.
         :type visible_indices: list[int]
-        :param available_indices: COLUMN_DEFS indices this table's anchor
-            can show at all (see :meth:`WireTable._available_def_indices`).
+
+        :param available_indices: ``COLUMN_DEFS`` indices this table's anchor can
+                                  show at all (see
+                                  :meth:`WireTable._available_def_indices`).
         :type available_indices: list[int]
-        :param on_toggle: Called with ``(def_index, checked)`` whenever a
-            checkbox is toggled.
+
+        :param on_toggle: Called with ``(def_index, checked)`` whenever a checkbox is
+                          toggled.
         :type on_toggle: Callable[[int, bool], None]
         """
+
         super().__init__(parent)
         self._on_toggle = on_toggle
 
@@ -121,21 +127,32 @@ class _ColumnPickerPopup(QtWidgets.QFrame):
 
     @_check_types.do
     def scroll_viewport(self) -> QtWidgets.QWidget:
-        """The checklist's scroll-area viewport (see
-        :meth:`WireTable.picker_scroll_viewport`).
         """
+        Return the viewport of the checklist's scroll area.
+
+        See :meth:`WireTable.picker_scroll_viewport`.
+
+        :returns: The scroll area's viewport widget.
+        :rtype: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         return self._scroll.viewport()
 
     @_check_types.do
     def place_within(self, bounds: QtCore.QRect, near: QtCore.QPoint) -> None:
-        """Size and position this popup to sit fully inside *bounds*
-        (the table's own rect), as close to *near* as fits.
-
-        :param bounds: The rect (in the parent's coordinates) to stay in.
-        :type bounds: QRect
-        :param near: Where the popup would like its top-left corner.
-        :type near: QPoint
         """
+        Size and position the popup so it sits inside a rectangle.
+
+        The popup is placed as close to *near* as fits.
+
+        :param bounds: The rect to stay in (the table's own rect), in the parent's
+                       coordinates.
+        :type bounds: :class:`~PySide6.QtCore.QRect`
+
+        :param near: Where the popup would like its top-left corner.
+        :type near: :class:`~PySide6.QtCore.QPoint`
+        """
+
         margin = 4
         max_w = max(60, bounds.width() - (2 * margin))
         max_h = max(60, bounds.height() - (2 * margin))
@@ -151,22 +168,31 @@ class _ColumnPickerPopup(QtWidgets.QFrame):
 
 
 class _HeaderLiveMoveFilter(QtCore.QObject):
-    """Event filter on the horizontal header's viewport turning a left
-    press-and-drag on a column title into a LIVE column move (the column
-    follows the cursor as it goes, instead of QHeaderView's native
-    ghost-then-drop-on-release).
+    """
+    Event filter that moves a header column live while it is dragged.
 
-    Events are only observed, never consumed -- the header still
-    processes its own press/release (so a plain click still sorts, and
-    the edge-resize handles still work); a press that lands within a few
-    pixels of a section edge is treated as a resize and never starts a
-    move.
+    Installed on the horizontal header's viewport, it turns a left press and drag
+    on a column title into a live column move: the column follows the cursor as it
+    goes, instead of the native ``QHeaderView`` ghost-then-drop-on-release.
+
+    Events are only observed, never consumed. The header still processes its own
+    press and release (so a plain click still sorts and the edge resize handles
+    still work), and a press within a few pixels of a section edge is treated as a
+    resize and never starts a move.
     """
 
     _EDGE_PX = 4
 
     @_check_types.do
     def __init__(self, table: "WireTable"):
+        """
+        Create the filter with no drag in progress.
+
+        :param table: The table whose header is being watched; it is also the
+                      filter's Qt parent.
+        :type table: :class:`WireTable`
+        """
+
         super().__init__(table)
         self._table = table
         self._logical: int | None = None
@@ -176,6 +202,24 @@ class _HeaderLiveMoveFilter(QtCore.QObject):
 
     @_check_types.do
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """
+        Track a column drag from the header's mouse events.
+
+        A left press on the body of a movable section arms a drag, moving past the
+        platform drag distance starts it and calls :meth:`WireTable.live_drag_step`,
+        and the release calls :meth:`WireTable.live_drag_finished`. The icon column
+        (logical index 0) can not be dragged.
+
+        :param watched: The header viewport.
+        :type watched: :class:`~PySide6.QtCore.QObject`
+
+        :param event: The event delivered to the viewport.
+        :type event: :class:`~PySide6.QtCore.QEvent`
+
+        :returns: Always ``False`` so the header still receives the event.
+        :rtype: bool
+        """
+
         event_type = event.type()
 
         # The header viewport keeps delivering non-mouse events (child
@@ -258,16 +302,39 @@ _CABLE_SQL = {
 
 
 class _CableBackgroundDelegate(QtWidgets.QStyledItemDelegate):
-    """Paints the rows of one cable (the cable's own row and every conductor of it) in one colour, a colour of its own for each cable,
-    so what is in a cable and what is not can be told at a glance."""
+    """
+    Item delegate painting all the rows of one cable in the cable's colour.
+
+    The cable's own row and every conductor row of it get one colour, a colour of
+    its own for each cable, so what is in a cable and what is not can be told at a
+    glance.
+    """
 
     _TEXT = QtGui.QColor(236, 236, 236)
 
     def __init__(self, table: "WireTable"):
+        """
+        Create the delegate for one wire table.
+
+        :param table: The table whose rows are painted; it is also the delegate's Qt
+                      parent.
+        :type table: :class:`WireTable`
+        """
+
         super().__init__(table)
         self._table = table
 
     def initStyleOption(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> None:
+        """
+        Give a cable or conductor cell the cable's background and light text.
+
+        :param option: Style option being filled in for the cell.
+        :type option: :class:`~PySide6.QtWidgets.QStyleOptionViewItem`
+
+        :param index: Model index of the cell.
+        :type index: :class:`~PySide6.QtCore.QModelIndex`
+        """
+
         super().initStyleOption(option, index)
 
         brush = self._table.row_brush(index.row())
@@ -279,13 +346,32 @@ class _CableBackgroundDelegate(QtWidgets.QStyledItemDelegate):
 
 
 class WireTable(_base.EditorList):
-    """Floating peg-board wire table -- one row per plain wire (``pjt_wires``) or per cable conductor, columns drawn from
-    :data:`column_defs.COLUMN_DEFS` per the owning anchor's saved :class:`PJTPegboardTable`.
+    """
+    Floating peg board wire table of one housing, bundle or transition.
 
-    **Rows (2026-11-11):** a housing's table has a row for each plain wire and for each CONDUCTOR of a cable that plugs into it (the
-    values are the conductor's, with the picture of the one conductor); a bundle's or a transition's table has a row for each plain wire
-    and for each CABLE (the cable's values and picture) that a double click expands into the cable's conductors. Every row of a cable
-    has the cable's colour. A conductor is selected as a conductor in every table that has it (a collapsed cable is expanded there).
+    There is one row per plain wire (``pjt_wires``) or per cable conductor, with
+    columns drawn from ``COLUMN_DEFS`` according to the owning anchor's saved
+    :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTable`.
+
+    **Rows (2026-11-11):** a housing's table has a row for each plain wire and for
+    each CONDUCTOR of a cable that plugs into it (the values are the conductor's,
+    with the picture of the one conductor). A bundle's or a transition's table has
+    a row for each plain wire and for each CABLE (the cable's values and picture)
+    that a double click expands into the cable's conductors. Every row of a cable
+    has the cable's colour. A conductor is selected as a conductor in every table
+    that has it (a collapsed cable is expanded there).
+
+    Public attributes and signals:
+
+    * pegboard_table: The owning anchor's saved table row.
+    * column_mapping: The columns of this instance, key 0 being the hidden row id.
+    * wire_selection_synced: Signal emitted after another table changed this
+                             table's selection, or a cable was expanded or folded.
+    * appearance_changed: Signal emitted when the table's look changed without a
+                          mouse event (column toggled or moved).
+    * wire_selected: Signal emitted with the row key when the user selects a row
+                     in this table.
+    * wire_deselected: Signal emitted when the user clears that selection.
     """
 
     _has_image = False
@@ -322,20 +408,26 @@ class WireTable(_base.EditorList):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_mainframe.MainFrame", label: str, table: "PJTWiresTable",
                  pegboard_table: "PJTPegboardTable"):
-        """Initialise the :class:`WireTable` instance.
+        """
+        Build the rows and columns and wire up the table's behaviour.
 
         :param parent: Parent widget.
-        :type parent: QWidget
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
         :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
         :param label: Table label (used by the inherited edit dialog).
         :type label: str
+
         :param table: The ``pjt_wires`` table accessor.
-        :type table: :class:`PJTWiresTable`
-        :param pegboard_table: The owning anchor's saved table row --
-            source of truth for ``visible_columns``.
-        :type pegboard_table: :class:`PJTPegboardTable`
+        :type table: :class:`~harness_designer.database.project_db.pjt_wire.PJTWiresTable`
+
+        :param pegboard_table: The owning anchor's saved table row, the source of
+                               truth for ``visible_columns``.
+        :type pegboard_table: :class:`~harness_designer.database.project_db.pjt_pegboard_table.PJTPegboardTable`
         """
+
         self.pegboard_table = pegboard_table
 
         # the rows (see _refresh_specs): the base class builds the query and counts the rows while it is initialised
@@ -392,19 +484,31 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _anchor_is_transition(self) -> bool:
-        """Whether this table belongs to a transition (the only anchor
-        type with the branch column).
         """
+        Tell whether this table belongs to a transition.
+
+        A transition is the only anchor type with the branch column.
+
+        :returns: ``True`` if the anchor is a transition.
+        :rtype: bool
+        """
+
         from ...database.project_db import pjt_transition as _pjt_transition  # NOQA -- avoid a cycle at import time
 
         return isinstance(self.pegboard_table.anchor, _pjt_transition.PJTTransition)
 
     @_check_types.do
     def _available_def_indices(self) -> list[int]:
-        """COLUMN_DEFS indices this table's anchor can show -- every
-        column, except the ``transition_only`` ones unless the anchor is
-        a transition.
         """
+        Return the ``COLUMN_DEFS`` indices this table's anchor can show.
+
+        That is every column, except the ``transition_only`` ones when the anchor is
+        not a transition.
+
+        :returns: The available column indices, ascending.
+        :rtype: list[int]
+        """
+
         is_transition = self._anchor_is_transition()
 
         available = []
@@ -423,21 +527,22 @@ class WireTable(_base.EditorList):
     @staticmethod
     @_check_types.do
     def _build_column_mapping(visible_def_indices: list[int]) -> dict:
-        """Build a fresh ``column_mapping`` from a list of
-        :data:`column_defs.COLUMN_DEFS` indices, in that order.
+        """
+        Build a ``column_mapping`` from a list of ``COLUMN_DEFS`` indices.
 
-        Key 0 is always the row's own id (``t.id``) -- every inherited
-        ``EditorList``/``_EditorModel`` helper (``_get_cell_text``,
-        ``_get_icon``, ``get_obj_id``, ...) relies on ``row[1]`` being the
-        id, matching :class:`WiresPage`'s own convention. The user-visible
-        columns start at key 1, in the given order.
+        Key 0 is always the row's own key (``s.row_key``, under the alias ``id``).
+        Every inherited ``EditorList``/model helper (``_get_cell_text``,
+        ``_get_icon``, ``get_obj_id``, ...) relies on ``row[1]`` being the id, matching
+        the convention of the wires editor page. The user-visible columns start at key
+        1, in the given order.
 
-        :param visible_def_indices: COLUMN_DEFS indices to show, in
-            display order.
+        :param visible_def_indices: ``COLUMN_DEFS`` indices to show, in display order.
         :type visible_def_indices: list[int]
-        :returns: A fresh ``column_mapping`` dict.
+
+        :returns: A new ``column_mapping`` dict.
         :rtype: dict
         """
+
         mapping = {0: ('DB ID', {'alias': 'id', 'sql': 's.row_key'}, True)}
 
         for position, def_index in enumerate(visible_def_indices, start=1):
@@ -453,12 +558,28 @@ class WireTable(_base.EditorList):
     @property
     @_check_types.do
     def record_count(self) -> int:
-        """The number of rows (the rows are listed in :attr:`_specs`, not counted in ``pjt_wires``)."""
+        """
+        The number of rows in the table.
+
+        The rows are the ones listed in ``_specs``; they are not counted in
+        ``pjt_wires``.
+
+        :returns: Row count.
+        :rtype: int
+        """
+
         return len(self._specs)
 
     @_check_types.do
     def _anchor_kind(self) -> str:
-        """``'housing'``, ``'bundle'`` or ``'transition'``: which anchor this table belongs to (``''`` when it has none)."""
+        """
+        Name the type of anchor this table belongs to.
+
+        :returns: ``'housing'``, ``'bundle'`` or ``'transition'``, or ``''`` when the
+                  table has none of these.
+        :rtype: str
+        """
+
         from ...database.project_db import pjt_housing as _pjt_housing  # NOQA -- avoid a cycle at import time
         from ...database.project_db import pjt_bundle as _pjt_bundle  # NOQA
         from ...database.project_db import pjt_transition as _pjt_transition  # NOQA
@@ -478,13 +599,31 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _build_row_specs(self) -> list[tuple]:
-        """The rows of the table, in the order they are listed before any sorting: ``(key, kind, wire_id, cable_id, conductor_id, group,
-        depth)`` for each.
-
-        *key* identifies the row (the wire's id, the cable's, the conductor's), *wire_id* is a wire of a conductor's lead (to find the
-        housings it is seated in), *group* ties a cable's rows together (a cable's own row is depth 0, its expanded conductors depth 1).
-        The pieces of one conductor's lead (a wire service loop cuts a lead in two wires) are ONE conductor row.
         """
+        Work out the rows of the table in their unsorted order.
+
+        Each row is a ``(key, kind, wire_id, cable_id, conductor_id, group, depth)``
+        tuple:
+
+        * key: Identifies the row (the wire's id, the cable's or the conductor's).
+        * kind: ``_KIND_WIRE``, ``_KIND_CABLE`` or ``_KIND_CONDUCTOR``.
+        * wire_id: A wire of a conductor's lead, used to find the housings it is
+                   seated in.
+        * cable_id: The cable the row belongs to, if any.
+        * conductor_id: The cable conductor, for a conductor row.
+        * group: Ties a cable's rows together.
+        * depth: 0 for a cable's own row and every other top level row, 1 for the
+                 expanded conductors of a cable.
+
+        The pieces of one conductor's lead (a wire service loop cuts a lead in two
+        wires) are ONE conductor row. Cables placed on a bundle or transition with no
+        wire routed through it are listed too. ``_cable_members`` is rebuilt as a side
+        effect.
+
+        :returns: The row specs; empty when the table has no anchor.
+        :rtype: list[tuple]
+        """
+
         anchor = self.pegboard_table.anchor
         db = self._wire_db
         self._cable_members = {}
@@ -526,6 +665,15 @@ class WireTable(_base.EditorList):
         done_cables: set[bytes] = set()
 
         def add_cable(cable_id: bytes) -> None:
+            """
+            Append a cable's row, and its conductor rows when it is expanded.
+
+            A cable already added is skipped.
+
+            :param cable_id: The ``pjt_cables`` row id.
+            :type cable_id: bytes
+            """
+
             if cable_id in done_cables:
                 return
 
@@ -560,14 +708,39 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _refresh_specs(self) -> None:
-        """Work the rows out again (see :meth:`_build_row_specs`) -- the query follows (:meth:`_build_query`)."""
+        """
+        Work the rows out again and index them by key.
+
+        The query follows from them, see :meth:`_build_row_specs` and
+        :meth:`_build_query`.
+        """
+
         self._specs = self._build_row_specs()
         self._spec_by_key = {spec[0]: spec for spec in self._specs}
 
     @_check_types.do
     def _scope_sql(self) -> str:
-        """The rows as a derived table: ``row_key, kind, wire_id, cable_id, conductor_id, grp, depth``."""
+        """
+        Write the current rows as a derived SQL table.
+
+        The columns are ``row_key, kind, wire_id, cable_id, conductor_id, grp,
+        depth``. With no rows the SQL selects an empty set with those columns.
+
+        :returns: A SELECT statement usable as a subquery.
+        :rtype: str
+        """
+
         def blob(value: bytes | None) -> str:
+            """
+            Write an id as an SQL blob literal.
+
+            :param value: The id, or ``None``.
+            :type value: bytes | None
+
+            :returns: ``x'..'`` hex literal, or ``NULL``.
+            :rtype: str
+            """
+
             return 'NULL' if value is None else f"x'{value.hex()}'"
 
         if not self._specs:
@@ -583,17 +756,31 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _build_query(self) -> str:
-        """Build the paginated SELECT, hand-written (the base class's generator only knows one JOIN hop per column; this table's
-        columns span two (``pjt_wires -> wires -> lookup table``) plus independent joins).
-
-        The rows are the ones :meth:`_build_row_specs` found (their keys are written into the query, so it is built again whenever
-        they change, see :meth:`refresh_wire_scope`). A WIRE row's values are the wire's part's; a CONDUCTOR row's are the
-        conductor's (``_CONDUCTOR_SQL``) over the cable's part for what a conductor has none of (part number, manufacturer); a CABLE
-        row's are the cable part's. A computed column selects a literal ``NULL`` (see the module docstring).
-
-        Sorting keeps a cable's conductors under the cable: the groups are put in order by the sort of their first row (the cable's, or
-        the plain wire's or conductor's own), then the rows of a group, the cable's own row first, by the same sort.
         """
+        Build the paginated SELECT for the current rows and columns.
+
+        It is hand written because the base class's generator only knows one JOIN hop
+        per column, while this table's columns span two
+        (``pjt_wires -> wires -> lookup table``) plus independent joins.
+
+        The rows are the ones :meth:`_build_row_specs` found. Their keys are written
+        into the query, so it is built again whenever they change (see
+        :meth:`refresh_wire_scope`). A WIRE row's values are those of the wire's part.
+        A CONDUCTOR row's are the conductor's (``_CONDUCTOR_SQL``), with the cable's
+        part supplying what a conductor has none of (part number, manufacturer). A
+        CABLE row's are those of the cable's part (``_CABLE_SQL``). A computed column
+        selects a literal ``NULL`` (see the module docstring).
+
+        Sorting keeps a cable's conductors under the cable: the groups are put in
+        order by the sort of their first row (the cable's, or the plain wire's or
+        conductor's own), then the rows of a group, the cable's own row first, by the
+        same sort.
+
+        :returns: A format string with ``{where_clause}``, ``{sort_clause}``,
+                  ``{start_row}`` and ``{end_row}`` fields.
+        :rtype: str
+        """
+
         select_cols = []
         for entry in self.column_mapping.values():
             info = entry[1]
@@ -647,14 +834,24 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def refresh_wire_scope(self) -> None:
-        """Work the rows out again from the anchor's CURRENT wires, rebuild the query (its row keys are written into it) and requery,
-        so a wire connecting/disconnecting from this table's own anchor is reflected. Called from ``objects_pegboard.table.
-        Table.refresh_wires`` -- a plain ``Refresh()`` alone would only repaint the SAME (now stale) rows."""
+        """
+        Rebuild the table from the anchor's current wires.
+
+        The rows are worked out again, the query is rebuilt (its row keys are written
+        into it) and requeried, so a wire connecting to or disconnecting from this
+        table's anchor shows up. Called from
+        :meth:`~harness_designer.objects.objects_pegboard.table.Table.refresh_wires`;
+        a plain ``Refresh()`` alone would only repaint the same, now stale, rows.
+        """
+
         self._rebuild()
 
     @_check_types.do
     def _rebuild(self) -> None:
-        """Rows, query and what was cached of them, again."""
+        """
+        Recompute the rows and query and drop everything cached from them.
+        """
+
         self._refresh_specs()
         self._cable_brushes.clear()
         self._effective_query = self._build_query()
@@ -667,8 +864,23 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _cable_brush(self, cable_id: bytes, head: bool) -> QtGui.QBrush:
-        """The brush of *cable_id*'s rows: the cable's own dark colour (``pjt_cables.bg_color``, stored, so it is the same in every
-        table and after a restart), a little lighter for the cable's own row."""
+        """
+        Return the background brush for a cable's rows.
+
+        The colour is the cable's own dark colour (``pjt_cables.bg_color``, stored, so
+        it is the same in every table and after a restart), a little lighter for the
+        cable's own row. Brushes are cached.
+
+        :param cable_id: The ``pjt_cables`` row id.
+        :type cable_id: bytes
+
+        :param head: ``True`` for the cable's own row, ``False`` for a conductor row.
+        :type head: bool
+
+        :returns: The brush.
+        :rtype: :class:`~PySide6.QtGui.QBrush`
+        """
+
         key = (cable_id, head)
         brush = self._cable_brushes.get(key)
 
@@ -686,7 +898,17 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def row_brush(self, row_id: int) -> QtGui.QBrush | None:
-        """The background of the row *row_id* (a cable's, or one of its conductors'), ``None`` for a plain wire."""
+        """
+        Return the background brush of a loaded row.
+
+        :param row_id: Visible row index.
+        :type row_id: int
+
+        :returns: The cable's brush for a cable row or one of its conductor rows, or
+                  ``None`` for a plain wire or a row that is not loaded.
+        :rtype: :class:`~PySide6.QtGui.QBrush` | None
+        """
+
         row = self.rows.get(row_id)
         if row is None:
             return None
@@ -701,8 +923,20 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def wire_ids_for_key(self, key: bytes) -> list[bytes]:
-        """The wires a row stands for: the wire itself; every piece of wire of a conductor's leads; those of every conductor of a cable.
-        What a selection of the row lights up on the board (``WireHighlight``)."""
+        """
+        Return the wires a row stands for.
+
+        That is the wire itself, every piece of wire of a conductor's leads, or those
+        of every conductor of a cable. These are what a selection of the row lights up
+        on the board (``WireHighlight``).
+
+        :param key: The row key (a wire, cable conductor or cable id).
+        :type key: bytes
+
+        :returns: The ``pjt_wires`` row ids.
+        :rtype: list[bytes]
+        """
+
         spec = self._spec_by_key.get(key)
         kind = spec[1] if spec is not None else _KIND_WIRE
 
@@ -719,7 +953,15 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def selected_wire_id(self) -> bytes | None:
-        """The selected row's wire, only when the row IS a plain wire (a cable's or a conductor's row is not dragged as a wire)."""
+        """
+        Return the selected row's wire, only when the row is a plain wire.
+
+        A cable's or a conductor's row is not dragged as a wire.
+
+        :returns: The ``pjt_wires`` row id, or ``None``.
+        :rtype: bytes | None
+        """
+
         key = self.GetSelection()
         spec = self._spec_by_key.get(key)
 
@@ -730,9 +972,20 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _resolve_key(self, any_id: bytes) -> bytes | None:
-        """The key of the row of this table that *any_id* (a wire, a cable's conductor, a cable) is, or is a part of: a piece of wire is
-        its conductor's row; a conductor inside a cable that is not expanded here EXPANDS the cable, so the conductor has a row.
-        ``None`` when this table does not have it."""
+        """
+        Find the key of the row that an id is, or is a part of.
+
+        A piece of wire resolves to its conductor's row. A conductor inside a cable
+        that is not expanded here EXPANDS the cable (rebuilding the table), so the
+        conductor has a row.
+
+        :param any_id: A wire, cable conductor or cable id.
+        :type any_id: bytes
+
+        :returns: The row key, or ``None`` when this table does not have it.
+        :rtype: bytes | None
+        """
+
         if any_id in self._spec_by_key:
             return any_id
 
@@ -756,8 +1009,17 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _on_activated(self, index: QtCore.QModelIndex) -> None:
-        """A double click: a cable's row expands into its conductors (or folds them away again); a wire's row does what a double click
-        always did; a conductor's row does nothing."""
+        """
+        Handle a double click on a row.
+
+        A cable's row expands into its conductors (or folds them away again) and stays
+        selected, a wire's row does what a double click does in the base class, and a
+        conductor's row does nothing.
+
+        :param index: Model index that was double clicked.
+        :type index: :class:`~PySide6.QtCore.QModelIndex`
+        """
+
         row = self.get_row(index.row())
         if row is None:
             return
@@ -792,7 +1054,13 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _first_text_column(self) -> int | None:
-        """The logical column of the first column shown (left to right), after the icon and the hidden id."""
+        """
+        Return the first column shown after the icon and the hidden id.
+
+        :returns: Its logical index, or ``None`` if no such column is visible.
+        :rtype: int | None
+        """
+
         header = self.horizontalHeader()
 
         for visual in range(1, header.count()):
@@ -805,7 +1073,22 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _get_cell_text(self, row_id: int, col_id: int) -> str:
-        """The cell text. A cable's row says whether it is folded (a triangle before its first column), its conductors are indented."""
+        """
+        Return the cell text with the cable fold marker or indent added.
+
+        In the first shown column a cable's row is prefixed with a triangle saying
+        whether it is expanded, and its conductor rows are indented.
+
+        :param row_id: Visible row index.
+        :type row_id: int
+
+        :param col_id: Logical column index.
+        :type col_id: int
+
+        :returns: Display text for the cell.
+        :rtype: str
+        """
+
         text = self._cell_text(row_id, col_id)
 
         if row_id < 0 or col_id != self._first_text_column():
@@ -828,19 +1111,26 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _cell_text(self, row_id: int, col_id: int) -> str:
-        """Return the cell text, overriding the 7 computed circuit
-        columns with a real value looked up from :class:`PJTCircuit`
-        (walking terminals/splices/wire-service-loops in Python) instead
-        of the ``NULL`` placeholder the SQL query selected for them. A cable's row has none of them; a conductor's circuit is the
-        one of its own row, its cavity and branch those of a wire of its lead.
+        """
+        Return the cell text, looking up the values of computed columns.
+
+        For the computed columns the ``NULL`` placeholder the SQL query selected is
+        replaced: the circuit values come from the ``PJTCircuit`` object (which walks
+        terminals, splices and wire service loops in Python), the cavity and branch
+        from the database. A cable's row has none of them. A conductor's circuit is
+        the one of its own row, its cavity and branch those of a wire of its lead.
+        Every other column is left to the base class.
 
         :param row_id: Visible row index.
         :type row_id: int
+
         :param col_id: Column index (already +1 for the icon column).
         :type col_id: int
+
         :returns: Display text for the cell.
         :rtype: str
         """
+
         col_name = self.column_lookup.get(col_id, '')
         if col_name not in self._COMPUTED_ALIASES:
             return super()._get_cell_text(row_id, col_id)
@@ -904,21 +1194,25 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _branch_indexes_for_wire(self, wire_id: bytes) -> str:
-        """The ``branch_id`` of each of this table's transition's
-        branches *wire_id* passes through, ascending and joined with
-        `` / `` (a wire can enter through one branch and leave through
-        another).
+        """
+        List the transition branches a wire passes through.
 
-        Read from ``pjt_wire_paths`` -- the same source
-        ``PJTTransitionBranch.wires`` uses, so this column and the rows
-        the table lists can never disagree. Branches of OTHER transitions
-        the wire also passes through are ignored.
+        The ``branch_id`` of each of this table's transition's branches the wire
+        passes through is given, ascending and joined with `` / `` (a wire can enter
+        through one branch and leave through another).
+
+        They are read from ``pjt_wire_paths``, the same source
+        ``PJTTransitionBranch.wires`` uses, so this column and the rows the table
+        lists can never disagree. Branches of OTHER transitions the wire also passes
+        through are ignored.
 
         :param wire_id: The ``pjt_wires`` row id.
         :type wire_id: bytes
-        :returns: e.g. ``'1 / 3'``, or ``''`` if no branch is recorded.
+
+        :returns: For example ``'1 / 3'``, or ``''`` if no branch is recorded.
         :rtype: str
         """
+
         routed_ids = self.table.db.pjt_wire_paths_table.transition_branch_ids_for_wire(wire_id)
 
         indexes = []
@@ -932,22 +1226,24 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _cavity_names_for_wire(self, wire_id: bytes) -> str:
-        """Name(s) of the cavity/cavities this wire's ends are seated in.
+        """
+        Name the cavity or cavities a wire's ends are seated in.
 
-        A wire's start/stop point IS the seated terminal's
-        ``attach_point3d_id`` (see ``PJTHousing.wires``), so each end is
-        matched to a terminal, then to that terminal's cavity. When the
-        owning anchor is a housing, only that housing's own cavity is
-        shown (the wire's other end sits in a different housing); for any
-        other anchor (bundle/transition) every end's cavity is listed,
-        joined with `` / ``.
+        A wire's start or stop point IS the seated terminal's ``attach_point3d_id``
+        (see ``PJTHousing.wires``), so each end is matched to a terminal and then to
+        that terminal's cavity. When the owning anchor is a housing, only that
+        housing's own cavity is shown (the wire's other end sits in a different
+        housing); for any other anchor (bundle or transition) every end's cavity is
+        listed, joined with `` / ``.
 
         :param wire_id: The ``pjt_wires`` row id.
         :type wire_id: bytes
-        :returns: Cavity name text, ``''`` if the wire is seated nowhere
-            (or its cavities are unnamed).
+
+        :returns: Cavity name text, ``''`` if the wire is seated nowhere (or its
+                  cavities are unnamed).
         :rtype: str
         """
+
         wire_rows = self.table.select('start_point3d_id', 'stop_point3d_id', id=wire_id)
         if not wire_rows:
             return ''
@@ -981,15 +1277,22 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _get_icon(self, row_id: int) -> QtGui.QIcon | None:
-        """Return the picture icon for *row_id*: a plain wire's (single wire, twisted pair / triple, cable or coax) from its
-        part; a cable's row the picture of the cable; a conductor's row the picture of that one conductor (its colour, stripe and
-        core), same technique as :meth:`WiresPage._get_icon`.
+        """
+        Return the picture icon for a row.
+
+        A plain wire's icon (single wire, twisted pair or triple, cable or coax) comes
+        from its part, a cable's row shows the cable and a conductor's row that one
+        conductor (its colour, stripe and core), using the same technique as the wires
+        editor page. Icons are cached by row key.
 
         :param row_id: Visible row index.
         :type row_id: int
-        :returns: The swatch icon, or the shared "no image" placeholder.
-        :rtype: :class:`PySide6.QtGui.QIcon`
+
+        :returns: The icon, the shared "no image" placeholder when it can not be
+                  built, or ``None`` when the row is not loaded.
+        :rtype: :class:`~PySide6.QtGui.QIcon` | None
         """
+
         from ... import logger as _logger
         from ...database.global_db import wire_image as _wire_image
 
@@ -1041,14 +1344,16 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _visible_def_indices(self) -> list[int]:
-        """COLUMN_DEFS indices of the columns currently shown, in the
-        header's current left-to-right (visual) order -- NOT
-        ``column_mapping``'s key order, which a live drag-reorder doesn't
-        touch.
+        """
+        Return the ``COLUMN_DEFS`` indices of the columns currently shown.
 
-        :returns: COLUMN_DEFS indices in display order.
+        The order is the header's current left to right (visual) order, NOT the key
+        order of ``column_mapping``, which a live drag reorder does not touch.
+
+        :returns: ``COLUMN_DEFS`` indices in display order.
         :rtype: list[int]
         """
+
         header = self.horizontalHeader()
 
         visible = []
@@ -1064,14 +1369,17 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def show_column_picker(self, pos: QtCore.QPoint) -> None:
-        """Show the add/remove-column checklist inside this table, as
-        close to *pos* as fits (see :class:`_ColumnPickerPopup` for why
-        it's a plain child widget rather than a ``Qt.Popup`` window).
-        Replaces one already open.
+        """
+        Show the add/remove column checklist inside this table.
+
+        It is placed as close to *pos* as fits and replaces one already open. See
+        :class:`_ColumnPickerPopup` for why it is a plain child widget rather than a
+        ``Qt.Popup`` window.
 
         :param pos: Where to place it, in this table's own coordinates.
-        :type pos: QPoint
+        :type pos: :class:`~PySide6.QtCore.QPoint`
         """
+
         self.close_column_picker()
 
         self._picker = _ColumnPickerPopup(
@@ -1085,12 +1393,21 @@ class WireTable(_base.EditorList):
     @property
     @_check_types.do
     def has_column_picker(self) -> bool:
-        """Whether the column checklist is currently open."""
+        """
+        Whether the column checklist is currently open.
+
+        :returns: ``True`` if it is open.
+        :rtype: bool
+        """
+
         return self._picker is not None
 
     @_check_types.do
     def close_column_picker(self) -> None:
-        """Close the column checklist if it's open."""
+        """
+        Close the column checklist if it is open.
+        """
+
         if self._picker is None:
             return
 
@@ -1102,15 +1419,18 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def picker_scroll_viewport(self) -> QtWidgets.QWidget | None:
-        """The open column checklist's scroll-area viewport, or ``None``
-        if it isn't open.
-
-        The right target for a forwarded wheel event: a synthetic wheel
-        sent to the deepest child under the cursor (a checkbox, a
-        scrollbar, the frame margin) does NOT propagate up to the scroll
-        area the way a real one would, so nothing scrolls -- only one
-        delivered to this viewport does.
         """
+        Return the open column checklist's scroll area viewport.
+
+        This is the right target for a forwarded wheel event: a synthetic wheel sent
+        to the deepest child under the cursor (a checkbox, a scroll bar, the frame
+        margin) does NOT propagate up to the scroll area the way a real one would, so
+        nothing scrolls. Only one delivered to this viewport does.
+
+        :returns: The viewport, or ``None`` if the checklist is not open.
+        :rtype: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         if self._picker is None:
             return None
 
@@ -1118,13 +1438,16 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def picker_contains(self, widget: QtWidgets.QWidget | None) -> bool:
-        """Whether *widget* is the open column checklist or inside it.
+        """
+        Tell whether a widget is the open column checklist or inside it.
 
         :param widget: A widget, or ``None``.
-        :type widget: QWidget | None
+        :type widget: :class:`~PySide6.QtWidgets.QWidget` | None
+
         :returns: ``True`` if the checklist is open and owns *widget*.
         :rtype: bool
         """
+
         if self._picker is None or widget is None:
             return False
 
@@ -1132,26 +1455,31 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _on_header_context_menu(self, pos: QtCore.QPoint) -> None:
-        """Show the add/remove-column checklist. Replaces (does not
-        extend) the inherited per-column search popup for this table --
-        see the module docstring for why the two features couldn't share
-        the right-click trigger.
-
-        :param pos: Click position, in the header's own coordinates.
-        :type pos: QPoint
         """
+        Show the add/remove column checklist on a header right-click.
+
+        It replaces (does not extend) the inherited per-column search popup for this
+        table; see the module docstring for why the two features could not share the
+        right-click.
+
+        :param pos: Click position in the header's own coordinates.
+        :type pos: :class:`~PySide6.QtCore.QPoint`
+        """
+
         self.show_column_picker(self.mapFromGlobal(self.horizontalHeader().mapToGlobal(pos)))
 
     @_check_types.do
     def _on_column_toggled(self, def_index: int, checked: bool) -> None:
-        """Add or remove one column, re-querying and persisting the new
-        visible-column list.
+        """
+        Add or remove one column, then requery and persist the column list.
 
-        :param def_index: The toggled column's COLUMN_DEFS index.
+        :param def_index: The toggled column's ``COLUMN_DEFS`` index.
         :type def_index: int
+
         :param checked: ``True`` to show the column, ``False`` to hide it.
         :type checked: bool
         """
+
         visible = self._visible_def_indices()
 
         if checked:
@@ -1165,12 +1493,16 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _apply_visible_columns(self, visible_def_indices: list[int]) -> None:
-        """Rebuild ``column_mapping``/the SQL query for a new column
-        selection or order, persist it, and refresh the view.
+        """
+        Switch to a new column selection or order.
 
-        :param visible_def_indices: COLUMN_DEFS indices, in display order.
+        ``column_mapping`` and the SQL query are rebuilt, the view is reset and the
+        selection cleared, and the list is saved to the peg board table row.
+
+        :param visible_def_indices: ``COLUMN_DEFS`` indices in display order.
         :type visible_def_indices: list[int]
         """
+
         self.column_mapping = self._build_column_mapping(visible_def_indices)
         self._effective_query = self._build_query()
         self.max_column_count = len(self.column_mapping)
@@ -1206,9 +1538,12 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _rebuild_header_columns(self) -> None:
-        """Re-apply column widths/resize-modes after a column set change.
-        Mirrors the sizing loop in :meth:`EditorList.__init__`.
         """
+        Apply column widths and resize modes after the column set changed.
+
+        Mirrors the sizing loop in ``EditorList.__init__``.
+        """
+
         header = self.horizontalHeader()
         fm = self.fontMetrics()
 
@@ -1228,12 +1563,16 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _on_header_clicked(self, logical_index: int) -> None:
-        """Ignore the click Qt reports at the end of a column drag -- it
-        would otherwise re-sort by the column that was just moved.
+        """
+        Sort by a clicked column, ignoring the click that ends a column drag.
+
+        Without this the click Qt reports at the end of a drag would re-sort by the
+        column that was just moved.
 
         :param logical_index: The clicked header section.
         :type logical_index: int
         """
+
         if self._suppress_header_click:
             return
 
@@ -1241,21 +1580,24 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _on_section_moved(self, logical_index: int, old_visual: int, new_visual: int) -> None:
-        """Persist the header's new left-to-right column order (once per
-        drag -- see :meth:`live_drag_finished` -- not on every step of a
-        live move).
+        """
+        Keep the icon column first and persist a column move.
 
-        The icon column (logical index 0) is kept pinned at visual
-        position 0 -- QHeaderView has no direct "lock this section" flag,
-        so a move that would displace it is simply undone immediately.
+        The icon column (logical index 0) is pinned at visual position 0.
+        ``QHeaderView`` has no flag to lock a section, so a move that would displace
+        it is undone immediately. During a live drag nothing is saved here; see
+        :meth:`live_drag_finished`.
 
         :param logical_index: The section that was moved.
         :type logical_index: int
+
         :param old_visual: Its previous visual position.
         :type old_visual: int
+
         :param new_visual: Its new visual position.
         :type new_visual: int
         """
+
         header = self.horizontalHeader()
 
         if header.logicalIndex(0) != 0:
@@ -1269,21 +1611,25 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def live_drag_step(self, logical: int, cursor_x: int, grab_offset: int) -> None:
-        """Move section *logical* under the cursor, live.
+        """
+        Move a dragged header section under the cursor.
 
-        The dragged section's would-be left edge (``cursor_x -
-        grab_offset``) is compared against each neighbour's midpoint, so
-        it swaps only once it has actually crossed half of that
-        neighbour -- after a swap the same test can't immediately swap it
-        back, so wide/narrow neighbours don't make it oscillate.
+        The dragged section's would-be left edge (``cursor_x - grab_offset``) and the
+        matching right edge are compared against each neighbour's midpoint, so it
+        swaps only once it has actually crossed half of that neighbour. After a swap
+        the same test can not immediately swap it back, so wide and narrow neighbours
+        do not make it oscillate.
 
         :param logical: The section being dragged.
         :type logical: int
-        :param cursor_x: Cursor X in the header's viewport coordinates.
+
+        :param cursor_x: Cursor X in the header viewport's coordinates.
         :type cursor_x: int
+
         :param grab_offset: Where within the section the drag started.
         :type grab_offset: int
         """
+
         header = self.horizontalHeader()
         self._live_dragging = True
         self._suppress_header_click = True
@@ -1326,7 +1672,10 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def live_drag_finished(self) -> None:
-        """Persist the column order once the drag is released."""
+        """
+        Persist the column order once a header drag is released.
+        """
+
         self.pegboard_table.visible_columns = self._visible_def_indices()
 
     # ------------------------------------------------------------------
@@ -1335,12 +1684,17 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _on_row_selected(self, row: int) -> None:
-        """Mirror this table's new selection into every other live table
-        of the same project that also contains the selected wire.
+        """
+        Mirror a new selection into every other live table of the project.
+
+        ``wire_selected`` is emitted with the selected row key. Tables that list it
+        select it, and tables that do not have their selection cleared, so they do not
+        keep the row selected before.
 
         :param row: The newly selected visible row index.
         :type row: int
         """
+
         if self._syncing_selection:
             return
 
@@ -1366,9 +1720,14 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _on_row_unselected(self) -> None:
-        """The user cleared this table's selection: clear it in every other live table of the project too (they were given the
-        selection by :meth:`_on_row_selected`; left selected, a cable's rows there kept the selection colour instead of
-        returning to the cable's)."""
+        """
+        Clear every other live table when the user clears this selection.
+
+        The other tables were given the selection by :meth:`_on_row_selected`; left
+        selected, a cable's rows there kept the selection colour instead of returning
+        to the cable's.
+        """
+
         if self._syncing_selection:
             return
 
@@ -1386,15 +1745,19 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _row_for_wire(self, wire_id: bytes) -> int | None:
-        """Find the visible (0-indexed) row holding *wire_id* under this
-        table's current query, sort and filters.
+        """
+        Find the row holding a wire under the current query, sort and filters.
 
-        :param wire_id: The ``pjt_wires`` row id.
+        The id is first resolved with :meth:`_resolve_key`, which may expand a cable.
+
+        :param wire_id: A wire, cable conductor or cable id.
         :type wire_id: bytes
-        :returns: The row index, or ``None`` if this table doesn't list
-            that wire.
+
+        :returns: The visible (0 based) row index, or ``None`` if this table does not
+                  list it.
         :rtype: int | None
         """
+
         where_body, params = self._combined_where()
         if where_body:
             where_sql = f'WHERE {where_body}'
@@ -1428,14 +1791,16 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _select_wire(self, wire_id: bytes) -> None:
-        """Select *wire_id*'s row and scroll it into view, if this table
-        lists that wire. Doesn't propagate back out (guarded), and asks
-        the owning Table to repaint via
-        :attr:`wire_selection_synced`.
+        """
+        Select a wire's row and scroll to it, if this table lists the wire.
 
-        :param wire_id: The ``pjt_wires`` row id.
+        The selection does not propagate back out (guarded), and
+        ``wire_selection_synced`` asks the owning table object to repaint.
+
+        :param wire_id: A wire, cable conductor or cable id.
         :type wire_id: bytes
         """
+
         row = self._row_for_wire(wire_id)
         if row is None:
             return
@@ -1452,8 +1817,13 @@ class WireTable(_base.EditorList):
 
     @_check_types.do
     def _clear_wire(self) -> None:
-        """Clear this table's selection without telling anyone (guarded like
-        :meth:`_select_wire`) and ask the owning Table to repaint."""
+        """
+        Clear this table's selection without telling the other tables.
+
+        Guarded like :meth:`_select_wire`; ``wire_selection_synced`` asks the owning
+        table object to repaint. Does nothing when no row is selected.
+        """
+
         if self.selected is None:
             return
 
@@ -1468,18 +1838,23 @@ class WireTable(_base.EditorList):
     @classmethod
     @_check_types.do
     def mirror_selection(cls, db: "_project_db.PJTTables", wire_id: bytes | None) -> None:
-        """Select *wire_id* in every live table of the project *db* that lists
-        it -- and clear the selection of every one that does not -- or clear
-        them all for ``None``. Used when the wire was picked somewhere that is
-        not a wire table (a cable in a concentric section widget), so no table
-        has made the selection itself. Nothing is emitted by the tables
-        themselves, so this cannot loop back into the wire highlight.
+        """
+        Select a wire in every live table of a project.
+
+        Tables that list the wire select it and tables that do not have their
+        selection cleared; ``None`` clears them all. Used when the wire was picked
+        somewhere that is not a wire table (a cable in a concentric section widget),
+        so no table has made the selection itself. The tables emit neither
+        ``wire_selected`` nor ``wire_deselected``, so this can not loop back into the
+        wire highlight.
 
         :param db: The project database the tables belong to.
-        :type db: :class:`_project_db.PJTTables`
+        :type db: :class:`~harness_designer.database.project_db.PJTTables`
+
         :param wire_id: The ``pjt_wires`` row id, or ``None`` for no wire.
         :type wire_id: bytes | None
         """
+
         for other in list(cls._live_tables):
             if other.table.db is not db:
                 continue

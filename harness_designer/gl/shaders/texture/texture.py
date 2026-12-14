@@ -30,6 +30,13 @@ BASE_PATH = os.path.abspath(os.path.dirname(__file__))
 def compile_program() -> int:
     """
     Compile and link the texture shader program.
+
+    A GL context must be current.
+
+    :returns: GL name of the linked program.
+    :rtype: int
+
+    :raises RuntimeError: A stage does not compile or the program does not link.
     """
 
     vertex = open(os.path.join(BASE_PATH, 'vertex.vert'), 'r', encoding='ascii').read()

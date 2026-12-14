@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "Window" menu of the menu bar.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -11,18 +15,22 @@ if TYPE_CHECKING:
 
 
 class WindowMenu(QtWidgets.QMenu):
-    """Represent a window menu in :mod:`harness_designer.ui.system_menu.window`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The "Window" menu; it has no entries yet.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    """
+
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`WindowMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
         """
+        Create the empty menu.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         super().__init__('Window', mainframe)
         self.mainframe = mainframe

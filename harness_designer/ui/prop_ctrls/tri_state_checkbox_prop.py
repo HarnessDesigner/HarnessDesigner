@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a yes, no or unset value.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -10,22 +14,26 @@ from ... import check_types as _check_types
 
 class TriStateCheckboxProperty(QtWidgets.QWidget):
     """
-    Represent a 3 state checkbox property in
-    :mod:`harness_designer.ui.prop_ctrls.tri_state_checkbox_prop`.
+    Captioned three state check box.
+
+    The value is ``True`` (checked), ``False`` (crossed) or ``None`` (empty).
+    ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the user changes it.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`BoolProperty` instance.
+        """
+        Build the labelled check box.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
+        :param label: Caption shown beside the control.
+        :type label: str
         """
 
         super().__init__(parent)
@@ -46,9 +54,10 @@ class TriStateCheckboxProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_change(self, value: bool | None) -> None:
         """
-        Handle the change event.
+        Report a new check box state.
 
-        :type value: `bool | None`
+        :param value: New state.
+        :type value: bool | None
         """
 
         if value == self._value:
@@ -65,30 +74,47 @@ class TriStateCheckboxProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: bool | None) -> None:
         """
-        Execute the set value operation.
+        Set the state without emitting ``propertyChanged``.
 
-        :param value: Value to store or process.
-        :type value: `bool | None`
+        :param value: New state.
+        :type value: bool | None
         """
+
         self._value = value
         self._ctrl.SetValue(value)
 
     @_check_types.do
     def GetValue(self) -> bool | None:
         """
-        Execute the get value operation.
+        Return the state of the check box.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: `bool | None`
+        :returns: The state.
+        :rtype: bool | None
         """
 
         return self._ctrl.GetValue()
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._ctrl.SetLabel(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

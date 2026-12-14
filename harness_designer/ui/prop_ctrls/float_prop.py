@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a decimal number.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -10,9 +14,13 @@ from ... import check_types as _check_types
 
 
 class FloatProperty(QtWidgets.QWidget):
-    """Represent a float property in :mod:`harness_designer.ui.prop_ctrls.float_prop`.
+    """
+    Captioned spin box with a matching slider for a decimal number.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the user moves either
+    widget.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
@@ -20,23 +28,30 @@ class FloatProperty(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, min_value: float, max_value: float,
                  increment: float, units: str | None = None):
-        """Initialise the :class:`FloatProperty` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: `str`
-        :param min_value: Value for ``min_value``.
-        :type min_value: `float`
-        :param max_value: Value for ``max_value``.
-        :type max_value: `float`
-        :param increment: Value for ``increment``.
-        :type increment: `float`
-        :param units: Value for ``units``.
-        :type units: `str | None`
         """
+        Build the spin box and slider, starting at the minimum.
+
+        The number of decimals shown is derived from *increment*.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Caption shown beside the control.
+        :type label: str
+
+        :param min_value: Smallest value.
+        :type min_value: float
+
+        :param max_value: Largest value.
+        :type max_value: float
+
+        :param increment: Step of the spin box; values are kept on multiples of it.
+        :type increment: float
+
+        :param units: Unit text shown after the spin box, or ``None``.
+        :type units: str | None
+        """
+
         super().__init__(parent)
 
         self._min_val = min_value
@@ -102,10 +117,13 @@ class FloatProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: float) -> None:
         """
-        Execute the set value operation.
+        Show a value without emitting ``propertyChanged``.
 
-        :param value: Value to store or process.
-        :type value: `float`
+        The value is rounded to the control's precision, moved up to the next
+        multiple of the increment and clamped to the range.
+
+        :param value: New value.
+        :type value: float
         """
 
         value = round(value, self._precision)
@@ -141,10 +159,10 @@ class FloatProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> float:
         """
-        Execute the get value operation.
+        Return the current value.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: `float`
+        :returns: The value.
+        :rtype: float
         """
 
         return self._value
@@ -152,8 +170,15 @@ class FloatProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_slider_scroll(self, _: int) -> None:
         """
-        Handle the slider scroll event.
+        Take the value from the slider and report it.
+
+        The slider position is mapped onto the range and moved up to a multiple of
+        the increment.
+
+        :param _: New slider position; the slider is read directly instead.
+        :type _: int
         """
+
         sv = self._slider.value()
 
         spin_value = _utils.remap(
@@ -180,10 +205,10 @@ class FloatProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_spin_changed(self, spin_value: float) -> None:
         """
-        Handle the spin changed event.
+        Take the value from the spin box and report it.
 
-        :param spin_value: Value for ``spin_value``.
-        :type spin_value: `float`
+        :param spin_value: New spin box value.
+        :type spin_value: float
         """
 
         sv = _utils.remap(
@@ -203,9 +228,25 @@ class FloatProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The CPA locks page of the parts database editor.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base as _base
@@ -10,6 +14,13 @@ if TYPE_CHECKING:
 
 
 class CPALocksPage(_base.EditorList):
+    """
+    The table of CPA locks in the parts database.
+
+    A :class:`~harness_designer.ui.editor_db.base.EditorList` over the
+    ``cpa_locks`` table. It only defines the columns.
+    """
+
     __table_name__ = 'cpa_locks'
 
     column_mapping = {

@@ -1,5 +1,21 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+3D editor view of a wire service loop, the coil of spare wire in a run.
+
+Holds :class:`WireServiceLoop`, its stripe
+(:class:`WireServiceLoopStripe`), its context menu
+(:class:`WireServiceLoopMenu`) and :class:`WireRoll`, the frozen pose used to
+roll a loop about its wire. The collision search that places a loop clear of
+its neighbours is in the compiled module
+:mod:`~harness_designer.objects.objects_3d.wire_service_loop_search`.
+
+A loop's own frame is the axes of its mesh
+(``shapes/cylinder_helix.create_vbo``): +X is its right (the coil's axis, the
+side the doughnut hole is seen from), +Y its top (the loop's diameter) and
++Z its front (the two straight leads).
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -52,16 +68,32 @@ _MAX_SLIDE_HOPS = 8
 def _wire_pivot(
     before: np.ndarray, after: np.ndarray, start: np.ndarray, stop: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The (unit axis, pivot) the loop rolls about.
-
-    The axle is the wire itself: the line through *before* and *after*, the
-    wire points just before the loop and just after it. The line between the
-    loop's own *start* and *stop* points is NOT that line (it sits at an angle
-    to the coil's axis, so rolling about it makes the coil wobble); the two
-    lines meet at the start point, which is on the wire, and that meeting point
-    is the pivot. Lines that never meet (parallel, or skew from rounding) give
-    the point of the wire's line nearest the start point.
     """
+    Work out the axis and pivot the loop rolls about.
+
+    The axle is the wire itself: the line through *before* and *after*. The line
+    between the loop's own start and stop points is not that line (it sits at an
+    angle to the coil's axis, so rolling about it makes the coil wobble). The two
+    lines meet at the start point, which is on the wire, and that meeting point
+    is the pivot. When the lines never meet (parallel, or skew from rounding) the
+    pivot is the point of the wire's line nearest the start point.
+
+    :param before: Wire point just before the loop.
+    :type before: :class:`numpy.ndarray`
+
+    :param after: Wire point just after the loop.
+    :type after: :class:`numpy.ndarray`
+
+    :param start: The loop's start point.
+    :type start: :class:`numpy.ndarray`
+
+    :param stop: The loop's stop point.
+    :type stop: :class:`numpy.ndarray`
+
+    :returns: The unit axis and the pivot point.
+    :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+    """
+
     axis = after - before
     axis = axis / np.linalg.norm(axis)
 
@@ -94,31 +126,50 @@ _GIMBAL_EPS = 3e-4
 
 @_check_types.do
 def _wrap_degrees(value: float) -> float:
-    """*value* in degrees brought into [-180, 180)."""
+    """
+    Bring an angle in degrees into the range [-180, 180).
+
+    :param value: Angle in degrees.
+    :type value: float
+
+    :returns: The same angle inside the range.
+    :rtype: float
+    """
+
     return (value + 180.0) % 360.0 - 180.0
 
 
 @_check_types.do
 def _frame_euler(matrix: np.ndarray, seed: tuple[float, float, float]) -> tuple[float, float, float]:
-    """The Euler (degrees, ``Ry . Rx . Rz``) of the loop whose rotation matrix is *matrix*,
-    read off its frame: the columns are where its right (+X), top (+Y) and front (+Z)
-    point in the world.
-
-    The front gives the pitch (``ex``: how far it tips out of the horizontal plane) and
-    the yaw (``ey``: its heading); the roll (``ez``) is how far the top has turned about
-    the front, read from the heights of the right and top vectors.
-
-    Two things the matrix alone can not decide are decided by *seed*, the Euler the loop
-    already has:
-
-    - every orientation has two Euler triples, ``(ex, ey, ez)`` and
-      ``(180 - ex, ey + 180, ez + 180)``; the one nearest the seed is used, so a loop
-      whose pitch is already past 90 degrees (the gizmo writes values up to +/-180) keeps
-      it.
-    - with the front straight up or down (a loop in a vertical wire) the yaw and the roll
-      turn the loop about the same line and only their sum is fixed; the roll is held at
-      the seed's and the yaw is the heading of the right vector with that roll undone.
     """
+    Read the Euler angles of the loop off its rotation matrix.
+
+    The columns of the matrix are where the loop's right (+X), top (+Y) and front
+    (+Z) point in the world. The front gives the pitch (how far it tips out of
+    the horizontal plane) and the yaw (its heading). The roll is how far the top
+    has turned about the front, read from the heights of the right and top
+    vectors. The order is ``Ry . Rx . Rz``.
+
+    The matrix alone cannot decide two things, and *seed* decides them:
+
+    * two triples: every orientation has both ``(ex, ey, ez)`` and
+                   ``(180 - ex, ey + 180, ez + 180)``. The one nearest the seed
+                   is used, so a loop whose pitch is already past 90 degrees (the
+                   gizmo writes values up to +/-180) keeps it.
+    * vertical front: yaw and roll then turn about the same line and only their
+                      sum is fixed. The roll is held at the seed's and the yaw is
+                      the heading of the right vector with that roll undone.
+
+    :param matrix: The loop's rotation matrix.
+    :type matrix: :class:`numpy.ndarray`
+
+    :param seed: Euler angles in degrees the loop has now.
+    :type seed: tuple[float, float, float]
+
+    :returns: Euler angles in degrees as (pitch, yaw, roll).
+    :rtype: tuple[float, float, float]
+    """
+
     right = matrix[:, 0]
     top = matrix[:, 1]
     front = matrix[:, 2]
@@ -140,34 +191,64 @@ def _frame_euler(matrix: np.ndarray, seed: tuple[float, float, float]) -> tuple[
     second = (_wrap_degrees(180.0 - pitch), _wrap_degrees(yaw + 180.0), _wrap_degrees(roll + 180.0))
 
     def away(triple: tuple[float, float, float]) -> float:
+        """
+        Measure how far an Euler triple is from the seed.
+
+        :param triple: Euler angles in degrees.
+        :type triple: tuple[float, float, float]
+
+        :returns: Sum of the wrapped absolute differences, in degrees.
+        :rtype: float
+        """
+
         return sum(abs(_wrap_degrees(t - s)) for t, s in zip(triple, seed))
 
     return first if away(first) <= away(second) else second
 
 
 class WireRoll:
-    """A loop's roll about the wire it sits in, frozen at the pose the loop
-    had when the roll began (see WireServiceLoop.begin_wire_roll).
+    """
+    A roll of a loop about its wire, frozen at the pose it began from.
 
     :meth:`pose` is always worked out from that starting pose, never from the
-    loop's current one, so a drag can not accumulate drift and a roll of 0
-    puts the loop back where it began. A roll is a rigid rotation of the mesh
-    AND of the start point about the axle through the pivot (see
-    _wire_pivot); the object turns about its OWN origin, so what it needs is
-    the roll composed AFTER its starting angle (``R' = Q R0``, Q a rotation
-    about a WORLD axis) together with the start point carried round the pivot
-    -- the same roll _resolve_collision makes.
+    loop's current one, so a drag cannot accumulate drift and a roll of 0 puts
+    the loop back where it began.
 
-    :param axis: Unit direction of the wire through the loop (float64).
-    :param pivot: Where that wire meets the line between the loop's start and
-        stop points (float64).
-    :param matrix: The loop's rotation matrix (``Angle.as_matrix_numpy``, the
-        column-vector R) when the roll began (float64).
-    :param start: The loop's start point when the roll began (float64).
+    A roll is a rigid rotation of the mesh and of the start point about the axle
+    through the pivot (see :func:`_wire_pivot`). The object turns about its own
+    origin, so it needs the roll composed after its starting angle (``R' = Q R0``,
+    Q a rotation about a world axis) together with the start point carried round
+    the pivot. It is the same roll
+    :meth:`WireServiceLoop._resolve_collision` makes.
+
+    Public attributes:
+
+    * axis: Unit direction of the wire through the loop (float64).
+    * pivot: Where that wire meets the line between the loop's start and stop
+             points (float64).
+    * matrix: The loop's rotation matrix (``Angle.as_matrix_numpy``, the column
+              vector R) when the roll began (float64).
+    * start: The loop's start point when the roll began (float64).
     """
 
     @_check_types.do
     def __init__(self, axis: np.ndarray, pivot: np.ndarray, matrix: np.ndarray, start: np.ndarray):
+        """
+        Store the starting pose of a roll.
+
+        :param axis: Unit direction of the wire through the loop.
+        :type axis: :class:`numpy.ndarray`
+
+        :param pivot: Point on the axle the roll turns about.
+        :type pivot: :class:`numpy.ndarray`
+
+        :param matrix: The loop's rotation matrix when the roll began.
+        :type matrix: :class:`numpy.ndarray`
+
+        :param start: The loop's start point when the roll began.
+        :type start: :class:`numpy.ndarray`
+        """
+
         self.axis = axis
         self.pivot = pivot
         self.matrix = matrix
@@ -175,9 +256,16 @@ class WireRoll:
 
     @_check_types.do
     def pose(self, degrees: float) -> tuple[np.ndarray, _angle.Angle]:
-        """The (start point, angle) the loop has after rolling *degrees*
-        (right-handed about :attr:`axis`) from the pose it began in.
         """
+        Work out where the loop is after rolling from the starting pose.
+
+        :param degrees: Roll angle, right handed about :attr:`axis`.
+        :type degrees: float
+
+        :returns: The start point and the angle of the rolled loop.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`~harness_designer.geometry.angle.Angle`]
+        """
+
         theta = np.radians(degrees)
         x, y, z = self.axis
 
@@ -191,17 +279,22 @@ class WireRoll:
 
 
 class _MoveSession:
-    """Cached collision-candidate state for one whole interactive move or
-    rotate operation -- see WireServiceLoop.begin_move_session. None of
-    this changes for the duration of a single continuous drag, so it's
-    computed once at the start of one instead of on every intermediate
-    _update_position/_update_angle call.
-
-    loop_search holds every candidate box (one per wire section, one per
-    other loop or marker) with the shape its mesh really is, plus the loop's
-    own mesh, and runs the whole roll/slide search against them in C -- see
-    wire_service_loop_search.
     """
+    Collision candidate state cached for one interactive move or rotate.
+
+    None of it changes during a single continuous drag, so it is computed once
+    when the drag starts instead of on every intermediate update. See
+    :meth:`WireServiceLoop.begin_move_session`.
+
+    Public attributes:
+
+    * attached: Wires touching the loop's start and stop points.
+    * markers: Wire markers on those wires.
+    * loop_search: C search object holding every candidate box (one per wire
+                   section, one per other loop or marker), the shape each mesh
+                   really is, and the loop's own mesh.
+    """
+
     attached: list | None = None
     markers: list | None = None
     loop_search: _loop_search.LoopSearch | None = None
@@ -209,20 +302,23 @@ class _MoveSession:
 
 @capturable()
 class WireServiceLoop(_base_3d.Base3D):
-    """A wire service loop: a helix-shaped part connecting a start point to
-    a derived stop point (see _sync_stop_position) offset from it by the
-    loop's own geometry.
-
-    Base3D only knows about one Point (the start -- passed to Base3D.__init__
-    as *position*, so it's what the render pivot/OBB/AABB/floor-lock all key
-    off). The stop point is this class's own concern: _update_position and
-    _update_angle are overridden so that whenever the start point moves or
-    the loop rotates, the derived stop point is recomputed to match -- a
-    caller only ever needs to move the start point (see
-    handlers.wire_service_loop_handler) and everything else -- the stop
-    point, and rotation pivoting around the loop's own centroid rather than
-    its start point -- is handled here.
     """
+    3D view object of a wire service loop.
+
+    A helix shaped part that joins a start point to a stop point derived from the
+    loop's own geometry (see :meth:`_sync_stop_position`).
+
+    The base class only knows about one Point, the start, which is what the
+    render pivot, bounding boxes and floor lock key off. The stop point is this
+    class's concern: :meth:`_update_position` and :meth:`_update_angle` are
+    overridden so that it is recomputed whenever the start point moves or the
+    loop rotates. A caller only moves the start point; the stop point and the
+    rotation about the loop's centroid are handled here.
+
+    A move or rotation is also followed by a collision search that rolls the loop
+    about its wire, and slides it along the wire if it must.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_p1', severity=2),
@@ -237,12 +333,18 @@ class WireServiceLoop(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_wire_service_loop.WireServiceLoop",
                  db_obj: "_pjt_wire_service_loop.PJTWireServiceLoop"):
-        """Initialise the :class:`WireServiceLoop` instance.
+        """
+        Build the loop, its stripe, and place it clear of its neighbours.
 
-        :param parent: Parent object.
-        :type parent: :class:`_wire_service_loop.WireServiceLoop`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_service_loop.PJTWireServiceLoop`
+        The stop point is always derived afresh from the start point, angle and
+        scale instead of trusting what was last saved, which also repairs stale
+        data. Collision avoidance runs on this first placement too.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+
+        :param db_obj: Project database row of the loop.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoop`
         """
 
         with parent.mainframe.editor3d.context:
@@ -307,6 +409,16 @@ class WireServiceLoop(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the loop is drawn smooth shaded.
+
+        Falls back to the 3D editor's ``smooth_wires`` setting when the row has no
+        value of its own.
+
+        :returns: True for smooth shading.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -316,6 +428,13 @@ class WireServiceLoop(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smooth shading choice on this object and its row.
+
+        :param value: True or False, or None to follow the editor setting.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -325,9 +444,16 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _world_centroid(self) -> np.ndarray:
-        """World-space centroid of the loop's own OBB -- the rotation pivot
-        (see _update_angle), not the start/stop connection points.
         """
+        Compute the world position of the centroid of the loop's own box.
+
+        This is the point an ordinary rotation turns about, not either connection
+        point.
+
+        :returns: Centroid as a 3 element array.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         centroid = self._vbo.local_obb.mean(axis=0)
         centroid = centroid * self._scale.as_numpy
         centroid = centroid @ self._angle
@@ -337,11 +463,13 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _sync_stop_position(self) -> None:
-        """Recompute the derived stop point from the current start
-        position, angle and scale -- the same scale/rotate/translate of
-        the VBO's own endpoint that _mesh_world_triangles applies to the
-        full mesh.
         """
+        Move the stop point to where the current pose puts it.
+
+        The mesh's own endpoint is scaled, rotated and translated by the loop's
+        scale, angle and start position.
+        """
+
         tmp = self._vbo.endpoint.copy()
         tmp *= self._scale
         tmp @= self._angle
@@ -351,11 +479,17 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Base3D recomputes OBB/AABB/floor-lock off the start point alone
-        -- also keep the derived stop point in step with it, resolve any
-        collision the move introduced (see _resolve_collision), and keep
-        the centroid rotation pivot baseline used by _update_angle current.
         """
+        React to a move of the start point.
+
+        After the base class has updated the bounding boxes and floor lock, any
+        collision the move caused is resolved, the stop point is recomputed and the
+        centroid baseline used by :meth:`_update_angle` is refreshed.
+
+        :param position: The start Point.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
         self._resolve_collision()
         self._sync_stop_position()
@@ -363,25 +497,22 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Rotate the loop around its own centroid, not its start point.
-
-        Base3D's rendering pivot is always objectPosition (the start
-        point), so pivoting around the centroid instead means compensating
-        the start position by however far the centroid would otherwise
-        move under the new angle -- computed and applied *before* Base3D's
-        own bookkeeping (OBB/AABB, floor lock) runs against the corrected
-        position. Only this object's own _update_position listener is
-        unbound for that one write (the same unbind -> write -> rebind
-        idiom used throughout this codebase, e.g.
-        gl.canvas3d.rotation_rings.Rings3D.apply_drag_angle) so it isn't
-        re-entered; any other object sharing this same Point (e.g. an
-        attached wire's endpoint, see
-        handlers.wire_service_loop_handler._split_wire_for_loop) still
-        sees the move normally.
-
-        Not used for one-shot authoritative placement (finalizing
-        interactive placement) -- see set_placement, which bypasses this.
         """
+        React to a rotation by turning the loop about its centroid.
+
+        The base class renders about the start point, so turning about the centroid
+        means moving the start point by however far the centroid would otherwise
+        shift under the new angle. That happens before the base class bookkeeping
+        runs. Only this object's own position listener is unbound for the write, so
+        anything else sharing the Point (such as an attached wire's end) still sees
+        the move.
+
+        Not used for one shot placement, see :meth:`set_placement`.
+
+        :param angle: The loop's Angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         if self._last_centroid is not None:
             # Where the centroid would land if the position stayed put,
             # under the angle that was just applied.
@@ -404,24 +535,26 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _write_angle(self, target_angle: _angle.Angle) -> None:
-        """Write target_angle's exact rotation into self._angle, bypassing
-        its normal Euler-driven derivation. Caller is responsible for
-        unbind/rebind of _update_angle around this if needed -- this
-        method only performs the write.
-
-        Per the codebase-wide rule that any angle change must be made via
-        Euler, never the raw quaternion (quaternion -> Euler conversion is
-        ambiguous under gimbal lock), this mirrors HandlerBase.reset_angle/
-        set_angle_from_housing: mutate the Euler fields inside the angle's
-        own write-context, then correct _q/_matrix to the exact target
-        rotation and manually re-fire callbacks.
-
-        target_angle has to carry its Euler (its cache is not derived from the
-        quaternion, so an Angle built by from_quat/from_matrix has none, and
-        (nan, nan, nan) was written into the loop's Euler while its quaternion
-        and matrix were exact: the rotation rings, which are planned from Euler,
-        lost their X and Z rings) -- see _angle_from_quat.
         """
+        Write an exact rotation into the loop's angle.
+
+        Angle changes in this codebase are made through Euler values, never through
+        the raw quaternion alone (quaternion to Euler is ambiguous under gimbal
+        lock). So the Euler fields are set inside the angle's write context, then the
+        quaternion and matrix are corrected to the exact target and the callbacks are
+        fired again. This mirrors ``HandlerBase.reset_angle`` and
+        ``set_angle_from_housing``. The caller unbinds and rebinds
+        :meth:`_update_angle` if it needs to.
+
+        *target_angle* must carry its Euler. An Angle built by ``from_quat`` or
+        ``from_matrix`` has none cached, so ``(nan, nan, nan)`` would be written
+        while the quaternion and matrix stayed exact, and the rotation rings (planned
+        from Euler) would lose their X and Z rings. See :meth:`_angle_from_quat`.
+
+        :param target_angle: Rotation to take on.
+        :type target_angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         euler = target_angle.as_euler_float
         with self._angle:
             self._angle.x = euler[0]
@@ -437,10 +570,19 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _angle_from_quat(self, quat: np.ndarray) -> _angle.Angle:
-        """The Angle for the ``[w, x, y, z]`` quaternion *quat*, carrying the Euler
-        that goes with it: read off the loop's frame (see _frame_euler), seeded by the
-        Euler the loop has now. The quaternion is never converted by Quaternion.as_euler.
         """
+        Make an Angle from a quaternion, with matching Euler values.
+
+        The Euler is read off the loop's frame (:func:`_frame_euler`), seeded with
+        the Euler the loop has now. ``Quaternion.as_euler`` is never used.
+
+        :param quat: Quaternion as ``[w, x, y, z]``.
+        :type quat: :class:`numpy.ndarray`
+
+        :returns: The new angle.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         matrix = _angle.Angle.from_quat(quat.tolist()).as_matrix_numpy.astype(np.float64)
         euler = _frame_euler(matrix, self._angle.as_euler_float)
 
@@ -448,12 +590,17 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _implied_stop(self) -> np.ndarray:
-        """Where the mesh puts the stop point at the current angle and start
-        point: the formula of _sync_stop_position, returned instead of
-        written. Used rather than _p2 because a resolve that runs in the
-        middle of a move (the start point is new, _p2 is not synced yet) must
-        see a consistent start/stop pair.
         """
+        Compute where the stop point should be, without writing it.
+
+        The same formula as :meth:`_sync_stop_position`. Used instead of the stored
+        stop point because a resolve that runs in the middle of a move (new start
+        point, stop not yet synced) needs a consistent pair.
+
+        :returns: Stop position as a 3 element array.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         # vbo.endpoint is a Point (np.asarray cannot take one), and Point.as_numpy is float32
         stop = self._vbo.endpoint.as_numpy.astype(np.float64) * self._scale.as_numpy
 
@@ -461,19 +608,26 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _wire_points(self, attached: list["_wire.Wire"]) -> tuple[np.ndarray, np.ndarray] | None:
-        """The wire points that bracket the loop: the one just before it
-        (the previous point of the attached wire that ends at the loop's
-        STOP point, a waypoint or that wire's own start) and the one just
-        after it (the next point of the attached wire that starts at the
-        loop's START point). None unless both exist.
-
-        The loop sits in the wire with its stop point on the side the wire
-        comes from and its start point on the side it goes on to: the helix's
-        endpoint lies behind its start along the wire, and
-        add_handlers.editor_3d.wire_service_loop.split_wire_for_loop leaves the
-        first half ending at the stop point and the second starting at the
-        start point.
         """
+        Find the wire points on either side of the loop.
+
+        The one before is the previous point of the attached wire that ends at the
+        loop's stop point (a waypoint or that wire's start). The one after is the
+        next point of the attached wire that starts at the loop's start point.
+
+        The stop point is on the side the wire comes from and the start point on the
+        side it goes to: the helix endpoint lies behind its start along the wire, and
+        ``split_wire_for_loop`` (in the 3D add handler) leaves the first half ending
+        at the stop point and the second starting at the start point.
+
+        :param attached: Wires touching the loop's start and stop points.
+        :type attached: list[:class:`~harness_designer.objects.wire.Wire`]
+
+        :returns: The (before, after) positions as float64 arrays, or None unless
+                  both exist.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] | None
+        """
+
         before = None
         after = None
 
@@ -497,12 +651,16 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _attached_wires(self) -> list["_wire.Wire"]:
-        """Wires directly touching this loop's own start/stop points --
-        found by the object itself (via the shared Point db_id, see
-        handlers.wire_service_loop_handler._split_wire_for_loop) rather
-        than being told by a handler. Adjacent by construction, never a
-        real collision -- excluded from _resolve_collision's candidates.
         """
+        Find the wires that share the loop's start or stop point.
+
+        They are matched by point database id. Being adjacent by construction, they
+        are never counted as a collision.
+
+        :returns: The attached wires.
+        :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+        """
+
         ids = {self._p1.db_id, self._p2.db_id}
         return [
             w for w in self.mainframe.project.wires
@@ -511,11 +669,16 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _markers_on_attached_wires(self) -> list["_wire_marker.WireMarker"]:
-        """Wire markers sitting on either of this loop's attached wires --
-        both a collision obstacle and a hard slide boundary (see
-        _resolve_collision): sliding must never cross a marker to reach
-        clear space on its far side.
         """
+        Find the wire markers that sit on the attached wires.
+
+        They are both collision obstacles and hard slide boundaries: a collision
+        slide never crosses a marker to reach clear space beyond it.
+
+        :returns: The markers, empty when no wire is attached.
+        :rtype: list[:class:`~harness_designer.objects.wire_marker.WireMarker`]
+        """
+
         wire_ids = {w.db_obj.db_id for w in self._attached_wires()}
         if not wire_ids:
             return []
@@ -523,14 +686,21 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _apply_resolved(self, position_np: np.ndarray, q_arr: np.ndarray) -> None:
-        """Commit a (position, quaternion) pair found by _resolve_collision
-        without re-entering _update_position/_update_angle -- the search
-        that produced them already accounts for their combined effect
-        (roll candidates are tested at a fixed position; see
-        _resolve_collision), so re-deriving via the normal callbacks
-        (which would, e.g., re-apply centroid-pivot compensation on top)
-        would invalidate the very placement just verified as clear.
         """
+        Set a start position and rotation without the normal callbacks.
+
+        The search that produced the pair already accounts for both together, so
+        going through :meth:`_update_position` or :meth:`_update_angle` (which would,
+        for example, apply the centroid compensation again) would spoil the placement
+        just verified as clear. The bounding boxes are recomputed.
+
+        :param position_np: New start position.
+        :type position_np: :class:`numpy.ndarray`
+
+        :param q_arr: New rotation as ``[w, x, y, z]``.
+        :type q_arr: :class:`numpy.ndarray`
+        """
+
         current_pos = self._position.as_numpy
         if not np.allclose(position_np, current_pos, atol=1e-9):
             self._position.unbind(self._update_position)
@@ -554,21 +724,19 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _viewport_candidates(self) -> list:
-        """Wires and other loops currently visible in the viewport -- the
-        filter tier for begin_move_session.
-
-        This is a rendering-frustum concept, not a spatial-locality one:
-        an obstacle just outside the frustum while genuinely close in world
-        space would be missed. Accepted -- the user is necessarily looking
-        at the wire they just clicked on to start this placement, and a
-        fresh move/rotate session rebuilds this list from scratch, so
-        releasing the mouse and moving/clicking again picks up anything a
-        gap here let through.
-
-        No further distance cull on top of this: the search rejects a far
-        box with one axis-aligned compare in C, so an extra candidate costs
-        nanoseconds, not a Python-level loop iteration.
         """
+        List the visible wires and other service loops.
+
+        This is the filter of :meth:`begin_move_session`. It is a rendering frustum
+        test, not a spatial one, so an obstacle that is close in world space but just
+        off screen is missed. That is accepted: the user is looking at the wire they
+        clicked, and a new move session rebuilds the list. There is no further
+        distance cull because the C search rejects a far box with one compare.
+
+        :returns: Wrapper objects of the candidates.
+        :rtype: list
+        """
+
         return [
             view.parent for view in self._aabb_manager.visible_objects()
             if view.parent is not self.parent
@@ -577,21 +745,21 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def begin_move_session(self) -> None:
-        """Start caching the collision-candidate list -- and every
-        candidate's boxes, handed to the C search once -- for a whole
-        interactive move or rotate operation, instead of rebuilding any of
-        it on every single intermediate _update_position/_update_angle
-        call during one continuous drag.
-
-        Called once when a drag/rotate begins:
-        gl.canvas3d.dragging.DragObject and gl.canvas3d.rotation_rings.
-        DragRotate call this (duck-typed -- only when the dragged/rotated
-        object actually defines it) from their own __init__; handlers.
-        wire_service_loop_handler.AddWireServiceLoopHandler calls it right
-        after constructing the preview object, treating its whole
-        interactive placement as one such operation. Pair with
-        end_move_session.
         """
+        Cache the collision candidates for one whole move or rotate.
+
+        Every candidate's boxes are handed to the C search once, instead of being
+        rebuilt on each intermediate update of a continuous drag. Call it when a drag,
+        rotation or interactive placement starts, and pair it with
+        :meth:`end_move_session`.
+
+        A wire contributes one box per section, tagged as a cylinder: its single box
+        would cover the whole path and be far larger than a bent or diagonal wire.
+        Another loop or a marker contributes its one box. The boxes are only the hit
+        list; the search then tests the loop's own mesh against the real shape of
+        every box that overlaps.
+        """
+
         session = _MoveSession()
         session.attached = self._attached_wires()
         attached_wire_ids = {w.db_obj.db_id for w in session.attached}
@@ -629,64 +797,51 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def end_move_session(self) -> None:
-        """Stop caching -- the next call to _resolve_collision without an
-        active session builds and uses a throwaway one-shot list instead
-        (see _resolve_collision), and the next begin_move_session call
-        starts a fresh cache. Pair with begin_move_session.
         """
+        Drop the cache made by :meth:`begin_move_session`.
+
+        Later resolves build a throw away session until a new one is started.
+        """
+
         self._move_session = None
 
     @_check_types.do
     def _resolve_collision(self) -> None:
-        """Turn the loop about the wire, and slide it along it if it must,
-        until it is clear of nearby wires, other loops, and wire markers on
-        the attached wires -- mutates self._position/self._angle as needed
-        (see _apply_resolved).
-
-        The loop is a coil in a wire, so it can only spin about the wire.
-        The axle is the line through the two wire points either side of it
-        (_wire_points), NOT the line between the loop's own start and stop
-        points, which sits at an angle to the coil's axis and would make it
-        wobble; the pivot is where the two lines meet (_wire_pivot). A roll
-        is a rigid rotation of the mesh AND of the start and stop points about
-        that axle through that pivot, and what is committed is the angle the
-        object itself needs for that (the roll composed with its current
-        angle, since the object turns about its own origin, not the pivot)
-        together with the new start point -- see wire_service_loop_search.
-
-        1. Look for the NEAREST clear roll at the current spot, in small
-           steps outward from the current angle, either way.
-        2. If none clears, slide along the wire in both directions, scanning
-           the full turn at each step, each direction capped at the wire
-           point on that side or the nearest wire marker, whichever is closer
-           -- sliding never crosses either.
-        3. Keep whichever direction reaches a clear spot in fewer steps.
-        4. If neither direction ever clears within its bound, the pose is
-           left unchanged -- "the placement should not be allowed" past
-           that point; canceling and re-placing on the other side of
-           whatever's blocking it is the way out, not an automatic
-           slide-through.
-
-        All of that runs in C (wire_service_loop_search.LoopSearch.search):
-        a pose is clear when, for every candidate, either its box misses the
-        loop's box or the loop's mesh misses the candidate's real shape.
-        This method only works out the axle, pivot and slide limits, and
-        applies what the search returns.
-
-        Runs from _update_position/_update_angle (and once at the end of
-        __init__), so this fires for any move regardless of what triggered
-        it -- this handler's own preview drag today, or anything else that
-        moves this loop's shared start point or rotates it in the future.
-        Nothing to resolve (and nothing done) while the loop is not yet in a
-        wire on both sides, e.g. while a project is still loading its wires.
-
-        Candidate gathering (viewport filter, attached-wire/marker lookups,
-        every candidate's boxes) is cached for the whole operation by
-        begin_move_session, not redone on every one of these calls -- see
-        there. If no session is active (this was reached outside a
-        begin/end_move_session bracket), a throwaway one-shot session is
-        built here instead of skipping collision avoidance entirely.
         """
+        Roll, and if needed slide, the loop until it is clear.
+
+        Obstacles are nearby wires, other loops and the markers on the attached
+        wires. The loop's position and angle are changed as needed.
+
+        The loop is a coil in a wire, so it can only spin about the wire. The axle
+        runs through the wire points on either side (:meth:`_wire_points`), not
+        between the loop's own start and stop points; the pivot is where the two lines
+        meet (:func:`_wire_pivot`). What is committed is the angle the object itself
+        needs for that roll (the roll composed with its current angle, since it turns
+        about its own origin) together with the new start point.
+
+        #. Look for the nearest clear roll at the current spot, in small steps
+           outward from the current angle, either way.
+        #. If none clears, slide along the wire in both directions, scanning the full
+           turn at each step. Each direction stops at the wire point on that side or
+           the nearest wire marker, whichever is closer.
+        #. Keep whichever direction reaches a clear spot in fewer steps.
+        #. If neither ever clears, go back to the last pose that was verified clear.
+           Placing the loop beyond that point is not allowed; cancelling and placing
+           it on the other side of the obstacle is the way out.
+
+        All of the search runs in C (``LoopSearch.search``). A pose is clear when,
+        for every candidate, either its box misses the loop's box or the loop's mesh
+        misses the candidate's real shape. This method works out the axle, pivot and
+        slide limits and applies the result.
+
+        Runs from :meth:`_update_position`, :meth:`_update_angle` and once at the end
+        of :meth:`__init__`, so any move triggers it. Nothing is done while the loop
+        does not yet have a wire on both sides, for example while a project is still
+        loading. If no move session is active a one shot session is built here rather
+        than skipping collision avoidance.
+        """
+
         session = self._move_session
         if session is None:
             self.begin_move_session()
@@ -745,28 +900,36 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _commit_resolved(self, position_np: np.ndarray, q_arr: np.ndarray) -> None:
-        """Apply a pose _resolve_collision just verified as clear, and
-        remember it as the fallback for a future resolve attempt that
-        can't find anything clear at all (see _resolve_collision)."""
+        """
+        Apply a pose verified as clear and remember it as the fallback.
+
+        :param position_np: Start position.
+        :type position_np: :class:`numpy.ndarray`
+
+        :param q_arr: Rotation as ``[w, x, y, z]``.
+        :type q_arr: :class:`numpy.ndarray`
+        """
+
         self._apply_resolved(position_np, q_arr)
         self._last_resolved_position = self._position.as_numpy.copy()
         self._last_resolved_quat = np.array(self._angle.as_quat_float, dtype=np.float64)
 
     @_check_types.do
     def set_placement(self, position: _point.Point, quat: np.ndarray) -> None:
-        """Snap the loop to an exact start position + rotation (a
-        [w, x, y, z] quaternion) in one atomic step, bypassing the
-        rotate-around-centroid compensation _update_angle normally applies.
-
-        Used to finalize interactive placement, where the handler (or
-        _resolve_collision, via a live drag) has already arrived at an
-        exact, already-resolved target position/orientation and wants it
-        applied as-is -- not for incremental interactive rotation, which is
-        what _update_angle's centroid pivoting is for, and not re-run
-        through collision avoidance again (it's already been resolved
-        continuously throughout the drag that led here -- see
-        _resolve_collision).
         """
+        Snap the loop to an exact start position and rotation in one step.
+
+        Used to finalize interactive placement with a pose that has already been
+        resolved. It skips the centroid compensation of :meth:`_update_angle` and
+        does not run collision avoidance again.
+
+        :param position: New start position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param quat: New rotation as ``[w, x, y, z]``.
+        :type quat: :class:`numpy.ndarray`
+        """
+
         target_angle = self._angle_from_quat(quat)
 
         self._position.unbind(self._update_position)
@@ -789,14 +952,29 @@ class WireServiceLoop(_base_3d.Base3D):
     def start_add(
         cls, mainframe: "_ui.MainFrame", wire: "_wire.Wire", mouse_pos: _point.Point
     ) -> _Union["_wire_service_loop.WireServiceLoop", None]:
-        """Fixed-wire service-loop placement, ported from
-        handlers.wire_service_loop_handler.AddWireServiceLoopHandler --
-        only ever started from a wire's own context menu, never a
-        toolbar tool. *wire* is split immediately (before the real
-        preview object is even constructed -- see
-        add_handlers.editor_3d.wire_service_loop's own module docstring
-        for why), so there is no placeholder-preview phase here.
         """
+        Start placing a service loop on a wire.
+
+        Only reached from a wire's context menu, never from a toolbar tool. The wire
+        is split at once, before the loop object is built (see
+        :mod:`harness_designer.add_handlers.editor_3d.wire_service_loop` for why), so
+        there is no placeholder preview phase. The loop is drawn in the preview color
+        and an add handler is made active on the 3D canvas.
+
+        :param mainframe: Application main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param wire: Wire the loop is put into.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param mouse_pos: Mouse position that picks the place on the wire.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Wrapper object of the new loop, or None when no point on the wire
+                  is found under the mouse.
+        :rtype: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop` | None
+        """
+
         from ...add_handlers.editor_3d import wire_service_loop as _add_wsl
         from .. import wire_service_loop as _wsl_facade
 
@@ -867,9 +1045,32 @@ class WireServiceLoop(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Pass mouse input to an active add session, else to the base class.
+
+        A finished add handler is released. The handler is held in a local because a
+        CANCEL can delete this object's facade, which clears ``_active_handler``
+        before the call returns.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import wire_service_loop as _add_wsl  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_wsl.WireServiceLoop):
@@ -892,32 +1093,52 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "WireServiceLoopMenu":
-        """Return the context menu.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this loop.
+
+        :returns: New menu for this loop.
+        :rtype: :class:`WireServiceLoopMenu`
+        """
+
         return WireServiceLoopMenu(self.mainframe.editor3d.editor, self)
 
     @property
     @_check_types.do
     def start_position(self) -> _point.Point:
-        """Wire start position (Point instance)"""
+        """
+        Start point of the loop (the shared Point instance).
+
+        :returns: Start point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @property
     @_check_types.do
     def stop_position(self) -> _point.Point:
-        """Wire stop position (Point instance)"""
+        """
+        Stop point of the loop (the shared Point instance).
+
+        :returns: Stop point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
     @property
     @_check_types.do
     def centroid(self) -> _point.Point:
-        """World-space centroid of the loop (a new Point, not shared) -- the
-        point it turns about under an ordinary rotation (see _update_angle),
-        and so where the rotation rings are centered.
         """
+        World position of the loop's centroid.
+
+        This is what the loop turns about under an ordinary rotation (see
+        :meth:`_update_angle`), and so where the rotation rings are centered.
+
+        :returns: A new Point that is not shared.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         centroid = self._world_centroid()
 
         return _point.Point(float(centroid[0]), float(centroid[1]), float(centroid[2]))
@@ -925,17 +1146,27 @@ class WireServiceLoop(_base_3d.Base3D):
     @property
     @_check_types.do
     def can_roll_on_wire(self) -> bool:
-        """Whether the wires on both sides of the loop are there to roll it
-        about (they are not while a project is still loading its wires).
         """
+        Whether the loop can be rolled about its wire.
+
+        False while the wires on both sides are not there, as while a project is
+        still loading its wires.
+
+        :returns: True if both wires are present.
+        :rtype: bool
+        """
+
         return self._wire_points(self._attached_wires()) is not None
 
     @_check_types.do
     def begin_wire_roll(self) -> WireRoll | None:
-        """Freeze the loop's present pose as the start of a roll about the
-        wire it sits in (see WireRoll); None when :attr:`can_roll_on_wire` is
-        False.
         """
+        Freeze the present pose as the start of a roll about the wire.
+
+        :returns: The frozen roll, or None when :attr:`can_roll_on_wire` is False.
+        :rtype: :class:`WireRoll` | None
+        """
+
         points = self._wire_points(self._attached_wires())
         if points is None:
             return None
@@ -949,13 +1180,20 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def roll_to(self, roll: WireRoll, degrees: float) -> None:
-        """Put the loop *degrees* round the wire from the pose *roll* froze.
-
-        Nothing is searched or avoided: the roll the user drags is the roll
-        the loop gets (the nearest-clear-roll search belongs to placing a
-        loop). Written through _apply_resolved so the attached wires follow
-        the start point and the stop point is re-derived from the mesh.
         """
+        Turn the loop round the wire from a frozen pose.
+
+        Nothing is searched or avoided: the roll the user drags is the roll the loop
+        gets. The attached wires follow the start point and the stop point is derived
+        again from the mesh.
+
+        :param roll: Pose frozen by :meth:`begin_wire_roll`.
+        :type roll: :class:`WireRoll`
+
+        :param degrees: Roll angle from that pose.
+        :type degrees: float
+        """
+
         start, angle = roll.pose(degrees)
 
         self._apply_resolved(start, np.array(angle.as_quat_float, dtype=np.float64))
@@ -965,10 +1203,13 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def start_wire_roll(self) -> None:
-        """Select this loop and show the single ring that rolls it about the
-        wire (rotation_handlers.rotation_rings.WireRollRings), in place of
-        whatever rotation gizmo is up.
         """
+        Select the loop and show the single ring that rolls it about the wire.
+
+        The ring (``rotation_handlers.rotation_rings.WireRollRings``) replaces any
+        rotation gizmo that is up. Does nothing if the loop can no longer be rolled.
+        """
+
         from ...rotation_handlers import rotation_rings as _rotation_rings  # NOQA -- avoid a cycle at import time
 
         # The menu entry is disabled without wires either side, but this runs
@@ -993,21 +1234,39 @@ class WireServiceLoop(_base_3d.Base3D):
     @property
     @_check_types.do
     def lock_to_wire(self) -> bool:
-        """Whether a drag slides this loop along its wire (True) or moves it
-        freely (False, the default). Not saved with the project.
         """
+        Whether a drag slides the loop along its wire instead of moving it freely.
+
+        Not saved with the project.
+
+        :returns: True when locked to the wire. False by default.
+        :rtype: bool
+        """
+
         return self._lock_to_wire
 
     @lock_to_wire.setter
     @_check_types.do
     def lock_to_wire(self, value: bool) -> None:
+        """
+        Set whether a drag slides the loop along its wire.
+
+        :param value: True to lock the loop to its wire.
+        :type value: bool
+        """
+
         self._lock_to_wire = value
 
     @_check_types.do
     def _create_drag_handler(self) -> "_drag_base.DragHandlerBase":
-        """The slide along the wire when locked to it (and the wires are
-        there to slide along), the ordinary free drag otherwise.
         """
+        Create the drag handler for a press on the selected loop.
+
+        :returns: The slide along the wire handler when the loop is locked to its
+                  wire and has wires to slide along, else the ordinary free drag.
+        :rtype: :class:`~harness_designer.drag_handlers.base.DragHandlerBase`
+        """
+
         if self._lock_to_wire and self.can_roll_on_wire:
             from ...drag_handlers.editor_3d import wire_service_loop as _drag_wire_service_loop  # NOQA -- avoid a cycle at import time
 
@@ -1017,10 +1276,16 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def slide_axle(self) -> np.ndarray | None:
-        """Unit direction of the wire the loop sits in, pointing from the wire's
-        start toward its stop; None while there are no wires on both sides.
-        It turns whenever the loop is carried round a bend (:meth:`slide_along_wire`).
         """
+        Direction of the wire the loop sits in.
+
+        It points from the wire's start toward its stop, and turns whenever the loop
+        is carried round a bend (:meth:`slide_along_wire`).
+
+        :returns: Unit direction, or None while there are no wires on both sides.
+        :rtype: :class:`numpy.ndarray` | None
+        """
+
         roll = self.begin_wire_roll()
         if roll is None:
             return None
@@ -1029,11 +1294,15 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _wires_either_side(self) -> tuple["_wire.Wire", "_wire.Wire"] | None:
-        """(the wire that ends at the loop's stop point, the wire that starts
-        at its start point); None unless both are there. The first is the
-        side the wire comes from, the second the side it goes on to (see
-        :meth:`_wire_points`).
         """
+        Find the two wires that meet the loop.
+
+        :returns: The wire that ends at the loop's stop point (the side the wire
+                  comes from) and the wire that starts at its start point (the side it
+                  goes to), or None unless both are there. See :meth:`_wire_points`.
+        :rtype: tuple[:class:`~harness_designer.objects.wire.Wire`, :class:`~harness_designer.objects.wire.Wire`] | None
+        """
+
         wire_a = None
         wire_b = None
 
@@ -1051,27 +1320,30 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def slide_along_wire(self, distance: float) -> None:
-        """Slide the loop *distance* mm along the wire it sits in (positive
-        toward the wire's stop end, negative toward its start), carrying it
-        round bends and stopping where it must.
-
-        The loop is a rigid body, so a slide moves its start point, its stop
-        point and its mesh by the same distance along the wire, nothing else.
-        With *gap* = half the loop's own length along the wire:
-
-        - It slides until its leading end is *gap* from the next point of the
-          wire (a waypoint, or the wire's end). A wire's end stops it there:
-          the wire in front of the loop is never allowed to shrink to nothing.
-        - At a waypoint that is free to move it HOPS (:meth:`_hop`): it is
-          carried round the bend onto the next stretch and the waypoint passes
-          to the wire behind it. At a waypoint shared with a cavity, terminal
-          or splice (or another wire, or a bundle) it stops, as it does if the
-          next stretch is too short to hold it.
-        - A wire marker that gets in its way is passed (:meth:`_pass_markers`).
-
-        No collision search runs: the slide the user drags is the slide the
-        loop gets.
         """
+        Slide the loop along its wire, carrying it round bends.
+
+        The loop is rigid, so a slide moves its start point, stop point and mesh by
+        the same distance along the wire. With *gap* being half the loop's own length
+        along the wire:
+
+        * It slides until its leading end is *gap* from the next point of the wire (a
+          waypoint or the wire's end). A wire's end stops it there, so the wire in
+          front of the loop never shrinks to nothing.
+        * At a free waypoint it hops (:meth:`_hop`): it is carried round the bend onto
+          the next stretch and the waypoint passes to the wire behind it. At a
+          waypoint shared with a cavity, terminal or splice (or another wire, or a
+          bundle) it stops, as it does when the next stretch is too short to hold it.
+        * A wire marker in its way is passed (:meth:`_pass_markers`).
+
+        No collision search runs: the slide the user drags is the slide the loop
+        gets.
+
+        :param distance: Distance in mm, positive toward the wire's stop end and
+                         negative toward its start.
+        :type distance: float
+        """
+
         remaining = distance
 
         for _ in range(_MAX_SLIDE_HOPS + 1):
@@ -1084,13 +1356,17 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _slide_once(self, remaining: float) -> float:
-        """Slide along the stretch of wire the loop is on, as far as it can
-        go, then hop the bend at the end of it if there is one it may hop.
-
-        :returns: How much of *remaining* is still to be slid after a hop
-            (carry on with it on the new stretch); 0.0 when the slide is done
-            or the loop is stopped.
         """
+        Slide along the current stretch, then hop the bend at its end if it may.
+
+        :param remaining: Signed distance in mm still to be slid.
+        :type remaining: float
+
+        :returns: The distance still to be slid on the new stretch after a hop, or
+                  0.0 when the slide is done or the loop is stopped.
+        :rtype: float
+        """
+
         wires = self._wires_either_side()
         roll = self.begin_wire_roll()
         if wires is None or roll is None:
@@ -1132,9 +1408,15 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _translate_along(self, offset: np.ndarray) -> None:
-        """Move the loop by *offset* (a vector along the wire), the mesh
-        angle untouched, and let any marker it has reached go past.
         """
+        Move the loop by a vector along the wire.
+
+        The mesh angle is not changed, and any marker the loop has reached is passed.
+
+        :param offset: Movement vector.
+        :type offset: :class:`numpy.ndarray`
+        """
+
         position = self._position.as_numpy.astype(np.float64) + offset
         quat = np.array(self._angle.as_quat_float, dtype=np.float64)
 
@@ -1146,13 +1428,21 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _corner_is_free(self, corner: "_pjt_point3d.PJTPoint3D") -> bool:
-        """Whether the loop may be carried past the waypoint *corner*: it must
-        be one the user placed. A waypoint that is a cavity's, a terminal's or
-        a splice's own point, or a wire guard, cannot be dragged
-        (``WireLayout.can_drag``) and the loop must not go past it either.
-        With no wire layout for it at all there is no telling what it is,
-        so it is not free.
         """
+        Check whether the loop may be carried past a waypoint.
+
+        It must be one the user placed. A waypoint that is a cavity's, terminal's or
+        splice's own point, or a wire guard, cannot be dragged
+        (``WireLayout.can_drag``) and the loop must not pass it either. With no wire
+        layout for the point there is no telling what it is, so it is not free.
+
+        :param corner: Point row of the waypoint.
+        :type corner: :class:`~harness_designer.database.project_db.pjt_point3d.PJTPoint3D`
+
+        :returns: True if the loop may pass.
+        :rtype: bool
+        """
+
         for layout in self.mainframe.project.wire_layouts:
             if layout.db_obj.position3d_id == corner.db_id:
                 return layout.obj3d.can_drag()
@@ -1161,19 +1451,33 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _hop(self, forward: bool, wire_a: "_wire.Wire", wire_b: "_wire.Wire") -> bool:
-        """Carry the loop round the bend in front of it (*forward*) or behind
-        it, and hand the waypoint at the bend to the wire the loop has left
-        behind. The loop is turned about the waypoint by the bend, so it
-        follows the new stretch, and set down on it with its trailing end
-        twice *gap* past the waypoint (its leading end is *gap* from the one
-        beyond, at the very most): twice so that moving back by the least bit
-        does not carry it straight back over (a hop is a jump of about two
-        loop lengths, which would otherwise flicker).
-
-        :returns: False, and nothing is touched, when it may not hop: no
-            waypoint there (the wire's end), a shared or routed one, a U-turn,
-            or a next stretch too short to hold the loop.
         """
+        Carry the loop round the next bend and hand over the waypoint.
+
+        The waypoint goes to the wire the loop has left behind. The loop is turned
+        about the waypoint by the bend, so it follows the new stretch, and is set down
+        with its trailing end twice *gap* past the waypoint. Twice, so that moving
+        back by the least bit does not carry it straight over again (a hop is a jump
+        of about two loop lengths, which would otherwise flicker). Markers between the
+        loop and the corner move to the wire behind it, and all markers on both wires
+        are rebound.
+
+        :param forward: True to hop the bend in front of the loop, False for the one
+                        behind it.
+        :type forward: bool
+
+        :param wire_a: Wire that ends at the loop's stop point.
+        :type wire_a: :class:`~harness_designer.objects.wire.Wire`
+
+        :param wire_b: Wire that starts at the loop's start point.
+        :type wire_b: :class:`~harness_designer.objects.wire.Wire`
+
+        :returns: True if the loop hopped. False, with nothing changed, when there is
+                  no waypoint there (the wire's end), it is shared or routed, the turn
+                  is a U-turn, or the next stretch is too short to hold the loop.
+        :rtype: bool
+        """
+
         paths = self.mainframe.project.ptables.pjt_wire_paths_table
 
         if forward:
@@ -1303,16 +1607,16 @@ class WireServiceLoop(_base_3d.Base3D):
 
     @_check_types.do
     def _pass_markers(self) -> None:
-        """Let the loop go past a wire marker it has come up against.
-
-        A marker rides its wire at a fixed fraction of the stretch between
-        two points, never closer to either than its own end buffer, so one
-        the loop is closing in on is carried ahead of it until the stretch
-        between the loop and the next point is too short for it. The marker
-        is bumped when it is within *gap* of that nearest position: it is
-        handed to the wire on the other side of the loop and set down at its
-        end buffer from the loop there.
         """
+        Let the loop go past a wire marker it has come up against.
+
+        A marker rides its wire at a fixed fraction of the stretch between two points
+        and never gets closer to either than its end buffer. So one the loop is
+        closing in on is carried ahead of it until the stretch is too short. A marker
+        within *gap* of that nearest position is handed to the wire on the other side
+        of the loop and set down at its end buffer from the loop there.
+        """
+
         wires = self._wires_either_side()
         roll = self.begin_wire_roll()
         if wires is None or roll is None:
@@ -1351,10 +1655,13 @@ class WireServiceLoop(_base_3d.Base3D):
 
 @capturable()
 class WireServiceLoopStripe(_base_3d.Base3D):
-    """Represent a wire stripe in :mod:`harness_designer.objects.objects_3d.wire`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Stripe of a wire service loop, drawn over the loop in a second color.
+
+    It is not a database object. It shares the loop's position and angle and
+    reports the loop's bounding boxes as its own.
+    """
+
     __dump_schema__ = (
         Attr('_wireserviceloop', severity=2),
     )
@@ -1362,22 +1669,26 @@ class WireServiceLoopStripe(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_wire.Wire", wireserviceloop: WireServiceLoop, color: _color.Color, scale: _point.Point,
                  angle: _angle.Angle, position: _point.Point):
-        """Initialise the :class:`WireStripe` instance.
+        """
+        Build the stripe geometry for a loop.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Wrapper object of the loop that owns the stripe.
+        :type parent: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
 
-        :param parent: Parent object.
-        :type parent: :class:`_wire.Wire`
-        :param wire: Value for ``wire``.
-        :type wire: :class:`Wire`
-        :param color: Value for ``color``.
-        :type color: :class:`_color.Color`
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
-        :param position: Position value.
-        :type position: :class:`_point.Point`
+        :param wireserviceloop: Loop view the stripe belongs to.
+        :type wireserviceloop: :class:`WireServiceLoop`
+
+        :param color: Stripe color.
+        :type color: :class:`~harness_designer.color.Color`
+
+        :param scale: Scale of the loop, copied for the stripe.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+
+        :param angle: The loop's angle.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param position: The loop's start point.
+        :type position: :class:`~harness_designer.geometry.point.Point`
         """
 
         # Already big enough after _ensure_stripe_capacity -- this just
@@ -1393,34 +1704,61 @@ class WireServiceLoopStripe(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
-        """Always smooth-shaded -- the helix is a swept curved surface with
-        no flat faces, so there's no reason for this to ever be flat (see
-        Base3D._render_geometry, which defaults to flat shading when a
-        subclass doesn't define this)."""
+        """
+        Always smooth shaded.
+
+        The helix is a swept curved surface with no flat faces. The base class would
+        otherwise draw it flat.
+
+        :returns: Always True.
+        :rtype: bool
+        """
+
         return True
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """No-op: the stripe has no independent geometry of its own. See
-        the _obb property below."""
+        """
+        Do nothing: the stripe has no geometry of its own, see :attr:`_obb`.
+        """
+
         pass
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """See _compute_obb."""
+        """
+        Do nothing, see :meth:`_compute_obb`.
+        """
+
         pass
 
     @property
     @_check_types.do
     def _obb(self) -> np.ndarray:
-        """Always the wire's current OBB array -- read-only everywhere
-        obb/aabb are used (hit-testing, debug overlay boxes), so there's
-        never a need for the stripe to hold its own copy."""
+        """
+        The loop's current oriented bounding box.
+
+        Only read by hit testing and debug boxes, so the stripe keeps no copy.
+
+        :returns: The loop's box.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._wireserviceloop.obb
 
     @_obb.setter
     @_check_types.do
     def _obb(self, value: np.ndarray) -> None:
+        """
+        Discard a written box.
+
+        The base class constructor assigns it once before calling
+        :meth:`_compute_obb`; the loop is the source of truth.
+
+        :param value: Ignored.
+        :type value: :class:`numpy.ndarray`
+        """
+
         # Base3D.__init__ assigns this once before calling _compute_obb();
         # the wire is the source of truth, so the write is discarded.
         pass
@@ -1428,23 +1766,38 @@ class WireServiceLoopStripe(_base_3d.Base3D):
     @property
     @_check_types.do
     def _aabb(self) -> np.ndarray:
-        """See _obb."""
+        """
+        The loop's current axis aligned bounding box, see :attr:`_obb`.
+
+        :returns: The loop's box.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         return self._wireserviceloop.aabb
 
     @_aabb.setter
     @_check_types.do
     def _aabb(self, value: np.ndarray) -> None:
+        """
+        Discard a written box, see :attr:`_obb`.
+
+        :param value: Ignored.
+        :type value: :class:`numpy.ndarray`
+        """
+
         pass
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Recompute (copy) OBB/AABB from the wire; the wire's own
-        _update_position already triggers a repaint, so this doesn't need
-        its own Refresh() call.
-
-        :param position: Position value.
-        :type position: :class:`_point.Point`
         """
+        Do nothing when the position moves.
+
+        The boxes come from the loop, and the loop's own update already repaints.
+
+        :param position: The Point that moved.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # self._compute_obb()
         # self._compute_aabb()
 
@@ -1452,11 +1805,13 @@ class WireServiceLoopStripe(_base_3d.Base3D):
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """See _update_position.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Do nothing when the angle changes, see :meth:`_update_position`.
+
+        :param angle: The Angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         # self._compute_obb()
         # self._compute_aabb()
 
@@ -1464,11 +1819,13 @@ class WireServiceLoopStripe(_base_3d.Base3D):
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """See _update_position.
-
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
         """
+        Do nothing when the scale changes, see :meth:`_update_position`.
+
+        :param scale: The scale Point that changed.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         # self._compute_obb()
         # self._compute_aabb()
 
@@ -1477,45 +1834,50 @@ class WireServiceLoopStripe(_base_3d.Base3D):
     @property
     @_check_types.do
     def is_visible(self) -> bool:
-        """Return the is visible.
+        """
+        Whether the stripe is drawn.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: True if visible.
         :rtype: bool
         """
+
         return self._is_visible
 
     @is_visible.setter
     @_check_types.do
     def is_visible(self, value: bool) -> None:
-        """Set the is visible.
+        """
+        Show or hide the stripe without writing to any database row.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: True to draw the stripe.
         :type value: bool
         """
+
         self._is_visible = value
 
 
 class WireServiceLoopMenu(QtWidgets.QMenu):
-    """Represent a wire service loop menu in :mod:`harness_designer.objects.objects_3d.wire_service_loop`.
+    """
+    Context menu of a wire service loop in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Add Wire, Rotate on Wire, Lock to Wire, Trace Circuit, Select, Clone,
+    Delete and Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "WireServiceLoop"):
-        """Initialise the :class:`WireServiceLoopMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions.
+
+        The two on-wire actions are disabled when the loop cannot be rolled.
+
+        :param canvas: 3D editor canvas the menu is shown on.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: Loop view the menu acts on.
+        :type selected: :class:`WireServiceLoop`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -1553,7 +1915,10 @@ class WireServiceLoopMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Start placing a wire using this service loop's part type."""
+        """
+        Start placing a wire of the loop's part on the next event loop tick.
+        """
+
         from . import wire as _wire_3d
 
         mainframe = self.selected.mainframe
@@ -1561,49 +1926,80 @@ class WireServiceLoopMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the wire placement.
+            """
+
             _wire_3d.Wire.start_add(mainframe, preset_part_id=part_id)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_rotate_on_wire(self) -> None:
-        """Show the single ring that rolls this service loop about its wire."""
+        """
+        Show the roll ring of this loop on the next event loop tick.
+        """
+
         selected = self.selected
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the wire roll.
+            """
+
             selected.start_wire_roll()
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_lock_to_wire(self, checked: bool) -> None:
-        """Make a drag slide this service loop along its wire (checked) or move
-        it freely (unchecked).
         """
+        Lock the loop to its wire or release it.
+
+        :param checked: True so a drag slides the loop along its wire, False so it
+                        moves freely.
+        :type checked: bool
+        """
+
         self.selected.lock_to_wire = checked
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Highlight every object on this service loop's circuit."""
+        """
+        Highlight every object on this service loop's circuit.
+        """
+
         _menu_ops.trace_circuit(self.selected)
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this wire service loop the active selection."""
+        """
+        Make this wire service loop the active selection.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this wire service loop as the template."""
+        """
+        Arm clone mode using this wire service loop as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this wire service loop from the project."""
+        """
+        Delete this wire service loop from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this wire service loop's properties in the object editor."""
+        """
+        Show this wire service loop's properties in the object editor.
+        """
+
         _menu_ops.show_properties(self.selected)

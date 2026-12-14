@@ -1,25 +1,25 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Wire-locked service-loop drag for the 3D editor.
+"""
+Wire locked service loop drag for the 3D editor.
 
 A wire service loop whose context menu has "Lock to Wire" checked is dragged
-along the wire it sits in, not freely (``objects_3d.wire_service_loop.
-WireServiceLoop._create_drag_handler`` picks this handler over
-:class:`~.generic.Generic` for it).
+along the wire it sits in, not freely
+(``objects_3d.wire_service_loop.WireServiceLoop._create_drag_handler`` picks this
+handler over :class:`~.generic.Generic` for it).
 
-Like a wire marker's drag (:mod:`~.wire_marker`) the directional-arrow gizmo
-is the wire-aligned :class:`~harness_designer.drag_handlers.wire_marker_arrow.
-WireMarkerArrow`, and the raw 3D delta the mouse implies is applied as-is --
-no axis lock, since there is only one direction to go. Here the direction is
-the wire's own, taken from the two wire points either side of the loop (not
-the line between the loop's start and stop points, which is about 27 degrees
-off it), and only the part of the delta along it counts. The loop itself
+As for a wire marker (:mod:`~.wire_marker`) the gizmo is the wire aligned
+:class:`~harness_designer.drag_handlers.wire_marker_arrow.WireMarkerArrow` and no
+axis is locked, since there is only one direction to go. Here the direction is
+the wire's own, taken from the two wire points either side of the loop (not the
+line between the loop's start and stop points, which is about 27 degrees off
+it), and only the movement along it counts. The loop itself
 (``WireServiceLoop.slide_along_wire``) decides what a slide may do: carry the
-loop round a bend, hand the bend's waypoint to the wire behind it, pass a
-marker, or stop. When a bend turns the wire the arrows are rebuilt to match.
+loop round a bend, hand the bend's waypoint to the wire behind it, pass a marker
+or stop. When a bend turns the wire the arrows are rebuilt to match.
 
-Everything else a drag of a loop does (the move gesture, realizing the
-peg-board length, the collision session) is :class:`~.generic.Generic`'s.
+Everything else a drag of a loop does (the write gesture, realizing the peg
+board length, the collision session) is :class:`~.generic.Generic`'s.
 """
 
 from typing import TYPE_CHECKING
@@ -44,10 +44,24 @@ _TURNED = 0.9999
 
 
 class WireServiceLoop(_generic.Generic):
-    """Wire-locked service-loop drag -- see the module docstring."""
+    """
+    Drag of a service loop along the wire it sits in.
+
+    See the module docstring.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase"):
+        """
+        Start the generic drag and build the arrows at the loop's centroid.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas_window.CanvasWindow`
+
+        :param target: The wire service loop being dragged.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         super().__init__(canvas, target)
 
         loop = target.obj3d
@@ -60,6 +74,13 @@ class WireServiceLoop(_generic.Generic):
 
     @_check_types.do
     def _make_arrows(self) -> _wire_marker_arrow.WireMarkerArrow:
+        """
+        Build arrows along the current direction of the wire.
+
+        :returns: The new gizmo.
+        :rtype: :class:`~harness_designer.drag_handlers.wire_marker_arrow.WireMarkerArrow`
+        """
+
         loop = self.target.obj3d
 
         return _wire_marker_arrow.WireMarkerArrow(
@@ -67,6 +88,10 @@ class WireServiceLoop(_generic.Generic):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Remove the arrows, then end the generic drag.
+        """
+
         try:
             self._arrows.delete()
         finally:
@@ -75,6 +100,16 @@ class WireServiceLoop(_generic.Generic):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:
+        """
+        Slide the loop along its wire toward the pointer.
+
+        :param delta: Mouse movement since the last event, in screen pixels.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: Current cursor position, in screen space.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self.cursor = mouse_pos
 
         loop = self.target.obj3d
@@ -102,7 +137,10 @@ class WireServiceLoop(_generic.Generic):
 
     @_check_types.do
     def _follow_loop(self) -> None:
-        """Keep the arrows on the loop's centroid, and pointing along the wire."""
+        """
+        Keep the arrows on the loop's centroid and pointing along the wire.
+        """
+
         loop = self.target.obj3d
 
         self._arrow_center += loop.centroid - self._arrow_center

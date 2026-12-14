@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Dialog for picking a project to open.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -14,24 +18,34 @@ if TYPE_CHECKING:
 
 
 class OpenProjectDialog(_dialog_base.BaseDialog):
-    """Represent an open project dialog in :mod:`harness_designer.ui.dialogs.project_dialog`.
+    """
+    Dialog that lets the user pick an existing project, or type a name.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Public attributes:
+
+    * last_project: Name of the project opened last.
+    * project_names: The names offered.
+    * project_ctrl: The combo box holding the choice.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", last_project: str | None, project_names: list[str]):
-        """Initialise the :class:`OpenProjectDialog` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param last_project: Value for ``last_project``.
-        :type last_project: UNKNOWN
-        :param project_names: Value for ``project_names``.
-        :type project_names: UNKNOWN
         """
+        Build the project combo box and preselect the last project.
+
+        The OK button is labelled "Open".
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param last_project: Name of the project opened last, preselected if it is one
+                             of *project_names*.
+        :type last_project: str | None
+
+        :param project_names: Names of the existing projects.
+        :type project_names: list[str]
+        """
+
         _dialog_base.BaseDialog.__init__(
             self, parent, 'Open Project', size=(600, 200))
 
@@ -61,11 +75,11 @@ class OpenProjectDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Get the chosen project name.
+
+        :returns: The text of the combo box.
+        :rtype: str
+        """
+
         return self.project_ctrl.GetValue()

@@ -225,11 +225,39 @@ _UP = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 
 
 class CameraBase:
+    """
+    The camera engine shared by the three editors.
+
+    It holds the camera eye (``position``) and the point it looks at
+    (``focal_position``), keeps the basis vectors, matrices and frustum planes
+    derived from them, and implements the camera movements. The movement terms are
+    explained in the module docstring. Subclasses specialize it per view; the
+    canvas builds the projection and view matrices and hands them to
+    :meth:`set_view`.
+
+    Writing to ``position`` or ``focal_position`` updates the camera through point
+    callbacks.
+
+    * canvas: The canvas the camera belongs to.
+    * is_top_down: Class flag, ``False`` here.
+    """
 
     is_top_down: bool = False
 
     @_check_types.do
     def zoom_at_point(self, screen_pos: _point.Point, delta: float) -> None:
+        """
+        Zoom while keeping a screen position fixed. Subclasses must implement this.
+
+        :param screen_pos: Screen position to zoom about.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param delta: Amount to zoom.
+        :type delta: float
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     __doc__ = __doc__
@@ -237,10 +265,13 @@ class CameraBase:
     @_check_types.do
     def __init__(self, canvas: "_canvas_base.CanvasBase"):
         """
-        Initialise the :class:`Camera` instance.
+        Create the camera and bind to its two points.
 
-        :param canvas: Canvas instance.
-        :type canvas: :class:`_canvas_base.CanvasBase`
+        The focal point starts 10 units above the floor at the origin and the eye 100
+        units above the floor with a Z of 75.
+
+        :param canvas: The canvas the camera belongs to.
+        :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
         """
 
         self.canvas = canvas
@@ -295,13 +326,13 @@ class CameraBase:
     @_check_types.do
     def field_of_view(self) -> float:
         """
-        Return the field of view.
+        Vertical field of view given to :meth:`set_view`.
 
-        Populated by set_view() the first time the canvas's own
-        _set_view() runs; 0.0 before that.
-
+        :returns: Degrees, or 0.0 before the first :meth:`set_view` and for an
+                  orthographic view.
         :rtype: float
         """
+
         if self._fov is None:
             return 0.0
 
@@ -310,83 +341,98 @@ class CameraBase:
     @property
     @_check_types.do
     def clip(self) -> np.ndarray:
+        """
+        The clip matrix, ``projection @ modelview``.
+
+        :returns: 4 x 4 float32 matrix, ``None`` before the first :meth:`set_view`.
+        :rtype: numpy.ndarray
+        """
+
         return self._clip
 
     @property
     @_check_types.do
     def inv_clip(self) -> np.ndarray:
         """
-        Return the cached inverse of the clip (projection × modelview) matrix.
+        The cached inverse of the clip matrix.
 
-        Computed once per frame in set_view(); safe to use in hot paths
-        such as mouse-ray unprojection.
+        It is computed once in :meth:`set_view`, so it is safe to use in hot paths such
+        as mouse ray unprojection.
 
-        :rtype: :class:`np.ndarray`
+        :returns: 4 x 4 matrix.
+        :rtype: numpy.ndarray
         """
+
         return self._inv_clip
 
     @property
     @_check_types.do
     def forward(self) -> np.ndarray:
         """
-        Return the normalised unit vector pointing from the camera position
-        toward the focal position.
+        Unit vector from the camera position toward the focal position.
 
-        :rtype: :class:`np.ndarray`
+        :returns: ``(x, y, z)``.
+        :rtype: numpy.ndarray
         """
+
         return self._forward
 
     @property
     @_check_types.do
     def focal_distance(self) -> float:
         """
-        Return the distance from the camera position to the focal point.
+        Distance from the camera position to the focal point.
 
+        :returns: The distance.
         :rtype: float
         """
+
         return float(str(self._focal_distance))
 
     @property
     @_check_types.do
     def up(self) -> np.ndarray:
         """
-        Return the up direction vector.
+        Up direction of the camera.
 
-        :rtype: :class:`np.ndarray`
+        :returns: Unit vector.
+        :rtype: numpy.ndarray
         """
+
         return self._up
 
     @property
     @_check_types.do
     def position(self) -> _point.Point:
         """
-        Return the camera position.
+        Position of the camera, also known as the camera "eye".
 
-        This is known as the camera "eye"
-
-        :rtype: :class:`_point.Point`
+        :returns: The live point; changing it moves the camera.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         return self._position
 
     @property
     @_check_types.do
     def focal_position(self) -> _point.Point:
         """
-        Return the focal position.
+        Point the camera looks at, also known as the "position" or "center".
 
-        This is also known as the "position" or "center"
-
-        :rtype: :class:`_point.Point`
+        :returns: The live point; changing it turns the camera.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         return self._focal_position
 
     @property
     @_check_types.do
     def projection(self) -> np.ndarray:
         """
-        Return the projection.
+        Projection matrix given to :meth:`set_view`.
 
-        :rtype: :class:`np.ndarray`
+        :returns: Row-major 4 x 4 matrix.
+        :rtype: numpy.ndarray
         """
 
         return self._projection
@@ -395,9 +441,10 @@ class CameraBase:
     @_check_types.do
     def modelview(self) -> np.ndarray:
         """
-        Return the modelview.
+        View matrix given to :meth:`set_view`.
 
-        :rtype: :class:`np.ndarray`
+        :returns: Row-major 4 x 4 matrix.
+        :rtype: numpy.ndarray
         """
 
         return self._modelview
@@ -406,9 +453,10 @@ class CameraBase:
     @_check_types.do
     def viewport(self) -> np.ndarray:
         """
-        Return the viewport.
+        Viewport the matrices apply to.
 
-        :rtype: :class:`np.ndarray`
+        :returns: ``[0, 0, width, height]``.
+        :rtype: numpy.ndarray
         """
 
         return self._viewport
@@ -417,9 +465,10 @@ class CameraBase:
     @_check_types.do
     def frustum_normals(self) -> np.ndarray:
         """
-        Return the frustum normals.
+        Normals of the six frustum planes, used for culling.
 
-        :rtype: :class:`np.ndarray`
+        :returns: 6 x 3 array.
+        :rtype: numpy.ndarray
         """
 
         return self._frustum_normals
@@ -428,9 +477,10 @@ class CameraBase:
     @_check_types.do
     def frustum_distances(self) -> np.ndarray:
         """
-        Return the frustum distances.
+        Plane distances of the six frustum planes, used for culling.
 
-        :rtype: :class:`np.ndarray`
+        :returns: 6 values.
+        :rtype: numpy.ndarray
         """
 
         return self._frustum_distances
@@ -440,18 +490,28 @@ class CameraBase:
     def orthonormalized_axes(self) -> tuple[
         np.ndarray, np.ndarray, np.ndarray]:  # NOQA
         """
-        Return the orthonormalized axes.
+        The camera's basis vectors, as already computed and stored.
 
-        Returns the forward, right and up unit vectors as already computed
-        and stored by _calculate_camera() — no redundant recalculation.
-
-        :returns: (forward, right, up)
-        :rtype: tuple[:class:`np.ndarray`, :class:`np.ndarray`, :class:`np.ndarray`]
+        :returns: ``(forward, right, up)``.
+        :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]
         """
+
         return self._forward, self._right, self._up
 
     @_check_types.do
     def _send_event(self, type_: str) -> None:
+        """
+        Announce a camera movement.
+
+        Every movement method ends here, which makes it the one place to hook anything
+        that has to react to the camera moving, however it moved. It emits a
+        :class:`~harness_designer.gl.events.GLCameraEvent` on the canvas and refreshes
+        the active handler.
+
+        :param type_: One of the ``EVT_GL_CAMERA_*`` event names.
+        :type type_: str
+        """
+
         event = _events.GLCameraEvent.from_canvas(type_, self.canvas)
 
         if event is None:
@@ -463,36 +523,30 @@ class CameraBase:
 
     @_check_types.do
     def _refresh_active_hover(self) -> None:
-        """Re-run the active wire-placement handler's hover(), or the
-        active drag's own pick-test, using the current mouse position --
-        called every time this camera's own state changes (see
-        _send_event, the one place every movement method -- Reset,
-        Rotate, PanTilt, Zoom, Walk, TruckPedestal -- already funnels
-        through, so hooking it here covers all of them from one spot).
-
-        A camera move can happen with the mouse held perfectly still --
-        the mouse wheel's zoom (plus its own auto-reorient-toward-mouse
-        turn) and every keyboard-driven camera control in key_handler.py
-        both change the camera without ever going through
-        on_mouse_motion. Without this, an active AddWireHandler's preview
-        wire, or a snapped EndpointDragObject, would keep reflecting
-        wherever the mouse last actually moved under the OLD camera
-        framing until the next real pixel of mouse movement -- stale and
-        potentially misleading about what's actually under the cursor
-        now. QCursor.pos() (mapped to widget-local coordinates, the same
-        way key_handler.py's own _send_event already derives a position
-        for key events, which don't carry one) gives the current mouse
-        position without needing to cache the last real motion event.
-
-        self.set() runs first so a handler's own hover math (e.g.
-        get_position_on_focal_plane/UnprojectPoint, both used by
-        placement handlers to track the mouse across the focal plane)
-        reads THIS move's forward/focal_distance/view matrices, not
-        whatever the last real _on_draw() paint frame left cached --
-        this call happens well before that next paint, otherwise it
-        would still be one frame stale (see canvas_3d.camera.Camera.set
-        for why a plain camera move doesn't already guarantee this).
         """
+        Hand the active handler a mouse move at the current mouse position.
+
+        A camera move can happen with the mouse held perfectly still: the mouse wheel's
+        zoom (plus its own turn toward the mouse) and every keyboard camera control in
+        ``key_handler.py`` change the camera without ever going through
+        ``on_mouse_motion``. Without this, an active add-wire preview or a snapped
+        endpoint drag would keep reflecting wherever the mouse last actually moved,
+        under the OLD camera framing: stale and misleading about what is under the
+        cursor now. ``QCursor.pos()``, mapped to widget coordinates (as
+        ``key_handler.py`` does for key events, which carry no position), gives the
+        mouse position without caching the last motion event.
+
+        :meth:`set` runs first so that a handler's own hover math (for example
+        :meth:`get_position_on_focal_plane` or :meth:`UnprojectPoint`, which placement
+        handlers use to track the mouse across the focal plane) reads THIS move's
+        forward, focal distance and view matrices, not what the last paint left cached;
+        this call happens well before the next paint. See
+        :meth:`harness_designer.gl.canvas_3d.camera.Camera.set` for why a plain camera
+        move does not already guarantee that.
+
+        Does nothing without an active handler.
+        """
+
         target = self.canvas.active_handler_obj
         if target is None:
             return
@@ -514,10 +568,12 @@ class CameraBase:
     @_check_types.do
     def aspect_ratio(self) -> float:
         """
-        Return the aspect ratio.
+        Viewport width divided by height.
 
+        :returns: The ratio, or 1.0 without a usable viewport.
         :rtype: float
         """
+
         if self._viewport is None or self._viewport[3] == 0:
             return 1.0
 
@@ -526,10 +582,12 @@ class CameraBase:
     @_check_types.do
     def Reset(self) -> None:
         """
-        Reset the camera back to its home position -- directly above the
-        origin, looking straight down (this camera is permanently locked
-        to that pose, see _FORWARD/_RIGHT/_UP above).
+        Reset the camera to its home position over the origin.
+
+        The focal point goes 10 units and the eye 100 units above the floor, both at
+        X and Z of 0, and a reset event is sent.
         """
+
         with self._position, self._focal_position:
             self._focal_position.x = 0.0
             self._focal_position.y = self.canvas.config.floor.ground_height + 10.0
@@ -545,10 +603,17 @@ class CameraBase:
     @_check_types.do
     def _update_camera(self, _: _point.Point | None = None) -> None:
         """
-        Update the camera.
+        React to a change of the eye or focal point.
 
-        :type _: None
+        Marks the cached matrices stale, lifts the eye back above the floor if floor
+        lock is on, and asks the canvas to repaint. While ``_updating_rig`` is set (the
+        first of a paired write to both points) it does nothing; the second write does
+        the whole job.
+
+        :param _: The point that changed; ignored.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
         """
+
         if self._updating_rig:
             # The first of a rigid dual-write to _position AND
             # _focal_position together -- see _updating_rig's own
@@ -574,11 +639,14 @@ class CameraBase:
     @_check_types.do
     def has_camera_moved(self) -> bool:
         """
-        Has the camera moved.
+        Whether the camera moved since this was last read.
 
-        :returns: If the camera has moved
+        Reading it clears the flag.
+
+        :returns: ``True`` if it moved.
         :rtype: bool
         """
+
         res = self._camera_moved_since_last_cull
         self._camera_moved_since_last_cull = False
         return res
@@ -587,34 +655,33 @@ class CameraBase:
     @_check_types.do
     def is_dirty(self) -> bool:
         """
-        Whether the camera's cached view/projection/clip/frustum data is
-        stale and needs rebuilding via :meth:`set_view`.
+        Whether the cached view, projection, clip and frustum data is stale.
 
-        Set whenever position/focal_position actually change (the only
-        things that ever move the camera -- the mouse/key handlers).
-        Consumers should treat this as a failsafe check, not rebuild
-        unconditionally every frame: the canvas render surface is a fixed
-        virtual size that never changes from a plain window resize (see
-        MEMORY.md), so a camera move is genuinely the only thing that
-        should trigger a rebuild.
+        It needs rebuilding with :meth:`set_view`. It is set whenever the position or
+        focal position actually change (the only things that ever move the camera, via
+        the mouse and key handlers). Treat it as a failsafe check rather than
+        rebuilding every frame: the canvas render surface is a fixed virtual size that
+        never changes from a plain window resize (see MEMORY.md), so a camera move is
+        the only thing that should trigger a rebuild.
 
+        :returns: ``True`` if stale.
         :rtype: bool
         """
+
         return self._is_dirty
 
     @staticmethod
     @_check_types.do
     def _extract_frustum_planes(view_proj: np.ndarray) -> np.ndarray:
         """
-        Returns planes as an array shape (6,4): [A,B,C,D] per plane.
+        Get the six frustum planes from a clip matrix.
 
-        Planes are normalized (A,B,C length = 1).
+        :param view_proj: Row-major ``projection @ modelview`` matrix.
+        :type view_proj: numpy.ndarray
 
-        Order: left, right, bottom, top, near, far
-
-        :type view_proj: :class:`np.ndarray`
-
-        :rtype: :class:`np.ndarray`
+        :returns: 6 x 4 array of ``[A, B, C, D]`` planes with ``(A, B, C)`` of length
+                  1, in the order left, right, bottom, top, near, far.
+        :rtype: numpy.ndarray
         """
 
         m = np.asarray(view_proj, dtype=np.float32)
@@ -642,15 +709,12 @@ class CameraBase:
     @_check_types.do
     def set(self) -> None:
         """
-        Refresh the camera's own basis vectors (forward/right/up) from its
-        current position/focal_position, but only when something actually
-        moved since the last call.
+        Refresh forward, right and up if the camera moved since the last view.
 
-        Pure local math, gated on :attr:`is_dirty` -- no OpenGL, and no
-        call into the canvas. Building/applying the view or projection
-        matrix is entirely the rendering pipeline's job (each canvas's own
-        `_set_view()`, called from its `_on_draw()`) -- this method never
-        triggers that, directly or indirectly.
+        Pure local math, gated on :attr:`is_dirty`: no OpenGL and no call into the
+        canvas. Building the view and projection matrices is the rendering pipeline's
+        job (each canvas's ``_set_view()``, called from its ``_on_draw()``); this never
+        triggers that. The dirty flag is cleared by :meth:`set_view`, not here.
         """
 
         if not self._is_dirty:
@@ -662,7 +726,12 @@ class CameraBase:
     @_check_types.do
     def _calculate_camera(self) -> None:
         """
-        Calculate the camera.
+        Derive the basis vectors and focal distance from the two points.
+
+        Nothing changes if the points (nearly) coincide. When the view direction is
+        close to straight up or down, the look-at basis is ill-conditioned, so the
+        previous up vector is kept; this avoids a sudden 90 degree roll when zooming
+        through very small focal distances.
         """
 
         pos = self._position.as_numpy
@@ -739,29 +808,21 @@ class CameraBase:
     def set_view(self, projection: np.ndarray, modelview: np.ndarray,
                  fov: float | None = None) -> None:
         """
-        Store the projection/modelview matrices the canvas's own
-        :meth:`~gl.canvas_base.canvas_base.CanvasBase._set_view` override
-        just computed -- perspective for the 3D canvas, orthographic for
-        schematic/pegboard, the camera itself has no opinion on which --
-        and derive the viewport/clip/frustum data used elsewhere
-        (picking, culling, ProjectPoint/UnprojectPoint) from them.
+        Store the canvas's matrices and derive everything else from them.
 
-        No OpenGL calls: *projection*/*modelview* were already built
-        locally by the caller, and everything derived here is plain
-        matrix algebra on them.
+        The canvas's ``_set_view()`` builds them (perspective for 3D, orthographic for
+        schematic and peg board; the camera has no opinion). The viewport, clip matrix,
+        its inverse and the frustum planes, used by picking, culling and point
+        projection, are derived here with plain matrix math. No OpenGL calls.
 
-        :param projection: Row-major projection matrix (for
-            ``matrix @ column_vector``), as built by the canvas.
-        :type projection: :class:`np.ndarray`
+        :param projection: Row-major projection matrix (``matrix @ column_vector``).
+        :type projection: numpy.ndarray
 
-        :param modelview: Row-major view matrix, as built by the canvas.
-        :type modelview: :class:`np.ndarray`
+        :param modelview: Row-major view matrix.
+        :type modelview: numpy.ndarray
 
-        :param fov: The vertical field of view (degrees) the caller built
-            *projection* with -- the canvas already knows this value, so
-            it's passed through directly rather than reverse-derived from
-            the matrix. Leave ``None`` for an orthographic view, which
-            has no field of view.
+        :param fov: Vertical field of view in degrees that *projection* was built with;
+                    ``None`` for an orthographic view, which has none.
         :type fov: float | None
         """
 
@@ -798,13 +859,13 @@ class CameraBase:
     @_check_types.do
     def Rotate(self, dx: int | float, dy: int | float) -> None:
         """
-        Moves the camera position keeping the focused point locked.
+        Orbit the camera eye around the focal point, which stays put.
 
-        :param dx: Mouse delta X coordinate.
-        :type dx: int
+        :param dx: Yaw in degrees, usually from the mouse X movement.
+        :type dx: int | float
 
-        :param dy: Mouse delta Y coordinate.
-        :type dy: int
+        :param dy: Pitch in degrees, usually from the mouse Y movement.
+        :type dy: int | float
         """
 
         self._is_dirty = True
@@ -820,7 +881,27 @@ class CameraBase:
     def _rotate_about(dx: int | float, dy: int | float,
                       p1: _point.Point, p2: _point.Point) -> _point.Point:
         """
-        Moves the camera position keeping the focused point locked.
+        Rotate one point around another by a yaw and a pitch.
+
+        The pitch is limited to 89.9 degrees to prevent gimbal lock when looking
+        straight up or down; do not raise that limit. A pitch that would pass it is
+        dropped, the yaw still applies. The distance between the points is kept.
+
+        :param dx: Yaw in degrees.
+        :type dx: int | float
+
+        :param dy: Pitch in degrees.
+        :type dy: int | float
+
+        :param p1: Point to rotate.
+        :type p1: :class:`~harness_designer.geometry.point.Point`
+
+        :param p2: Center of the rotation.
+        :type p2: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The new position of *p1*, or ``(0, 0, 0)`` if the points (nearly)
+                  coincide.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
 
         # This is a constant that can be adjusted. This is a hard limit
@@ -843,14 +924,19 @@ class CameraBase:
         @_check_types.do
         def _rodrigues(v: np.ndarray, k: np.ndarray, angle_rad: float) -> np.ndarray:
             """
-            Execute the rodrigues operation.
+            Rotate a vector around an axis with Rodrigues' formula.
 
-            UNKNOWN details are inferred from the callable name and signature.
+            :param v: Vector to rotate.
+            :type v: numpy.ndarray
 
-            :param v: Value for ``v``.
-            :param k: Value for ``k``.
-            :param angle_rad: Value for ``angle_rad``.
-            :returns: Return value. UNKNOWN details.
+            :param k: Rotation axis; it is normalized here.
+            :type k: numpy.ndarray
+
+            :param angle_rad: Angle in radians.
+            :type angle_rad: float
+
+            :returns: The rotated vector.
+            :rtype: numpy.ndarray
             """
 
             k = k / np.linalg.norm(k)
@@ -906,15 +992,13 @@ class CameraBase:
     @_check_types.do
     def PanTilt(self, dx: int | float, dy: int | float) -> None:
         """
-        Pan and Tilt camera movements.
+        Pan and tilt: swing the focal point around the eye, which stays put.
 
-        Moves the camera center keeping the camera eye locked in place.
+        :param dx: Pan in degrees, usually from the mouse X movement.
+        :type dx: int | float
 
-        :param dx: Mouse delta X coordinate.
-        :type dx: int
-
-        :param dy: Mouse delta Y coordinate.
-        :type dy: int
+        :param dy: Tilt in degrees, usually from the mouse Y movement.
+        :type dy: int | float
         """
 
         self._is_dirty = True
@@ -928,13 +1012,16 @@ class CameraBase:
     @_check_types.do
     def Zoom(self, delta: float, *_) -> None:
         """
-        This has a similiar movement appearance as Dolly except there are hard
-        limits as to how far it is able to move where as Dolly does not.
-        This also doesn't change the camera position at all. It simply shinks
-        or expands the distance between the focal point and the camera eye.
+        Move the focal point along the view axis, leaving the eye where it is.
 
-        :param delta: Amount to zoom.
+        This looks much like a dolly, but it only shrinks or stretches the distance
+        between eye and focal point, and it has hard limits (0.1 and 500 units), which
+        :meth:`Dolly` does not.
+
+        :param delta: Amount to zoom; positive values shorten the distance.
         :type delta: float
+
+        :param _: Ignored.
         """
 
         delta = -delta
@@ -969,27 +1056,20 @@ class CameraBase:
     @_check_types.do
     def Walk(self, dx: int | float, dy: int | float, speed: float) -> None:
         """
-        This movement is a bit tricky to explain in terms of camera movement.
-        If you think about what you do as a person when you walk this will
-        mimick as close as I could get to that movement. so basically if you
-        want to walk straight forward and back you get that from this function.
-        That is the same as a Dolly camera movement.
+        Move the camera the way a walking person would.
 
-        if you go left and right the movement you get is as if you are turning
-        on the ball of your foot. This is comparable to the "Pan" movement of a
-        camera.
+        The eye and focal point move together, along the right vector by *dx* and the
+        forward vector by *dy*. Straight forward and back is the same as a dolly. The
+        turning that goes with a sideways step (like a pan on the ball of your foot)
+        is added by the caller, which gives an arc when both are held.
 
-        If you hold left or right and press up or down at the same time you get
-        a combination of the 2 above movements. kind of like what it would be
-        like when you walk in an arc to either left or right.
+        :param dx: Sideways input.
+        :type dx: int | float
 
-        :param dx: Mouse delta X coordinate.
-        :type dx: int
+        :param dy: Forward input.
+        :type dy: int | float
 
-        :param dy: Mouse delta Y coordinate.
-        :type dy: int
-
-        :param speed: Speed to move.
+        :param speed: Multiplier for the distance moved.
         :type speed: float
         """
 
@@ -1024,21 +1104,17 @@ class CameraBase:
     @_check_types.do
     def Dolly(self, distance: int | float) -> None:
         """
-        Rigid forward/back translation of the whole camera rig -- both
-        position and focal_position move together by the same amount
-        along the current forward vector, so the distance between them
-        (focal_distance) never changes. This is different from
-        :meth:`Zoom`, which only moves position (stretching/shrinking
-        focal_distance within its own hard clamps), and is the same
-        rigid-translation mechanics :meth:`TruckPedestal`/:meth:`Walk`
-        use -- in fact it's exactly Walk's straight-ahead case (dx=0)
-        minus the turning component Walk mixes in when dx != 0 (see
-        Walk's own docstring).
+        Translate the whole camera rig forward or back.
 
-        :param distance: Signed distance to move -- positive moves the
-            rig toward the focal point, negative moves it away.
+        Position and focal position move by the same amount along the forward vector,
+        so the focal distance never changes, unlike :meth:`Zoom`. It uses the same
+        rigid translation as :meth:`TruckPedestal` and :meth:`Walk`; it is Walk's
+        straight ahead case.
+
+        :param distance: Signed distance; positive moves toward the focal point.
         :type distance: int | float
         """
+
         if distance == 0:
             return
 
@@ -1058,15 +1134,15 @@ class CameraBase:
     @_check_types.do
     def TruckPedestal(self, dx: int | float, dy: int | float, speed: float) -> None:
         """
-        Truck (left right) and Pedestal (up down).
+        Truck (left and right) and pedestal (up and down) the whole camera rig.
 
-        :param dx: Mouse delta X coordinate.
-        :type dx: int
+        :param dx: Sideways input.
+        :type dx: int | float
 
-        :param dy: Mouse delta Y coordinate.
-        :type dy: int
+        :param dy: Vertical input.
+        :type dy: int | float
 
-        :param speed: Speed to move.
+        :param speed: Multiplier for the distance moved.
         :type speed: float
         """
 
@@ -1100,15 +1176,14 @@ class CameraBase:
     @_check_types.do
     def CenterOn(self, world_position: _point.Point) -> None:
         """
-        Recenter the orbit pivot on *world_position* without changing
-        distance, orientation, or zoom -- a rigid translation of the whole
-        camera rig (position + focal_position moved by the same delta), the
-        same technique :meth:`Walk`/:meth:`TruckPedestal` use for
-        mouse-driven moves. Used to bring a selected-but-off-screen object
-        into view while disturbing the user's current zoom as little as
-        possible.
+        Recenter the orbit pivot on a world position.
 
-        :param world_position: World-space point to bring to the focal position.
+        The whole rig is translated by one delta, as :meth:`Walk` and
+        :meth:`TruckPedestal` do, so distance, orientation and zoom are unchanged.
+        Used to bring a selected but off-screen object into view while disturbing the
+        user's zoom as little as possible.
+
+        :param world_position: Point to bring to the focal position.
         :type world_position: :class:`~harness_designer.geometry.point.Point`
         """
 
@@ -1128,13 +1203,15 @@ class CameraBase:
     @_check_types.do
     def ProjectPoint(self, point: _point.Point | np.ndarray | tuple[float, float, float]) -> _point.Point | None:
         """
-        Projects a 3D world coordinate to a 2D screen coordinate.
+        Project a world position to screen coordinates.
 
-        Uses the cached self._clip matrix (projection × modelview) rather
-        than performing two separate matrix multiplications.
+        :param point: World position.
+        :type point: :class:`~harness_designer.geometry.point.Point` | numpy.ndarray |
+                     tuple[float, float, float]
 
-        :type point: _point.Point | np.ndarray
-        :rtype: :class:`_point.Point`
+        :returns: Screen X and Y (from the top left) with the depth, 0 to 1, as Z, or
+                  ``None`` if the clip space ``w`` is 0.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         if isinstance(point, _point.Point):
@@ -1165,14 +1242,16 @@ class CameraBase:
     @_check_types.do
     def UnprojectPoint(self, point: _point.Point) -> _point.Point:
         """
-        Projects a 2D screen coordinate to a 3D world coordinate.
+        Turn a screen position back into a world position.
 
-        Uses the cached self._inv_clip matrix rather than recomputing the
-        inverse on every call.
+        :param point: Screen X and Y (from the top left); Z is the depth, 0 (near) to
+                      1 (far).
+        :type point: :class:`~harness_designer.geometry.point.Point`
 
-        :type point: :class:`_point.Point`
-        :rtype: :class:`_point.Point`
-        :raises ValueError: Raised when the operation cannot be completed.
+        :returns: The world position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+
+        :raises ValueError: If the perspective division fails (``w`` is 0).
         """
 
         ndc_x = (point.x - self._viewport[0]) / self._viewport[2] * 2.0 - 1.0
@@ -1193,7 +1272,20 @@ class CameraBase:
     @_check_types.do
     def unproject_from_ndc(self, x: float, y: float, z: float) -> np.ndarray | None:
         """
-        ndc: (x,y,z) in [-1,1]
+        Turn normalized device coordinates into a world position.
+
+        :param x: Horizontal coordinate, -1 to 1.
+        :type x: float
+
+        :param y: Vertical coordinate, -1 to 1.
+        :type y: float
+
+        :param z: Depth, -1 (near) to 1 (far).
+        :type z: float
+
+        :returns: World ``(x, y, z)``, or ``None`` if the homogeneous ``w`` is close to
+                  zero.
+        :rtype: numpy.ndarray | None
         """
 
         clip = np.array([x, y, z, 1.0], dtype=np.float32)
@@ -1207,22 +1299,24 @@ class CameraBase:
 
     @_check_types.do
     def get_mouse_ray(self, point: _point.Point) -> tuple[np.ndarray, np.ndarray] | tuple[None, None]:
-        """Return ``(origin, direction)`` for the world-space ray through
-        screen-space *point* -- *origin* is the camera's own eye
-        (:attr:`position`), *direction* a normalised unit vector.
-        ``(None, None)`` when *point* can't be unprojected (W=0 in clip
-        space -- see :meth:`unproject_from_ndc`).
-
-        Depth-independent -- unlike :meth:`get_position_on_focal_plane`,
-        which collapses this same ray down to a single point at
-        whatever depth the camera's own focal point currently happens
-        to be, this hands back the full ray so a caller can measure
-        against real geometry at ITS OWN actual depth instead (see
-        :meth:`~harness_designer.utils.snap_pool.SnapPool.query_ray`,
-        built for exactly this -- a cavity's true position rather than
-        an arbitrary focal-plane intersection is what a snap-to-cavity
-        session needs to compare against).
         """
+        Get the world ray through a screen position, starting at the camera eye.
+
+        Unlike :meth:`get_position_on_focal_plane`, which collapses this ray to one
+        point at the depth of the focal point, this gives the whole ray, so a caller
+        can measure against real geometry at its own depth
+        (:meth:`~harness_designer.utils.snap_pool.SnapPool.query_ray` was built for
+        this: a snap-to-cavity session needs the cavity's true position rather than a
+        focal plane intersection).
+
+        :param point: Screen position.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``(origin, direction)`` with a normalized direction, or
+                  ``(None, None)`` if the point cannot be unprojected.
+        :rtype: tuple[numpy.ndarray, numpy.ndarray] | tuple[None, None]
+        """
+
         vx, vy, vw, vh = self.viewport
 
         ndc_x = (2.0 * (point.x - vx) / vw) - 1.0
@@ -1244,6 +1338,18 @@ class CameraBase:
 
     @_check_types.do
     def get_position_on_focal_plane(self, point: _point.Point) -> _point.Point:
+        """
+        Find where the ray through a screen position crosses the focal plane.
+
+        :param point: Screen position.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The world position; a copy of the focal position if there is no
+                  usable ray, it is parallel to the plane, or the plane is behind the
+                  eye.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         origin, direction = self.get_mouse_ray(point)
         if origin is None:
             return self.focal_position.copy()
@@ -1263,30 +1369,26 @@ class CameraBase:
 
     @_check_types.do
     def closest_point(self, points: np.ndarray | list["_point.Point"] | list[np.ndarray]) -> tuple[int, np.ndarray] | tuple[None, None]:
-        """Return (index, point) of whichever of *points* is nearest this
-        camera's own eye position -- i.e. whichever one the camera would
-        actually see first if the others were occluding candidates at the
-        same screen location.
-
-        General-purpose -- usable from anywhere in the app that needs
-        "which of these points is actually in front", not just wire
-        picking. *points* accepts either shape:
-
-        - A single ``(-1, 3)`` numpy array -- handled as one vectorized
-          batch (``np.argmin`` over all rows at once), for callers that
-          already have their candidates packed that way.
-        - Any number of individual points, each either a `_point.Point`
-          or a plain (3,) array/sequence -- for callers building up
-          candidates one at a time (e.g. a for loop), no packing needed.
-
-        Ranking only, so distances are compared squared rather than via
-        an actual `norm`/sqrt call -- square root is monotonic (a < b iff
-        sqrt(a) < sqrt(b) for non-negative a, b), so the nearest-by-
-        squared-distance point is always the same one that's nearest by
-        real distance too.
-
-        :returns: (None, None) if *points* is empty.
         """
+        Find which of some points is nearest the camera eye.
+
+        That is the one the camera would see first if the others were occluding
+        candidates at the same screen position. Usable anywhere in the application, not
+        just for wire picking. Squared distances are compared, which ranks the same as
+        real distances.
+
+        :param points: Either one ``(-1, 3)`` array, handled as a single vectorized
+                       batch, or a list of points, each a ``Point`` or a ``(3,)``
+                       array or sequence.
+        :type points: numpy.ndarray |
+                      list[:class:`~harness_designer.geometry.point.Point`] |
+                      list[numpy.ndarray]
+
+        :returns: ``(index, point)`` with the point as an array, or ``(None, None)``
+                  if *points* is empty.
+        :rtype: tuple[int, numpy.ndarray] | tuple[None, None]
+        """
+
         eye = self.position.as_numpy
 
         if isinstance(points, np.ndarray):
@@ -1318,4 +1420,11 @@ class CameraBase:
     @property
     @_check_types.do
     def devicePixelRatio(self) -> float:
+        """
+        Device pixel ratio of the canvas.
+
+        :returns: The ratio.
+        :rtype: float
+        """
+
         return self.canvas.devicePixelRatio()

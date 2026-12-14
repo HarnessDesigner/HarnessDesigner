@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a bundle waypoint (bundle layout) and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtCore, QtWidgets
@@ -32,10 +36,19 @@ Config = _config.Config.editor_3d
 
 @capturable()
 class BundleLayout(_base_3d.Base3D):
-    """Represent a bundle layout in :mod:`harness_designer.objects.objects_3d.bundle_layout`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a waypoint on a bundle.
+
+    The view is data only (a position, a diameter and the row the routing logic
+    reads): it has no vbo, so it is never drawn or picked, because the bundle draws
+    its own rounded corner there. It has a sphere only while the waypoint is being
+    placed. A placed waypoint is dragged and deleted through its bundle (see
+    ``objects/mixins/waypoint_handles.py``).
+
+    ``_pick_priority`` is raised because the layout sits on the bundle's
+    centreline, inside the bundle's OBB by design.
+    """
+
     __dump_schema__ = (
         Attr('_diameter', severity=2),
     )
@@ -50,14 +63,25 @@ class BundleLayout(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_bundle_layout.BundleLayout",
                  db_obj: "_pjt_bundle_layout.PJTBundleLayout"):
-        """Initialise the :class:`BundleLayout` instance.
+        """
+        Build the waypoint view and register it as a waypoint handle.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A bundle layout row is exclusive to exactly one view, yet the wrapper builds
+        all three view objects for every row. So a row placed on the peg board has no
+        ``position3d_id`` and is the normal, expected case for an early return with no
+        vbo, angle, scale or material (the 3D wire layout and the peg board bundle
+        layout have the same guard). Without it the registration read
+        ``_position.db_id`` off a ``None`` position, raised out of the wrapper's
+        ``__init__`` and left a registered wrapper with no ``objpegboard`` at all.
 
-        :param parent: Parent object.
-        :type parent: :class:`_bundle_layout.BundleLayout`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_bundle_layout.PJTBundleLayout`
+        The diameter comes from the last attached bundle, or from the row itself when
+        no bundle is attached.
+
+        :param parent: The bundle layout wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
+
+        :param db_obj: The bundle layout's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayout`
         """
 
         with parent.mainframe.editor3d.context:
@@ -124,12 +148,23 @@ class BundleLayout(_base_3d.Base3D):
 
     @_check_types.do
     def end_preview(self) -> None:
-        """The waypoint is placed: this layout keeps no geometry, the route draws its own corner (objects/mixins/waypoint_handles.py)."""
+        """
+        Drop the preview sphere once the waypoint has been placed.
+
+        The layout keeps no geometry; the route draws its own corner (see
+        ``objects/mixins/waypoint_handles.py``).
+        """
+
         self._vbo = None
 
     @_check_types.do
     def _delete(self) -> None:
-        """Take this layout's waypoint out of its bundle before the layout goes (``handlers.bundle_layout_handler.remove_waypoint``)."""
+        """
+        Take this waypoint out of its bundle, then do the base teardown.
+
+        The removal is done by ``handlers.bundle_layout_handler.remove_waypoint``.
+        """
+
         from ...handlers import bundle_layout_handler as _bundle_layout_handler  # NOQA -- avoid a cycle at import time
 
         _bundle_layout_handler.remove_waypoint(self.mainframe.project, self.db_obj, '3d')
@@ -137,17 +172,31 @@ class BundleLayout(_base_3d.Base3D):
 
     @_check_types.do
     def can_rotate(self) -> bool:
-        """A layout waypoint has no independent orientation of its own
-        (its ``_angle`` above is a fresh, never-synced dummy purely to
-        satisfy ``BaseVar``'s constructor) -- reject the rotation gizmo
-        outright rather than relying on the base class's default
-        ``self._angle is not None`` check, which would otherwise arm it.
         """
+        Whether the rotation gizmo may be armed, which is never for a waypoint.
+
+        A layout waypoint has no orientation of its own (its ``_angle`` is a fresh,
+        never synchronised dummy that only satisfies ``BaseVar``'s constructor), so
+        this rejects the gizmo outright instead of relying on the base class's
+        ``self._angle is not None`` check, which would arm it.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
         return False
 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the waypoint is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_bundles`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_bundles
@@ -157,6 +206,14 @@ class BundleLayout(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -166,15 +223,18 @@ class BundleLayout(_base_3d.Base3D):
 
     @_check_types.do
     def set_diameter(self, value: float) -> None:
-        """Set this layout's own displayed diameter to match whatever
-        bundle it sits on.
-
-        A BundleLayout is always an ordinary interior waypoint of exactly
-        one bundle now (or none, if unattached) -- it never marks a
-        boundary between two separate bundle rows any more (see
-        objects.objects_3d.bundle.Bundle.set_diameter), so there is no
-        sibling bundle at this same position left to cascade into.
         """
+        Set the layout's diameter to match the bundle it sits on.
+
+        A bundle layout is always an ordinary interior waypoint of exactly one bundle
+        (or of none, if unattached). It never marks a boundary between two bundle rows
+        (see :meth:`~harness_designer.objects.objects_3d.bundle.Bundle.set_diameter`),
+        so there is no sibling bundle at this position to cascade into.
+
+        :param value: Diameter of the bundle in mm.
+        :type value: float
+        """
+
         self._diameter = value
         size = value * _handles.HANDLE_SCALE
         scale = _point.Point(size, size, size)
@@ -187,14 +247,28 @@ class BundleLayout(_base_3d.Base3D):
         cls, mainframe: "_ui.MainFrame", bundle: "_bundle_facade.Bundle",
         initial_pos: _point.Point | None = None
     ) -> "_bundle_layout.BundleLayout":
-        """Interactive placement of a new waypoint on *bundle*, pinned to
-        it for the whole session -- see
-        add_handlers.editor_3d.bundle_layout's own module docstring.
-        *initial_pos* seeds the live preview's starting position (the
-        exact point that was right-clicked to open the "Add Layout" menu
-        item, when available) so the preview appears right where the
-        user clicked rather than snapping elsewhere first.
         """
+        Start placing a new waypoint on a bundle.
+
+        A point and a layout row are inserted and the layout is shown as a preview
+        sphere while a session pinned to ``bundle`` places it (see the module docstring
+        of ``add_handlers.editor_3d.bundle_layout``).
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param bundle: Bundle the waypoint is added to.
+        :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
+
+        :param initial_pos: Starting position of the preview, normally the point that
+                            was right clicked to open the menu, so the preview appears
+                            where the user clicked. ``None`` starts at the origin.
+        :type initial_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: The wrapper object of the new layout.
+        :rtype: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
+        """
+
         canvas = mainframe.editor3d.editor
         ptables = mainframe.project.ptables
 
@@ -228,9 +302,32 @@ class BundleLayout(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import bundle_layout as _add_bundle_layout  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_bundle_layout.BundleLayout):
@@ -253,33 +350,35 @@ class BundleLayout(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "BundleLayoutMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this bundle layout.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`BundleLayoutMenu`
+        """
+
         return BundleLayoutMenu(self.mainframe.editor3d.editor, self)
 
 
 class BundleLayoutMenu(QtWidgets.QMenu):
-    """Represent a bundle layout menu in :mod:`harness_designer.objects.objects_3d.bundle_layout`.
+    """
+    The right click menu of a bundle layout in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Add Transition and Delete Layout.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "BundleLayout"):
-        """Initialise the :class:`BundleLayoutMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The bundle layout view the menu was opened on.
+        :type selected: :class:`BundleLayout`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -293,13 +392,22 @@ class BundleLayoutMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_transition(self) -> None:
-        """Start the interactive transition placement flow."""
+        """
+        Start placing a transition.
+
+        The part is chosen, and the placement started, after the menu has closed.
+        """
+
         from . import transition as _transition_3d
 
         mainframe = self.selected.mainframe
 
         @_check_types.do
         def _do() -> None:
+            """
+            Pick a transition part and start its placement session.
+            """
+
             part_id = _menu_ops.get_part_id(
                 mainframe, mainframe.editor_db.editor.transitions,
                 mainframe.global_db.transitions_table, 'Add Transition')
@@ -313,5 +421,8 @@ class BundleLayoutMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this bundle layout from the project."""
+        """
+        Delete this bundle layout from the project.
+        """
+
         _menu_ops.delete_object(self.selected)

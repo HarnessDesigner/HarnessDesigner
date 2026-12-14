@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "Database" menu of the menu bar.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -26,16 +30,22 @@ SQLiteConfig = _config.Config.database.sqlite
 
 class DatabaseMenu(QtWidgets.QMenu):
     """
-    Represent a database menu in :mod:`harness_designer.ui.system_menu.database`.
+    Menu with the database connection settings.
+
+    The MySQL entry is only added when ``pymysql`` can be imported.
+
+    Public attributes:
+
+    * mainframe: The main application window.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialise the :class:`DatabaseMenu` instance.
+        Build the menu entries.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__('Database', mainframe)
@@ -51,7 +61,7 @@ class DatabaseMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_sqlite_settings(self) -> None:
         """
-        Handle the sqlite settings event.
+        Placeholder for the "SQLite Settings" entry; does nothing.
         """
 
 
@@ -60,13 +70,20 @@ class DatabaseMenu(QtWidgets.QMenu):
     if pymysql is None:
         @_check_types.do
         def on_mysql_settings(self) -> None:
+            """
+            Stand-in used when ``pymysql`` is missing; does nothing.
+            """
+
             pass
 
     else:
         @_check_types.do
         def on_mysql_settings(self) -> None:
             """
-            Handle the mysql settings event.
+            Edit the MySQL connection settings.
+
+            When the options dialog is accepted its values are written to the MySQL
+            section of the configuration.
             """
 
             from ...database.db_connectors.mysql_connector import settings_dialog as _mysql_settings

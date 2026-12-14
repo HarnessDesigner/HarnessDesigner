@@ -1,15 +1,25 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A labelled whole number control with an optional slider.
+"""
+
 from PySide6 import QtCore, QtWidgets
 from PySide6 import QtCore
 from ... import check_types as _check_types
 
 
 class IntCtrl(QtWidgets.QWidget):
-    """Label + QSpinBox + optional QSlider composite widget.
+    """
+    Label, spin box and optional slider composite widget.
 
-    Replaces the wx.BoxSizer-based IntCtrl.  Emits value_changed(int) whenever
-    the spin or slider changes.
+    Public attributes:
+
+    * value_changed: Signal carrying the new value, emitted when the user changes
+                     the spin box or the slider.
+    * st: The label.
+    * ctrl: The :class:`~PySide6.QtWidgets.QSpinBox`.
+    * slider: The :class:`~PySide6.QtWidgets.QSlider`, or ``None``.
     """
 
     value_changed: QtCore.SignalInstance = QtCore.Signal(int)
@@ -17,19 +27,22 @@ class IntCtrl(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, min_val: int,
                  max_val: int, slider: bool = True):
-        """Initialise the :class:`IntCtrl` instance.
+        """
+        Build the controls, starting at the largest value.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
+        :param label: Text of the label.
         :type label: str
-        :param min_val: Value for ``min_val``.
+
+        :param min_val: Smallest value.
         :type min_val: int
-        :param max_val: Value for ``max_val``.
+
+        :param max_val: Largest value.
         :type max_val: int
-        :param slider: Value for ``slider``.
+
+        :param slider: ``True`` to add a slider under the spin box.
         :type slider: bool
         """
 
@@ -71,13 +84,13 @@ class IntCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _on_slider(self, value: int) -> None:
-        """Handle the slider event.
+        """
+        Put the slider value into the spin box and announce it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Slider value.
         :type value: int
         """
+
         self.ctrl.blockSignals(True)
         self.ctrl.setValue(value)
         self.ctrl.blockSignals(False)
@@ -85,13 +98,13 @@ class IntCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _on_spin(self, value: int) -> None:
-        """Handle the spin event.
+        """
+        Move the slider to match the spin box and announce the value.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: New value of the spin box.
         :type value: int
         """
+
         if self.slider is not None:
             self.slider.blockSignals(True)
             self.slider.setValue(value)
@@ -104,13 +117,13 @@ class IntCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def Enable(self, flag: bool = True) -> None:
-        """Execute the enable operation.
+        """
+        Enable or disable the label, spin box and slider.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to enable, ``False`` to disable.
         :type flag: bool
         """
+
         self.ctrl.setEnabled(flag)
         self.st.setEnabled(flag)
 
@@ -119,13 +132,15 @@ class IntCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetToolTip(self, text: str) -> None:
-        """Execute the set tool tip operation.
+        """
+        Set the tooltip on the label, spin box and slider.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        ``SetToolTipString`` is an alias.
 
-        :param text: Text value.
+        :param text: Tooltip text.
         :type text: str
         """
+
         self.ctrl.setToolTip(text)
         self.st.setToolTip(text)
 
@@ -136,13 +151,13 @@ class IntCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetValue(self, value: int) -> None:
-        """Execute the set value operation.
+        """
+        Show a value without emitting ``value_changed``.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The value.
         :type value: int
         """
+
         self.ctrl.blockSignals(True)
         self.ctrl.setValue(value)
         self.ctrl.blockSignals(False)
@@ -154,11 +169,11 @@ class IntCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def GetValue(self) -> int:
-        """Execute the get value operation.
+        """
+        The value of the spin box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The value.
         :rtype: int
         """
+
         return self.ctrl.value()

@@ -1,29 +1,35 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Pooled storage for a housing's PEG BOARD points and angles, and the vector move / rotate.
+Pooled storage for a housing's PEG BOARD points and angles, and its moves.
 
-``SlotPoolsPegboard`` is the project's peg board point pool and angle pool, every housing's slots,
-and the registry that says which slot a ``pjt_points_pegboard`` row is bound to (``build_point`` and
-``build_angle`` give a ``Point`` or an ``Angle`` its view). ``HousingSlotsPegboard`` is one housing:
-its fixed block and cavity block, what is bound to each slot, the plan of a gesture, and ``move`` /
-``rotate``. The constants below are the layout (section 15 of the documentation).
+:class:`SlotPoolsPegboard` is the project's peg board point pool and angle
+pool, every housing's slots, and the registry that says which slot a
+``pjt_points_pegboard`` row is bound to (``build_point`` and ``build_angle``
+give a ``Point`` or an ``Angle`` its view). :class:`HousingSlotsPegboard` is one
+housing: its fixed block and cavity block, what is bound to each slot, the plan
+of a gesture, and the vector ``move`` / ``rotate``. The constants below are the
+layout (section 15 of the documentation).
 
-What is the same as the 3D view (``housing_slots.py``) is in ``housing_slots_base.py``; what is
-different here:
+What is the same as the 3D view (``housing_slots.py``) is in
+``housing_slots_base.py``; what is different here:
 
 * the layout (no accessories but the housing seal; one more point per cavity);
-* the angles turn PLAINLY: a cavity's new quaternion is its old one composed with the housing's
-  rotation, its Euler angles come from that matrix, and its terminal and its seal take the cavity's
-  values; there is no part geometry (no OBB faces) on the peg board to align against;
-* the housing's seal point is TWO rows, the housing's ``seal_point_pegboard_id`` (the root) and the
-  seal's own ``point_pegboard_id`` (attached to it by ``Point.attach`` when the seal is placed), both
-  of them pooled; a terminal's seal likewise;
-* the peg board wires are rebuilt once for the whole move, not once per point (``suspend_updates`` /
-  ``resume_updates`` on every chain bound to a moved point, as the old cascade did).
+* the angles turn PLAINLY: a cavity's new quaternion is its old one composed
+  with the housing's rotation, its Euler angles come from that matrix, and its
+  terminal and its seal take the cavity's values; there is no part geometry (no
+  OBB faces) on the peg board to align against;
+* the housing's seal point is TWO rows, the housing's
+  ``seal_point_pegboard_id`` (the root) and the seal's own ``point_pegboard_id``
+  (attached to it by ``Point.attach`` when the seal is placed), both of them
+  pooled; a terminal's seal likewise;
+* the peg board wires are rebuilt once for the whole move, not once per point
+  (``suspend_updates`` / ``resume_updates`` on every chain bound to a moved
+  point, as the old cascade did).
 
-THE WHOLE DESIGN is in the module docstring of ``database/project_db/pjt_housing.py`` ("POOLED 3D
-STORAGE", section 15). Change that text in the same edit as any change here.
+THE WHOLE DESIGN is in the module docstring of
+``database/project_db/pjt_housing.py`` ("POOLED 3D STORAGE", section 15).
+Change that text in the same edit as any change here.
 """
 
 from typing import TYPE_CHECKING
@@ -107,15 +113,29 @@ _IDENTITY_QUAT = np.array([1.0, 0.0, 0.0, 0.0])
 
 
 class _Plan:
-    """Everything a gesture works out once: who owns each angle slot, and the clone points."""
+    """
+    Everything a gesture works out once for a peg board housing: its clone points.
+
+    * child_ids: Row ids of the clone points.
+    * children: Their ``Point`` objects, filled in when first needed.
+    """
 
     def __init__(self):
+        """
+        Create an empty plan.
+        """
+
         self.child_ids: list[bytes] = []
         self.children: list[_point.Point] = []
 
 
 class HousingSlotsPegboard(_base.SlotsBase):
-    """The peg board slots of one housing: its blocks, which row is bound to which slot, and the vector move / rotate."""
+    """
+    The peg board slots of one housing.
+
+    It holds the housing's point and angle blocks and which row is bound to which
+    slot, and does the vector move and rotate.
+    """
 
     FIXED_POINTS = FIXED_POINTS
     POINTS_PER_CAVITY = POINTS_PER_CAVITY
@@ -126,7 +146,9 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _allocate_more(self) -> None:
-        """Allocate the fixed block of the angles."""
+        """
+        Allocate the fixed block of the angles.
+        """
 
         self._fixed_angles = self._pools.angles.allocate(FIXED_ANGLES)
         self._cavity_angles: _slot_pool.SlotBlock | None = None
@@ -136,14 +158,21 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _allocate_cavities_more(self, count: int) -> None:
-        """Allocate the cavity block of the angles."""
+        """
+        Allocate the cavity block of the angles.
+
+        :param count: Number of cavities the housing has.
+        :type count: int
+        """
 
         self._cavity_angles = self._pools.angles.allocate(ANGLES_PER_CAVITY * count)
         self._angle_owners.extend([None] * (ANGLES_PER_CAVITY * count))
 
     @_check_types.do
     def _release_more(self) -> None:
-        """Give the angle blocks back."""
+        """
+        Give the angle blocks back.
+        """
 
         self._pools.angles.release(self._fixed_angles)
 
@@ -152,7 +181,16 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _angle_location(self, slot: int) -> tuple[_slot_pool.SlotBlock, int]:
-        """The block and the offset inside it of an angle slot (global numbering)."""
+        """
+        Return the block and the offset inside it of an angle slot.
+
+        :param slot: Angle slot number in the housing's global numbering: the fixed
+                     block first, then the cavity block.
+        :type slot: int
+
+        :returns: ``(block, offset)``.
+        :rtype: tuple[:class:`~harness_designer.geometry.slot_pool.SlotBlock`, int]
+        """
 
         if slot < FIXED_ANGLES:
             return self._fixed_angles, slot
@@ -162,12 +200,14 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def cavity_angle_slot(self, cavity_id: bytes, role: int) -> int:
         """
-        The global angle slot number of one role of one cavity.
+        Return the global angle slot number of one role of one cavity.
 
         :param cavity_id: The cavity's row id.
         :type cavity_id: bytes
-        :param role: ``ANGLE_*``.
+
+        :param role: One of the ``ANGLE_*`` constants.
         :type role: int
+
         :returns: The slot number.
         :rtype: int
         """
@@ -179,15 +219,18 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def bind_angle(self, slot: int, table_name: str | None, row_id: bytes | None) -> None:
         """
-        Bind the row of an object (a cavity, terminal, seal or the housing) to an angle slot, or clear
-        it with ``None``. When the owner changed, the slot is seeded from the row and the old angle
-        leaves the pool.
+        Bind an object's row to an angle slot, or clear the slot with ``None``.
+
+        The object is a cavity, terminal, seal or the housing. When the owner changed,
+        the slot is seeded from the row and the old angle leaves the pool.
 
         :param slot: Global angle slot number.
         :type slot: int
+
         :param table_name: The owner's table name, or ``None``.
         :type table_name: str | None
-        :param row_id: The owner's row id, or ``None``.
+
+        :param row_id: The owner's row id, or ``None`` to clear the slot.
         :type row_id: bytes | None
         """
 
@@ -223,7 +266,9 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _bind_fixed(self) -> None:
-        """Bind the housing's own rows and its seal."""
+        """
+        Bind the housing's own points, its angle and its seal.
+        """
 
         db = self._db
         row = db.pjt_housings_table.select('point_pegboard_id', 'seal_point_pegboard_id', id=self._id)[0]
@@ -238,7 +283,12 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _bind_cavities(self) -> None:
-        """Bind every cavity row, its terminal and its seal."""
+        """
+        Bind the points and angles of every cavity, its terminal and its seal.
+
+        The seal is the one on the terminal or, when there is none, the one on the
+        cavity itself.
+        """
 
         db = self._db
         rows = db.pjt_cavities_table.select(
@@ -278,14 +328,15 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def column_changed(self, table_name: str, row_id: bytes, columns: dict[str, bytes | None]) -> None:
         """
-        A point-id column of the housing, a cavity or a terminal was written: rebind the slot that
-        column belongs to.
+        Rebind the slots of point id columns that were written.
 
         :param table_name: ``pjt_housings``, ``pjt_cavities`` or ``pjt_terminals``.
         :type table_name: str
+
         :param row_id: The row that was written.
         :type row_id: bytes
-        :param columns: The point-id columns that were written and their new values.
+
+        :param columns: The point id columns that were written and their new values.
         :type columns: dict[str, bytes | None]
         """
 
@@ -310,10 +361,13 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def bind_seal_point(self, cavity_id: bytes, point_id: bytes | None) -> None:
         """
-        Bind the point of a cavity's seal (on its terminal, or a plug / dummy pin on the cavity).
+        Bind the point of a cavity's seal.
+
+        The seal sits on the cavity's terminal, or is a plug / dummy pin on the cavity.
 
         :param cavity_id: The cavity the seal belongs to.
         :type cavity_id: bytes
+
         :param point_id: The seal's point row, or ``None``.
         :type point_id: bytes | None
         """
@@ -327,6 +381,7 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
         :param seal_id: The seal's row id.
         :type seal_id: bytes
+
         :param point_id: The seal's point row, or ``None``.
         :type point_id: bytes | None
         """
@@ -339,11 +394,14 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def _get_plan(self, housing: "_pjt_housing.PJTHousing") -> _Plan:
         """
-        The plan for this gesture: built on the first frame, reused until the gesture ends. Outside a
+        Return the plan of the current gesture.
+
+        It is built on the first frame and reused until the gesture ends. Outside a
         gesture a plan is built for the one call.
 
         :param housing: The housing's row object.
-        :type housing: :class:`_pjt_housing.PJTHousing`
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
         :returns: The plan.
         :rtype: :class:`_Plan`
         """
@@ -365,7 +423,18 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _build_plan(self, housing: "_pjt_housing.PJTHousing") -> _Plan:
-        """Walk the structure once: re-check who owns each angle slot and find the clone points."""
+        """
+        Walk the housing once and make the plan of a gesture.
+
+        The owners of the terminal and seal angle slots are checked again (and rebound
+        where they changed) and the clone points of the housing's points are found.
+
+        :param housing: The housing's row object.
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :returns: The new plan.
+        :rtype: :class:`_Plan`
+        """
 
         plan = _Plan()
 
@@ -405,11 +474,15 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def _find_child_ids(self, parent_ids: list[bytes]) -> list[bytes]:
         """
-        The row id of every clone of any point in *parent_ids* (a second-or-later wire attached to the
-        same terminal or cavity gets its own clone, ``parent_point_id``) that is not itself pooled.
+        Find the clones of the housing's points.
+
+        A second or later wire attached to the same terminal or cavity gets its own
+        clone point (``parent_point_id``). Clones that are themselves pooled are left
+        out, as they move with their slot.
 
         :param parent_ids: The housing's bound point rows.
         :type parent_ids: list[bytes]
+
         :returns: The clone rows.
         :rtype: list[bytes]
         """
@@ -431,7 +504,15 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _children(self, plan: _Plan) -> list[_point.Point]:
-        """The clone points of this housing's points (built once per plan)."""
+        """
+        Return the clone points of this housing's points, built once per plan.
+
+        :param plan: The plan of the gesture.
+        :type plan: :class:`_Plan`
+
+        :returns: The clone points.
+        :rtype: list[:class:`~harness_designer.geometry.point.Point`]
+        """
 
         if len(plan.children) != len(plan.child_ids):
             table = self._pools.points_table()
@@ -444,13 +525,15 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def move(self, housing: "_pjt_housing.PJTHousing", delta: np.ndarray) -> None:
         """
-        Move every point of the housing except its own by ``delta``, bring the database cache up to
-        date and fire the callbacks.
+        Move every point of the housing except its own by ``delta``.
+
+        The database cache is brought up to date and the callbacks are fired.
 
         :param housing: The housing's row object.
-        :type housing: :class:`_pjt_housing.PJTHousing`
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
         :param delta: The move, ``(3,)``.
-        :type delta: :class:`numpy.ndarray`
+        :type delta: numpy.ndarray
         """
 
         plan = self._get_plan(housing)
@@ -476,15 +559,18 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def rotate(self, housing: "_pjt_housing.PJTHousing", delta: np.ndarray, center: np.ndarray) -> None:
         """
-        Rotate every point of the housing about ``center`` and every angle by ``delta`` (a unit
-        quaternion ``(w, x, y, z)``), bring the database cache up to date and fire the point callbacks.
+        Rotate the housing's points about ``center`` and its angles by ``delta``.
+
+        The database cache is brought up to date and the point callbacks are fired.
 
         :param housing: The housing's row object.
-        :type housing: :class:`_pjt_housing.PJTHousing`
-        :param delta: The rotation, ``(4,)``.
-        :type delta: :class:`numpy.ndarray`
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :param delta: The rotation as a unit quaternion ``(w, x, y, z)``.
+        :type delta: numpy.ndarray
+
         :param center: The housing's position, ``(3,)``.
-        :type center: :class:`numpy.ndarray`
+        :type center: numpy.ndarray
         """
 
         plan = self._get_plan(housing)
@@ -511,12 +597,19 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def _suspend_chains(self, plan: _Plan) -> list:
         """
-        Every wire / bundle chain bound to a point that is about to move gets its own geometry rebuild
-        suspended until the whole move is done, instead of once per point (a seated terminal's attach
-        point, its stub and its cavity's stub are the SAME wire's three points). Found through each
-        point's own already-bound callbacks (``rope_pull_handler.chains_bound_to_point``), including
-        the points that follow a pooled root by ``Point.attach``. Returns the chains, for
-        ``resume_updates``.
+        Suspend every wire and bundle chain bound to a point that is about to move.
+
+        Each chain then rebuilds its geometry once after the whole move instead of once
+        per point (a seated terminal's attach point, its stub and its cavity's stub are
+        the SAME wire's three points). The chains are found through each point's own
+        already bound callbacks (``rope_pull_handler.chains_bound_to_point``), including
+        the points that follow a pooled root by ``Point.attach``.
+
+        :param plan: The plan of the gesture.
+        :type plan: :class:`_Plan`
+
+        :returns: The suspended chains, for the caller to call ``resume_updates`` on.
+        :rtype: list
         """
 
         # Lazy import: rope_pull_handler transitively imports this whole package.
@@ -550,7 +643,15 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _move_children(self, plan: _Plan, delta: np.ndarray) -> None:
-        """Move the clone points (they are ordinary points, not in the pool)."""
+        """
+        Move the clone points, which are ordinary points and not in the pool.
+
+        :param plan: The plan of the gesture.
+        :type plan: :class:`_Plan`
+
+        :param delta: The move, ``(3,)``.
+        :type delta: numpy.ndarray
+        """
 
         for point in self._children(plan):
             with point:
@@ -563,7 +664,18 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _rotate_children(self, plan: _Plan, delta: np.ndarray, center: np.ndarray) -> None:
-        """Rotate the clone points about ``center``."""
+        """
+        Rotate the clone points about ``center``.
+
+        :param plan: The plan of the gesture.
+        :type plan: :class:`_Plan`
+
+        :param delta: The rotation as a unit quaternion ``(w, x, y, z)``.
+        :type delta: numpy.ndarray
+
+        :param center: The centre of rotation, ``(3,)``.
+        :type center: numpy.ndarray
+        """
 
         children = self._children(plan)
         if not children:
@@ -583,15 +695,23 @@ class HousingSlotsPegboard(_base.SlotsBase):
     @_check_types.do
     def _fire_point_callbacks(self) -> None:
         """
-        Fire the callbacks of every pooled point that has an object, in the order the old cascade did:
-        the cavity points, the terminal points, the seals (the housing's, then each cavity's), then the
-        wire-side points. The housing's own point is the one that moved, its callbacks are already
-        running.
+        Fire the callbacks of every pooled point that has an object.
+
+        The order is that of the old cascade: the cavity points, the terminal points,
+        the seals (the housing's, then each cavity's), then the wire side points. The
+        housing's own point is the one that moved, so its callbacks are already running.
         """
 
         fixed, cavity = self._members()
 
         def fire(member: _slot_pool.PoolMember | None) -> None:
+            """
+            Fire the callbacks of one slot's object, if it has one.
+
+            :param member: The object of the slot, or ``None``.
+            :type member: :class:`~harness_designer.geometry.slot_pool.PoolMember` | None
+            """
+
             if member is not None:
                 member._process_callbacks()  # NOQA
 
@@ -617,7 +737,15 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
     @_check_types.do
     def _rotate_angles(self, delta: np.ndarray) -> None:
-        """Turn every angle of the cavities, terminals and seals by ``delta`` and write the cache."""
+        """
+        Turn the cavity, terminal and seal angles and write the database cache.
+
+        A terminal and a seal in a cavity take their cavity's orientation. The housing's
+        own seal is turned from its own angle.
+
+        :param delta: The rotation as a unit quaternion ``(w, x, y, z)``.
+        :type delta: numpy.ndarray
+        """
 
         rows: dict[str, list[tuple[str, str, bytes]]] = {}
 
@@ -674,15 +802,21 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
 
 class SlotPoolsPegboard(_base.PoolsBase):
-    """The peg board point and angle pools of one project, and every housing's slots."""
+    """
+    The peg board point and angle pools of one project, and every housing's slots.
+
+    * angles: The angle pool (quaternion, Euler angles and matrix per slot).
+    """
 
     POINT_CHUNK_SLOTS = POINT_CHUNK_SLOTS
 
     @_check_types.do
     def __init__(self, db: "_pjt_bases.PJTTables"):
         """
+        Create the empty point and angle pools.
+
         :param db: The project's tables.
-        :type db: :class:`_pjt_bases.PJTTables`
+        :type db: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
         """
 
         super().__init__(db)
@@ -694,26 +828,52 @@ class SlotPoolsPegboard(_base.PoolsBase):
 
     @_check_types.do
     def points_table(self) -> "_pjt_bases.PJTTableBase":
-        """The ``pjt_points_pegboard`` table."""
+        """
+        Return the ``pjt_points_pegboard`` table.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+        """
 
         return self.db.pjt_points_pegboard_table
 
     @_check_types.do
     def new_slots(self, housing_id: bytes) -> HousingSlotsPegboard:
-        """Build the slots of a housing."""
+        """
+        Build the peg board slots of a housing.
+
+        :param housing_id: The housing's row id.
+        :type housing_id: bytes
+
+        :returns: The new slots.
+        :rtype: :class:`HousingSlotsPegboard`
+        """
 
         return HousingSlotsPegboard(housing_id, self)
 
     @_check_types.do
     def reset(self) -> None:
-        """Forget everything: a different project is being loaded."""
+        """
+        Forget everything, because a different project is being loaded.
+        """
 
         super().reset()
         self.angles.reset()
 
     @_check_types.do
     def table(self, table_name: str) -> "_pjt_bases.PJTTableBase":
-        """The project table with this name (the pooled owners' tables)."""
+        """
+        Return the project table of a pooled owner.
+
+        :param table_name: ``pjt_housings``, ``pjt_cavities``, ``pjt_terminals`` or
+                           ``pjt_seals``.
+        :type table_name: str
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+
+        :raises KeyError: The name is none of those four.
+        """
 
         db = self.db
 
@@ -728,14 +888,18 @@ class SlotPoolsPegboard(_base.PoolsBase):
     @_check_types.do
     def column_changed(self, table_name: str, row_id: bytes, columns: dict[str, bytes | None]) -> None:
         """
-        A point-id column of a housing, cavity or terminal row was written: find the housing the row
-        belongs to and rebind the slot. A terminal that is in no cavity has no slots.
+        Rebind the slots for point id columns of a row that were written.
+
+        The housing the row belongs to is found and told to rebind. A terminal that is
+        in no cavity has no slots, so nothing happens for it.
 
         :param table_name: ``pjt_housings``, ``pjt_cavities`` or ``pjt_terminals``.
         :type table_name: str
+
         :param row_id: The row that was written.
         :type row_id: bytes
-        :param columns: The point-id columns that were written, with their new values.
+
+        :param columns: The point id columns that were written, with their new values.
         :type columns: dict[str, bytes | None]
         """
 
@@ -756,8 +920,10 @@ class SlotPoolsPegboard(_base.PoolsBase):
     @_check_types.do
     def seal_changed(self, seal_id: bytes) -> None:
         """
-        A seal row was inserted, or its point or its owner was set. The housing's seal and a seal on a
-        terminal or plugging a cavity each have a point of their own in the housing's slots.
+        Bind a seal's point after the seal row was inserted or changed.
+
+        The housing's seal and a seal on a terminal or plugging a cavity each have a
+        point of their own in the housing's slots.
 
         :param seal_id: The seal's row id.
         :type seal_id: bytes
@@ -784,17 +950,21 @@ class SlotPoolsPegboard(_base.PoolsBase):
     @_check_types.do
     def build_angle(self, table_name: str, row_id: bytes, db_id: bytes) -> _angle.Angle | None:
         """
-        The ``Angle`` of a group member (the housing, a cavity, terminal or seal) over its slot's
-        views, or ``None`` when the table is not part of a housing's group (or the row belongs to no
-        housing yet).
+        Build the ``Angle`` of a group member over its slot's views.
+
+        A group member is the housing, a cavity, a terminal or a seal.
 
         :param table_name: The owner's table name.
         :type table_name: str
+
         :param row_id: The owner's row id.
         :type row_id: bytes
+
         :param db_id: The ``Angle``'s ``db_id``.
         :type db_id: bytes
-        :returns: The angle, or ``None``.
+
+        :returns: The angle, or ``None`` when the table is not part of a housing's group
+                  or the row belongs to no housing yet.
         :rtype: :class:`~harness_designer.geometry.angle.angle.Angle` | None
         """
 
@@ -816,7 +986,19 @@ class SlotPoolsPegboard(_base.PoolsBase):
 
     @_check_types.do
     def _resolve_angle(self, table_name: str, row_id: bytes) -> tuple[HousingSlotsPegboard, int] | None:
-        """Find the housing and the global angle slot an owner row belongs to."""
+        """
+        Find the housing and the global angle slot an owner row belongs to.
+
+        :param table_name: The owner's table name.
+        :type table_name: str
+
+        :param row_id: The owner's row id.
+        :type row_id: bytes
+
+        :returns: ``(housing slots, angle slot)``, or ``None`` when the table is not
+                  pooled or the row is in no housing.
+        :rtype: tuple[:class:`HousingSlotsPegboard`, int] | None
+        """
 
         db = self.db
 

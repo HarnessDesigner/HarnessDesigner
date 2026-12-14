@@ -10,17 +10,22 @@ from ... import check_types as _check_types
 
 
 class NvidiaBackend(GPUBackend):
-    """Collects metrics from the first NVIDIA GPU via :mod:`nvapi`.
+    """
+    Collects metrics from the first NVIDIA GPU via :mod:`nvapi`.
 
-    Every metric is queried once at construction time. Any single metric
-    nvapi doesn't support on the current driver/hardware (e.g. legacy fan
-    APIs on a card whose driver has moved to the newer ClientFanCoolers
-    API) is left at :class:`.backend_base.GPUBackend`'s default of ``None``
-    rather than raising -- see that class's own docstring.
+    Every metric is queried once at construction time. Any single metric nvapi
+    does not support on the current driver and hardware (e.g. legacy fan APIs on a
+    card whose driver has moved to the newer ClientFanCoolers API) is left at the
+    :class:`~harness_designer.gpu.backend_base.GPUBackend` default of ``None``
+    rather than raising.
     """
 
     @_check_types.do
     def __init__(self):
+        """
+        Query the driver version, the first physical GPU and its display ports.
+        """
+
         import nvapi
 
         gpus = nvapi.GPUs()

@@ -116,17 +116,21 @@ BTN_CAPTURE_LOST = 0x20
 # ---------------------------------------------------------------------------
 
 class _GLEventBase:
-    """Common base for all GL event data objects."""
+    """
+    Common base for all GL event data objects.
+
+    The method names follow the wx event API the application was ported from.
+    """
 
     @_check_types.do
     def __init__(self, type_: str):
-        """Initialise the :class:`_GLEventBase` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param type_: Value for ``type_``.
-        :type type_: UNKNOWN
         """
+        Create an event of one type.
+
+        :param type_: Event name, one of the ``EVT_GL_*`` constants.
+        :type type_: str
+        """
+
         self._type = type_
         self._skipped = False
         self._id = None
@@ -136,104 +140,99 @@ class _GLEventBase:
     @_check_types.do
     def GetType(self) -> str:
         """
-        Execute the get type operation.
+        Return the event name.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: One of the ``EVT_GL_*`` constants.
+        :rtype: str
         """
+
         return self._type
 
     @_check_types.do
     def Skip(self) -> None:
         """
-        Execute the skip operation.
+        Mark the event as skipped.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        This only sets the flag that :attr:`GetSkipped` reports.
         """
+
         self._skipped = True
 
     @_check_types.do
     def StopPropagation(self) -> None:
         """
-        Execute the stop propagation operation.
+        Ask that the event go no further.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :meth:`ShouldPropagate` returns ``False`` afterwards.
         """
+
         self._stop_prop = True
 
     @_check_types.do
     def ShouldPropagate(self) -> bool:
         """
-        Execute the should propagate operation.
+        Tell whether the event may go on.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: ``False`` once :meth:`StopPropagation` was called.
+        :rtype: bool
         """
+
         return not self._stop_prop
 
     @_check_types.do
     def SetId(self, id_: int) -> None:
         """
-        Execute the set ID operation.
+        Set the id of the event.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param id_: Identifier for the ID.
-        :type id_: UNKNOWN
+        :param id_: ``id()`` of the canvas the event comes from.
+        :type id_: int
         """
+
         self._id = id_
 
     @_check_types.do
     def GetId(self) -> int:
         """
-        Execute the get ID operation.
+        Return the id of the event.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: The id, or ``None`` when not set.
+        :rtype: int | None
         """
+
         return self._id
 
     @_check_types.do
     def SetEventObject(self, obj: "_canvas_base.CanvasBase") -> None:
         """
-        Execute the set event object operation.
+        Set the canvas the event comes from.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        :param obj: The canvas.
+        :type obj: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
         """
+
         self._obj = obj
 
     @_check_types.do
     def GetEventObject(self) -> "_canvas_base.CanvasBase":
         """
-        Execute the get event object operation.
+        Return the canvas the event comes from.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :returns: The canvas, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase` | None
         """
+
         return self._obj
 
     @property
     @_check_types.do
     def GetSkipped(self) -> bool:
         """
-        Return the get skipped.
+        Whether :meth:`Skip` was called.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The flag.
         :rtype: bool
         """
+
         return self._skipped
 
 
@@ -243,11 +242,28 @@ class GLCaptureLostEvent(_GLEventBase):
 
 
 class GLCameraEvent(_GLEventBase):
-    """Emitted when the camera moves."""
+    """
+    Emitted when the camera moves.
+
+    Carries the camera, the cursor position in the canvas and the mouse buttons held.
+    """
 
     @classmethod
     @_check_types.do
     def from_canvas(cls, type_: str, canvas: "_canvas_base.CanvasBase") -> _Union["GLCameraEvent", None]:
+        """
+        Build a camera event from the current cursor and button state.
+
+        :param type_: Event name, one of the ``EVT_GL_CAMERA_*`` constants.
+        :type type_: str
+
+        :param canvas: Canvas whose camera moved.
+        :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+
+        :returns: The event, or ``None`` when the cursor is not over the canvas.
+        :rtype: :class:`GLCameraEvent` | None
+        """
+
         global_pos = QtGui.QCursor.pos()
         local_pos = canvas.mapFromGlobal(global_pos)
 
@@ -287,6 +303,13 @@ class GLCameraEvent(_GLEventBase):
 
     @_check_types.do
     def __init__(self, type_: str):
+        """
+        Create a camera event with empty data.
+
+        :param type_: Event name, one of the ``EVT_GL_*`` constants.
+        :type type_: str
+        """
+
         super().__init__(type_)
         self._mouse_pos = None
         self._mouse_buttons: int = BTN_NONE
@@ -294,124 +317,143 @@ class GLCameraEvent(_GLEventBase):
 
     @_check_types.do
     def GetCamera(self) -> _Union["_camera2d.Camera", "_camera3d.Camera"]:
+        """
+        Return the camera that moved.
+
+        :returns: The camera, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.gl.canvas_schematic.camera.Camera` | :class:`~harness_designer.gl.canvas_3d.camera.Camera` | None
+        """
+
         return self._camera
 
     @_check_types.do
     def SetCamera(self, value: _Union["_camera2d.Camera", "_camera3d.Camera"]) -> None:
+        """
+        Set the camera that moved.
+
+        :param value: The camera.
+        :type value: :class:`~harness_designer.gl.canvas_schematic.camera.Camera` | :class:`~harness_designer.gl.canvas_3d.camera.Camera`
+        """
+
         self._camera = value
 
     @_check_types.do
     def RightIsDown(self) -> bool:
-        """Execute the right is down operation.
+        """
+        Tell whether the right button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the right button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_RIGHT)
 
     @_check_types.do
     def LeftIsDown(self) -> bool:
-        """Execute the left is down operation.
+        """
+        Tell whether the left button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the left button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_LEFT)
 
     @_check_types.do
     def MiddleIsDown(self) -> bool:
-        """Execute the middle is down operation.
+        """
+        Tell whether the middle button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the middle button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_MIDDLE)
 
     @_check_types.do
     def Aux1IsDown(self) -> bool:
-        """Execute the aux 1isdown operation.
+        """
+        Tell whether the first extra (X1) button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the first extra (X1) button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_AUX1)
 
     @_check_types.do
     def Aux2IsDown(self) -> bool:
-        """Execute the aux 2isdown operation.
+        """
+        Tell whether the second extra (X2) button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the second extra (X2) button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_AUX2)
 
     @_check_types.do
     def SetMouseButtons(self, buttons: int) -> None:
-        """Execute the set mouse buttons operation.
+        """
+        Set the mouse buttons held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param buttons: Value for ``buttons``.
+        :param buttons: OR of the ``BTN_*`` flags.
         :type buttons: int
         """
+
         self._mouse_buttons = buttons
 
     @_check_types.do
     def GetMouseButtons(self) -> int:
-        """Execute the get mouse buttons operation.
+        """
+        Return the mouse buttons held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: OR of the ``BTN_*`` flags.
         :rtype: int
         """
+
         return self._mouse_buttons
 
     @_check_types.do
     def GetPosition(self) -> _point.Point:
-        """Execute the get position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the cursor position in the canvas.
+
+        :returns: The position, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._mouse_pos
 
     @_check_types.do
     def SetPosition(self, pos: _point.Point) -> None:
-        """Execute the set position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: :class:`_point.Point`
         """
+        Set the cursor position in the canvas.
+
+        :param pos: Position in widget coordinates.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._mouse_pos = pos
 
 
 class GLEvent(_GLEventBase):
-    """Mouse-position event on a GL canvas."""
+    """
+    Mouse-position event on a GL canvas.
+
+    Carries the cursor position in the canvas, the matching world position and the
+    mouse buttons held.
+    """
 
     @_check_types.do
     def __init__(self, type_: str):
-        """Initialise the :class:`GLEvent` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param type_: Value for ``type_``.
-        :type type_: UNKNOWN
         """
+        Create a mouse event with empty data.
+
+        :param type_: Event name, one of the ``EVT_GL_*`` constants.
+        :type type_: str
+        """
+
         super().__init__(type_)
         self._mouse_pos = None
         self._world_pos = None
@@ -419,138 +461,142 @@ class GLEvent(_GLEventBase):
 
     @_check_types.do
     def RightIsDown(self) -> bool:
-        """Execute the right is down operation.
+        """
+        Tell whether the right button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the right button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_RIGHT)
 
     @_check_types.do
     def LeftIsDown(self) -> bool:
-        """Execute the left is down operation.
+        """
+        Tell whether the left button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the left button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_LEFT)
 
     @_check_types.do
     def MiddleIsDown(self) -> bool:
-        """Execute the middle is down operation.
+        """
+        Tell whether the middle button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the middle button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_MIDDLE)
 
     @_check_types.do
     def Aux1IsDown(self) -> bool:
-        """Execute the aux 1isdown operation.
+        """
+        Tell whether the first extra (X1) button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the first extra (X1) button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_AUX1)
 
     @_check_types.do
     def Aux2IsDown(self) -> bool:
-        """Execute the aux 2isdown operation.
+        """
+        Tell whether the second extra (X2) button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the second extra (X2) button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_AUX2)
 
     @_check_types.do
     def SetMouseButtons(self, buttons: int) -> None:
-        """Execute the set mouse buttons operation.
+        """
+        Set the mouse buttons held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param buttons: Value for ``buttons``.
+        :param buttons: OR of the ``BTN_*`` flags.
         :type buttons: int
         """
+
         self._mouse_buttons = buttons
 
     @_check_types.do
     def GetMouseButtons(self) -> int:
-        """Execute the get mouse buttons operation.
+        """
+        Return the mouse buttons held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: OR of the ``BTN_*`` flags.
         :rtype: int
         """
+
         return self._mouse_buttons
 
     @_check_types.do
     def GetPosition(self) -> _point.Point:
-        """Execute the get position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the cursor position in the canvas.
+
+        :returns: The position, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._mouse_pos
 
     @_check_types.do
     def SetPosition(self, pos: _point.Point) -> None:
-        """Execute the set position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: :class:`_point.Point`
         """
+        Set the cursor position in the canvas.
+
+        :param pos: Position in widget coordinates.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._mouse_pos = pos
 
     @_check_types.do
     def GetWorldPosition(self) -> _point.Point:
-        """Execute the get world position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the world position under the cursor.
+
+        :returns: The position, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._world_pos
 
     @_check_types.do
     def SetWorldPosition(self, pos: _point.Point) -> None:
-        """Execute the set world position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: :class:`_point.Point`
         """
+        Set the world position under the cursor.
+
+        :param pos: Unprojected cursor position.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._world_pos = pos
 
 
 class GLObjectEvent(_GLEventBase):
-    """Mouse interaction with a specific GL object."""
+    """
+    Mouse interaction with a specific GL object.
+
+    Like :class:`GLEvent`, plus the object that was hit.
+    """
 
     @_check_types.do
     def __init__(self, type_: str):
-        """Initialise the :class:`GLObjectEvent` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param type_: Value for ``type_``.
-        :type type_: UNKNOWN
         """
+        Create an object event with empty data.
+
+        :param type_: Event name, one of the ``EVT_GL_*`` constants.
+        :type type_: str
+        """
+
         super().__init__(type_)
         self._gl_object = None
         self._mouse_pos = None
@@ -559,160 +605,165 @@ class GLObjectEvent(_GLEventBase):
 
     @_check_types.do
     def RightIsDown(self) -> bool:
-        """Execute the right is down operation.
+        """
+        Tell whether the right button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the right button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_RIGHT)
 
     @_check_types.do
     def LeftIsDown(self) -> bool:
-        """Execute the left is down operation.
+        """
+        Tell whether the left button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the left button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_LEFT)
 
     @_check_types.do
     def MiddleIsDown(self) -> bool:
-        """Execute the middle is down operation.
+        """
+        Tell whether the middle button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the middle button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_MIDDLE)
 
     @_check_types.do
     def Aux1IsDown(self) -> bool:
-        """Execute the aux 1isdown operation.
+        """
+        Tell whether the first extra (X1) button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the first extra (X1) button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_AUX1)
 
     @_check_types.do
     def Aux2IsDown(self) -> bool:
-        """Execute the aux 2isdown operation.
+        """
+        Tell whether the second extra (X2) button is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when the second extra (X2) button is down.
         :rtype: bool
         """
+
         return bool(self._mouse_buttons & BTN_AUX2)
 
     @_check_types.do
     def SetMouseButtons(self, buttons: int) -> None:
-        """Execute the set mouse buttons operation.
+        """
+        Set the mouse buttons held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param buttons: Value for ``buttons``.
+        :param buttons: OR of the ``BTN_*`` flags.
         :type buttons: int
         """
+
         self._mouse_buttons = buttons
 
     @_check_types.do
     def GetMouseButtons(self) -> int:
-        """Execute the get mouse buttons operation.
+        """
+        Return the mouse buttons held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: OR of the ``BTN_*`` flags.
         :rtype: int
         """
+
         return self._mouse_buttons
 
     @_check_types.do
     def GetPosition(self) -> _point.Point:
-        """Execute the get position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the cursor position in the canvas.
+
+        :returns: The position, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._mouse_pos
 
     @_check_types.do
     def SetPosition(self, pos: _point.Point) -> None:
-        """Execute the set position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: :class:`_point.Point`
         """
+        Set the cursor position in the canvas.
+
+        :param pos: Position in widget coordinates.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._mouse_pos = pos
 
     @_check_types.do
     def GetWorldPosition(self) -> _point.Point:
-        """Execute the get world position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the world position under the cursor.
+
+        :returns: The position, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._world_pos
 
     @_check_types.do
     def SetWorldPosition(self, pos: _point.Point) -> None:
-        """Execute the set world position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: :class:`_point.Point`
         """
+        Set the world position under the cursor.
+
+        :param pos: Unprojected cursor position.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._world_pos = pos
 
     @_check_types.do
     def GetGLObject(self) -> "_objects.ObjectBase":
-        """Execute the get GL object operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_objects.ObjectBase`
         """
+        Return the object that was hit.
+
+        :returns: The object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         return self._gl_object
 
     @_check_types.do
     def SetGLObject(self, obj: _Union["_objects.ObjectBase", None]) -> None:
-        """Execute the set GL object operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: :class:`_objects.ObjectBase`
         """
+        Set the object that was hit.
+
+        :param obj: The object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         self._gl_object = obj
 
 
 class GLKeyEvent(_GLEventBase):
-    """Keyboard event on a GL canvas."""
+    """
+    Keyboard event on a GL canvas.
+
+    Carries the key codes, the modifier keys, the cursor position when the key
+    event was made and the active mouse event, if a button was held.
+    """
 
     @_check_types.do
     def __init__(self, type_: str):
-        """Initialise the :class:`GLKeyEvent` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param type_: Value for ``type_``.
-        :type type_: UNKNOWN
         """
+        Create a key event with empty data.
+
+        :param type_: Event name, one of the ``EVT_GL_*`` constants.
+        :type type_: str
+        """
+
         super().__init__(type_)
         self._pos = None
         self._world_pos = None
@@ -731,308 +782,308 @@ class GLKeyEvent(_GLEventBase):
 
     @_check_types.do
     def GetMouseEvent(self) -> GLObjectEvent | GLEvent | None:
-        """Execute the get mouse event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: GLObjectEvent | GLEvent | None
         """
+        Return the mouse event that was active when the key event was made.
+
+        :returns: The mouse event, or ``None``.
+        :rtype: :class:`GLObjectEvent` | :class:`GLEvent` | None
+        """
+
         return self._mouse_event
 
     @_check_types.do
     def SetMouseEvent(self, evt: GLObjectEvent | GLEvent | None) -> None:
-        """Execute the set mouse event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: GLObjectEvent | GLEvent | None
         """
+        Set the mouse event that is active.
+
+        :param evt: The mouse event, or ``None``.
+        :type evt: :class:`GLObjectEvent` | :class:`GLEvent` | None
+        """
+
         self._mouse_event = evt
 
     @_check_types.do
     def AltDown(self) -> bool:
-        """Execute the alt down operation.
+        """
+        Tell whether Alt is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The flag.
         :rtype: bool
         """
+
         return self._alt_down
 
     @_check_types.do
     def SetAltDown(self, value: bool) -> None:
-        """Execute the set alt down operation.
+        """
+        Set whether Alt is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The flag.
         :type value: bool
         """
+
         self._alt_down = value
 
     @_check_types.do
     def CmdDown(self) -> bool:
-        """Execute the cmd down operation.
+        """
+        Tell whether Command (set from Qt's Control modifier) is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The flag.
         :rtype: bool
         """
+
         return self._cmd_down
 
     @_check_types.do
     def SetCmdDown(self, value: bool) -> None:
-        """Execute the set cmd down operation.
+        """
+        Set whether Command (set from Qt's Control modifier) is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The flag.
         :type value: bool
         """
+
         self._cmd_down = value
 
     @_check_types.do
     def ControlDown(self) -> bool:
-        """Execute the control down operation.
+        """
+        Tell whether Control is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The flag.
         :rtype: bool
         """
+
         return self._ctrl_down
 
     @_check_types.do
     def SetControlDown(self, value: bool) -> None:
-        """Execute the set control down operation.
+        """
+        Set whether Control is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The flag.
         :type value: bool
         """
+
         self._ctrl_down = value
 
     @_check_types.do
     def GetModifiers(self) -> int:
-        """Execute the get modifiers operation.
+        """
+        Return all held modifiers.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The value of Qt's keyboard modifier flags.
         :rtype: int
         """
+
         return self._modifiers
 
     @_check_types.do
     def SetModifiers(self, modifiers: int) -> None:
-        """Execute the set modifiers operation.
+        """
+        Set all held modifiers.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param modifiers: Value for ``modifiers``.
+        :param modifiers: Value of Qt's keyboard modifier flags.
         :type modifiers: int
         """
+
         self._modifiers = modifiers
 
     @_check_types.do
     def MetaDown(self) -> bool:
-        """Execute the meta down operation.
+        """
+        Tell whether Meta is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The flag.
         :rtype: bool
         """
+
         return self._meta_down
 
     @_check_types.do
     def SetMetaDown(self, value: bool) -> None:
-        """Execute the set meta down operation.
+        """
+        Set whether Meta is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The flag.
         :type value: bool
         """
+
         self._meta_down = value
 
     @_check_types.do
     def RawControlDown(self) -> bool:
-        """Execute the raw control down operation.
+        """
+        Tell whether raw Control (set from Qt's Control modifier) is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The flag.
         :rtype: bool
         """
+
         return self._raw_ctrl_down
 
     @_check_types.do
     def SetRawControlDown(self, value: bool) -> None:
-        """Execute the set raw control down operation.
+        """
+        Set whether raw Control (set from Qt's Control modifier) is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The flag.
         :type value: bool
         """
+
         self._raw_ctrl_down = value
 
     @_check_types.do
     def ShiftDown(self) -> bool:
-        """Execute the shift down operation.
+        """
+        Tell whether Shift is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The flag.
         :rtype: bool
         """
+
         return self._shift_down
 
     @_check_types.do
     def SetShiftDown(self, value: bool) -> None:
-        """Execute the set shift down operation.
+        """
+        Set whether Shift is held.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The flag.
         :type value: bool
         """
+
         self._shift_down = value
 
     @_check_types.do
     def GetKeyCode(self) -> int:
-        """Execute the get key code operation.
+        """
+        Return the key code.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The Qt key code.
         :rtype: int
         """
+
         return self._key_code
 
     @_check_types.do
     def SetKeyCode(self, code: int) -> None:
-        """Execute the set key code operation.
+        """
+        Set the key code.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param code: Value for ``code``.
+        :param code: Qt key code.
         :type code: int
         """
+
         self._key_code = code
 
     @_check_types.do
     def GetRawKeyCode(self) -> int:
-        """Execute the get raw key code operation.
+        """
+        Return the platform's key code.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The native virtual key.
         :rtype: int
         """
+
         return self._raw_key_code
 
     @_check_types.do
     def SetRawKeyCode(self, code: int) -> None:
-        """Execute the set raw key code operation.
+        """
+        Set the platform's key code.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param code: Value for ``code``.
+        :param code: Native virtual key.
         :type code: int
         """
+
         self._raw_key_code = code
 
     @_check_types.do
     def GetRawKeyFlags(self) -> int:
-        """Execute the get raw key flags operation.
+        """
+        Return the platform's raw key flags.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The native scan code.
         :rtype: int
         """
+
         return self._raw_key_flags
 
     @_check_types.do
     def SetRawKeyFlags(self, flags: int) -> None:
-        """Execute the set raw key flags operation.
+        """
+        Set the platform's raw key flags.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flags: Value for ``flags``.
+        :param flags: Native scan code.
         :type flags: int
         """
+
         self._raw_key_flags = flags
 
     @_check_types.do
     def GetUnicodeKey(self) -> int:
-        """Execute the get unicode key operation.
+        """
+        Return the character the key produced.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Its code point, ``0`` when the key produced no text.
         :rtype: int
         """
+
         return self._unicode_key
 
     @_check_types.do
     def SetUnicodeKey(self, key: int) -> None:
-        """Execute the set unicode key operation.
+        """
+        Set the character the key produced.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param key: Lookup key.
+        :param key: Code point, ``0`` for none.
         :type key: int
         """
+
         self._unicode_key = key
 
     @_check_types.do
     def GetPosition(self) -> _point.Point:
-        """Execute the get position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the cursor position in the canvas.
+
+        :returns: The position, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._pos
 
     @_check_types.do
     def SetPosition(self, pos: _point.Point) -> None:
-        """Execute the set position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: :class:`_point.Point`
         """
+        Set the cursor position in the canvas.
+
+        :param pos: Position in widget coordinates.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._pos = pos
 
     @_check_types.do
     def GetWorldPosition(self) -> _point.Point:
-        """Execute the get world position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        Return the world position under the cursor.
+
+        :returns: The position, or ``None`` when not set.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         return self._world_pos
 
     @_check_types.do
     def SetWorldPosition(self, pos: _point.Point) -> None:
-        """Execute the set world position operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
-        :type pos: :class:`_point.Point`
         """
+        Set the world position under the cursor.
+
+        :param pos: Unprojected cursor position.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._world_pos = pos

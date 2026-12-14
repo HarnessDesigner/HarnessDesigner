@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Window widget that hosts the Schematic Editor's GL canvas.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import canvas as _canvas
@@ -14,23 +18,24 @@ if TYPE_CHECKING:
 
 class CanvasWindow(_canvas_window_base.CanvasWindowBase):
     """
-    Represent a canvas schematic in :mod:`harness_designer.gl.canvas_schematic.canvas_window`.
+    Wrapper widget around the schematic
+    :class:`~harness_designer.gl.canvas_schematic.canvas.Canvas`.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame",
                  config: "_config.ConfigEditorSchematicType", size: tuple[int, int] | None = None):
         """
-        Initialise the :class:`Canvas2D` instance.
+        Create the inner canvas and set up the wrapper around it.
 
-        :param mainframe: Parent object.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
 
-        :param config: Value for ``config``.
-        :type config: :class:`_config.Config.editor_schematic`
+        :param config: Schematic editor configuration.
+        :type config: :class:`~harness_designer.config.Config.editor_schematic`
 
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
+        :param size: Width and height of the virtual canvas in pixels.
+        :type size: tuple[int, int] | None
         """
 
         self._canvas = _canvas.Canvas(mainframe, config)
@@ -39,7 +44,14 @@ class CanvasWindow(_canvas_window_base.CanvasWindowBase):
 
     @_check_types.do
     def add_preview_object(self, obj: "_objects.ObjectBase") -> None:
-        """Register a wire that is still being drawn -- see
-        :meth:`Canvas.add_preview_object`."""
+        """
+        Register a wire that is still being drawn.
+
+        Forwards to
+        :meth:`~harness_designer.gl.canvas_schematic.canvas.Canvas.add_preview_object`.
+
+        :param obj: The wire being placed.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
 
         self._canvas.add_preview_object(obj)

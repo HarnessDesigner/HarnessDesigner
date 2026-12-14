@@ -1,101 +1,84 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Skeleton-first wire routing -- the engine half of BUNDLE_DESIGN.md
-section 2.7. Read that section (and 2.6, the ``pjt_wire_paths`` storage
-design) in full before touching this module.
+Skeleton-first wire routing, the engine half of BUNDLE_DESIGN.md section 2.7.
 
-**What this module does:** given a wire, the section of it the user
-grabbed (the stretch between two consecutive existing wire points, per
-2.7's own "where the route starts" rule), an entry terminus (a bundle's
-free end, or a transition's free branch) and, for every transition the
-route subsequently reaches, either the branch to continue down or an
-instruction to end at a splice there -- this module walks the skeleton,
-computes the two mandatory guard waypoints, and writes the result into
-``pjt_wire_paths`` (see :mod:`...database.project_db.pjt_wire_path`),
-replacing the single straight segment between the grabbed points with
-the detour, exactly as 2.7 specifies.
+Read that section (and 2.6, the ``pjt_wire_paths`` storage design) in full
+before touching this module.
 
-**Both views, one engine.** Every function here takes a ``view``
-argument (``'3d'`` or ``'pegboard'``) and resolves the right per-view
-point columns/accessors throughout -- a bundle's
-``start_position3d_id``/``start_position_pegboard_id``, a branch's
-``position3d_id``/``position_pegboard_id``, a transition's own centre
-point, a wire's own start/stop, a housing's/terminal's own position for
-the guard group-center rule, and which of ``pjt_points3d_table``/
-``pjt_points_pegboard_table`` a new guard point gets inserted into. The
-SKELETON TOPOLOGY being walked (which bundles, which transitions, which
-branches) is identical regardless of view -- only the geometry differs,
-per BUNDLE_DESIGN.md 2.7's own "A wire's route is topology... its
-pjt_wire_path rows are generated FROM IT for each view" rule -- so the
-same ``EnterBundle``/``EnterBranch``/``ContinueBranch``/``EndAtSplice``
-objects, wrapping the very same ``PJTBundle``/``PJTTransitionBranch``
-rows, drive a call for either view; only *grabbed_position*, the two
-guard points, and which of the wire's own two independent per-view
-point lists get spliced differ. The 3D and peg-board calls for one wire
-are two separate, independent ``route_wire`` calls (this module's own
-docstring originally scoped it to 3D only, deferring peg-board per
-BUNDLE_DESIGN.md section 6's "one view at a time" rule -- that rule
-covered getting the ENGINE right once before generalizing it, not a
-permanent 3D-only restriction).
+**What this module does:** given a wire, the section of it the user grabbed
+(the stretch between two consecutive existing wire points, per 2.7's "where the
+route starts" rule), an entry terminus (a bundle's free end or a transition's
+free branch) and, for every transition the route subsequently reaches, either
+the branch to continue down or an instruction to end at a splice there, it walks
+the skeleton, computes the two mandatory guard waypoints and writes the result
+into ``pjt_wire_paths`` (see
+:mod:`~harness_designer.database.project_db.pjt_wire_path`), replacing the
+single straight segment between the grabbed points with the detour, as 2.7
+specifies.
+
+**Both views, one engine.** The functions take a ``view`` argument (``'3d'`` or
+``'pegboard'``) and resolve the right per-view point columns and accessors
+throughout: a bundle's ``start_position3d_id``/``start_position_pegboard_id``,
+a branch's ``position3d_id``/``position_pegboard_id``, a transition's centre
+point, a wire's start and stop, a housing's or terminal's position for the guard
+group-center rule, and which of ``pjt_points3d_table`` and
+``pjt_points_pegboard_table`` a new guard point is inserted into. The SKELETON
+TOPOLOGY walked (which bundles, transitions and branches) is the same in either
+view, only the geometry differs (BUNDLE_DESIGN.md 2.7: "A wire's route is
+topology... its pjt_wire_path rows are generated FROM IT for each view"), so
+the same ``EnterBundle``/``EnterBranch``/``ContinueBranch``/``EndAtSplice``
+objects, wrapping the same ``PJTBundle``/``PJTTransitionBranch`` rows, drive a
+call for either view. Only *grabbed_position*, the two guard points and which
+of the wire's two per-view point lists is spliced differ. The 3D and peg board
+calls for one wire are two separate, independent calls. (The module was first
+scoped to 3D only, deferring the peg board per BUNDLE_DESIGN.md section 6's
+"one view at a time" rule; that rule covered getting the engine right once
+before generalizing it, not a permanent restriction.)
 
 **Known gaps, deliberately left for a later pass (flagged, not hidden):**
 
-1. **No shared-guard-across-wires lookup.** BUNDLE_PLACEMENT.md section
-   2.7 ("Guards are shared per group") says every wire of one group
-   (by housing, by terminal, or the free-wire-end centroid) at one bundle
-   end should reference the SAME guard point, not one each. This module
-   always creates a fresh guard point and never searches for an existing
-   one to join -- there is no schema marker that identifies "this point
-   is a guard" to search by (adding one is a real, if small, schema
-   change -- both ``create_database`` locations, per MEMORY.md -- left
-   for whoever builds the multi-wire reuse pass). Routing two wires into
-   the same bundle end today gives each its own guard at the same
-   computed position rather than one shared row. Applies identically to
-   both views.
-2. **Splice placement is caller-resolved.** This module accepts the exit
-   splice's own connection point id directly (an :class:`EndAtSplice`
-   hop) rather than picking a point on a ``PJTSplice`` itself -- the
-   splice model's own rewrite (its module docstring's "accept models and
-   a set number of splice points" TODO) is a separate, not-yet-scoped
-   task; this module stays agnostic to it. The id passed must be a row
-   in whichever view's point table the call's own ``view`` names.
-3. **Splice inside a bundle's own span** (BUNDLE_DESIGN.md 2.4e's new
-   splice-placement rule -- allowed when the bundle is not concentric-
-   twisted) is not implemented -- only "splice inside the transition just
-   reached" (:class:`EndAtSplice` consumed where a branch choice would
-   otherwise go). Mid-bundle splice termination is a follow-up.
-4. **A guard's live follow of its bundle end** (BUNDLE_PLACEMENT.md
-   2.7's "driven by the bundle end through a point callback") is not
-   wired up -- a guard is placed correctly once, at commit time, but does
-   not yet move when the bundle end it belongs to is later dragged. Same
-   two-step precedent as the rope-pull solver (written standalone, wired
-   into the drag handlers the next day) -- this is that first step. Note
-   that the peg-board view's own rope-pull solver (``rope_pull_handler.
-   py``) already re-solves chains through a dragged waypoint -- once a
-   guard is a real tagged point rather than a plain one, it should fall
-   out of that same machinery rather than needing its own.
-5. **Housing breakout point's "wire side" direction** is derived from
-   the housing's own local -Z axis (``[0, 0, -1] @ housing.angle3d.
-   matrix`` for the 3D view, ``@ housing.angle_pegboard.matrix`` for
-   peg-board), by analogy with the one confirmed convention in this
-   codebase for an analogous question -- ``PJTCavity.wire_position3d_id``
-   's own docstring, "the cavity's own OBB... local -Z per the
-   cavity-frame convention" -- applied one level up, to the housing
-   instead of the cavity, and carried over unchanged to
-   ``angle_pegboard`` on the strength of that mixin's own docstring
-   ("mirroring Angle3DMixin exactly"). Neither is independently
-   confirmed for the housing level; verify against a real housing before
-   trusting it on one whose cavities are not all aligned with their own
-   housing's frame the usual way.
+1. **No shared-guard-across-wires lookup.** BUNDLE_PLACEMENT.md section 2.7
+   ("Guards are shared per group") says every wire of one group (by housing, by
+   terminal, or the free wire end centroid) at one bundle end should reference
+   the SAME guard point, not one each. This module always creates a fresh guard
+   point and never searches for one to join: there is no schema marker that
+   identifies a guard to search by (adding one is a real, if small, schema
+   change in both ``create_database`` locations, per MEMORY.md, left for
+   whoever builds the multi-wire reuse pass). Routing two wires into the same
+   bundle end gives each its own guard at the same computed position rather
+   than one shared row. This applies to both views.
+2. **Splice placement is caller-resolved.** The exit splice's connection point
+   id is accepted directly (an :class:`EndAtSplice` hop) rather than picking a
+   point on a ``PJTSplice`` here: the splice model's own rewrite (its module
+   docstring's "accept models and a set number of splice points" TODO) is a
+   separate, not yet scoped task. The id must be a row in the point table of
+   the call's ``view``.
+3. **Splice inside a bundle's own span** (BUNDLE_DESIGN.md 2.4e, allowed when
+   the bundle is not concentric-twisted) is not implemented, only "splice
+   inside the transition just reached" (:class:`EndAtSplice` consumed where a
+   branch choice would otherwise go). Mid-bundle splice termination is a
+   follow-up.
+4. **A guard's follow of its bundle end** (BUNDLE_PLACEMENT.md 2.7's "driven
+   by the bundle end through a point callback") is not a point callback. A
+   guard is placed here at commit time; the code that moves a bundle end (the
+   drag handlers and ``rope_pull_handler``) finds and moves the guards through
+   :func:`guard_points_at` and :func:`reposition_guards_for_bundle_end`.
+5. **Housing breakout point's "wire side" direction** is derived from the
+   housing's local -Z axis (``[0, 0, -1]`` rotated by ``housing.angle3d`` for
+   the 3D view, ``housing.angle_pegboard`` for the peg board), by analogy with
+   the one confirmed convention for an analogous question
+   (``PJTCavity.wire_position3d_id``: "the cavity's own OBB... local -Z per the
+   cavity-frame convention") applied one level up, and carried over to
+   ``angle_pegboard`` on the strength of that mixin's "mirroring Angle3DMixin
+   exactly". Neither is independently confirmed for the housing level; verify
+   against a real housing before trusting it on one whose cavities are not all
+   aligned with the housing's frame the usual way.
 
-Everything here is pure Python plus direct ``ptables`` calls -- no GL, no
-mouse/canvas state -- so it can be exercised with a script against a real
-or fake project DB, per this codebase's own established verification
-convention (see MEMORY.md's rope-pull entries). It has not been run
-against the live app; see the module docstring convention used
-throughout BUNDLE_PLACEMENT.md/TRANSITION_DESIGN.md for what that means
-here too.
+Everything here is pure Python plus direct ``ptables`` calls (no GL, no mouse
+or canvas state), so it can be exercised with a script against a real or fake
+project database, per this codebase's usual verification convention (see
+MEMORY.md's rope-pull entries). It has not been run against the live app.
 """
 
 from typing import TYPE_CHECKING, Union as _Union
@@ -136,8 +119,15 @@ _VIEW_BRANCH_COLUMN = {'3d': 'point3d_id', 'pegboard': 'point_pegboard_id'}
 @_check_types.do
 def check_view(view: str) -> None:
     """
-    Public (not module-private) because handlers.wire_routing_drag
-    calls this from outside this module.
+    Make sure a view name is valid.
+
+    Public because ``handlers.wire_routing_drag`` calls it from outside this
+    module.
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :raises ValueError: *view* is neither of those.
     """
 
     if view not in _VIEWS:
@@ -152,8 +142,19 @@ def _points_table(
             "_pjt_point_pegboard.PJTPointsPegboardTable"]:
 
     """
-    The ptables point table for *view* -- ``pjt_points3d_table`` or
-    ``pjt_points_pegboard_table``.
+    Return the point table of a view.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: ``pjt_points3d_table`` or ``pjt_points_pegboard_table``.
+    :rtype: :class:`~harness_designer.database.project_db.pjt_point3d.PJTPoints3DTable` |
+            :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -166,7 +167,18 @@ def _points_table(
 @_check_types.do
 def _branch_point_id(branch: "_PJTTransitionBranch", view: str) -> bytes:
     """
-    *branch*'s own position point id for *view*.
+    Return a transition branch's position point id for a view.
+
+    :param branch: The branch row.
+    :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The point row id.
+    :rtype: bytes
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -178,7 +190,18 @@ def _branch_point_id(branch: "_PJTTransitionBranch", view: str) -> bytes:
 def _transition_centre_point_id(transition: "_PJTTransition",
                                 view: str) -> bytes:
     """
-    *transition*'s own centre point id for *view*.
+    Return a transition's center point id for a view.
+
+    :param transition: The transition row.
+    :type transition: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The point row id.
+    :rtype: bytes
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -193,7 +216,21 @@ def _wire_end_point(wire_db: "_pjt_wire.PJTWire",
                     is_start: bool, view: str) -> _Point:
 
     """
-    *wire_db*'s own start/stop ``Point`` for *view*.
+    Return a wire's start or stop point for a view.
+
+    :param wire_db: The wire row.
+    :type wire_db: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param is_start: ``True`` for the start, ``False`` for the stop.
+    :type is_start: bool
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The point.
+    :rtype: :class:`~harness_designer.geometry.point.Point`
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -213,76 +250,112 @@ class EnterBundle:
     """
     Entry terminus: a bundle's own free end.
 
-    :param bundle: The bundle being entered.
-    :param point: The actual ``Point`` of whichever of the bundle's own
-                  ends is free and being entered -- not a 'start'/'stop' label.
+    :ivar bundle: The bundle being entered.
+    :ivar point: The actual ``Point`` of whichever end is free and being entered,
+                 not a ``'start'``/``'stop'`` label.
     """
 
     @_check_types.do
     def __init__(self, bundle: "_PJTBundle", point: _Point):
+        """
+        Name the bundle end the route enters through.
+
+        :param bundle: The bundle being entered.
+        :type bundle: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+        :param point: The end point being entered.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self.bundle = bundle
         self.point = point
 
 
 class EnterBranch:
     """
-    Entry terminus: a transition's own free branch, with no bundle
-    plugged into it -- the route enters the transition directly.
+    Entry terminus: a transition's free branch.
 
-    :param branch: The free branch being entered.
+    The branch has no bundle plugged into it, so the route enters the transition
+    directly.
+
+    :ivar branch: The free branch being entered.
     """
 
     @_check_types.do
     def __init__(self, branch: "_PJTTransitionBranch"):
+        """
+        Name the branch the route enters through.
+
+        :param branch: The free branch being entered.
+        :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+        """
+
         self.branch = branch
 
 
 class ContinueBranch:
     """
-    A hop choice: at the transition just reached, continue the route
-    down this branch (must belong to that same transition). If the
-    branch already has a bundle attached, the walk continues down it
-    automatically; if the branch is free, the route ends there.
+    A hop choice: continue down a branch of the transition just reached.
 
-    :param branch: The branch to continue down.
+    If the branch has a bundle attached the walk continues down it automatically;
+    if the branch is free the route ends there.
+
+    :ivar branch: The branch to continue down.
     """
 
     @_check_types.do
     def __init__(self, branch: "_PJTTransitionBranch"):
+        """
+        Name the branch to continue down.
+
+        :param branch: A branch of the transition just reached.
+        :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+        """
+
         self.branch = branch
 
 
 class EndAtSplice:
     """
-    A hop choice: at the transition just reached, end the route here
-    by attaching to a splice located inside that transition (the
-    BUNDLE_DESIGN.md 2.4e splice-placement rule), rather than continuing
+    A hop choice: end the route at a splice in the transition just reached.
+
+    This is BUNDLE_DESIGN.md 2.4e's splice placement rule, instead of continuing
     down another branch.
 
-    :param point_id: The splice's own connection point -- a row id in
-                     whichever view's point table (``pjt_points3d``/
-                     ``pjt_points_pegboard``) the enclosing :func:`route_wire`
-                     call's own ``view`` names. Which of the splice's own points
-                     that is is resolved by the caller
-                     (see this module's own docstring, gap 2).
+    :ivar point_id: The splice's connection point.
     """
 
     @_check_types.do
     def __init__(self, point_id: bytes):
+        """
+        Name the splice point the route ends on.
+
+        :param point_id: Row id in the point table of the view being routed. Which of
+                         the splice's points it is is resolved by the caller (module
+                         docstring, gap 2).
+        :type point_id: bytes
+        """
+
         self.point_id = point_id
 
 
 @_check_types.do
 def guard_distance(diameter: float) -> float:
     """
-    The shared standoff-distance floor BUNDLE_DESIGN.md 2.7 defines
-    for both a wire guard's distance from the bundle end it attaches to,
-    and (reused as the housing breakout point's own lower clamp) a
-    housing breakout point's distance from the back of the housing: the
-    larger of a configured minimum and a configured multiple of
-    *diameter* (a bundle's own diameter, or a free branch's own catalog
-    diameter when there is no bundle -- see the callers below). View-
-    independent: a bundle's physical diameter does not change per view.
+    Standoff distance for a wire guard.
+
+    The floor BUNDLE_DESIGN.md 2.7 defines both for a guard's distance from the
+    bundle end it attaches to and, reused as the lower clamp, for a housing
+    breakout point's distance from the back of the housing: the larger of a
+    configured minimum and a configured multiple of the diameter. It does not
+    depend on the view, since a bundle's physical diameter does not.
+
+    :param diameter: A bundle's diameter, or a free branch's diameter when there is
+                     no bundle.
+    :type diameter: float
+
+    :returns: The distance in mm.
+    :rtype: float
     """
 
     cfg = _config.Config.bundle.routing
@@ -294,9 +367,15 @@ def guard_distance(diameter: float) -> float:
 @_check_types.do
 def _centroid(points: list[_Point]) -> np.ndarray:
     """
-    Plain centroid of *points* -- used both for a housing breakout
-    point's cavity-point centroid and (degenerate, single/zero-member
-    case covered by the callers) a guard's free-group centroid.
+    Centroid of a set of points.
+
+    :param points: The points.
+    :type points: list[:class:`~harness_designer.geometry.point.Point`]
+
+    :returns: The ``(x, y, z)`` centroid.
+    :rtype: :class:`~numpy.ndarray`
+
+    :raises ValueError: *points* is empty.
     """
 
     if not points:
@@ -314,18 +393,29 @@ def _bundle_end_direction(bundle: "_PJTBundle",
                           end_point: _Point, view: str) -> np.ndarray:
 
     """
-    The unit vector pointing OUTWARD from *bundle*'s own end
-    (*end_point*, the actual Point -- not a 'start'/'stop' label),
-    continuing the direction of its own last section there -- the
-    direction a wire guard's stub should travel in, per BUNDLE_PLACEMENT.md
-    section 12's 2026-10-10 fix ("the stub should travel in the same
-    direction the bundle is", superseding the group-center-based guard
-    direction below for the bundle-end case specifically).
+    Unit vector pointing outward from one end of a bundle.
 
-    The "last section" is the one between *end_point* and whichever point
-    sits next to it: the nearest interior waypoint if the bundle has any
-    at that end, else the bundle's OTHER end (a bundle with no waypoints
-    at all is just the one straight section between its two ends).
+    It continues the direction of the bundle's last section there, which is the way
+    a wire guard's stub should travel (BUNDLE_PLACEMENT.md section 12, 2026-10-10
+    fix: "the stub should travel in the same direction the bundle is", superseding
+    the group-center direction for the bundle end case).
+
+    The last section runs from the end to the nearest interior waypoint at that
+    end, or to the bundle's other end when it has no waypoints.
+
+    :param bundle: The bundle row.
+    :type bundle: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :param end_point: The actual end ``Point``, not a ``'start'``/``'stop'`` label.
+    :type end_point: :class:`~harness_designer.geometry.point.Point`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The unit vector, or ``(1, 0, 0)`` when the section has no length.
+    :rtype: :class:`~numpy.ndarray`
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -381,22 +471,32 @@ def compute_guard_position(
 ) -> _Point:
 
     """
-    A guard's position, :func:`guard_distance` (*diameter*) out from
-    *bundle_end*.
+    Position of a guard, one standoff distance out from a bundle end.
 
-    When *direction_override* is given (the bundle's own outward end
-    tangent -- see :func:`_bundle_end_direction`), the guard continues
-    straight out along it, so the stub leaving the bundle/branch travels
-    in the SAME direction the bundle itself does there, before anything
-    about the wire's own remaining path comes into play.
+    With a *direction_override* (the bundle's outward end tangent, see
+    :func:`_bundle_end_direction`) the guard continues straight along it, so the
+    stub leaving the bundle or branch travels in the SAME direction the bundle does
+    there, before anything about the wire's remaining path.
 
-    Otherwise (no bundle at this terminus -- a bare free branch, which
-    has no "bundle direction" of its own) falls back to
-    BUNDLE_PLACEMENT.md 2.7's original rule: along the line from
-    *group_center* to *bundle_end*. *group_center* is a plain world-space
-    vector (not a live ``Point``): this is a one-shot placement, not a
-    thing the guard stays bound to (see this module's own docstring, gap
-    4) -- so there is nothing to hold a reference to.
+    Without one (a bare free branch, which has no bundle direction) it follows
+    BUNDLE_PLACEMENT.md 2.7's original rule: along the line from *group_center* to
+    *bundle_end*. The guard is placed once and does not stay bound to
+    *group_center*.
+
+    :param bundle_end: The terminus the guard stands off from.
+    :type bundle_end: :class:`~harness_designer.geometry.point.Point`
+
+    :param group_center: World position of the wire group's center.
+    :type group_center: :class:`~numpy.ndarray`
+
+    :param diameter: Diameter that drives :func:`guard_distance`.
+    :type diameter: float
+
+    :param direction_override: Direction to place the guard in.
+    :type direction_override: :class:`~numpy.ndarray` | None
+
+    :returns: A new point at the guard position.
+    :rtype: :class:`~harness_designer.geometry.point.Point`
     """
 
     end_pos = bundle_end.as_numpy
@@ -437,23 +537,30 @@ def guard_points_at(ptables: "_ProjectTables",
                     view: str, point_id: bytes) -> list[bytes]:
 
     """
-    Every guard point sitting immediately next to *point_id* (usually
-    a bundle's own start/stop point -- what actually moved) in some
-    wire's route for *view*, de-duplicated.
+    Every guard point next to a given route point, in some wire's route.
 
-    No schema marker is needed for this (user, 2026-10-10): a guard is
-    simply whichever route point is next to *point_id*, one index up or
-    down, that is NOT itself part of a bundle's own span (no ``bundle_id``
-    tag -- which also rules out *point_id* being an ordinary interior
-    bundle waypoint rather than a true end, and rules out the OTHER
-    direction's neighbor when *point_id* is the first/last point of a
-    wire's own route). This is only ever run once per drag, not per
-    frame of anything else, so a plain per-wire scan is fine -- no
-    caching, no stored "is this a guard" flag.
+    The given point is usually a bundle's start or stop point, the thing that
+    actually moved. No schema marker is needed (user, 2026-10-10): a guard is a
+    route point one index before or after it that is not itself part of a bundle's
+    span (no ``bundle_id`` tag), which also rules out an ordinary interior bundle
+    waypoint. It is meant to be run once per drag rather than per frame of anything
+    else, so a plain scan per wire is fine, with no caching or stored flag.
 
-    Callers move each returned point by the same delta they just moved
-    *point_id* by -- the whole of BUNDLE_PLACEMENT.md section 12's "only
-    movable when the bundle moves" rule.
+    Callers move each returned point by the same delta they moved *point_id* by:
+    the whole of BUNDLE_PLACEMENT.md section 12's "only movable when the bundle
+    moves" rule.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :param point_id: The route point.
+    :type point_id: bytes
+
+    :returns: The guard point ids, without duplicates.
+    :rtype: list[bytes]
     """
 
     paths_table = ptables.pjt_wire_paths_table
@@ -489,13 +596,24 @@ def is_guard_point(ptables: "_ProjectTables",
                    view: str, point_id: bytes) -> bool:
 
     """
-    Whether *point_id* is itself a guard waypoint in some wire's
-    route for *view* -- the direct lock check for a ``WireLayout``'s own
-    ``can_drag()`` (BUNDLE_PLACEMENT.md section 12: a guard cannot be
-    dragged directly). Mirrors :func:`guard_points_at`'s own neighbor
-    check from the other point's side: *point_id* carries no ``bundle_id``
-    tag of its own, but sits immediately next to a point that does, in
-    the same wire's route.
+    Test whether a point is a guard waypoint in some wire's route.
+
+    This is the lock check behind a ``WireLayout``'s ``can_drag()``
+    (BUNDLE_PLACEMENT.md section 12: a guard cannot be dragged directly). It is
+    :func:`guard_points_at`'s neighbor check seen from the other point: the point
+    carries no ``bundle_id`` tag itself but sits next to one that does.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :param point_id: The point to check.
+    :type point_id: bytes
+
+    :returns: ``True`` when the point is a guard.
+    :rtype: bool
     """
 
     paths_table = ptables.pjt_wire_paths_table
@@ -531,22 +649,33 @@ def reposition_guards_for_bundle_end(
 ) -> None:
 
     """
-    Move every guard at *bundle*'s own end (*end_position*, the actual
-    Point -- not a 'start'/'stop' label) to where it belongs NOW -- call
-    whenever something changes the bundle's SHAPE near that end (the end
-    itself moved independently of the rest of the bundle -- an attached
-    transition was dragged -- or the bundle's own nearest waypoint there
-    moved), not just its position: a plain rigid translation of the whole
-    bundle (``drag_handlers.editor_3d.bundle.Bundle``'s own whole-body
-    drag) keeps every direction unchanged and needs no recompute, only a
-    matching delta -- this is for every OTHER case, where the end's own
-    outward tangent (:func:`_bundle_end_direction`) can have changed too,
-    not just its position.
+    Move every guard at a bundle end to where it belongs now.
 
-    Safe (and cheap enough -- user, 2026-10-10: "not something where the
-    calculation gets done over and over again") to call unconditionally
-    on every drag frame that could matter; a no-op when *end_position* has
-    no guards at all.
+    Call whenever the bundle's SHAPE changes near that end (the end moved without
+    the rest of the bundle, as when an attached transition was dragged, or the
+    nearest waypoint there moved). A rigid translation of the whole bundle (the
+    whole body drag of ``drag_handlers.editor_3d.bundle.Bundle``) keeps every
+    direction and only needs a matching delta; this is for every other case, where
+    the end's outward tangent (:func:`_bundle_end_direction`) can have changed too.
+
+    It is safe, and cheap enough, to call on every drag frame that could matter
+    (user, 2026-10-10: "not something where the calculation gets done over and over
+    again"). It does nothing when there are no guards there.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param bundle: The bundle row.
+    :type bundle: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+    :param end_position: The actual end ``Point``, not a ``'start'``/``'stop'``
+                         label.
+    :type end_position: :class:`~harness_designer.geometry.point.Point`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -591,19 +720,34 @@ def compute_housing_breakout_point(
 ) -> _Point:
 
     """
-    BUNDLE_DESIGN.md 2.7's housing-breakout-point algorithm: centroid
-    *C* of *cavity_points*, *R* = the furthest of them from *C*, pulled
-    away from the housing (along its own local -Z -- see this module's
-    docstring, gap 5) by ``max(sqrt(3) * R, guard_distance(diameter))``.
+    Where wires leaving a housing break out before joining a bundle.
 
-    *cavity_points* is every wire-side cavity point
-    (``PJTCavity.wire_position3d``/``wire_position_pegboard``, matching
-    *view*) common to whichever group of wires is joining a bundle right
-    now -- gathering the right subset (ALL wires common to the housing,
-    not just the ones in this bundle, per 2.7) is the caller's job; this
-    function is pure geometry. *view* only selects which of the
-    housing's own angle properties (``angle3d``/``angle_pegboard``)
-    supplies the "local -Z" rotation.
+    BUNDLE_DESIGN.md 2.7's algorithm: take the centroid *C* of the cavity points and
+    *R*, the distance of the furthest one from *C*, then move *C* away from the
+    housing along its local -Z (module docstring, gap 5) by
+    ``max(sqrt(3) * R, guard_distance(diameter))``.
+
+    Gathering the right points is the caller's job: they are the wire side cavity
+    points (``PJTCavity.wire_position3d``/``wire_position_pegboard``) common to the
+    group joining a bundle, which per 2.7 is ALL wires common to the housing, not
+    just the ones in this bundle. This function is pure geometry.
+
+    :param housing: The housing row.
+    :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+    :param cavity_points: Wire side cavity points of the view.
+    :type cavity_points: list[:class:`~harness_designer.geometry.point.Point`]
+
+    :param diameter: Diameter that drives :func:`guard_distance`.
+    :type diameter: float
+
+    :param view: ``'3d'`` or ``'pegboard'``, selecting the housing angle used.
+    :type view: str
+
+    :returns: A new point at the breakout position.
+    :rtype: :class:`~harness_designer.geometry.point.Point`
+
+    :raises ValueError: *view* is not valid or *cavity_points* is empty.
     """
 
     check_view(view)
@@ -644,10 +788,24 @@ def _branch_at_point(
 ) -> _Union["_PJTTransitionBranch", None]:
 
     """
-    Whether *point_id* (a row in *view*'s own point table) is a
-    transition branch's own position -- the same query shape as
-    ``handlers.transition_handler.is_bundle_end_free``, just returning
-    the branch itself instead of a bool.
+    Find the transition branch that uses a point as its position.
+
+    The same query as ``handlers.transition_handler.is_bundle_end_free``, returning
+    the branch instead of a bool.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param point_id: Row id in the view's point table.
+    :type point_id: bytes
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The branch row, or ``None``.
+    :rtype: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch` | None
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -669,15 +827,30 @@ def _group_center_for_wire_point(
 ) -> np.ndarray:
 
     """
-    The guard group-center for the single wire being routed right
-    now: the housing's own center if *sibling* is a seated Terminal; the
-    terminal's own center if it is a free (cavity-less) Terminal; else
-    *point*'s own position (the free/single-wire case, and also the case
-    where *point* is an interior waypoint rather than a true wire end --
-    *sibling* is ``None`` then, never consulted. See this module's
-    docstring, gap 1, for why this never looks at any OTHER wire's own
-    ends to form a real multi-wire centroid yet. *view* selects the
-    housing's/terminal's own ``position3d``/``position_pegboard``.
+    Group center used to aim the guard of the wire being routed.
+
+    It is the housing's position when *sibling* is a seated terminal, the
+    terminal's position when it is a terminal in no cavity, and otherwise the point
+    itself (a free wire end, or an interior waypoint, where *sibling* is ``None``).
+    It never looks at any other wire's ends to form a real multi-wire centroid
+    (module docstring, gap 1).
+
+    :param sibling: What the wire's end is attached to, if anything.
+    :type sibling: :class:`~harness_designer.objects.terminal.Terminal` |
+                   :class:`~harness_designer.objects.splice.Splice` |
+                   :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop` |
+                   None
+
+    :param point: The wire point.
+    :type point: :class:`~harness_designer.geometry.point.Point`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The ``(x, y, z)`` center.
+    :rtype: :class:`~numpy.ndarray`
+
+    :raises ValueError: *view* is not valid.
     """
 
     check_view(view)
@@ -705,11 +878,19 @@ def _diameter_of_terminus(
 ) -> float:
 
     """
-    The diameter to drive :func:`guard_distance` with for whichever
-    terminus *entry* names -- a bundle's own (wire-driven/branch-floor)
-    diameter, or a free branch's own project-level diameter when there
-    is no bundle there at all. View-independent (a bundle/branch's own
-    diameter is a single project fact, not per-view).
+    Diameter that drives :func:`guard_distance` for a terminus.
+
+    A bundle's diameter, or a free branch's project-level diameter when there is no
+    bundle. A single project fact, not per view.
+
+    :param entry: An entry terminus, or the bare bundle or branch row the walk
+                  reaches later on.
+    :type entry: :class:`EnterBundle` | :class:`EnterBranch` |
+                 :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` |
+                 :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+
+    :returns: The diameter in mm.
+    :rtype: float
     """
 
     if isinstance(entry, EnterBundle):
@@ -728,19 +909,16 @@ def _diameter_of_terminus(
 
 class RouteWalk:
     """
-    Resumable version of the skeleton chain-walk -- lets an
-    interactive session (the drag-and-drop UI, BUNDLE_PLACEMENT.md
-    section 12) drive the engine ONE hop at a time, pausing at each
-    transition reached (:attr:`pending_transition`) instead of requiring
-    every hop to be known up front the way a single :func:`route_wire`
-    call does. :func:`route_wire` itself is now a thin wrapper around
-    this, for the already-resolved-hops-list case every existing
-    caller/test uses -- its own behavior and signature are unchanged.
+    Resumable walk along the bundle and transition skeleton.
 
-    Usage: construct with the entry terminus; while not
-    :attr:`is_finished`, read :attr:`pending_transition` to know which
-    transition needs a choice and call :meth:`choose` with it; once
-    :attr:`is_finished`, call :meth:`commit` exactly once to write the
+    It lets an interactive session (the drag-and-drop UI, BUNDLE_PLACEMENT.md
+    section 12) drive the engine ONE hop at a time, pausing at each transition
+    reached (:attr:`pending_transition`) instead of needing every hop up front the
+    way :func:`route_wire` does. :func:`route_wire` is a thin wrapper around it.
+
+    Usage: construct with the entry terminus; while not :attr:`is_finished`, read
+    :attr:`pending_transition` to know which transition needs a choice and call
+    :meth:`choose`; once finished, call :meth:`commit` exactly once to write the
     result into ``pjt_wire_paths``.
     """
 
@@ -753,6 +931,33 @@ class RouteWalk:
         entry: _Union[EnterBundle, EnterBranch],
         view: str,
     ):
+        """
+        Start a walk and advance it to the first choice or the end.
+
+        For the peg board, the grabbed section index is clamped so the route cannot be
+        spliced before a leading, or after a trailing, terminal or cavity stub point.
+
+        :param ptables: The project database tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param wire: The wire being routed.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param grabbed_position: World position used to find the section of the wire,
+                                 in this view's point list, that the route replaces.
+        :type grabbed_position: :class:`~numpy.ndarray`
+
+        :param entry: Where the route enters the skeleton.
+        :type entry: :class:`EnterBundle` | :class:`EnterBranch`
+
+        :param view: ``'3d'`` or ``'pegboard'``.
+        :type view: str
+
+        :raises ValueError: *view* is not valid.
+
+        :raises TypeError: *entry* is neither an ``EnterBundle`` nor an
+                           ``EnterBranch``.
+        """
 
         check_view(view)
 
@@ -837,6 +1042,17 @@ class RouteWalk:
 
     @_check_types.do
     def _add(self, point_id: bytes, **tags: int | bytes | None) -> None:
+        """
+        Append a point to the route and record its tags.
+
+        :param point_id: The point row id.
+        :type point_id: bytes
+
+        :param tags: Route tags for the point (``bundle_id``, ``transition_id``,
+                     ``transition_branch_id``); ``None`` values are skipped.
+        :type tags: int | bytes | None
+        """
+
         self._ordered.append(point_id)
         d = self._point_tags.setdefault(point_id, {})
         for key, value in tags.items():
@@ -846,10 +1062,10 @@ class RouteWalk:
     @_check_types.do
     def _advance(self) -> None:
         """
-        Auto-walk ``self._bundle`` (if any) to its far end, then
-        either finish (a genuinely free end reached) or add the
-        transition centre at ``self._branch`` and pause there, waiting
-        for :meth:`choose`.
+        Walk the current bundle, if any, to its far end.
+
+        The walk then either finishes (a free end was reached) or adds the center of
+        the transition there and pauses, waiting for :meth:`choose`.
         """
 
         if self._bundle is not None:
@@ -901,14 +1117,23 @@ class RouteWalk:
     @property
     @_check_types.do
     def is_finished(self) -> bool:
+        """
+        Whether the walk has reached the end of the route.
+
+        :returns: ``True`` when :meth:`commit` may be called.
+        :rtype: bool
+        """
+
         return self._finished
 
     @property
     @_check_types.do
     def pending_transition(self) -> _Union["_PJTTransition", None]:
         """
-        The transition currently awaiting a :meth:`choose` call, or
-        ``None`` once :attr:`is_finished`.
+        The transition waiting for a :meth:`choose` call.
+
+        :returns: The transition row, or ``None`` once finished.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition` | None
         """
 
         return None if self._finished else self._branch.transition
@@ -917,13 +1142,15 @@ class RouteWalk:
     @_check_types.do
     def touched_bundles(self) -> list["_PJTBundle"]:
         """
-        Every bundle this walk actually routed the wire through, in
-        walk order, de-duplicated -- read from the ``bundle_id`` tags
-        collected while walking (section 2.6), so the common case of
-        entering directly onto a free end (no transition in the way)
-        still returns that one bundle. Callers use this after
-        :meth:`commit` to refresh each bundle's own wire-driven diameter
-        (``handlers.bundle_diameter.refresh_diameter``).
+        Every bundle the walk routes the wire through.
+
+        Read from the ``bundle_id`` tags collected while walking (BUNDLE_DESIGN.md
+        section 2.6), so entering directly onto a free end still returns that bundle.
+        Callers use it after :meth:`commit` to refresh each bundle's wire-driven
+        diameter.
+
+        :returns: The bundle rows in walk order, without duplicates.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`]
         """
 
         bundles_table = self._ptables.pjt_bundles_table
@@ -940,15 +1167,20 @@ class RouteWalk:
     @_check_types.do
     def choose(self, hop: _Union[ContinueBranch, EndAtSplice]) -> None:
         """
-        Resolve the hop at :attr:`pending_transition`. May finish the
-        walk immediately (a free exit branch, or an
-        :class:`EndAtSplice`), or may need another :meth:`choose` call if
-        the chosen branch's own attached bundle leads to yet another
-        transition (handled automatically via :meth:`_advance`).
+        Resolve the hop at :attr:`pending_transition`.
 
-        Raises ``RuntimeError`` if already :attr:`is_finished`,
-        ``ValueError`` if the chosen branch does not belong to
-        :attr:`pending_transition`.
+        The walk may finish (a free exit branch, or an :class:`EndAtSplice`) or, when
+        the chosen branch's bundle leads to another transition, pause again.
+
+        :param hop: The choice made.
+        :type hop: :class:`ContinueBranch` | :class:`EndAtSplice`
+
+        :raises RuntimeError: The walk is already finished.
+
+        :raises TypeError: *hop* is not a ``ContinueBranch`` or ``EndAtSplice``.
+
+        :raises ValueError: The chosen branch does not belong to the pending
+                            transition.
         """
 
         if self._finished:
@@ -1006,8 +1238,11 @@ class RouteWalk:
     @_check_types.do
     def commit(self) -> None:
         """
-        Write the finished route into ``pjt_wire_paths``. Call
-        exactly once, only once :attr:`is_finished`.
+        Write the finished route into ``pjt_wire_paths``.
+
+        Call exactly once, only when :attr:`is_finished`.
+
+        :raises RuntimeError: The walk is not finished.
         """
 
         if not self._finished:
@@ -1036,38 +1271,47 @@ def route_wire(
 ) -> None:
 
     """
-    Route *wire* into the skeleton, starting at *entry* and consuming
-    *hops* (a list of :class:`ContinueBranch`/:class:`EndAtSplice`, one
-    per transition the walk reaches, in order) until the route reaches a
-    genuinely free end or an :class:`EndAtSplice` hop, then commits the
-    result to ``pjt_wire_paths`` for *view* (``'3d'`` or ``'pegboard'``).
-    A thin wrapper around :class:`RouteWalk` for callers that already
-    have the complete hop sequence resolved; the interactive drag UI
-    uses :class:`RouteWalk` directly instead, one hop at a time, since it
-    doesn't know the later hops until the user clicks each one.
+    Route a wire into the skeleton in one call.
 
-    Routing the SAME wire into the SAME skeleton edges for both views is
-    two separate calls -- one per view -- since each view keeps its own
-    independent ``pjt_wire_paths`` rows and its own grabbed-section index
-    (see module docstring). The *entry*/*hops* objects themselves are
-    view-agnostic (they wrap ``PJTBundle``/``PJTTransitionBranch`` rows,
-    which carry both views' own points) and can be reused across both
-    calls; only *grabbed_position* must be given in that call's own
-    view's own world coordinates.
+    Starting at *entry*, one hop is consumed per transition the walk reaches until
+    it reaches a free end or an :class:`EndAtSplice`, and the result is committed to
+    ``pjt_wire_paths`` for the view. This is for callers that already have the whole
+    hop sequence; the drag UI uses :class:`RouteWalk` directly.
 
-    *grabbed_position* is the world-space position used to find which
-    existing section of *wire* (P(i), P(i+1)), IN *view*'S OWN POINT
-    LIST, the drag started from, via ``handlers.wire_topology.
-    segment_index`` -- exactly the "where the route starts" rule from
-    BUNDLE_DESIGN.md 2.7.
+    Routing the same wire along the same skeleton for both views takes two calls,
+    one per view, since each view has its own ``pjt_wire_paths`` rows and grabbed
+    section. *entry* and *hops* are view-agnostic and can be reused; only
+    *grabbed_position* has to be in the world coordinates of the call's view.
 
-    Raises ``ValueError`` if *hops* runs out before the walk reaches a
-    free end (a transition was reached with no corresponding hop) or a
-    chosen branch does not belong to the transition the walk is actually
-    at; raises nothing on a merely "unusual but legal" route -- there is
-    no dangling-wire/loop validation here beyond what 2.7 itself already
-    enforces by construction (a route can only ever walk real skeleton
-    edges).
+    There is no dangling wire or loop validation beyond what the construction
+    enforces: a route can only walk real skeleton edges.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire: The wire being routed.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param grabbed_position: World position used to find, with
+                             ``handlers.wire_topology.segment_index``, the section
+                             (P(i), P(i+1)) of the wire in this view the drag
+                             started from (BUNDLE_DESIGN.md 2.7, "where the route
+                             starts").
+    :type grabbed_position: :class:`~numpy.ndarray`
+
+    :param entry: Where the route enters the skeleton.
+    :type entry: :class:`EnterBundle` | :class:`EnterBranch`
+
+    :param hops: :class:`ContinueBranch`/:class:`EndAtSplice` objects, one per
+                 transition reached, in order.
+    :type hops: list
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :raises ValueError: *view* is not valid, *hops* runs out before a free end is
+                        reached, or a chosen branch is not on the transition the
+                        walk is at.
     """
 
     walk = RouteWalk(ptables, wire, grabbed_position, entry, view)
@@ -1101,21 +1345,55 @@ def _commit_route(
 ) -> None:
 
     """
-    Splice [entry guard, *skeleton_point_ids*, exit guard] into
-    *wire*'s own *view* interior waypoint list at *section_idx* (see
-    ``handlers.wire_topology.segment_index`` for what that index means
-    against ``[start] + interior + [stop]``), preserving every OTHER
-    interior point's own existing route tags (``pjt_wire_paths_table.
-    set_route`` wholesale-replaces and drops tags -- see that method's
-    own docstring) and applying *point_tags* to the newly-inserted ones.
+    Splice the guards and skeleton points into a wire's route.
 
-    *entry_bundle_end*/*exit_bundle_end* are ``(bundle, end_point)`` when
-    that terminus is a bundle's own end (``None`` for a bare branch or a
-    splice, which have no bundle direction of their own) -- used to point
-    each guard's stub straight out along the bundle's own end tangent
-    (see :func:`_bundle_end_direction`) instead of toward the wire's own
-    remaining path. Each guard also gets a real ``WireLayout`` marker, so
-    it renders and behaves like any other waypoint.
+    [entry guard, skeleton points, exit guard] go into the wire's interior waypoint
+    list of the view at *section_idx*. The tags of every other interior point are
+    preserved (``set_route`` replaces all rows and drops tags) and *point_tags* are
+    applied to the new points. Each guard gets a real ``WireLayout`` marker, so it
+    renders and behaves like any other waypoint.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param wire: The routed wire.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param section_idx: Index against ``[start] + interior + [stop]`` of the section
+                        being replaced (see
+                        ``handlers.wire_topology.segment_index``).
+    :type section_idx: int
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :param entry_point: First point of the skeleton route.
+    :type entry_point: :class:`~harness_designer.geometry.point.Point`
+
+    :param entry_diameter: Diameter driving the entry guard's distance.
+    :type entry_diameter: float
+
+    :param exit_point: Last point of the skeleton route.
+    :type exit_point: :class:`~harness_designer.geometry.point.Point`
+
+    :param exit_diameter: Diameter driving the exit guard's distance.
+    :type exit_diameter: float
+
+    :param skeleton_point_ids: Point ids of the walked skeleton, in order.
+    :type skeleton_point_ids: list[bytes]
+
+    :param point_tags: Route tags of those points, keyed by point id.
+    :type point_tags: dict
+
+    :param entry_bundle_end: ``(bundle, end_point)`` when the entry is a bundle end,
+                             so the guard stub points along the bundle's end
+                             tangent; ``None`` for a bare branch or a splice.
+    :type entry_bundle_end: tuple[:class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`,
+                            :class:`~harness_designer.geometry.point.Point`] | None
+
+    :param exit_bundle_end: The same for the exit.
+    :type exit_bundle_end: tuple[:class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`,
+                           :class:`~harness_designer.geometry.point.Point`] | None
     """
 
     wire_db = wire.db_obj

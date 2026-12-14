@@ -81,12 +81,12 @@ class _Main(QtCore.QObject):
         self._call.emit(func)
 
     @QtCore.Slot(object)
-    def _run(self, func: object) -> None:
+    def _run(self, func) -> None:
         """
         Slot: run a posted call on the main thread.
 
         :param func: Function to run.
-        :type func: object
+        :type func: 
         """
 
         func()
@@ -759,7 +759,7 @@ class TaskPool:
 
         :returns: What ``func`` returned. ``None`` if the pool is stopping or,
                   off the main thread, if ``func`` raised (which is logged).
-        :rtype: object
+        :rtype: 
         """
 
         if threading.current_thread() is threading.main_thread():
@@ -935,7 +935,7 @@ def run_on_main(func: Callable, *args: Any) -> object:
     :type args: Any
 
     :returns: What ``func`` returned, see :meth:`TaskPool.run_on_main`.
-    :rtype: object
+    :rtype: 
     """
 
     return POOL.run_on_main(func, *args)

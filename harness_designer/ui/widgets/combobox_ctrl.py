@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A labelled autocomplete combo box control.
+"""
+
 from PySide6 import QtCore, QtWidgets
 from PySide6 import QtCore
 
@@ -9,30 +13,38 @@ from ... import check_types as _check_types
 
 class ComboBoxCtrl(QtWidgets.QWidget):
     """
-    Label + autocomplete combobox composite widget.
+    Label and autocomplete combo box composite widget.
 
-    Replaces the wx.BoxSizer-based ComboBoxCtrl.  The widget emits
-    currentTextChanged from the inner AutoCompleteComboBox for all selection
-    and enter-key commits; call sites should connect to that signal instead of
-    binding EVT_COMBOBOX.
+    Connect to :attr:`currentTextChanged` to follow the value. It is the inner
+    combo box's signal, so it fires on every keystroke as well as on a selection,
+    and Enter emits it once more.
+
+    Public attributes:
+
+    * st: The label.
+    * ctrl: The :class:`~.autocomplete_combobox.AutoCompleteComboBox`.
+    * process_enter: The value given to the constructor; not read by this class.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None, label: str = '', choices: list[str] | None = None,
                  process_enter: bool = False):
-        """Initialise the :class:`ComboBoxCtrl` instance.
+        """
+        Create the label and the combo box side by side.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
+        :param label: Text of the label.
         :type label: str
-        :param choices: Value for ``choices``.
-        :type choices: UNKNOWN
-        :param process_enter: Value for ``process_enter``.
+
+        :param choices: Initial items; ``None`` for none.
+        :type choices: list[str] | None
+
+        :param process_enter: Stored in ``process_enter``; it has no effect.
         :type process_enter: bool
         """
+
         super().__init__(parent)
         self.process_enter = process_enter
 
@@ -54,10 +66,13 @@ class ComboBoxCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _on_enter(self) -> None:
-        """Handle the enter event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Commit the typed text when Enter is pressed.
+
+        A matching item is selected, so that the current index agrees with the text,
+        and ``currentTextChanged`` is emitted with the text.
+        """
+
         # Normalise: if the typed text matches an item, select it so
         # currentIndex is consistent.
         text = self.ctrl.currentText()
@@ -75,25 +90,27 @@ class ComboBoxCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def Enable(self, flag: bool = True) -> None:
-        """Execute the enable operation.
+        """
+        Enable or disable both the label and the combo box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to enable, ``False`` to disable.
         :type flag: bool
         """
+
         self.ctrl.setEnabled(flag)
         self.st.setEnabled(flag)
 
     @_check_types.do
     def SetToolTip(self, text: str) -> None:
-        """Execute the set tool tip operation.
+        """
+        Set the tooltip on both the label and the combo box.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        ``SetToolTipString`` is an alias.
 
-        :param text: Text value.
+        :param text: Tooltip text.
         :type text: str
         """
+
         self.ctrl.setToolTip(text)
         self.st.setToolTip(text)
 
@@ -101,115 +118,114 @@ class ComboBoxCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetValue(self, value: str) -> None:
-        """Execute the set value operation.
+        """
+        Set the text of the combo box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The text.
         :type value: str
         """
+
         self.ctrl.SetValue(value)
 
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
+        """
+        The text in the combo box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The text, whether picked from the list or typed.
         :rtype: str
         """
+
         return self.ctrl.GetValue()
 
     @_check_types.do
     def Clear(self) -> None:
-        """Execute the clear operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Remove every item.
+        """
+
         self.ctrl.Clear()
 
     @_check_types.do
     def Delete(self, n: int) -> None:
-        """Execute the delete operation.
+        """
+        Remove the item at a position.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param n: Value for ``n``.
+        :param n: Index of the item.
         :type n: int
         """
+
         self.ctrl.Delete(n)
 
     @_check_types.do
     def Insert(self, item: str, pos: int, clientData=None) -> None:
-        """Execute the insert operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: str
-        :param pos: Value for ``pos``.
-        :type pos: int
-        :param clientData: Value for ``clientData``.
-        :type clientData: UNKNOWN
         """
+        Insert an item at a position.
+
+        :param item: Text of the item.
+        :type item: str
+
+        :param pos: Index to insert it at.
+        :type pos: int
+
+        :param clientData: Passed to the combo box, which ignores it.
+        """
+
         self.ctrl.Insert(item, pos, clientData)
 
     @_check_types.do
     def Set(self, items: list[str]) -> None:
-        """Execute the set operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Replace every item.
+
+        :param items: The new items.
+        :type items: list[str]
+        """
+
         self.ctrl.Set(items)
 
     @_check_types.do
     def GetItems(self) -> list[str]:
-        """Execute the get items operation.
+        """
+        The items in the drop-down list.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The text of every item, in order.
         :rtype: list[str]
         """
+
         return self.ctrl.GetItems()
 
     @_check_types.do
     def SetItems(self, items: list[str]) -> None:
-        """Execute the set items operation.
+        """
+        Replace every item (same as :meth:`Set`).
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
+        :param items: The new items.
         :type items: list[str]
         """
+
         self.ctrl.SetItems(items)
 
     @_check_types.do
     def AppendItems(self, items: list[str]) -> None:
-        """Execute the append items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Add several items to the end of the list.
+
+        :param items: The items to add.
+        :type items: list[str]
+        """
+
         self.ctrl.AppendItems(items)
 
     @_check_types.do
     def Append(self, item: str) -> None:
-        """Execute the append operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Add an item to the end of the list.
+
+        :param item: Text of the item.
+        :type item: str
+        """
+
         return self.ctrl.Append(item)
 
     # Convenience: expose the inner combobox signal so callers can do
@@ -217,11 +233,11 @@ class ComboBoxCtrl(QtWidgets.QWidget):
     @property
     @_check_types.do
     def currentTextChanged(self) -> QtCore.SignalInstance:
-        """Return the current text changed.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The inner combo box's ``currentTextChanged`` signal.
+
+        :returns: The signal.
+        :rtype: :class:`~PySide6.QtCore.SignalInstance`
+        """
+
         return self.ctrl.currentTextChanged

@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "View" menu of the menu bar.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -12,16 +16,24 @@ if TYPE_CHECKING:
 
 class ViewMenu(QtWidgets.QMenu):
     """
-    Represent a view menu in :mod:`harness_designer.ui.system_menu.view`.
+    Menu that shows and raises editor docks and toolbars.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    * schematic_editor, database_editor, circuit_editor, object_editor,
+      assembly_editor, object_browser, log_viewer, script_editor, ray_tracing,
+      general_toolbar, editor_toolbar, note_toolbar, object_toolbar,
+      settings3d_toolbar: The ``QAction`` of each entry.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialise the :class:`ViewMenu` instance.
+        Build the menu entries.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__('View', mainframe)
@@ -73,43 +85,71 @@ class ViewMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_show_general_toolbar(self) -> None:
+        """
+        Show the general toolbar and bring it to the front.
+        """
+
         self.mainframe.general_toolbar.show()
         self.mainframe.general_toolbar.raise_()
 
     @_check_types.do
     def on_show_editor_toolbar(self) -> None:
+        """
+        Show the editor toolbar and bring it to the front.
+        """
+
         self.mainframe.editor_toolbar.show()
         self.mainframe.editor_toolbar.raise_()
 
     @_check_types.do
     def on_show_note_toolbar(self) -> None:
+        """
+        Show the note toolbar and bring it to the front.
+        """
+
         self.mainframe.note_toolbar.show()
         self.mainframe.note_toolbar.raise_()
 
     @_check_types.do
     def on_show_object_toolbar(self) -> None:
+        """
+        Show the object toolbar and bring it to the front.
+        """
+
         self.mainframe.object_toolbar.show()
         self.mainframe.object_toolbar.raise_()
 
     @_check_types.do
     def on_show_settings3d_toolbar(self) -> None:
+        """
+        Show the 3D settings toolbar and bring it to the front.
+        """
+
         self.mainframe.settings3d_toolbar.show()
         self.mainframe.settings3d_toolbar.raise_()
 
     @_check_types.do
     def on_show_object_browser(self) -> None:
+        """
+        Show the object browser dock and raise it.
+        """
+
         self.mainframe.object_browser.dock.show()
         self.mainframe.object_browser.dock.raise_()
 
     @_check_types.do
     def on_show_editor_circuit(self) -> None:
+        """
+        Show the circuit editor dock and raise it.
+        """
+
         self.mainframe.editor_circuit.dock.show()
         self.mainframe.editor_circuit.dock.raise_()
 
     @_check_types.do
     def on_show_editor2d(self) -> None:
         """
-        Handle the show editor 2D event.
+        Show the schematic editor dock and raise it.
         """
 
         self.mainframe.editor2d.dock.show()
@@ -118,7 +158,7 @@ class ViewMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_show_editor_obj(self) -> None:
         """
-        Handle the show editor obj event.
+        Show the object editor dock and raise it.
         """
 
         self.mainframe.editor_obj.dock.show()
@@ -127,7 +167,7 @@ class ViewMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_show_log_viewer(self) -> None:
         """
-        Handle the show log viewer event.
+        Show the log viewer dock and raise it.
         """
 
         self.mainframe.log_viewer.dock.show()
@@ -136,7 +176,7 @@ class ViewMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_show_editor_db(self) -> None:
         """
-        Handle the show editor database event.
+        Show the database editor dock and raise it.
         """
 
         self.mainframe.editor_db.dock.show()
@@ -145,7 +185,7 @@ class ViewMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_show_editor_assembly(self) -> None:
         """
-        Handle the show editor assembly event.
+        Show the assembly editor dock and raise it.
         """
 
         self.mainframe.editor_assembly.dock.show()
@@ -154,7 +194,7 @@ class ViewMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_show_ray_tracing(self) -> None:
         """
-        Handle the show ray tracing event.
+        Open the ray tracing dialog.
         """
 
         self.mainframe.show_ray_tracing()
@@ -162,7 +202,7 @@ class ViewMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_show_editor_script(self) -> None:
         """
-        Handle the show editor script event.
+        Handle the "Script Editor" entry: show and raise its dock.
         """
 
         self.mainframe.editor_script.dock.show()

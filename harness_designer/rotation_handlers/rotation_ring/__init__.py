@@ -1,33 +1,33 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Assembles one axis's :class:`~.torus_ring.TorusRing` +
-:class:`~.inner_ring.InnerRing` + :class:`~.outer_ring.OuterRing` into a
-single :class:`RotationRing`, and owns the show/hide/pickability state
-machine between them.
+Assembles one axis's torus, inner and outer rings into a gizmo.
 
-Initial state: only the torus ring is visible and pickable (the
-"always-on" activation ring for this axis). Clicking it (see
-:meth:`RotationRing.try_activate`) shows this axis's protractor (inner
-+ outer rings) and dims/depickables the torus; the sibling axes' torus
-rings get dimmed too, via :meth:`RotationRing.set_dimmed` -- called by
-whatever owns all three instances (``rotation_handlers/rotation_rings.py``)
-since dimming a sibling is inherently a cross-axis decision this class
-can't make on its own.
+:class:`RotationRing` joins a :class:`~.torus_ring.TorusRing`, an
+:class:`~.inner_ring.InnerRing` and an :class:`~.outer_ring.OuterRing`, and
+owns the show/hide/pickability state machine between them.
+
+Initial state: only the torus ring is visible and pickable (the "always-on"
+activation ring for this axis). Clicking it (see
+:meth:`RotationRing.activate`) shows this axis's protractor (inner and outer
+rings) and depickables the torus; the sibling axes' torus rings get dimmed
+too, via :meth:`RotationRing.set_dimmed`, called by whatever owns all three
+instances (the view gizmo's ``activate``), since dimming a sibling is a
+cross-axis decision this class cannot make on its own.
 
 HOW THE GIZMO STAYS FAST
 ------------------------
 A protractor ring is a rigid object, so it is built ONCE in its own frame and
 only ever carried to the world by a centre and a rotation: the washer is one
-VBO, all 360 ticks are ONE VBO (one draw), the 360 pick boxes of the outer ring
-are one NumPy array moved with one matmul, and the 36 degree labels are placed
-by array math (a camera-facing billboard in 3D, lying along their tick in the
-2D views). Turning a ring costs about 2 ms and drawing one 0.7 ms (it was 91 ms
-and 12 ms, with 397 draws per ring and a ``Point`` and ``Angle`` per tick). The
-full description -- the tick mesh, the label placement, the pick arrays, what
-each event costs, the invariants and the measurements -- is the module
-docstring of :mod:`._protractor_base`; read it before changing anything that
-draws, places or picks a tick or a label.
+VBO, all 360 ticks are ONE VBO (one draw), the 360 pick boxes of the outer
+ring are one NumPy array moved with one matmul, and the 36 degree labels are
+placed by array math (a camera-facing billboard in 3D, lying along their tick
+in the 2D views). Turning a ring costs about 2 ms and drawing one 0.7 ms (it
+was 91 ms and 12 ms, with 397 draws per ring and a ``Point`` and ``Angle`` per
+tick). The full description (the tick mesh, the label placement, the pick
+arrays, what each event costs, the invariants and the measurements) is the
+module docstring of :mod:`._protractor_base`; read it before changing anything
+that draws, places or picks a tick or a label.
 """
 
 from typing import TYPE_CHECKING, Union as _Union
@@ -57,67 +57,36 @@ _NORMAL_ALPHA = 1.0
 
 class RotationRing:
     """
-    One axis's full protractor gizmo (torus + inner + outer rings).
+    One axis's full protractor gizmo (torus, inner and outer rings).
 
     Radial layout, object outward to screen edge::
 
-        object -> gap -> INNER protractor band -> torus ring -> OUTER protractor band
+        object -> gap -> INNER protractor band -> torus -> OUTER protractor band
 
-    The inner protractor is the "free rotate" ring: it spins with the
-    object (see :class:`.inner_ring.InnerRing`), its ID sits just outside
-    the object's own corner-to-corner reach, and its OD meets the torus
-    ring exactly -- so the torus (the always-on, click-to-activate ring)
-    sits right on the seam between the two protractors, not radially
-    between two separate thin bands the way an earlier version of this
-    gizmo had it. The outer protractor is fixed to world space (see
-    :class:`.outer_ring.OuterRing`): its ID meets the torus from the
-    other side, its OD is set so its own band width matches the inner
-    protractor's exactly, and its ticks are what you click to snap the
-    inner protractor's (the object's) angle to an exact value. Both
-    protractors' ``0`` ticks line up whenever the object's own Euler
-    value for this axis is ``0`` -- the outer ring never moves, so that
-    alignment is also where "the torus ring, at rest" visually sits.
+    The inner protractor is the "free rotate" ring: it spins with the object (see
+    :class:`.inner_ring.InnerRing`), its ID sits just outside the object's own
+    corner-to-corner reach, and its OD meets the torus ring, so the torus (the
+    always-on, click-to-activate ring) sits on the seam between the two
+    protractors. The outer protractor is fixed to world space (see
+    :class:`.outer_ring.OuterRing`): its ID sits beyond the torus, its band is the
+    same width as the inner one, and its ticks are what you click to snap the
+    object's angle to an exact value. Both protractors' ``0`` ticks line up when
+    the object's Euler value for this axis is ``0``; the outer ring never moves,
+    so that alignment is also where the torus ring, at rest, visually sits.
 
-    :param axis: ``'x'``, ``'y'`` or ``'z'``.
+    The inner and outer rings are only built when the axis is first activated.
 
-    :param center: World-space center -- shared with the tracked
-                   object's position (not copied), same as every other
-                   piece of this gizmo.
+    Public attributes:
 
-    :param obj_angle: The tracked object's own :class:`Angle` (shared
-                      reference) -- every sub-ring reads this directly
-                      rather than keeping its own synced copy.
-
-    :param radius: Torus ring radius -- already includes whatever clearance
-                   ``Config.rotation_handler.diameter_scale`` adds beyond
-                   the object (see :meth:`~..generic.Rings3D._compute_size`).
-
-    :param object_radius: The tracked object's own raw corner-to-corner reach
-                          (radius, i.e. half the full diagonal) -- *not*
-                          clearance-scaled -- used only to size the inner
-                          protractor's ID.
-
-    :param tube_diameter_scale: Torus tube thickness, as a fraction of *radius*
-                                -- ``Config.rotation_handler.tube_diameter_scale``.
-
-    :param color: Base RGB for this axis (muted, not the old gizmo's
-                  saturated primaries -- see the docstring on
-                  ``rotation_handlers/rotation_rings.py`` for the config knobs).
-
-    :param label_size: Font size for tick numbers.
-
-    :param has_torus: Whether this axis gets its own always-on torus
-                      ("first ring") at all. ``True`` for every 3D axis,
-                      where clicking one torus among several is how the
-                      user picks which axis to rotate about. ``False``
-                      for the schematic/pegboard single-Y-axis gizmos
-                      (see :mod:`~..editor_schematic.generic`/
-                      :mod:`~..editor_pegboard.generic`) -- with only one
-                      axis there is nothing to pick between, so those
-                      views skip the torus (and its click-to-activate
-                      step) entirely and come up with the protractor
-                      already active (see :meth:`activate`, called once
-                      up front by those views' own ``__init__``).
+    * axis: ``'x'``, ``'y'`` or ``'z'``.
+    * center: The shared centre point.
+    * obj_angle: The tracked object's angle.
+    * radius: Torus ring radius.
+    * object_radius: The object's corner-to-corner reach.
+    * torus: The torus ring, or ``None`` when the gizmo has none.
+    * inner: The inner ring, ``None`` until first activated.
+    * outer: The outer ring, ``None`` until first activated.
+    * is_active: Whether the protractor is showing.
     """
 
     # How far outside the object's own corner-to-corner reach the inner
@@ -157,6 +126,59 @@ class RotationRing:
                  outer_color: _color.Color, label_size: float, context: "_gl_context.GLContext",
                  camera: _Union["_camera_base.CameraBase", None] = None, local_tilt: _angle.Angle | None = None,
                  has_torus: bool = True):
+        """
+        Build the torus (if any) and work out the protractor sizes.
+
+        :param axis: ``'x'``, ``'y'`` or ``'z'``.
+        :type axis: str
+
+        :param center: World-space centre, shared (not copied) with the rest of the
+                       gizmo.
+        :type center: :class:`~harness_designer.geometry.point.Point`
+
+        :param obj_angle: The tracked object's own angle (shared reference); every
+                          sub-ring reads it directly instead of keeping a copy.
+        :type obj_angle: :class:`~harness_designer.geometry.angle.Angle`
+
+        :param radius: Torus ring radius, already including the clearance
+                       ``Config.rotation_handler.diameter_scale`` adds beyond the
+                       object.
+        :type radius: float
+
+        :param object_radius: The object's own corner-to-corner reach (half the full
+                              diagonal), not clearance-scaled; used only to size the
+                              inner protractor's ID.
+        :type object_radius: float
+
+        :param tube_diameter_scale: Torus tube thickness as a fraction of *radius*
+                                    (``Config.rotation_handler.tube_diameter_scale``).
+        :type tube_diameter_scale: float
+
+        :param color: This axis's ring colour.
+        :type color: :class:`~harness_designer.color.Color`
+
+        :param outer_color: Neutral colour of the outer, world-fixed ring.
+        :type outer_color: :class:`~harness_designer.color.Color`
+
+        :param label_size: Font size of the tick numbers.
+        :type label_size: float
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+
+        :param camera: Camera the labels turn to face, or ``None`` for the 2D views.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase` | None
+
+        :param local_tilt: Fixed rotation composed in front of every label's rotation,
+                           or ``None``.
+        :type local_tilt: :class:`~harness_designer.geometry.angle.Angle` | None
+
+        :param has_torus: Whether this axis gets its own always-on torus. ``True`` for
+                          the 3D gizmo, where clicking a torus picks the axis;
+                          ``False`` for the single-axis schematic and peg board
+                          gizmos, which activate the protractor up front.
+        :type has_torus: bool
+        """
 
         self.axis = axis
         self.center = center
@@ -226,9 +248,10 @@ class RotationRing:
     @_check_types.do
     def _ensure_protractor(self) -> None:
         """
-        Build :attr:`inner`/:attr:`outer` on first use, from the
-        positions/offsets already computed in :meth:`__init__` -- a
-        no-op on every activation after the first.
+        Build :attr:`inner` and :attr:`outer` on first use.
+
+        They are built from the sizes computed earlier, so this does nothing after
+        the first activation.
         """
 
         if self.inner is not None:
@@ -261,22 +284,29 @@ class RotationRing:
                        tube_diameter_scale: float,
                        has_torus: bool = True) -> tuple[float, float, float, float]:
         """
-        Derive (inner_id, inner_od, outer_id, outer_od) from the torus
-        radius and the object's own raw corner-to-corner reach -- see
-        this class's own docstring for the radial layout these implement.
+        Work out the two protractors' radii.
 
-        The torus ring has real thickness of its own (a round tube, not
-        an infinitely-thin line) -- ``tube_diameter_scale * radius`` is
-        its full diameter (see :class:`.torus_ring.TorusRing`), so each
-        protractor's near edge is pulled back from the bare centerline
-        *radius* by the tube's own half-thickness, on whichever side that
-        protractor sits, so neither one intersects the torus at all.
+        The torus tube has thickness (``tube_diameter_scale * radius`` across), so
+        each protractor's near edge is pulled away from the torus centerline so that
+        neither intersects it. Without a torus the inner protractor's OD sits at
+        *radius* and the outer one starts a small cosmetic gap beyond it
+        (:attr:`_NO_TORUS_GAP_SCALE`). The band width is never allowed below
+        :attr:`_MIN_BAND_WIDTH_SCALE` times *radius*.
 
-        With ``has_torus=False`` there is no tube to seam against -- the
-        inner protractor's OD sits directly at the bare *radius* (what
-        would have been the torus's own centerline) and the outer
-        protractor starts a small fixed cosmetic gap beyond that
-        (:attr:`_NO_TORUS_GAP_SCALE`) instead of a torus-tube-sized one.
+        :param radius: Torus ring radius.
+        :type radius: float
+
+        :param object_radius: The object's corner-to-corner reach.
+        :type object_radius: float
+
+        :param tube_diameter_scale: Torus tube thickness as a fraction of *radius*.
+        :type tube_diameter_scale: float
+
+        :param has_torus: Whether there is a torus between the bands.
+        :type has_torus: bool
+
+        :returns: ``(inner_id, inner_od, outer_id, outer_od)``.
+        :rtype: tuple[float, float, float, float]
         """
 
         if has_torus:
@@ -310,10 +340,10 @@ class RotationRing:
     @_check_types.do
     def on_object_angle_changed(self) -> None:
         """
-        Refresh every sub-ring's orientation -- call whenever
-        ``obj_angle``'s callback fires. Runs for all three axes'
-        instances regardless of which is active, since the gyroscope
-        nesting means any axis's change can move any ring's plane.
+        Refresh every sub-ring's orientation after the object rotated.
+
+        It runs for all three axes whichever is active, since the nested Euler order
+        means a change to one axis can move another's plane.
         """
 
         if self.torus is not None:
@@ -329,10 +359,16 @@ class RotationRing:
                                 object_radius: float) -> None:
 
         """
-        Resize when the tracked object's scale changes -- the caller
-        (the owning ``RotationRings3D``-equivalent) recomputes *radius*/
-        *object_radius* the same way ``Rings3D._compute_size`` always
-        did; this method just re-derives everything downstream of it.
+        Resize the gizmo for new radii.
+
+        The caller works the radii out; this re-derives everything that depends on
+        them. Protractor rings that exist are rebuilt.
+
+        :param radius: New torus ring radius.
+        :type radius: float
+
+        :param object_radius: New object reach.
+        :type object_radius: float
         """
 
         self.radius = radius
@@ -366,19 +402,15 @@ class RotationRing:
     @_check_types.do
     def set_dimmed(self, flag: bool) -> None:
         """
-        Dim/undim this axis's torus ring -- called on the two axes
-        that are NOT the one just activated.
+        Dim or undim this axis's torus ring.
 
-        A dimmed torus stays pickable -- clicking it is exactly how the
-        gizmo switches directly to that axis's own protractor (see
-        ``Rings3D.activate``'s own re-entrant handling and
-        ``_handle_rotation_interaction``'s LEFT_DOWN branch) -- only the
-        currently ACTIVE axis's own torus is excluded, since its
-        protractor bands take over the click surface while it's shown.
+        Used on the axes that are not the one just activated. A dimmed torus stays
+        pickable (clicking it is how the gizmo switches straight to that axis); only
+        the active axis's torus is not. Does nothing to the display when there is no
+        torus.
 
-        A no-op when this axis has no torus at all (see :attr:`__init__`'s
-        own ``has_torus``) -- there is nothing to dim, and (single-axis
-        views only ever having one axis) nothing ever calls this anyway.
+        :param flag: ``True`` to dim.
+        :type flag: bool
         """
 
         self._dimmed = flag
@@ -396,12 +428,10 @@ class RotationRing:
     @_check_types.do
     def activate(self) -> None:
         """
-        Show this axis's protractor (the torus itself stays visible --
-        it's still the seam the two protractor bands meet at -- and stop
-        it from being pickable, dragging now happens on the protractor
-        bands instead) -- when this axis has no torus at all
-        (``has_torus=False``), there is nothing to touch here beyond
-        showing the protractor itself.
+        Show this axis's protractor.
+
+        The torus stays visible (it is the seam between the two bands) but stops
+        being pickable.
         """
 
         self._ensure_protractor()
@@ -417,7 +447,9 @@ class RotationRing:
     @_check_types.do
     def deactivate(self) -> None:
         """
-        Hide this axis's protractor and restore normal torus visibility/picking.
+        Hide the protractor and restore normal torus visibility and picking.
+
+        Any drag on the inner ring is ended and the outer ring's hover cleared.
         """
 
         self.is_active = False
@@ -436,6 +468,19 @@ class RotationRing:
     @_check_types.do
     def hit_test_torus(self, mouse_pos: _point.Point,
                        camera: _camera_base.CameraBase) -> bool:
+        """
+        Test whether the mouse is on the torus ring.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: ``True`` on a hit; ``False`` when there is no torus.
+        :rtype: bool
+        """
+
         if self.torus is None:
             return False
 
@@ -444,10 +489,30 @@ class RotationRing:
     @_check_types.do
     def hit_test_inner(self, mouse_pos: _point.Point,
                        camera: _camera_base.CameraBase) -> bool:
+        """
+        Test whether the mouse is on the inner protractor band.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: ``True`` on a hit; ``False`` when the protractor is not showing.
+        :rtype: bool
+        """
+
         return self.is_active and self.inner.hit_test(mouse_pos, camera)
 
     @_check_types.do
     def render(self, shaders: _shaders.ShaderProgram) -> None:
+        """
+        Draw the torus and, while active, the two protractor rings.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if self.torus is not None:
             self.torus.render(shaders)
 
@@ -457,6 +522,13 @@ class RotationRing:
 
     @_check_types.do
     def delete(self, context: "_gl_context.GLContext") -> None:
+        """
+        Free the GL buffers of every sub-ring that was built.
+
+        :param context: GL context the buffers belong to.
+        :type context: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         if self.torus is not None:
             self.torus.delete(context)
 

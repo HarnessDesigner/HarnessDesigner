@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a bundle layout, an inert placeholder.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_schematic as _base_schematic
@@ -13,24 +17,27 @@ if TYPE_CHECKING:
 
 
 class BundleLayout(_base_schematic.BaseSchematic):
-    """Represent a bundle layout in :mod:`harness_designer.objects.objects_schematic.bundle_layout`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Inert schematic view of a bundle layout.
+
+    Bundles and their layouts appear in the 3D and peg board editors only. The view exists so that the part
+    has one in every editor.
+    """
+
     _parent: "_bundle_layout.BundleLayout" = None
     db_obj: "_pjt_bundle_layout.PJTBundleLayout"
 
     @_check_types.do
     def __init__(self, parent: "_bundle_layout.BundleLayout",
                  db_obj: "_pjt_bundle_layout.PJTBundleLayout"):
-        """Initialise the :class:`BundleLayout` instance.
+        """
+        Create the placeholder with no mesh, transform or material.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
 
-        :param parent: Parent object.
-        :type parent: :class:`_bundle_layout.BundleLayout`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_bundle_layout.PJTBundleLayout`
+        :param db_obj: Project database row of the part.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayout`
         """
 
         super().__init__(parent, db_obj, None, None,
@@ -38,4 +45,11 @@ class BundleLayout(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing: a bundle layout has no schematic presence.
+
+        :param shaders: The canvas's compiled shader programs. Not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass

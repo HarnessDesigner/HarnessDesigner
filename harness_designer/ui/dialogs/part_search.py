@@ -1,24 +1,23 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Rewrite of :mod:`harness_designer.ui.dialogs.part_search`.
+The part search dialog and the query language typed into its search box.
 
-Design background: see the plan this was built from
-(``C:\\Users\\drsch\\.claude\\plans\\smooth-jumping-gosling.md``) and the
-session it came out of. ``part_search.py`` is left completely untouched
-and is still the dialog every caller actually uses -- nothing here is
-wired in yet. This module is a standalone, complete replacement
-candidate.
+The design rule is that what is shown is always exactly what is in the visible
+search box text. There is no hidden filter: callers preload a search by writing
+text into the box, and the filter-assist panels edit that same text.
 
 The module is organized bottom-up:
-    1. The query language -- pure Python, no Qt/DB imports, safe to
-       import and exercise on its own (``parse``/``to_sql``/``to_text``).
-    2. Search-history persistence (``Config``-backed).
-    3. Async query plumbing (``QueryScope``).
-    4. Qt widgets (search box, filter-assist panels, results view,
-       "Searching..." popup, help dialog).
-    5. ``SearchDialog`` itself, which owns all of the above.
+
+1. The query language (``parse``, ``to_sql`` and
+   :meth:`SearchParameters.to_text`), which needs no widgets or database
+   connection apart from :func:`build_schema`.
+2. Search history, saved through ``Config``.
+3. Asynchronous query plumbing (:class:`QueryScope`).
+4. Qt widgets: the search box, the filter-assist panels and the help dialog.
+5. :class:`SearchDialog` itself, which owns all of the above.
 """
+
 from typing import Any, TYPE_CHECKING, Union as _Union
 from collections.abc import Callable, Iterator
 
@@ -73,22 +72,23 @@ _EPSILON = 1e-9
 @dataclasses.dataclass(frozen=True)
 class SearchTerm:
     """
-    One atomic condition. Exactly one of ``word`` / ``phrase`` /
-    (``operator`` + ``value``) is ever set.
+    One atomic condition.
 
-    ``word``: from an unquoted run of words -- each word in the run
-    becomes its own ``SearchTerm`` (see ``_tokenize_value_text``), all
-    landing in the same AND-group. Implicit match kind is resolved per
-    column KIND at SQL-build time (``~=`` on free-text columns, ``==``
-    on FK/enum/numeric columns) -- see ``_term_sql``.
+    Exactly one of ``word``, ``phrase``, or ``operator`` with ``value`` is ever
+    set.
 
-    ``phrase``: from a quoted ``"..."`` with no operator prefix -- one
-    literal string, word order/adjacency preserved. Same implicit-kind
-    resolution as ``word``.
-
-    ``operator`` + ``value``: an explicit ``<op><value>`` term (no
-    space between them), one of the 7 whitelisted operators in
-    ``OPERATORS``. Always overrides the implicit default.
+    * word: From an unquoted run of words -- each word in the run becomes its own
+            term (see ``_tokenize_value_text``), all landing in the same
+            AND-group. The implicit match kind is resolved per column kind at SQL
+            build time (``~=`` on free-text columns, ``==`` on FK/enum/numeric
+            columns) -- see ``_term_sql``.
+    * phrase: From a quoted ``"..."`` with no operator prefix -- one literal
+              string, word order and adjacency preserved. Same implicit kind
+              resolution as ``word``.
+    * operator: One of the whitelisted operators in ``OPERATORS``, written
+                directly before its value with no space between them. Always
+                overrides the implicit default.
+    * value: The text that follows the operator.
     """
 
     word: str | None = None
@@ -100,12 +100,15 @@ class SearchTerm:
 @dataclasses.dataclass
 class ColumnSearch:
     """
-    One column's search: a list of OR'd groups, each group a list of
-    AND'd :class:`SearchTerm`. ``comma`` in the text form starts a new
-    group (OR); a run of terms separated only by whitespace stays in
-    the same group (AND). Repeating a column's scope elsewhere in the
-    text (the "merge rule") just appends more OR'd groups here -- see
-    :func:`parse`.
+    One column's search, a list of OR'd groups of AND'd terms.
+
+    A comma in the text form starts a new group (OR); a run of terms separated only
+    by whitespace stays in the same group (AND). Repeating a column's scope
+    elsewhere in the text (the "merge rule") just appends more OR'd groups here --
+    see :func:`parse`.
+
+    * column: Field name of the column, or ``DEFAULT_KEY``.
+    * groups: The OR'd groups of :class:`SearchTerm`.
     """
 
     column: str
@@ -115,11 +118,14 @@ class ColumnSearch:
 @dataclasses.dataclass
 class SearchParameters:
     """
-    The parsed form of a search-box query string -- also the direct
-    transport type for a caller wanting to preload the dialog
-    programmatically (:meth:`to_text` renders it back to the exact text
-    a user could have typed, so a preloaded search is never a hidden
-    side-channel -- see ``SearchDialog.__init__``).
+    The parsed form of a search box query string.
+
+    It is also the transport type for a caller that wants to preload the dialog:
+    :meth:`to_text` renders it back to the exact text a user could have typed, so a
+    preloaded search is never a hidden side channel -- see
+    :meth:`SearchDialog.__init__`.
+
+    * columns: :class:`ColumnSearch` by column name, in the order they appear.
     """
 
     columns: collections.OrderedDict[str, ColumnSearch] = (  # NOQA
@@ -128,9 +134,17 @@ class SearchParameters:
     @_check_types.do
     def add(self, column: str, *terms: SearchTerm) -> None:
         """
-        Convenience for callers building params by hand: add one
-        OR-group (all of *terms* AND'd together) to *column*, merging
-        with any group(s) already present for that column.
+        Add one OR-group to a column.
+
+        A convenience for callers building parameters by hand. All of *terms* are
+        AND'd together, and the group is merged with any already present for the
+        column.
+
+        :param column: Field name of the column, or ``DEFAULT_KEY``.
+        :type column: str
+
+        :param terms: The terms of the group.
+        :type terms: SearchTerm
         """
 
         if column in self.columns:
@@ -141,15 +155,19 @@ class SearchParameters:
     @_check_types.do
     def set_column(self, column: str, groups: list[list[SearchTerm]]) -> None:
         """
-        Replace *column*'s entire clause with *groups* (a list of OR'd
-        AND-groups) -- unlike :meth:`add`, this does NOT merge with
-        whatever was there before. This is what filter-assist panels use
-        to keep the search text in sync with their own current UI state
-        (checked items / spinbox values), which is already the complete
-        desired state for that column, not one more thing to merge in --
-        merging there could only ever grow a column's clause, never
-        shrink it back down when an option got unchecked. An empty
-        *groups* removes the column's clause entirely.
+        Replace a column's whole clause.
+
+        Unlike :meth:`add`, this does NOT merge with whatever was there before. The
+        filter-assist panels use it to keep the search text in sync with their current
+        state (checked items or spin box values), which is already the complete wanted
+        state for that column -- merging could only ever grow a clause, never shrink it
+        back down when an option got unchecked.
+
+        :param column: Field name of the column, or ``DEFAULT_KEY``.
+        :type column: str
+
+        :param groups: The OR'd AND-groups. An empty list removes the column's clause.
+        :type groups: list[list[SearchTerm]]
         """
 
         non_empty = [list(g) for g in groups if g]
@@ -162,13 +180,19 @@ class SearchParameters:
     @_check_types.do
     def from_part_numbers(cls, part_numbers: list[str] | None) -> _Union["SearchParameters", None]:
         """
-        Convenience for the common "Add X" case: a caller has only a
-        flat compat part-number list (a catalog's manually-curated
-        compat_terminals/compat_housings/... array) and wants it seeded
-        into the dialog as ``part number: "PN1","PN2"`` -- literally
-        visible, editable search text, not a hidden side-channel.
-        Returns None for an empty/None list so callers can pass the
-        result straight through as ``initial_params`` unconditionally.
+        Make a search for a list of part numbers.
+
+        For the common "Add X" case: a caller has only a flat list of compatible part
+        numbers (a catalog's curated compat_terminals, compat_housings and so on) and
+        wants it seeded into the dialog as ``part number: "PN1","PN2"`` -- literally
+        visible, editable search text.
+
+        :param part_numbers: The part numbers.
+        :type part_numbers: list[str] | None
+
+        :returns: The parameters, or ``None`` for an empty or ``None`` list so callers
+                  can pass the result straight through as ``initial_params``.
+        :rtype: SearchParameters | None
         """
 
         if not part_numbers:
@@ -183,8 +207,15 @@ class SearchParameters:
     @_check_types.do
     def to_text(self, schema: "TableSchema") -> str:
         """
-        Render back to the canonical search-box text -- what a panel
-        click or a compat-seed builder actually types into the box.
+        Render back to the canonical search box text.
+
+        This is what gets typed into the box for a preloaded search.
+
+        :param schema: Schema that supplies the column labels.
+        :type schema: TableSchema
+
+        :returns: The search text.
+        :rtype: str
         """
 
         parts = []
@@ -209,6 +240,18 @@ class SearchParameters:
 
 @_check_types.do
 def _render_term(term: SearchTerm) -> str:
+    """
+    Render one term as search box text.
+
+    A phrase is quoted, as is an operator value that contains white space.
+
+    :param term: The term.
+    :type term: SearchTerm
+
+    :returns: The text.
+    :rtype: str
+    """
+
     if term.word is not None:
         return term.word
 
@@ -224,17 +267,32 @@ def _render_term(term: SearchTerm) -> str:
 
 @_check_types.do
 def _render_group(group: list[SearchTerm]) -> str:
+    """
+    Render an AND-group, its terms separated by spaces.
+
+    :param group: The terms.
+    :type group: list[SearchTerm]
+
+    :returns: The text.
+    :rtype: str
+    """
+
     return ' '.join(_render_term(t) for t in group)
 
 
 @dataclasses.dataclass(frozen=True)
 class ParseProblem:
     """
-    One flagged issue in a search-box string, in plain language (same
-    voice as the help dialog) with the exact character span in the raw
-    text it applies to -- used to red-highlight the offending text
-    (``SearchTextEdit.set_error_spans``) instead of just rejecting the
-    whole box.
+    One flagged issue in a search box string.
+
+    The message is in plain language (same voice as the help dialog), and the
+    character span in the raw text is used to highlight the offending text in red
+    (:meth:`SearchTextEdit.set_error_spans`) instead of just rejecting the whole
+    box.
+
+    * start: Index of the first character of the span.
+    * end: Index just past the span.
+    * message: What is wrong.
     """
 
     start: int
@@ -244,12 +302,30 @@ class ParseProblem:
 
 @dataclasses.dataclass
 class ParseResult:
+    """
+    The outcome of :func:`parse`.
+
+    * params: What was understood.
+    * problems: Everything that was flagged, ordered by position.
+    """
+
     params: SearchParameters
     problems: list[ParseProblem] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass(frozen=True)
 class ColumnInfo:
+    """
+    What the search needs to know about one column.
+
+    * field_name: Column name in the database.
+    * label: Label shown to the user.
+    * kind: ``'text'``, ``'fk'`` or ``'numeric'``.
+    * sql_type: Declared SQL type, in upper case.
+    * ref_table: Table an FK column refers to, ``None`` otherwise.
+    * ref_field: Column of that table that holds the display value.
+    """
+
     field_name: str
     label: str
     kind: str  # 'text' | 'fk' | 'numeric'
@@ -261,13 +337,18 @@ class ColumnInfo:
 @dataclasses.dataclass
 class TableSchema:
     """
-    Everything the parser/SQL-builder/UI need to know about one
-    catalog table, resolved ONCE, synchronously, with zero queries
-    beyond a couple of cheap ``PRAGMA`` calls -- see :func:`build_schema`.
-    Doubles as the identifier WHITELIST: a column only ever ends up in
-    generated SQL text if it's a key of ``columns`` here (see
-    ``_term_sql``/``to_sql``) -- never a raw string taken from typed
+    What the parser, SQL builder and UI need to know about one catalog table.
+
+    It is resolved once, synchronously, with no queries beyond a cheap ``PRAGMA``
+    call -- see :func:`build_schema`. It doubles as the identifier WHITELIST: a
+    column only ever ends up in generated SQL text if it is a key of ``columns``
+    here (see ``_term_sql`` and ``to_sql``) -- never a raw string taken from typed
     search text.
+
+    * table: Table name.
+    * columns: :class:`ColumnInfo` by field name.
+    * label_lookup: Field name by normalized label alias.
+    * default_columns: Columns an unscoped term is checked against.
     """
 
     table: str
@@ -281,10 +362,17 @@ class TableSchema:
 @_check_types.do
 def _label_aliases(label: str) -> Iterator[str]:
     """
-    Yield normalized (lowercase, whitespace-collapsed) forms of a
-    column_mapping label a user could plausibly type -- the literal
-    label, and the same thing with a trailing " (unit)" parenthetical
-    stripped (e.g. "Blade Size (mm)" -> also "blade size").
+    Yield the normalized forms of a column label a user could plausibly type.
+
+    These are the label itself in lower case with white space collapsed, and the
+    same without a trailing " (unit)" parenthetical (for example "Blade Size (mm)"
+    also gives "blade size").
+
+    :param label: The column label.
+    :type label: str
+
+    :returns: A generator of the aliases.
+    :rtype: Iterator[str]
     """
 
     base = re.sub(r'\s+', ' ', label.strip().lower())
@@ -302,22 +390,33 @@ def build_schema(
     column_mapping: dict
 ) -> TableSchema:
     """
-    Build a :class:`TableSchema` for *table_name* from *column_mapping*
-    (the results panel's own page-class attribute that describes the
-    database table being accessed, e.g.
-    ``ui.editor_db.terminal.TerminalsPage.column_mapping`` -- a dict
-    keyed 0, 1, 2, ... in the exact field order that page already
-    presents, each value carrying that field's display label plus its
-    ``field_name``/``ref_table``/``ref_field``) plus a single
-    synchronous ``PRAGMA table_info`` call for real SQL types -- no
-    other querying. Column order is *column_mapping*'s own key order,
-    honored end to end (filter-assist panel strip order, help-dialog
-    example selection, etc.) -- not re-derived from anywhere else (in
-    particular NOT ``TableBase.field_names``, which is a bare,
-    alphabetized column-name list with none of this descriptive info
-    and isn't what "the results panel's own attribute describing the
-    table" refers to here). FK/ref info comes straight from
-    *column_mapping* itself, not from ``PRAGMA foreign_key_list``.
+    Build the :class:`TableSchema` of a table.
+
+    *column_mapping* is the results panel's own page class attribute that describes
+    the table (for example
+    ``ui.editor_db.terminal.TerminalsPage.column_mapping``): a dict keyed 0, 1, 2,
+    ... in the field order that page presents, each value holding the field's
+    display label and its ``field_name``, ``ref_table`` and ``ref_field``. The
+    only query is one ``PRAGMA table_info`` for the real SQL types.
+
+    Column order is *column_mapping*'s own key order, honored end to end (filter
+    panel order, help dialog example selection and so on) -- not re-derived from
+    anywhere else, in particular NOT ``TableBase.field_names``, which is a bare
+    alphabetized list of column names with none of this information. FK information
+    comes from *column_mapping* itself, not from ``PRAGMA foreign_key_list``. The
+    ``id`` column and columns the table does not have are left out.
+
+    :param conn: Database connection.
+    :type conn: :class:`~harness_designer.database.db_connectors.SQLConnector`
+
+    :param table_name: Name of the table.
+    :type table_name: str
+
+    :param column_mapping: The page class's column description.
+    :type column_mapping: dict
+
+    :returns: The schema.
+    :rtype: TableSchema
     """
 
     conn.execute(f'PRAGMA table_info("{table_name}")')
@@ -366,12 +465,17 @@ def build_schema(
 @_check_types.do
 def _trigger_pattern(schema: TableSchema) -> re.Pattern | None:
     """
-    Compile the `<label>: ` column-scope trigger regex for *schema*,
-    or None if the table has no labeled columns at all. Labels are
-    tried longest-first so e.g. "wire awg (min)" wins over a shorter
-    "wire" alias at the same position; the left boundary requires
-    start-of-text or preceding whitespace so "engender:" can't match
-    "gender:" as a false positive.
+    Compile the regex that finds a ``label:`` column scope in the search text.
+
+    Labels are tried longest first so, for example, "wire awg (min)" wins over a
+    shorter "wire" alias at the same position. The left boundary requires the start
+    of the text or white space, so "engender:" cannot match "gender:" by mistake.
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :returns: The pattern, or ``None`` when the table has no labelled columns.
+    :rtype: re.Pattern | None
     """
 
     if not schema.label_lookup:
@@ -393,6 +497,16 @@ _CANDIDATE_LABEL_RE = re.compile(
 
 @_check_types.do
 def _try_float(value: str | None) -> float | None:
+    """
+    Convert a string to a float if possible.
+
+    :param value: The string.
+    :type value: str | None
+
+    :returns: The number, or ``None`` when it is not one.
+    :rtype: float | None
+    """
+
     if value is None:
         return None
 
@@ -409,13 +523,22 @@ def _tokenize_value_text(
 ) -> tuple[list[list[tuple[str, int, int]]], bool]:
 
     """
-    Split one clause's raw value text into OR-groups (comma-
-    separated) of AND'd raw term strings (whitespace-separated within a
-    group), each tagged with its absolute ``(start, end)`` offset in
-    the ORIGINAL search text (via *base_offset*). A single left-to-
-    right character walk that respects quoting for both separators at
-    once, so an unterminated quote is detected here rather than by a
-    separate pass. Returns ``(groups, unterminated)``.
+    Split one clause's value text into OR-groups of AND'd term strings.
+
+    Groups are separated by commas and the terms in a group by white space. A
+    single left to right walk respects quoting for both separators at once, so an
+    unterminated quote is found here rather than by a separate pass.
+
+    :param text: The value text of the clause.
+    :type text: str
+
+    :param base_offset: Position of *text* in the whole search text, added to the
+                        offsets.
+    :type base_offset: int
+
+    :returns: ``(groups, unterminated)``. Each term is ``(text, start, end)`` with
+              offsets in the original search text.
+    :rtype: tuple[list[list[tuple[str, int, int]]], bool]
     """
 
     groups: list[list[tuple[str, int, int]]] = [[]]
@@ -425,6 +548,10 @@ def _tokenize_value_text(
 
     @_check_types.do
     def _flush() -> None:
+        """
+        Add the term being collected, if any, to the current group.
+        """
+
         nonlocal buf_start, buf_chars
 
         if buf_chars:
@@ -469,9 +596,20 @@ def _classify_term(
 ) -> tuple[SearchTerm | None, ParseProblem | None]:
 
     """
-    Turn one raw term string into a :class:`SearchTerm`, or a
-    :class:`ParseProblem` if it's structurally malformed (an operator
-    with nothing after it).
+    Turn one raw term string into a search term.
+
+    :param term_text: The raw term.
+    :type term_text: str
+
+    :param start: Start of the term in the search text.
+    :type start: int
+
+    :param end: End of the term in the search text.
+    :type end: int
+
+    :returns: ``(term, None)``, or ``(None, problem)`` when the term is malformed
+              (an operator with nothing after it).
+    :rtype: tuple[SearchTerm | None, ParseProblem | None]
     """
 
     if len(term_text) >= 2 and term_text[0] == '"' and term_text[-1] == '"':
@@ -507,8 +645,28 @@ def _validate_term(
 ) -> ParseProblem | None:
 
     """
-    Deterministic, schema-driven validation -- see the module design
-    notes for exactly which cases are (and aren't) flagged as errors.
+    Check a term against the column it is applied to.
+
+    Flagged are a number comparison on an unscoped term or a column that is not
+    numeric, and a value or word that is not a number on a numeric column.
+
+    :param term: The term.
+    :type term: SearchTerm
+
+    :param field_name: Column the term applies to, or ``DEFAULT_KEY``.
+    :type field_name: str
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :param start: Start of the term in the search text.
+    :type start: int
+
+    :param end: End of the term in the search text.
+    :type end: int
+
+    :returns: The problem, or ``None`` when the term is acceptable.
+    :rtype: ParseProblem | None
     """
 
     if field_name == DEFAULT_KEY:
@@ -559,11 +717,23 @@ def _flag_unmatched_labels(
 ) -> list[ParseProblem]:
 
     """
-    Best-effort "did you mean" pass: a `word:`-shaped span that
-    ISN'T a real trigger (so it fell through into ordinary search text)
-    but is a close spelling match to a real column label probably was
-    a typo -- flag it. Not attempted for spans already claimed by a
-    real trigger.
+    Find likely misspelled column labels.
+
+    A best-effort "did you mean" pass: a ``word:`` shaped span that is not a real
+    column scope (so it fell through into ordinary search text) but is a close
+    spelling match to a real column label was probably a typo.
+
+    :param text: The search text.
+    :type text: str
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :param matched_spans: Spans already claimed by real column scopes, skipped.
+    :type matched_spans: list[tuple[int, int]]
+
+    :returns: One problem per suspected typo.
+    :rtype: list[ParseProblem]
     """
 
     problems = []
@@ -593,9 +763,19 @@ def _flag_unmatched_labels(
 @_check_types.do
 def parse(text: str, schema: TableSchema) -> ParseResult:
     """
-    Parse search-box *text* against *schema*. Always returns every
-    problem found (doesn't stop at the first one) -- see
-    :class:`ParseResult`.
+    Parse search box text against a table's schema.
+
+    Parsing does not stop at the first problem; every one found is returned. Terms
+    with a problem are left out of the result.
+
+    :param text: The search text.
+    :type text: str
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :returns: The parameters and the problems.
+    :rtype: ParseResult
     """
 
     problems: list[ParseProblem] = []
@@ -674,6 +854,16 @@ def parse(text: str, schema: TableSchema) -> ParseResult:
 
 @_check_types.do
 def _escape_like(value: str) -> str:
+    r"""
+    Escape the backslash and the ``LIKE`` wildcards in a value.
+
+    :param value: The value.
+    :type value: str
+
+    :returns: The escaped value, for use with ``ESCAPE '\'``.
+    :rtype: str
+    """
+
     value = value.replace('\\', '\\\\')
     value = value.replace('%', '\\%')
     value = value.replace('_', '\\_')
@@ -684,12 +874,21 @@ def _escape_like(value: str) -> str:
 @_check_types.do
 def _term_sql(term: SearchTerm, col: ColumnInfo) -> tuple[str, list[Any]]:
     """
-    Return (sql_fragment, params) for one term against one real
-    (non-default) column. A term/kind combination that isn't
-    meaningful (e.g. `~=` on a numeric column) resolves to an always-
-    false fragment rather than an error -- parse() already flags the
-    cases meant to be hard errors; anything reaching here that isn't
-    meaningful is the documented "matches nothing" behavior.
+    Make the SQL for one term against one real (non-default) column.
+
+    A combination of term and column kind that means nothing (for example ``~=`` on
+    a numeric column) gives an always false fragment rather than an error --
+    :func:`parse` already flags the cases meant to be errors, and anything else
+    reaching here is the documented "matches nothing" behaviour.
+
+    :param term: The term.
+    :type term: SearchTerm
+
+    :param col: The column.
+    :type col: ColumnInfo
+
+    :returns: The SQL fragment and its bound parameters.
+    :rtype: tuple[str, list[Any]]
     """
 
     operator = term.operator
@@ -774,8 +973,19 @@ def _term_sql(term: SearchTerm, col: ColumnInfo) -> tuple[str, list[Any]]:
 @_check_types.do
 def _default_term_sql(term: SearchTerm, schema: TableSchema) -> tuple[str, list[Any]]:
     """
-    Same as :func:`_term_sql` but for the unscoped/default clause --
-    OR'd across every one of ``schema.default_columns``.
+    Make the SQL for one unscoped term.
+
+    It is the same as :func:`_term_sql` but OR'd across every one of the schema's
+    default columns. A term with no operator is a partial match.
+
+    :param term: The term.
+    :type term: SearchTerm
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :returns: The SQL fragment and its bound parameters.
+    :rtype: tuple[str, list[Any]]
     """
 
     if term.operator is not None:
@@ -803,9 +1013,22 @@ def _default_term_sql(term: SearchTerm, schema: TableSchema) -> tuple[str, list[
 @_check_types.do
 def to_sql(params: SearchParameters, schema: TableSchema) -> tuple[str, list[Any]]:
     """
-    The ONLY place a WHERE clause gets assembled. Every column's
-    OR-groups-of-AND'd-terms combine into one bound-parameter clause,
-    all columns AND'd together.
+    Build the WHERE clause of a search.
+
+    This is the only place a WHERE clause gets assembled. Each column's OR-groups
+    of AND'd terms make one bound-parameter clause, and all columns are AND'd
+    together. Columns that are not in the schema are ignored.
+
+    :param params: The parsed search.
+    :type params: SearchParameters
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :returns: The clause without the ``WHERE`` keyword, using the table alias
+              ``t``, and its parameters. Both are empty when there is nothing to
+              filter on.
+    :rtype: tuple[str, list[Any]]
     """
 
     column_clauses = []
@@ -842,9 +1065,19 @@ def to_sql(params: SearchParameters, schema: TableSchema) -> tuple[str, list[Any
 @_check_types.do
 def without_column(params: SearchParameters, column: str) -> SearchParameters:
     """
-    Return a copy of *params* with *column* entirely removed -- used
-    by the zero-result diagnostic to test "would dropping this one
-    column produce any results at all?".
+    Copy search parameters with one column removed.
+
+    Used by the zero result diagnostic to test whether dropping that column would
+    produce any results.
+
+    :param params: The parameters to copy.
+    :type params: SearchParameters
+
+    :param column: Column to leave out.
+    :type column: str
+
+    :returns: The new parameters.
+    :rtype: SearchParameters
     """
 
     remaining = collections.OrderedDict(
@@ -856,9 +1089,17 @@ def without_column(params: SearchParameters, column: str) -> SearchParameters:
 @_check_types.do
 def _searched_part_number(params: SearchParameters) -> str:
     """
-    The one part number *params* searches for, ``''`` when it is not a
-    part number search: a single term in the part number column, or a
-    single unscoped term, that has a digit in it and no space.
+    Get the one part number a search is looking for.
+
+    The search counts as a part number search when it has a single term in the part
+    number column, or a single unscoped term, that is at least 4 characters long,
+    has a digit in it and no space.
+
+    :param params: The parsed search.
+    :type params: SearchParameters
+
+    :returns: The part number, or ``''`` when it is not a part number search.
+    :rtype: str
     """
 
     search = params.columns.get('part_number')
@@ -895,6 +1136,16 @@ _HISTORY_CAP = 50
 
 @_check_types.do
 def get_search_history(table: str) -> list[str]:
+    """
+    Get the saved searches of a table.
+
+    :param table: Table name.
+    :type table: str
+
+    :returns: The search texts, oldest first.
+    :rtype: list[str]
+    """
+
     history = dict(_config.Config.part_search.history or {})
 
     return list(history.get(table, []))
@@ -903,11 +1154,18 @@ def get_search_history(table: str) -> list[str]:
 @_check_types.do
 def record_search(table: str, text: str) -> None:
     """
-    Record a successfully-run search into history: move-to-end if it
-    already exists (no duplicates, most-recent-last), capped at
-    :data:`_HISTORY_CAP`, persisted via the existing ``Config`` system
-    (so it survives both closing this dialog and restarting the app --
-    see ``Config.part_search`` in ``config.py``).
+    Record a successfully run search in the history.
+
+    It is moved to the end if it already exists (no duplicates, most recent last),
+    the history is capped at ``_HISTORY_CAP`` entries, and it is saved with the
+    ``Config`` system, so it survives closing this dialog and restarting the app --
+    see ``Config.part_search`` in ``config.py``. Blank text is ignored.
+
+    :param table: Table name.
+    :type table: str
+
+    :param text: The search text.
+    :type text: str
     """
 
     text = text.strip()
@@ -934,15 +1192,22 @@ def record_search(table: str, text: str) -> None:
 # =====================================================================
 
 class _QueryWorker(QtCore.QObject):
-    """Runs SQL on a dedicated worker thread against its own SQLite
-    connection -- mirrors part_search.py's own worker exactly (that
-    part of today's design isn't the problem, see the plan notes)."""
+    """
+    Runs SQL on a worker thread with its own SQLite connection.
+    """
 
     # request_id, rows, error
     resultReady: QtCore.SignalInstance = QtCore.Signal(int, object, object)
 
     @_check_types.do
     def __init__(self, db_path: str):
+        """
+        Remember which database to open.
+
+        :param db_path: Path of the SQLite database.
+        :type db_path: str
+        """
+
         super().__init__()
         self._db_path = db_path
         self._conn: sqlite3.Connection | None = None
@@ -950,11 +1215,30 @@ class _QueryWorker(QtCore.QObject):
     @QtCore.Slot()
     @_check_types.do
     def open(self) -> None:
+        """
+        Open the connection, run when the worker thread starts.
+        """
+
         self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
 
     @QtCore.Slot(int, str, list)
     @_check_types.do
     def run_query(self, request_id: int, sql: str, params: list) -> None:
+        """
+        Run a query and emit ``resultReady``.
+
+        The signal carries the rows, or ``None`` and the exception.
+
+        :param request_id: Number that identifies the request.
+        :type request_id: int
+
+        :param sql: The query.
+        :type sql: str
+
+        :param params: Bound parameters.
+        :type params: list
+        """
+
         try:
             cur = self._conn.cursor()
             cur.execute(sql, params)
@@ -967,18 +1251,27 @@ class _QueryWorker(QtCore.QObject):
 
 class QueryScope(QtCore.QObject):
     """
-    One reusable "run async, drop the result if stale" primitive
-    (see plan §6) -- replaces the hand-threaded request-id/generation-
-    token bookkeeping today's part_search.py repeats in several places.
-    Owns ONE long-lived worker thread for the SearchDialog's whole
-    lifetime; :meth:`new_generation` marks every previously-issued,
-    still-in-flight request as stale without needing to cancel it.
+    A reusable "run in the background, drop the result if stale" helper.
+
+    It owns one worker thread for the whole lifetime of the dialog.
+    :meth:`new_generation` marks every earlier, still running request as stale
+    without needing to cancel it.
     """
 
     _queryRequested: QtCore.SignalInstance = QtCore.Signal(int, str, list)
 
     @_check_types.do
     def __init__(self, db_path: str, parent: QtCore.QObject | None = None):
+        """
+        Start the worker thread.
+
+        :param db_path: Path of the SQLite database.
+        :type db_path: str
+
+        :param parent: Owning Qt object.
+        :type parent: QtCore.QObject | None
+        """
+
         super().__init__(parent)
         self._next_id = 0
         self._pending: dict[int, tuple[int, Callable]] = {}
@@ -995,8 +1288,9 @@ class QueryScope(QtCore.QObject):
     @_check_types.do
     def new_generation(self) -> None:
         """
-        Start a new generation -- results from any request issued
-        before this call are silently dropped when they arrive.
+        Start a new generation.
+
+        Results of any request issued before this call are dropped when they arrive.
         """
 
         self._gen += 1
@@ -1004,6 +1298,19 @@ class QueryScope(QtCore.QObject):
 
     @_check_types.do
     def run(self, sql: str, params: list, callback: Callable) -> None:
+        """
+        Run a query on the worker thread.
+
+        :param sql: The query.
+        :type sql: str
+
+        :param params: Bound parameters.
+        :type params: list
+
+        :param callback: Called on the owning thread with the list of rows.
+        :type callback: Callable
+        """
+
         self._next_id += 1
         request_id = self._next_id
         self._pending[request_id] = (self._gen, callback)
@@ -1012,6 +1319,20 @@ class QueryScope(QtCore.QObject):
     @_check_types.do
     def _on_result(self, request_id: int,
                    rows: list | None, error: Exception | None) -> None:
+        """
+        Pass a result to its callback unless the request is stale.
+
+        A failed query is logged and the callback gets an empty list.
+
+        :param request_id: Number of the request.
+        :type request_id: int
+
+        :param rows: Rows of the result, ``None`` on an error.
+        :type rows: list | None
+
+        :param error: The exception, ``None`` on success.
+        :type error: Exception | None
+        """
 
         entry = self._pending.pop(request_id, None)
         if entry is None:
@@ -1030,6 +1351,10 @@ class QueryScope(QtCore.QObject):
 
     @_check_types.do
     def shutdown(self) -> None:
+        """
+        Stop the worker thread and wait for it to finish.
+        """
+
         self._thread.quit()
         self._thread.wait()
 
@@ -1042,19 +1367,30 @@ class QueryScope(QtCore.QObject):
 
 class _HistoryPopup(QtWidgets.QFrame):
     """
-    Scrollable dropdown of every past search for one table, opened by
-    pressing Up in the search box. A real ``Qt.WindowType.Popup`` top-
-    level widget (same window-type idiom ``QComboBox``'s own dropdown
-    uses) positioned directly below the search box, same width as it --
-    arrow keys move the current row, Enter or a click selects (fills
-    the search box and closes), Escape (or losing focus, automatic for
-    a ``Popup``-flagged window) closes without selecting.
+    Scrollable dropdown of the past searches of one table.
+
+    It is opened by pressing Up in the search box. It is a real
+    ``Qt.WindowType.Popup`` top level widget (the window type ``QComboBox``'s own
+    dropdown uses) placed directly below the search box with the same width. Arrow
+    keys move the current row, Enter or a click selects it, and Escape (or losing
+    focus, automatic for a popup) closes without selecting.
+
+    Signals:
+
+    * entrySelected: Text of the chosen entry.
     """
 
     entrySelected: QtCore.SignalInstance = QtCore.Signal(str)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
+        """
+        Build the popup's list.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+        """
+
         super().__init__(parent, QtCore.Qt.WindowType.Popup)
         self.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
@@ -1069,8 +1405,18 @@ class _HistoryPopup(QtWidgets.QFrame):
 
     @_check_types.do
     def show_for(self, entries: list[str], anchor: QtWidgets.QWidget) -> None:
-        """Populate with *entries* (most-recent-first) and show directly
-        below *anchor*, matching its width."""
+        """
+        Fill the list and show it below a widget, matching its width.
+
+        At most 10 rows are visible at once.
+
+        :param entries: The searches, most recent first.
+        :type entries: list[str]
+
+        :param anchor: Widget to show below.
+        :type anchor: QtWidgets.QWidget
+        """
+
         self.list.clear()
         self.list.addItems(entries)
 
@@ -1096,11 +1442,25 @@ class _HistoryPopup(QtWidgets.QFrame):
 
     @_check_types.do
     def _on_item_clicked(self, item: QtWidgets.QListWidgetItem) -> None:
+        """
+        Select the clicked entry and close.
+
+        :param item: The clicked item.
+        :type item: QtWidgets.QListWidgetItem
+        """
+
         self.entrySelected.emit(item.text())
         self.close()
 
     @_check_types.do
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        """
+        Move through the list, select with Enter or close with Escape.
+
+        :param event: The key event.
+        :type event: QtGui.QKeyEvent
+        """
+
         if event.key() == QtCore.Qt.Key.Key_Up:
             row = max(0, self.list.currentRow() - 1)
             self.list.setCurrentRow(row)
@@ -1131,17 +1491,19 @@ class _HistoryPopup(QtWidgets.QFrame):
 
 class SearchTextEdit(QtWidgets.QPlainTextEdit):
     """
-    Single-line-constrained search box. A plain ``QLineEdit`` can't
-    color a specific span of its own text (needed for red-highlighting
-    a validation problem), so this is a height-locked ``QPlainTextEdit``
-    using ``ExtraSelection`` for that instead -- see plan §9's widget
-    note. Also owns contextual autocomplete (column labels at the start
-    of a clause, that column's known values right after its `: `),
-    built on the existing ``_AutoCompleter`` choice-bookkeeping class
-    from ``ui/widgets/auto_complete.py`` -- that control's own
-    ``setCompleter()`` convenience is QLineEdit/QComboBox-only, so the
-    attach/popup wiring here is new, per the same file's own design
-    notes.
+    The single line search box.
+
+    A plain ``QLineEdit`` cannot color a span of its own text, which highlighting a
+    problem in red needs, so this is a height locked ``QPlainTextEdit`` that uses
+    ``ExtraSelection`` instead. It also provides contextual autocompletion (column
+    labels at the start of a clause, that column's known values right after its
+    ``label:``), built on the ``_AutoCompleter`` choice class from
+    ``ui/widgets/auto_complete.py`` -- that control's own ``setCompleter()`` is for
+    QLineEdit and QComboBox only, so the popup wiring here is separate.
+
+    Signals:
+
+    * searchRequested: Enter was pressed.
     """
 
     searchRequested: QtCore.SignalInstance = QtCore.Signal()
@@ -1149,6 +1511,18 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget,
                  schema: TableSchema, table_name: str):
+        """
+        Set up the box, its completer and the duplicate column check.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
+        :param schema: Schema of the searched table.
+        :type schema: TableSchema
+
+        :param table_name: Table name, used for the search history.
+        :type table_name: str
+        """
 
         self._init = 2
 
@@ -1224,6 +1598,21 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """
+        Grow the box while its horizontal scroll bar is visible.
+
+        The first two show or hide events are ignored.
+
+        :param obj: The watched object.
+        :type obj: QtCore.QObject
+
+        :param event: The event.
+        :type event: QtCore.QEvent
+
+        :returns: The base class result.
+        :rtype: bool
+        """
+
         if (
             obj is self.horizontalScrollBar() and
             event.type() in (QtCore.QEvent.Type.Show, QtCore.QEvent.Type.Hide)
@@ -1244,21 +1633,34 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def set_fk_values(self, field_name: str, values: list[str]) -> None:
+        """
+        Set the values offered for completion after a column's label.
+
+        :param field_name: The column.
+        :type field_name: str
+
+        :param values: Its known values.
+        :type values: list[str]
+        """
+
         self._fk_values[field_name] = list(values)
 
     @_check_types.do
     def _handle_quote_key(self, event: QtGui.QKeyEvent) -> bool:
         """
-        Auto-pair a typed ``"``: opening one inserts a closing mate
-        right after it (cursor left sitting between the two); typing
-        ``"`` again to close manually just skips over the mate already
-        there instead of inserting a second one. Whether a given ``"``
-        press is an "open" or a "close" is decided by the parity of
-        the number of ``"`` already in the text from the very start up
-        to the cursor -- even means nothing is currently open (this
-        one opens a new pair), odd means one is (this one closes it).
-        Returns True if the key was fully handled (caller should not
-        fall through to the normal insert).
+        Pair up typed double quotes.
+
+        Opening a quote inserts its closing mate and leaves the cursor between them;
+        typing ``"`` again in front of that mate just steps over it. Whether a press
+        opens or closes is decided by the parity of the number of quotes from the start
+        of the text to the cursor -- even means nothing is open, odd means one is.
+
+        :param event: The key event.
+        :type event: QtGui.QKeyEvent
+
+        :returns: ``True`` when the key was fully handled and the normal insert must
+                  not happen.
+        :rtype: bool
         """
 
         cursor = self.textCursor()
@@ -1293,6 +1695,17 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        """
+        Handle search, history, quoting and completion keys.
+
+        Down steps back through the history and Up opens it, unless the completer popup
+        is showing. Enter requests a search. While a column label is duplicated, keys
+        that would insert text are ignored.
+
+        :param event: The key event.
+        :type event: QtGui.QKeyEvent
+        """
+
         if (
             self._completer.popup().isVisible() and
             event.key() in (QtCore.Qt.Key.Key_Enter, QtCore.Qt.Key.Key_Return,
@@ -1341,6 +1754,16 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def insertFromMimeData(self, source: QtCore.QMimeData) -> None:
+        """
+        Paste or drop text, unless a column label is duplicated.
+
+        This covers the paths that bypass :meth:`keyPressEvent`, such as context menu
+        Paste and drag and drop.
+
+        :param source: The data being inserted.
+        :type source: QtCore.QMimeData
+        """
+
         #: Covers paste/drop paths that bypass keyPressEvent entirely
         #: (context-menu Paste, drag-and-drop) -- same duplicate-column
         #: gate as above.
@@ -1351,6 +1774,13 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def _set_text_and_move_to_end(self, text: str) -> None:
+        """
+        Replace the text and put the cursor at its end.
+
+        :param text: The new text.
+        :type text: str
+        """
+
         self.setPlainText(text)
         cursor = self.textCursor()
         cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
@@ -1359,10 +1789,10 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
     @_check_types.do
     def _recall_history_step(self) -> None:
         """
-        Down: step backward through this table's search history, one
-        entry per press -- first press recalls the most recent search,
-        each subsequent press (without any other key breaking the walk)
-        steps to the next-older one, clamped at the oldest.
+        Recall the next older search, for the Down key.
+
+        The first press recalls the most recent search and each further press the one
+        before it, stopping at the oldest. Any other key restarts the walk.
         """
 
         entries = get_search_history(self._table_name)  # oldest-first
@@ -1379,8 +1809,7 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
     @_check_types.do
     def _show_history_popup(self) -> None:
         """
-        Up: open the full history as a scrollable dropdown, most-
-        recent-first, same width as this box.
+        Open the whole history as a dropdown, most recent first, for the Up key.
         """
 
         entries = list(reversed(get_search_history(self._table_name)))
@@ -1395,12 +1824,26 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def _on_history_selected(self, text: str) -> None:
+        """
+        Put a search chosen from the history into the box.
+
+        :param text: The search text.
+        :type text: str
+        """
+
         self._set_text_and_move_to_end(text)
         self._history_index = None
         self.setFocus()
 
     @_check_types.do
     def _current_fragment(self) -> tuple[int, int, str]:
+        """
+        Find the word being typed at the cursor.
+
+        :returns: Its start, the cursor position and the text between them.
+        :rtype: tuple[int, int, str]
+        """
+
         pos = self.textCursor().position()
         text = self.toPlainText()
         start = pos
@@ -1411,6 +1854,13 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def _update_completer(self) -> None:
+        """
+        Show or hide the completion popup for the word at the cursor.
+
+        Right after a column scope the column's known values are offered; where a
+        clause can start, the column labels are.
+        """
+
         start, pos, fragment = self._current_fragment()
         if not fragment:
             self._completer.popup().hide()
@@ -1454,6 +1904,13 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def _insert_completion(self, text: str) -> None:
+        """
+        Replace the word at the cursor with the chosen completion.
+
+        :param text: The completion.
+        :type text: str
+        """
+
         start, pos, _fragment = self._current_fragment()
         cursor = self.textCursor()
         cursor.setPosition(start)
@@ -1464,13 +1921,15 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
     @_check_types.do
     def set_error_spans(self, spans: list[tuple[int, int]]) -> None:
         """
-        Paint each [start, end) span in red -- ``ExtraSelection``
-        colors text without altering it, same technique code editors
-        use for spell-check underlining. Kept separate from
-        _duplicate_selections (see _check_duplicate_columns) so a
-        do_search() call re-evaluating parse problems never wipes out
-        the live duplicate-column highlighting, or vice versa --
-        _apply_highlights() below is what actually paints both.
+        Mark spans of the text in red.
+
+        ``ExtraSelection`` colors text without altering it, the technique code editors
+        use for spell check underlines. These are kept apart from the duplicate column
+        marks, so neither one wipes out the other.
+
+        :param spans: ``(start, end)`` positions, end not included. An empty list
+                      clears the marks.
+        :type spans: list[tuple[int, int]]
         """
 
         selections = []
@@ -1499,12 +1958,32 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
 
     @_check_types.do
     def _apply_highlights(self) -> None:
+        """
+        Show both the problem marks and the duplicate column marks.
+        """
+
         self.setExtraSelections(self._problem_selections + self._duplicate_selections)
 
     @_check_types.do
     def _colored_span(
         self, start: int, end: int, color: QtGui.QColor
     ) -> QtWidgets.QTextEdit.ExtraSelection:
+        """
+        Make a selection that colors a span of the text.
+
+        :param start: Start of the span.
+        :type start: int
+
+        :param end: End of the span.
+        :type end: int
+
+        :param color: Text color.
+        :type color: QtGui.QColor
+
+        :returns: The selection.
+        :rtype: QtWidgets.QTextEdit.ExtraSelection
+        """
+
         sel = QtWidgets.QTextEdit.ExtraSelection()
         cursor = QtGui.QTextCursor(self.document())
         cursor.setPosition(start)
@@ -1518,15 +1997,13 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
     @_check_types.do
     def _check_duplicate_columns(self) -> None:
         """
-        Flag a column label (the "Label:" trigger itself, not the whole
-        clause) that appears more than once in the box's own text --
-        every occurrence after the first is painted red, the first is
-        painted green, and keyPressEvent/insertFromMimeData refuse
-        further text until it's resolved. Re-run on every textChanged,
-        so it stays in sync with typing, undo/redo, and history-recall
-        alike (filter-panel clicks route through apply_column_terms's
-        own single-clause replace, which can't create this in the
-        first place).
+        Flag column labels that appear more than once.
+
+        Only the ``label:`` trigger is colored, not the whole clause: the first
+        occurrence green and the later ones red. Until it is resolved, typing and
+        pasting are refused. It runs on every text change, so it follows typing, undo,
+        redo and history recall alike. Filter panel clicks replace a single clause
+        (:meth:`apply_column_terms`), so they cannot create a duplicate.
         """
 
         text = self.toPlainText()
@@ -1556,13 +2033,13 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
     @_check_types.do
     def _clause_spans(self) -> list[tuple[str, int, int]]:
         """
-        Every current clause's (field_name_or_DEFAULT_KEY, start, end)
-        span in the box's own text -- shared by the filter-panel
-        targeted-replace logic below. For a real (non-default) column,
-        the span covers the WHOLE clause INCLUDING its own `Label: `
-        trigger text, not just the value after it, so a caller can
-        replace or remove one clause as a single atomic unit without
-        needing to separately track/preserve the trigger prefix.
+        Get the span of every clause in the current text.
+
+        For a real column the span covers the whole clause including its ``label:``
+        trigger, so a caller can replace or remove it as one unit.
+
+        :returns: ``(field_name_or_DEFAULT_KEY, start, end)`` for each clause.
+        :rtype: list[tuple[str, int, int]]
         """
 
         text = self.toPlainText()
@@ -1589,24 +2066,23 @@ class SearchTextEdit(QtWidgets.QPlainTextEdit):
     def apply_column_terms(self, column: str,
                            groups: list[list[SearchTerm]]) -> None:
         """
-        Replace *column*'s ENTIRE clause in the search text with
-        *groups* (its complete desired state -- e.g. one group per
-        currently-checked FK/enum value, or the single AND-group a Range
-        panel's Min/Max currently represents), never merged/appended on
-        top of whatever was there. A filter-assist panel always knows
-        its own full current state after any click/Apply, so it always
-        sends the complete picture rather than one incremental piece --
-        merging there could only ever grow a clause (unchecking an item,
-        or re-Applying a Range panel with new bounds, could never
-        actually remove/replace the old text).
+        Replace a column's whole clause in the search text.
 
-        Rewrites ONLY that column's clause span via a targeted cursor
-        edit -- not a full-text ``setPlainText()`` -- so
-        ``QPlainTextEdit``'s native undo stack gets one discrete step
-        per call, same as the user selecting that span and typing over
-        it themselves (plan §8). ``_clause_spans()`` hands back the
-        WHOLE clause (trigger text included) specifically so this can
-        treat replace/remove/append-new as one atomic text-splice each.
+        *groups* is the complete wanted state (for example one group per checked value,
+        or the single AND-group of a range panel's Min and Max). It is never appended
+        to what was there, since that could only ever grow a clause (unchecking an
+        item, or applying a range again with new bounds, could not remove the old
+        text).
+
+        Only that column's clause is rewritten, with a cursor edit rather than
+        ``setPlainText()``, so the box's undo stack gets one step per call, the same as
+        if the user had typed over the selection.
+
+        :param column: Field name of the column, or ``DEFAULT_KEY``.
+        :type column: str
+
+        :param groups: The OR'd AND-groups, empty to remove the clause.
+        :type groups: list[list[SearchTerm]]
         """
 
         text = self.toPlainText()
@@ -1681,17 +2157,32 @@ _FILTER_SCROLL_EXTRA = 40
 
 class _FilterPanelBase(QtWidgets.QWidget):
     """
-    A panel is purely an input ASSIST for the search text (plan §8)
-    -- it has no independent filter state and no SQL path of its own.
-    Clicking edits ``search_edit``'s text via
-    :meth:`SearchTextEdit.apply_column_terms`; the panel's own displayed
-    checked state is always re-derived from the CURRENT parsed text
-    (:meth:`sync_from_text`), never held independently.
+    Base class of the filter-assist panels.
+
+    A panel is purely an input ASSIST for the search text -- it has no filter state
+    of its own and no SQL path of its own. Using it edits the search box text with
+    :meth:`SearchTextEdit.apply_column_terms`, and what it displays is always
+    derived again from the parsed text (:meth:`sync_from_text`).
+
+    * search_edit: The search box the panel writes into.
+    * col: The column the panel is for.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget,
                  search_edit: SearchTextEdit, col: ColumnInfo):
+        """
+        Store the search box and column and size the panel.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
+        :param search_edit: The search box.
+        :type search_edit: SearchTextEdit
+
+        :param col: The column.
+        :type col: ColumnInfo
+        """
 
         super().__init__(parent)
         self.search_edit = search_edit
@@ -1701,22 +2192,49 @@ class _FilterPanelBase(QtWidgets.QWidget):
 
     @_check_types.do
     def sync_from_text(self) -> None:
+        """
+        Set the panel's controls from the search text, to be overridden.
+
+        :raises NotImplementedError: Always, in the base class.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def clear(self) -> None:
+        """
+        Remove the column's clause, to be overridden.
+
+        :raises NotImplementedError: Always, in the base class.
+        """
+
         raise NotImplementedError
 
 
 class FKFilterPanel(_FilterPanelBase):
     """
-    Checklist for an FK/enum column's known display values.
+    Checklist of the known values of an FK column.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget,
                  search_edit: SearchTextEdit,
                  col: ColumnInfo, values: list[str]):
+        """
+        Build the checklist and Reset button.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
+        :param search_edit: The search box.
+        :type search_edit: SearchTextEdit
+
+        :param col: The column.
+        :type col: ColumnInfo
+
+        :param values: The column's values.
+        :type values: list[str]
+        """
 
         super().__init__(parent, search_edit, col)
 
@@ -1742,13 +2260,14 @@ class FKFilterPanel(_FilterPanelBase):
     @_check_types.do
     def _on_click(self, _: QtWidgets.QListWidgetItem) -> None:
         """
-        Send the checklist's COMPLETE current selection every click --
-        not just the one item that was toggled -- so the resulting
-        clause always reflects exactly what's checked. This is what
-        lets ``apply_column_terms`` correctly drop a value's group when
-        it's unchecked, since it's told the whole desired state instead
-        of one more piece to merge in (this used to only ever be able
-        to append, never remove -- a confirmed real bug).
+        Write the whole checked selection into the search text.
+
+        Every checked item is sent, not just the one toggled, so the clause always
+        reflects exactly what is checked. This is what lets
+        :meth:`SearchTextEdit.apply_column_terms` drop a value when it is unchecked.
+
+        :param _: The clicked item, not used.
+        :type _: QtWidgets.QListWidgetItem
         """
 
         groups = []
@@ -1762,6 +2281,10 @@ class FKFilterPanel(_FilterPanelBase):
 
     @_check_types.do
     def sync_from_text(self) -> None:
+        """
+        Check the items that the search text names for this column.
+        """
+
         text = self.search_edit.toPlainText()
         result = parse(text, self.search_edit._schema)  # NOQA
         col_search = result.params.columns.get(self.col.field_name)
@@ -1789,28 +2312,54 @@ class FKFilterPanel(_FilterPanelBase):
 
     @_check_types.do
     def clear(self) -> None:
+        """
+        Remove the column's clause and uncheck every item.
+        """
+
         self.search_edit.apply_column_terms(self.col.field_name, [])
         self.sync_from_text()
 
 
 class EnumFilterPanel(FKFilterPanel):
     """
-    Same as :class:`FKFilterPanel`, for a plain integer/enum column
-    (no ref table) -- kept as a thin alias since the display-value
-    checklist mechanics are identical.
+    Checklist for a plain integer or enum column with no reference table.
+
+    A thin alias of :class:`FKFilterPanel`, since the checklist works the same way.
     """
 
 
 class RangeFilterPanel(_FilterPanelBase):
     """
-    Min/max spinboxes for a numeric column, rendered into the search
-    text as two AND'd `>=`/`<=` operator terms (plan §2's range form).
+    Minimum and maximum spin boxes for a numeric column.
+
+    They are written into the search text as AND'd ``>=`` and ``<=`` terms.
+
+    * min_ctrl: The minimum spin box.
+    * max_ctrl: The maximum spin box.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget,
                  search_edit: SearchTextEdit, col: ColumnInfo,
                  lo: float, hi: float):
+        """
+        Build the spin boxes and the Apply and Reset buttons.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
+        :param search_edit: The search box.
+        :type search_edit: SearchTextEdit
+
+        :param col: The column.
+        :type col: ColumnInfo
+
+        :param lo: Smallest value of the column, the default minimum.
+        :type lo: float
+
+        :param hi: Largest value of the column, the default maximum.
+        :type hi: float
+        """
 
         super().__init__(parent, search_edit, col)
         self._lo_default, self._hi_default = lo, hi
@@ -1843,6 +2392,13 @@ class RangeFilterPanel(_FilterPanelBase):
 
     @_check_types.do
     def _on_apply(self) -> None:
+        """
+        Write the range into the search text.
+
+        A bound still at its default is left out, and with both at their defaults the
+        clause is removed.
+        """
+
         lo, hi = self.min_ctrl.value(), self.max_ctrl.value()
         terms = []
 
@@ -1862,19 +2418,12 @@ class RangeFilterPanel(_FilterPanelBase):
     @_check_types.do
     def sync_from_text(self) -> None:
         """
-        Re-derive Min/Max from the box's own current text for this
-        column, mirroring FKFilterPanel.sync_from_text -- manually
-        typing/deleting a range clause now updates the spinboxes the
-        same way clicking a checkbox updates an FK panel. `>`/`>=`
-        sets Min, `<`/`<=` sets Max, `==` sets both to the same value
-        (the panel has no way to distinguish strict from inclusive, so
-        both map to the same spinbox either way). `!=` has no min/max
-        window that represents "everything except one value", so it's
-        left out of this -- a term the panel can't represent just
-        doesn't move the spinboxes, rather than guessing at one. A
-        column with no clause at all (deleted from the text) reverts
-        both spinboxes to their original lo/hi defaults, same as
-        pressing Reset.
+        Set the spin boxes from the column's clause in the search text.
+
+        ``>`` and ``>=`` set Min, ``<`` and ``<=`` set Max, and ``==`` sets both (the
+        panel cannot tell strict from inclusive). ``!=`` has no min/max window that
+        stands for "everything but one value", so it does not move the spin boxes. A
+        column with no clause at all reverts both to their defaults, the same as Reset.
         """
 
         text = self.search_edit.toPlainText()
@@ -1912,6 +2461,10 @@ class RangeFilterPanel(_FilterPanelBase):
 
     @_check_types.do
     def clear(self) -> None:
+        """
+        Reset both spin boxes and remove the column's clause.
+        """
+
         self.min_ctrl.setValue(self._lo_default)
         self.max_ctrl.setValue(self._hi_default)
         self.search_edit.apply_column_terms(self.col.field_name, [])
@@ -1940,17 +2493,27 @@ class RangeFilterPanel(_FilterPanelBase):
 
 class HelpDialog(QtWidgets.QDialog):
     """
-    Plain-language "How to search" reference (plan §7) -- non-modal,
-    parented to (and explicitly closed alongside) the search dialog
-    that opened it. Fixed section order on every table, real column
-    names substituted in where a symbol applies, a red "not usable
-    here" note in that same position otherwise -- see the module design
-    notes for the full reasoning (people remember WHERE something was
-    more reliably than what it said).
+    The plain language "How to Search" reference.
+
+    It is not modal, is a child of the search dialog that opened it and is closed
+    along with it. The sections are in the same fixed order for every table, with
+    real column names substituted where a symbol applies and a red "not usable
+    here" note in that place otherwise, because people remember where something was
+    more reliably than what it said.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, schema: TableSchema):
+        """
+        Build the help page for a table.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget
+
+        :param schema: Schema of the searched table.
+        :type schema: TableSchema
+        """
+
         super().__init__(parent)
         self.setWindowTitle('How to Search')
         self.setModal(False)
@@ -1965,6 +2528,19 @@ class HelpDialog(QtWidgets.QDialog):
 
 @_check_types.do
 def _example_column(schema: TableSchema, kind: str) -> ColumnInfo | None:
+    """
+    Find the first column of a kind, for use in a help example.
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :param kind: ``'text'``, ``'fk'`` or ``'numeric'``.
+    :type kind: str
+
+    :returns: The column, or ``None`` when the table has none.
+    :rtype: ColumnInfo | None
+    """
+
     for col in schema.columns.values():
         if col.kind == kind:
             return col
@@ -1972,6 +2548,16 @@ def _example_column(schema: TableSchema, kind: str) -> ColumnInfo | None:
 
 @_check_types.do
 def _build_help_html(schema: TableSchema) -> str:
+    """
+    Build the HTML of the help page for a table.
+
+    :param schema: The table's schema.
+    :type schema: TableSchema
+
+    :returns: The HTML.
+    :rtype: str
+    """
+
     text_col = (_example_column(schema, 'text') or
                 _example_column(schema, 'fk'))
 
@@ -2072,6 +2658,16 @@ def _build_help_html(schema: TableSchema) -> str:
 
 @_check_types.do
 def _placeholder(col: ColumnInfo) -> str:
+    """
+    Get the example value the help shows for a column.
+
+    :param col: The column.
+    :type col: ColumnInfo
+
+    :returns: ``'Male'`` for an FK column, else ``'example'``.
+    :rtype: str
+    """
+
     if col.kind == 'fk':
         return 'Male'
 
@@ -2084,10 +2680,20 @@ def _placeholder(col: ColumnInfo) -> str:
 
 class SearchDialog(_dialog_base.BaseDialog):
     """
-    The rewrite of ``part_search.py``'s ``SearchDialog`` (plan §12-14)
-    -- same class name, for a clean swap-over once callers are migrated
-    (none are, in this pass; ``part_search.py`` is untouched and remains
-    the dialog actually in use).
+    Dialog that searches one catalog table and returns the chosen row's id.
+
+    It has a search box, filter-assist panels and the table's own editor page class
+    as the results list. OK is enabled once a row is selected.
+
+    Public attributes:
+
+    * table: The catalog table object.
+    * page_class: Class of the results list.
+    * mainframe: The main window.
+    * conn: The database connector.
+    * schema: :class:`TableSchema` of the table.
+    * search_edit: The search box.
+    * results: The results list, an instance of *page_class*.
     """
 
     @_check_types.do
@@ -2095,6 +2701,26 @@ class SearchDialog(_dialog_base.BaseDialog):
                  page_class: type["_editor_db_base.EditorList"],
                  table: "_glb_bases.TableBase", title: str,
                  initial_params: SearchParameters | None = None):
+        """
+        Build the dialog, run the first search and queue the filter panels.
+
+        The first search uses *initial_params* if given, else it shows everything.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param page_class: Editor page class that lists the table.
+        :type page_class: type[:class:`~harness_designer.ui.editor_db.base.EditorList`]
+
+        :param table: The catalog table.
+        :type table: :class:`~harness_designer.database.global_db.bases.TableBase`
+
+        :param title: Dialog title.
+        :type title: str
+
+        :param initial_params: Search to write into the box when the dialog opens.
+        :type initial_params: SearchParameters | None
+        """
 
         super().__init__(parent, title=title, size=(1180, 780))
 
@@ -2141,6 +2767,13 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _build_ui(self) -> None:
+        """
+        Build the search row, filter strip, status row and results list.
+
+        The results list's activation handler is replaced, so that activating a row
+        accepts the dialog instead of opening the editor.
+        """
+
         outer = QtWidgets.QVBoxLayout(self.panel)
 
         top = QtWidgets.QHBoxLayout()
@@ -2225,6 +2858,13 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_row_activated(self, index: QtCore.QModelIndex) -> None:
+        """
+        Select an activated row and accept the dialog.
+
+        :param index: Index of the row.
+        :type index: QtCore.QModelIndex
+        """
+
         self.results.selected = index.row()
 
         if self.GetValue() is not None:
@@ -2236,6 +2876,13 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _populate_filters(self) -> None:
+        """
+        Query what the filter panels need and add them as the answers arrive.
+
+        The numeric columns' limits are read with one query, and each FK column's
+        values with a query of its own.
+        """
+
         numeric_cols = [
             c for c in self.schema.columns.values() if c.kind == 'numeric']
 
@@ -2249,6 +2896,15 @@ class SearchDialog(_dialog_base.BaseDialog):
 
             @_check_types.do
             def _on_numeric(rows: list) -> None:
+                """
+                Add a range panel for each numeric column with a usable range.
+
+                Columns whose limits are missing, not numbers or equal get no panel.
+
+                :param rows: One row with a minimum and maximum per column.
+                :type rows: list
+                """
+
                 if not rows:
                     return
 
@@ -2292,6 +2948,18 @@ class SearchDialog(_dialog_base.BaseDialog):
 
             @_check_types.do
             def _on_fk(rows: list, column: ColumnInfo = col) -> None:
+                """
+                Add the checklist panel of one FK column.
+
+                Its values are also offered for completion in the search box.
+
+                :param rows: The distinct values, one per row.
+                :type rows: list
+
+                :param column: The column, bound when the function is defined.
+                :type column: ColumnInfo
+                """
+
                 values = [r[0] for r in rows]
                 if not values:
                     return
@@ -2308,18 +2976,19 @@ class SearchDialog(_dialog_base.BaseDialog):
     @_check_types.do
     def _add_filter_panel(self, panel: _FilterPanelBase, col: ColumnInfo) -> None:
         """
-        Insert *panel* into the filter strip at the position matching
-        *col*'s rank in ``schema.columns`` (== ``column_mapping``'s own
-        declared order) -- NOT arrival order. Numeric stats arrive as
-        one batched query while each FK column is its own independent
-        async query (see :meth:`_populate_filters`), so a column later
-        in ``column_mapping`` can easily get its data back before one
-        earlier in it -- appending in arrival order would silently
-        scramble the strip relative to the order the user actually
-        sees fields listed in everywhere else (search-syntax help,
-        typed column labels, etc). ``self._filter_panels`` is kept
-        sorted by rank at all times, so the insertion point is just the
-        first existing panel whose rank is not lower than the new one's.
+        Insert a panel into the filter strip in column order.
+
+        The position matches the column's rank in ``schema.columns`` (the declared
+        order of ``column_mapping``), not arrival order. Each FK column is its own
+        background query, so a later column can easily get its data first; appending in
+        arrival order would scramble the strip relative to the order the fields are
+        listed in everywhere else.
+
+        :param panel: The panel.
+        :type panel: _FilterPanelBase
+
+        :param col: The panel's column.
+        :type col: ColumnInfo
         """
 
         rank = self._column_rank[col.field_name]
@@ -2336,17 +3005,10 @@ class SearchDialog(_dialog_base.BaseDialog):
     @_check_types.do
     def _sync_filter_panels(self) -> None:
         """
-        Re-derive every populated filter-assist panel's own control
-        state (checkboxes, Min/Max spinboxes) from the search box's
-        CURRENT text -- keeps a panel in sync whether the text changed
-        because of a manual edit, a panel click round-tripping through
-        apply_column_terms, or a history recall. A column removed
-        entirely from the text reverts its panel to its own defaults,
-        same as sync_from_text always did for FK/Enum panels; Range
-        panels now do the equivalent (see RangeFilterPanel.
-        sync_from_text). Panels not yet populated by _populate_filters
-        aren't in self._filter_panels yet, so this is a no-op for them
-        until they arrive.
+        Set every filter panel's controls from the current search text.
+
+        This keeps the panels in step whether the text changed by hand, by a panel or
+        by a history recall. Panels that have not arrived yet are not affected.
         """
 
         for panel in self._filter_panels:
@@ -2358,6 +3020,14 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def do_search(self) -> None:
+        """
+        Parse the search box text and filter the results with it.
+
+        Problems are highlighted and the first one is shown instead of searching.
+        Otherwise the result count, or a hint for a search that found nothing, is shown
+        and the search is recorded in the history.
+        """
+
         text = self.search_edit.toPlainText()
         result = parse(text, self.schema)
 
@@ -2403,9 +3073,16 @@ class SearchDialog(_dialog_base.BaseDialog):
     @_check_types.do
     def _offer_add_part(self, params: SearchParameters, total: int) -> None:
         """
-        Show the Add Part button when a part number search found nothing
-        and this table really has no part of that number (another filter
-        in the search could be what hid it).
+        Show or hide the Add Part button.
+
+        It is shown when a part number search found nothing and this table really has
+        no part of that number (another filter in the search could be what hid it).
+
+        :param params: The parsed search.
+        :type params: SearchParameters
+
+        :param total: Number of results.
+        :type total: int
         """
 
         from .part_download import part_types as _part_types
@@ -2430,6 +3107,15 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_add_part(self, _: bool = False) -> None:
+        """
+        Run the part download dialog for the missing part number.
+
+        Any parts added to this table are then searched for, so one can be picked.
+
+        :param _: Checked state sent by the button, not used.
+        :type _: bool
+        """
+
         # imported here: it loads QtWebEngine, which is heavy
         from .part_download import dialog as _part_download_dialog
 
@@ -2451,9 +3137,16 @@ class SearchDialog(_dialog_base.BaseDialog):
     @_check_types.do
     def _zero_result_message(self, params: SearchParameters) -> str:
         """
-        Bounded zero-result diagnostic (plan §9): try dropping each
-        column one at a time, suggest whichever single removal returns
-        the FEWEST results.
+        Make the message for a search with no results.
+
+        Each column is dropped in turn, and the one whose removal alone gives the
+        fewest (but some) results is suggested.
+
+        :param params: The parsed search.
+        :type params: SearchParameters
+
+        :returns: The message.
+        :rtype: str
         """
 
         columns = [c for c in params.columns.keys()]
@@ -2499,6 +3192,10 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _show_help(self) -> None:
+        """
+        Show the help dialog, creating it the first time.
+        """
+
         if self._help_window is None:
             self._help_window = HelpDialog(self, self.schema)
 
@@ -2511,6 +3208,13 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def done(self, result: int) -> None:
+        """
+        Close the help dialog and stop the query thread, then close.
+
+        :param result: Dialog result code.
+        :type result: int
+        """
+
         if self._help_window is not None:
             self._help_window.close()
 
@@ -2520,6 +3224,13 @@ class SearchDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self) -> bytes | None:
+        """
+        Get the database id of the selected row.
+
+        :returns: The id, or ``None`` when no row is selected or it cannot be read.
+        :rtype: bytes | None
+        """
+
         sel = self.results.selected
         if sel is None:
             return None

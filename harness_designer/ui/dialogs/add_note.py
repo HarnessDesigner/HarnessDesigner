@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Dialog for entering the text and appearance of a project note.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -32,20 +36,20 @@ FONT_STYLE_MAPPING = [_ocp_ops.FontStyle.REGULAR.value,
 
 class AddNoteDialog(_dialog_base.BaseDialog):
     """
-    Represent an add note dialog in :mod:`harness_designer.ui.dialogs.add_note`.
+    Dialog that asks for a note's text, alignment, font style, size and color.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It only has an OK button. Read the entries with :meth:`GetValue`.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
         """
-        Initialise the :class:`AddNoteDialog` instance.
+        Build the controls and set their defaults.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The defaults are left alignment, regular style, size 5 and green.
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
         """
 
         _dialog_base.BaseDialog.__init__(
@@ -89,11 +93,21 @@ class AddNoteDialog(_dialog_base.BaseDialog):
     @_check_types.do
     def GetValue(self) -> tuple[str, int, int, bytes, int]:
         """
-        Get the set values.
+        Get the values that have been entered.
 
-        :returns: note, align, style, size
-        :rtype: tuple[str, int, int, int]
+        :returns: A tuple of:
+
+                  * note: The note text.
+                  * align: Text alignment, a
+                           :class:`~harness_designer.ocp_ops.TextAlign` value.
+                  * style: Font style, a
+                           :class:`~harness_designer.ocp_ops.FontStyle` value.
+                  * color_id: Database id of the color.
+                  * size: Font size.
+
+        :rtype: tuple[str, int, int, bytes, int]
         """
+
         align = TEXT_ALIGN_MAPPING[self.align_ctrl.GetSelection()]
         style = FONT_STYLE_MAPPING[self.style_ctrl.GetSelection()]
 

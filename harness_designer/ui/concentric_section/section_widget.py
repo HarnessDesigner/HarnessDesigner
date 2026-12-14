@@ -36,7 +36,22 @@ _HANDLE_STYLE = 'QSplitter::handle { background:#3a3a3a; }'
 
 
 class ConcentricSectionWidget(QtWidgets.QWidget):
-    """The cross-section pane and the wire information pane, in a splitter."""
+    """
+    The cross-section pane and the wire information pane, in a splitter.
+
+    The :class:`~harness_designer.ui.concentric_section.section_view.CrossSectionView`
+    is on the left and the
+    :class:`~harness_designer.ui.concentric_section.info_panel.WireInfoPanel` is on
+    the right. The information pane follows the selected cable.
+
+    Signals, re-emitted from the cross-section so the owner needs only this widget:
+
+    * cable_selected: The selected cable's key, or ``None`` when nothing is
+                      selected.
+    * cable_moved: A dragged cable's key and its new x and y, in mm.
+    * cable_move_finished: The key of the cable whose drag ended (the place to
+                           save).
+    """
 
     # re-emitted from the cross-section so the owner needs only this widget
     cable_selected: QtCore.SignalInstance = QtCore.Signal(object)
@@ -45,6 +60,16 @@ class ConcentricSectionWidget(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the two panes and the splitter between them.
+
+        The information pane starts out cleared and can be collapsed; the
+        cross-section pane cannot.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         super().__init__(parent)
 
         self._details: dict[str | bytes, _section_model.WireDetail] = {}
@@ -77,38 +102,92 @@ class ConcentricSectionWidget(QtWidgets.QWidget):
     # ── data ──────────────────────────────────────────────────────────────
     @_check_types.do
     def set_section(self, spec: _section_model.SectionSpec) -> None:
-        """Show a cross-section (clears the selection's information)."""
+        """
+        Show a cross-section and refresh the information pane.
+
+        The pane is filled again for the cross-section's current selection, or cleared
+        when nothing is selected.
+
+        :param spec: The cross-section to draw.
+        :type spec: :class:`~harness_designer.ui.concentric_section.section_model.SectionSpec`
+        """
+
         self._view.set_section(spec)
         self._refresh_panel()
 
     @_check_types.do
     def set_wire_details(self, details: dict[str | bytes, _section_model.WireDetail]) -> None:
-        """The information to show for each wire, by cable key."""
+        """
+        Set the information to show for each wire.
+
+        A selected cable with no entry is shown with its key as its name.
+
+        :param details: The wire information, by cable key.
+        :type details: dict[str | bytes, :class:`~harness_designer.ui.concentric_section.section_model.WireDetail`]
+        """
+
         self._details = details
         self._refresh_panel()
 
     @_check_types.do
     def view(self) -> _section_view.CrossSectionView:
+        """
+        Get the cross-section pane.
+
+        :returns: The custom drawn left pane.
+        :rtype: :class:`~harness_designer.ui.concentric_section.section_view.CrossSectionView`
+        """
+
         return self._view
 
     @_check_types.do
     def panel(self) -> _info_panel.WireInfoPanel:
+        """
+        Get the information pane.
+
+        :returns: The right hand wire information pane.
+        :rtype: :class:`~harness_designer.ui.concentric_section.info_panel.WireInfoPanel`
+        """
+
         return self._panel
 
     @_check_types.do
     def select(self, key: str | bytes | None) -> None:
-        """Select a cable (or nothing)."""
+        """
+        Select a cable, or nothing.
+
+        :param key: Key of the cable to select, or ``None`` to clear the selection.
+        :type key: str | bytes | None
+        """
+
         self._view.set_selected_key(key)
 
     # ── the sash ──────────────────────────────────────────────────────────
     @_check_types.do
     def is_info_open(self) -> bool:
-        """Whether the information pane is showing (the sash is not all the way right)."""
+        """
+        Test whether the information pane is showing.
+
+        :returns: ``False`` when the sash is all the way right, else ``True``.
+        :rtype: bool
+        """
+
         return self._splitter.sizes()[1] > 0
 
     @_check_types.do
     def set_info_open(self, is_open: bool) -> None:
-        """Open or close the information pane, as dragging the sash would."""
+        """
+        Open or close the information pane, as dragging the sash would.
+
+        The splitter sizes in use before closing are remembered and restored when the
+        pane is opened again. When there are none (the sash was dragged closed), the
+        pane opens at its default share of the width. Nothing happens if the pane is
+        already in the requested state.
+
+        :param is_open: ``True`` to show the information pane, ``False`` to hide it.
+        :type is_open: bool
+        """
+
         sizes = self._splitter.sizes()
 
         if is_open == (sizes[1] > 0):
@@ -127,18 +206,48 @@ class ConcentricSectionWidget(QtWidgets.QWidget):
 
     # ── the information pane follows the selection ────────────────────────
     @_check_types.do
-    def _on_cable_selected(self, key: object) -> None:
+    def _on_cable_selected(self, key) -> None:
+        """
+        Refresh the information pane and re-emit ``cable_selected``.
+
+        :param key: Key of the selected cable, or ``None`` when nothing is selected.
+        :type key: 
+        """
+
         self._refresh_panel()
         self.cable_selected.emit(key)
 
     @_check_types.do
-    def _on_cable_moved(self, key: object, x_mm: float, y_mm: float) -> None:
+    def _on_cable_moved(self, key, x_mm: float, y_mm: float) -> None:
+        """
+        Refresh the information pane and re-emit ``cable_moved``.
+
+        The pane is refreshed because the wire's distance from the bundle axis
+        changed, so its helix length did.
+
+        :param key: Key of the cable being dragged.
+        :type key: 
+
+        :param x_mm: New x position of the cable's centre, in mm.
+        :type x_mm: float
+
+        :param y_mm: New y position of the cable's centre, in mm.
+        :type y_mm: float
+        """
+
         # the wire's distance from the axis changed, so its helix length did
         self._refresh_panel()
         self.cable_moved.emit(key, x_mm, y_mm)
 
     @_check_types.do
     def _refresh_panel(self) -> None:
+        """
+        Fill the information pane for the selected cable, or clear it.
+
+        The wire's length is calculated along its helix from the run length, the
+        cable's distance from the bundle axis and the lay length of its layer.
+        """
+
         key = self._view.selected_key()
         if key is None:
             self._panel.clear()
@@ -158,32 +267,48 @@ class ConcentricSectionWidget(QtWidgets.QWidget):
     # ── the buffer, for the GL texture ────────────────────────────────────
     @_check_types.do
     def host_offscreen(self) -> None:
-        """Keep the widget off the real screen but fully laid out and
-        paintable, with a real alpha channel, for :meth:`grab_rgba`.
-
-        ``show()`` is still called: ``WA_DontShowOnScreen`` only stops it
-        reaching the screen, and a widget that was never shown is never laid
-        out, which makes a forced grab unstable (see MEMORY.md, Peg Board
-        Editor).
         """
+        Keep the widget off the real screen but laid out and paintable.
+
+        The widget also gets a real alpha channel, for :meth:`grab_rgba`.
+
+        ``show()`` is still called: ``WA_DontShowOnScreen`` only stops it reaching the
+        screen, and a widget that was never shown is never laid out, which makes a
+        forced grab unstable (see MEMORY.md, Peg Board Editor).
+        """
+
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen, True)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.show()
 
     @_check_types.do
     def resize_mm(self, width_mm: float, height_mm: float) -> None:
-        """Size the widget from a peg-board size in world mm
-        (``pjt_pegboard_sections.size``)."""
+        """
+        Size the widget from a peg board size in world mm.
+
+        The size comes from ``pjt_pegboard_sections.size`` and is scaled by
+        ``PIXELS_PER_MM``.
+
+        :param width_mm: Width on the peg board, in mm.
+        :type width_mm: float
+
+        :param height_mm: Height on the peg board, in mm.
+        :type height_mm: float
+        """
+
         self.resize(int(width_mm * PIXELS_PER_MM), int(height_mm * PIXELS_PER_MM))
 
     @_check_types.do
     def grab_rgba(self) -> tuple[bytes, int, int]:
-        """Capture the widget's current appearance.
+        """
+        Capture the widget's current appearance.
 
-        :returns: Raw RGBA8888 bytes, width, height -- ready for
-            ``glTexImage2D``.
+        Pending Qt events are processed first so that the grab is up to date.
+
+        :returns: Raw RGBA8888 bytes, width and height, ready for ``glTexImage2D``.
         :rtype: tuple[bytes, int, int]
         """
+
         QtWidgets.QApplication.processEvents()
 
         pixmap = self.grab()

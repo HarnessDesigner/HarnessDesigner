@@ -42,11 +42,49 @@ _COLUMNS = 2
 
 
 class PartDownloadDialog(_dialog_base.BaseDialog):
+    """
+    The Add Part dialog.
+
+    The fields of the chosen part type sit above the manufacturer's web page.  A
+    part can be looked up with a parts provider plugin, completed by hand or
+    from the page, and added to the database.  Related parts can be queued and
+    added one after another.
+
+    * mainframe: The main window.
+    * added: ``(table, part number)`` of every part added while the dialog was
+             open.
+
+    Signals:
+
+    * noticed: What a provider's session says while the user waits.  It is
+               emitted from a worker thread.
+    """
+
     #: what a provider's session says while the user waits (emitted from a worker thread)
     noticed = QtCore.Signal(str)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, mainframe: "_ui.MainFrame", table: str, part_number: str):
+        """
+        Build the dialog and, given a part number, start looking it up.
+
+        Without a loaded provider the part number is only put into the field and
+        the user is told to fill the fields in by hand.
+
+        :param parent: Widget the dialog sits on.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param mainframe: The main window, source of the database connector and
+                          the screen size.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param table: Catalog table of the part type selected at first.
+        :type table: str
+
+        :param part_number: Part number to start with, may be empty.
+        :type part_number: str
+        """
+
         screen = mainframe.screen().availableGeometry()
         size = (min(1400, screen.width() - 40), min(960, screen.height() - 40))
 
@@ -95,6 +133,19 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------ layout
     @_check_types.do
     def _button(self, text: str, slot: Callable) -> QtWidgets.QPushButton:
+        """
+        Create a push button on the panel that Enter does not trigger.
+
+        :param text: Button caption.
+        :type text: str
+
+        :param slot: Connected to the button's ``clicked`` signal.
+        :type slot: collections.abc.Callable
+
+        :returns: The button.
+        :rtype: :class:`~PySide6.QtWidgets.QPushButton`
+        """
+
         button = QtWidgets.QPushButton(text, self.panel)
         button.setAutoDefault(False)
         button.clicked.connect(slot)
@@ -102,6 +153,10 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _build_ui(self) -> None:
+        """
+        Lay out the source row, legend, status line, notebook and browser.
+        """
+
         close_button = self.button_box.button(QtWidgets.QDialogButtonBox.StandardButton.Close)
         close_button.setAutoDefault(False)
 
@@ -190,7 +245,13 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _build_fields(self) -> None:
-        """Make the tabs and fields of the current part type, all at their defaults."""
+        """
+        Make the tabs and fields of the current part type, all at their
+        defaults.
+
+        The "Associated Parts" tab is kept from one part type to the next.
+        """
+
         self.notebook.blockSignals(True)
 
         # the associated parts list is kept from one part type to the next
@@ -266,7 +327,13 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _update_titles(self) -> None:
-        """Each tab's title counts the fields on it that need attention."""
+        """
+        Put the number of fields needing attention into each tab title.
+
+        A field tab counts its empty and unchecked fields, the associated parts
+        tab counts the parts that are not in the database.
+        """
+
         counts: dict[str, list[int]] = {}
 
         for widget in self._fields.values():
@@ -306,17 +373,47 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_field_edited(self, *_: tuple[Any]) -> None:
+        """
+        Remember that the user has unsaved input and update the tab titles.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         self._dirty = True
         self._update_titles()
 
     # ------------------------------------------------------------------ looking up
     @_check_types.do
     def _confirm(self, question: str) -> bool:
+        """
+        Ask a yes or no question.
+
+        :param question: Question to show.
+        :type question: str
+
+        :returns: ``True`` if the user answered yes.
+        :rtype: bool
+        """
+
         answer = QtWidgets.QMessageBox.question(self, 'Add Part', question)
         return answer == QtWidgets.QMessageBox.StandardButton.Yes
 
     @_check_types.do
     def _on_look_up(self, *_: tuple[Any]) -> None:
+        """
+        Look up what is in the part number or page address box.
+
+        An address is opened in the browser and looked up with the provider that
+        handles it, when it is a product page.  A bare part number is looked up
+        with the chosen provider.  Without a suitable provider the fields are
+        cleared for entry by hand.  The user is asked first if there is unsaved
+        input.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         text = self.source_edit.text().strip()
 
         if not text:
@@ -361,6 +458,13 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _chosen_provider(self) -> _scraper.ScraperBase | None:
+        """
+        Return the provider selected in the combo box.
+
+        :returns: The provider, or ``None`` when there is none.
+        :rtype: :class:`~harness_designer.plugins.scraper.base.ScraperBase` | None
+        """
+
         index = self.provider_combo.currentIndex()
 
         if index < 0 or index >= len(self._providers):
@@ -371,11 +475,27 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------ signing in
     @_check_types.do
     def _update_sign_in(self, *_: tuple[Any]) -> None:
+        """
+        Show "Sign In…" only for a provider that has an authenticator.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         provider = self._chosen_provider()
         self.sign_in_button.setVisible(provider is not None and provider.authenticator is not None)
 
     @_check_types.do
     def _on_sign_in(self, *_: tuple[Any]) -> None:
+        """
+        Ask for the provider's credentials and sign in on a worker thread.
+
+        Leaving every field empty removes the saved credentials.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         provider = self._chosen_provider()
 
         try:
@@ -413,15 +533,44 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_signed_in(self, token: tuple, _: bool) -> None:
+        """
+        Report a successful sign in.
+
+        :param token: ``(provider name,)``.
+        :type token: tuple
+
+        :param _: Result of the sign in call, not used.
+        :type _: bool
+        """
+
         self.status.setText(f'Signed in to {token[0]}.')
 
     @_check_types.do
     def _on_sign_in_failed(self, token: tuple, message: str) -> None:
+        """
+        Report why signing in failed.
+
+        :param token: ``(provider name,)``.
+        :type token: tuple
+
+        :param message: Reason to show.
+        :type message: str
+        """
+
         self.status.setText(f'{token[0]}: {message}')
 
     @_check_types.do
     def _start_blank(self, part_number: str) -> None:
-        """Empty fields for a new part."""
+        """
+        Empty the fields for a new part.
+
+        The lookup counter goes up, so that answers to an earlier lookup are
+        ignored.
+
+        :param part_number: Part number to put into the field, may be empty.
+        :type part_number: str
+        """
+
         self._lookup += 1
         self._data = None
         self._provider = None
@@ -437,6 +586,19 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _start_lookup(self, part_number: str, provider: _scraper.ScraperBase, show_page: bool) -> None:
+        """
+        Clear the dialog and look a part number up on a worker thread.
+
+        :param part_number: Part number to look up.
+        :type part_number: str
+
+        :param provider: Provider to ask.
+        :type provider: :class:`~harness_designer.plugins.scraper.base.ScraperBase`
+
+        :param show_page: ``True`` to also open the part's page in the browser.
+        :type show_page: bool
+        """
+
         self._start_blank(part_number)
         self._provider = provider
         self.source_edit.setText(part_number)
@@ -453,7 +615,26 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _run(self, token: tuple, done: Callable, failed: Callable, func: Callable, *args: tuple[Any]) -> None:
-        """Call ``func`` on a worker thread; ``done(token, result)`` or ``failed(token, message)`` come back here."""
+        """
+        Call a function on a worker thread and get the answer back here.
+
+        :param token: Passed back with the answer so it can be matched to the
+                      request.
+        :type token: tuple
+
+        :param done: Called as ``done(token, result)``.
+        :type done: collections.abc.Callable
+
+        :param failed: Called as ``failed(token, message)``.
+        :type failed: collections.abc.Callable
+
+        :param func: Function to run on the thread.
+        :type func: collections.abc.Callable
+
+        :param args: Arguments for ``func``.
+        :type args: tuple[typing.Any]
+        """
+
         task = _worker.Task(token, func, *args)
         task.done.connect(done, QtCore.Qt.ConnectionType.QueuedConnection)
         task.failed.connect(failed, QtCore.Qt.ConnectionType.QueuedConnection)
@@ -461,12 +642,29 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _find_documents(self, part_number: str) -> None:
+        """
+        List the part's documents, if the provider has document sources.
+
+        :param part_number: Part whose documents are wanted.
+        :type part_number: str
+        """
+
         if self._provider.document_sources:
             self._run((self._lookup, part_number), self._on_documents, self._on_documents_failed,
                       self._provider.documents, part_number)
 
     @_check_types.do
     def _on_lookup_failed(self, token: tuple, message: str) -> None:
+        """
+        Report a failed lookup, unless a newer one has been started.
+
+        :param token: ``(lookup number, part number)``.
+        :type token: tuple
+
+        :param message: Reason to show.
+        :type message: str
+        """
+
         if token[0] != self._lookup:
             return
 
@@ -474,6 +672,22 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_looked_up(self, token: tuple, data: _scraper.PartData | None) -> None:
+        """
+        Fill the fields from a lookup answer.
+
+        Switches to the part type of the answer, tells the user what has to be
+        checked and whether the part is already in the database, then asks for
+        the documents and the associated parts.  A part that was not found is
+        still searched for documents.
+
+        :param token: ``(lookup number, part number)``.
+        :type token: tuple
+
+        :param data: The found part, or ``None`` if the provider has no such
+                     part.
+        :type data: :class:`~harness_designer.plugins.scraper.data.PartData` | None
+        """
+
         lookup, part_number = token
 
         if lookup != self._lookup:
@@ -516,6 +730,16 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_documents_failed(self, token: tuple, message: str) -> None:
+        """
+        Add to the status line that the documents could not be listed.
+
+        :param token: ``(lookup number, part number)``.
+        :type token: tuple
+
+        :param message: Reason to show.
+        :type message: str
+        """
+
         if token[0] != self._lookup:
             return
 
@@ -523,6 +747,16 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_documents(self, token: tuple, documents: list) -> None:
+        """
+        Keep the documents of the current lookup and fill fields from them.
+
+        :param token: ``(lookup number, part number)``.
+        :type token: tuple
+
+        :param documents: The provider's documents for the part.
+        :type documents: list[:class:`~harness_designer.plugins.scraper.data.Document`]
+        """
+
         if token[0] != self._lookup:
             return
 
@@ -536,7 +770,16 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _apply_documents(self, part_number: str) -> list[str]:
-        """Fill the fields still at their default from the documents. Returns the labels of those filled."""
+        """
+        Fill the fields still at their default from the documents.
+
+        :param part_number: Part number the documents belong to.
+        :type part_number: str
+
+        :returns: Labels of the fields that were filled.
+        :rtype: list[str]
+        """
+
         reading = self._provider.read_documents(self._documents, part_number, self._part_type.table)
         filled = []
 
@@ -558,7 +801,16 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _apply_reading(self) -> list[str]:
-        """Fill the fields from the looked up data. Returns what the user should be told."""
+        """
+        Fill the fields from the looked up data.
+
+        Values the provider marks for review are shown as needing a check.
+
+        :returns: What the user should be told, including values that were left
+                  out because they are not among a field's choices.
+        :rtype: list[str]
+        """
+
         reading = self._provider.read(self._data, self._part_type.table)
         notes = list(reading.notes)
 
@@ -587,6 +839,16 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_associated_failed(self, token: tuple, message: str) -> None:
+        """
+        Add to the status line that the associated parts could not be listed.
+
+        :param token: ``(lookup number, part number)``.
+        :type token: tuple
+
+        :param message: Reason to show.
+        :type message: str
+        """
+
         if token[0] != self._lookup:
             return
 
@@ -594,6 +856,18 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_associated(self, token: tuple, parts: list) -> None:
+        """
+        List the associated parts and fill the compatible parts fields.
+
+        A related part without a table has one guessed from its description.
+
+        :param token: ``(lookup number, part number)``.
+        :type token: tuple
+
+        :param parts: Related parts from the provider.
+        :type parts: list[:class:`~harness_designer.plugins.scraper.data.AssociatedPart`]
+        """
+
         lookup, part_number = token
 
         if lookup != self._lookup:
@@ -617,7 +891,13 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _apply_compatible(self) -> None:
-        """Put the associated parts in the compatible-parts fields the user has not touched."""
+        """
+        Put the associated parts into the untouched compatible parts fields.
+
+        A housing's compatible housings are the ones it mates with.  For every
+        other combination mating parts are left out.
+        """
+
         wanted = _part_types.COMPATIBLE.get(self._part_type.table, {})
         found: dict[str, list[str]] = {}
 
@@ -643,6 +923,17 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_type_chosen(self, *_: tuple[Any]) -> None:
+        """
+        Rebuild the fields for the part type picked in the combo box.
+
+        The looked up data and documents are applied again and values that are
+        not at their default are carried over to fields the new type has that
+        are still at their default.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         table = self.type_combo.currentData()
 
         if table == self._part_type.table:
@@ -672,7 +963,19 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------ from the page
     @_check_types.do
     def _fill_field_menu(self, menu: QtWidgets.QMenu, selection: str, link: str) -> None:
-        """Add to ``menu`` every field the selected text or link can go in."""
+        """
+        Add every field that the selected text or link can go into to a menu.
+
+        :param menu: Menu being built.
+        :type menu: :class:`~PySide6.QtWidgets.QMenu`
+
+        :param selection: Selected or copied text.
+        :type selection: str
+
+        :param link: Address of the clicked link, may be empty.
+        :type link: str
+        """
+
         choices = {name: widget.choices for name, widget in self._fields.items()}
         options = _values.options_for(selection, link, self._part_type.fields, choices)
 
@@ -698,6 +1001,17 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _use_option(self, option: _values.Option) -> None:
+        """
+        Put the text of a chosen menu option into its field or fields.
+
+        An appending option adds to a list the user or a lookup already filled;
+        a text list does not get the same entry twice.  The tab of the field is
+        brought to the front.
+
+        :param option: Option picked from the menu.
+        :type option: :class:`~harness_designer.ui.dialogs.part_download.field_values.Option`
+        """
+
         for assignment in option.assignments:
             widget = self._fields.get(assignment.field)
 
@@ -723,6 +1037,16 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _tab_of(self, tab: str) -> QtWidgets.QWidget:
+        """
+        Return the notebook page with a given tab name.
+
+        :param tab: Tab name without the counts in parentheses.
+        :type tab: str
+
+        :returns: The page, or the current page if there is no such tab.
+        :rtype: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         for index in range(self.notebook.count()):
             if self.notebook.tabText(index).split(' (')[0] == tab:
                 return self.notebook.widget(index)
@@ -732,6 +1056,18 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------ adding
     @_check_types.do
     def _on_add(self, *_: tuple[Any]) -> None:
+        """
+        Check the fields and write the part to the database.
+
+        Invalid and missing required values block adding, as do cables and part
+        numbers that are already in the database.  Unchecked and empty fields
+        have to be confirmed.  Untouched fields are left to the database's own
+        defaults.  When parts are waiting, the next one is opened afterwards.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         values: dict[str, Any] = {}
         problems = []
         missing = []
@@ -819,6 +1155,16 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------ associated parts
     @_check_types.do
     def _on_queue(self, numbers: list) -> None:
+        """
+        Queue associated parts to be added.
+
+        The first of them is opened right away if the part on screen has already
+        been added.
+
+        :param numbers: Part numbers to queue.
+        :type numbers: list[str]
+        """
+
         for number in numbers:
             if number not in self._queue:
                 self._queue.append(number)
@@ -836,6 +1182,12 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _open_next(self) -> None:
+        """
+        Look up the next waiting part.
+
+        Does nothing when there is no provider.
+        """
+
         provider = self._provider or self._chosen_provider()
 
         if provider is None:
@@ -847,6 +1199,15 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_next(self, *_: tuple[Any]) -> None:
+        """
+        Leave the current part and open the next waiting one.
+
+        The user is asked first if there is unsaved input.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         if not self._queue:
             return
 
@@ -857,6 +1218,13 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_open_page(self, part_number: str) -> None:
+        """
+        Show a part's page in the browser.
+
+        :param part_number: Part whose page is wanted.
+        :type part_number: str
+        """
+
         provider = self._provider or self._chosen_provider()
 
         if provider is None:
@@ -870,6 +1238,13 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
     # ------------------------------------------------------------------ closing
     @_check_types.do
     def reject(self) -> None:
+        """
+        Close the dialog, asking first if work would be lost.
+
+        Running requests are interrupted and the browser's temporary files
+        deleted.
+        """
+
         if self._dirty and not self._confirm('Close without adding the part you are working on?'):
             return
 

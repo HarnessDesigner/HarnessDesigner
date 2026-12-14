@@ -1,24 +1,36 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The peg-board view of a placed cable (``TWISTED_WIRE_DESIGN.md`` section 8a, step 8).
+"""
+The peg-board view of a placed cable (``TWISTED_WIRE_DESIGN.md`` section 8a,
+step 8).
 
-A cable's trunk is drawn on the board as a wire is, so this subclasses the peg-board wire view and reuses all of it: the path
-through the cable's own peg-board waypoints, the mitred bends, the picking. What differs is small:
+A cable's trunk is drawn on the board as a wire is, so this subclasses the
+peg-board wire view and reuses all of it: the path through the cable's own
+peg-board waypoints, the mitred bends, the picking. What differs is small:
 
-* it is drawn at the cable's trunk size (a ribbon is its width by its thickness, any other cable round), in the jacket colour
-  (for a twisted or ribbon cable, which has none, the colour of its first conductor), with no stripe;
-* its ends are always free (the facade has no sibling), so a wire's crimp-end look never shows;
-* a split end of the cable lies at the split plane, the conductors leaving it as the cable's leads (ordinary wires);
-* its length is the 3D length: it starts that way (:meth:`Cable.seed_from_3d`) and the cable's slack handler keeps it so (the rope-pull
-  solver treats the cable as a chain: the far end is pulled when the near one is dragged too far, slack is bowed in when the ends are
-  closer);
-* a click on it only selects it: dragging a placed cable is not built (in 3D either).
+* it is drawn at the cable's trunk size (a ribbon is its width by its
+  thickness, any other cable round), in the jacket colour (for a twisted or
+  ribbon cable, which has none, the colour of its first conductor), with no
+  stripe;
+* its ends are always free (the facade has no sibling), so a wire's crimp-end
+  look never shows;
+* a split end of the cable lies at the split plane, the conductors leaving it
+  as the cable's leads (ordinary wires);
+* its length is the 3D length: it starts that way (:meth:`Cable.seed_from_3d`)
+  and the cable's slack handler keeps it so (the rope-pull solver treats the
+  cable as a chain: the far end is pulled when the near one is dragged too
+  far, slack is bowed in when the ends are closer);
+* a press on the already selected cable can drag it, see
+  :meth:`Cable.handle_interaction`.
 
-A cable is placed in the 3D editor, as a bundle is, and seeded into the board afterwards: the 3D route is unfolded into the board
-plane with every segment keeping its real length, so the cable's length on the board is exactly its length in 3D. Where its
-conductors leave the trunk, and where their ends land, is worked out here on the board's flat plane (:meth:`split_positions`,
-:meth:`fan_out_positions`): the conductors sit side by side across the trunk at the split plane and spread out across the cable's
-true end.
+A cable is placed in the 3D editor, as a bundle is, and seeded into the board
+afterwards: the 3D route is unfolded into the board plane with every segment
+keeping its real length, so the cable's length on the board is exactly its
+length in 3D. Where its conductors leave the trunk, and where their ends
+land, is worked out here on the board's flat plane
+(:meth:`Cable.split_positions`, :meth:`Cable.fan_out_positions`): the
+conductors sit side by side across the trunk at the split plane and spread
+out across the cable's true end.
 """
 
 from typing import TYPE_CHECKING, Union as _Union
@@ -46,7 +58,9 @@ if TYPE_CHECKING:
 
 @capturable()
 class Cable(_wire_pegboard.Wire):
-    """The peg-board view of a placed cable."""
+    """
+    The peg-board view of a placed cable.
+    """
 
     parent: "_cable.Cable" = None
     db_obj: "_pjt_cable.PJTCable" = None
@@ -65,11 +79,19 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def _make_look(self, diameter: float) -> object:
-        """The look of the cable's conductors, as the 3D view draws them: a twisted pair / triple as a wire's, a ribbon as a row
-        of conductors, any other cable ``None`` (one plain tube in the jacket colour).
-
-        :param diameter: The cable's diameter, mm.
         """
+        Build the look of the cable's conductors, as the 3D view draws them.
+
+        A twisted pair or triple looks as a wire's, a ribbon is a row of conductors,
+        and any other cable is one plain tube in the jacket colour.
+
+        :param diameter: The cable's diameter in mm.
+        :type diameter: float
+
+        :returns: The look, or None for a plain tube.
+        :rtype: 
+        """
+
         if self._part.is_ribbon:
             return self._build_ribbon()
 
@@ -77,21 +99,36 @@ class Cable(_wire_pegboard.Wire):
 
     @staticmethod
     @_check_types.do
-    def _trunk_size(part: object) -> tuple[float, float]:
-        """How wide and how thick the trunk is drawn (``Wire.trunk_size``: a ribbon is ``count * pitch`` by one pitch, any
-        other cable round).
+    def _trunk_size(part) -> tuple[float, float]:
+        """
+        Get how wide and how thick the trunk is drawn.
+
+        A ribbon is ``count * pitch`` by one pitch, any other cable is round.
 
         :param part: The cable's catalog wire.
+        :type part: 
+
+        :returns: The catalog wire's ``trunk_size``, (width, thickness) in mm.
+        :rtype: tuple[float, float]
         """
+
         return part.trunk_size
 
     @_check_types.do
-    def _jacket_color(self, part: object) -> object:
-        """The jacket's colour; for a cable with none (a twisted or ribbon cable has the "no color" jacket) the colour of its
-        first conductor, else the part's own.
+    def _jacket_color(self, part) -> object:
+        """
+        Get the color of the trunk.
+
+        A cable with no jacket color (a twisted or ribbon cable has the "no color"
+        jacket) takes the color of its first conductor, else the part's own.
 
         :param part: The cable's catalog wire.
+        :type part: 
+
+        :returns: The color in its UI form (``color.ui``).
+        :rtype: 
         """
+
         if part.color_id == _id_generator.NO_COLOR_UUID.bytes:
             conductors = part.conductors
 
@@ -102,7 +139,12 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def reload_look(self) -> None:
-        """Draw the trunk again after the part's colours were edited (they are the catalog's, so the change is global)."""
+        """
+        Draw the trunk again after the part's colours were edited.
+
+        The colours are the catalog's, so the change is global.
+        """
+
         self._material = _materials.Plastic(self._jacket_color(self._part))
         self._ribbon = False
         self._twist = self._make_look(self._trunk_size(self._part)[0])
@@ -111,16 +153,28 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def _recalculate_geometry(self) -> None:
-        """As the wire's; a ribbon's flat side is worked out again with the path."""
+        """
+        Recalculate as the wire does, dropping a ribbon's cached flat side.
+        """
+
         self._rolled = None
         super()._recalculate_geometry()
 
     @_check_types.do
     def _segment_transforms(self):
-        """As the wire's; for a ribbon each segment's angle is turned about its direction so that the flat side keeps its
-        direction round every bend (parallel transport), as in the 3D view. On the board every bend is in the board's plane, so
-        the strip lies flat on it with its width across the path, which is how a ribbon cable is laid out on a board.
         """
+        Yield the placement of each segment of the trunk.
+
+        As the wire's. For a ribbon each segment's angle is also turned about its
+        direction, so the flat side keeps its direction round every bend (parallel
+        transport), as in the 3D view. Every bend on the board is in the board's
+        plane, so the strip lies flat with its width across the path, which is how a
+        ribbon cable is laid on a board.
+
+        :returns: A generator of ``(position, angle, scale, length)`` tuples.
+        :rtype: Iterator[tuple]
+        """
+
         if not self._ribbon:
             yield from super()._segment_transforms()
             return
@@ -132,10 +186,19 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def _carry_flat_side(self, segments: list[tuple]) -> list[tuple]:
-        """The wire's segments with the angle of each turned by the ribbon's twist phase there (no roll: the strip lies flat).
-
-        :param segments: ``(position, angle, scale, length)`` per segment as the wire view yields them.
         """
+        Turn each segment's angle by the ribbon's twist phase there.
+
+        No roll is applied, so the strip lies flat.
+
+        :param segments: ``(position, angle, scale, length)`` per segment, as the wire
+                         view yields them.
+        :type segments: list[tuple]
+
+        :returns: The segments with adjusted angles.
+        :rtype: list[tuple]
+        """
+
         if not segments:
             return []
 
@@ -154,14 +217,28 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def _update_position(self, _: _Union[_point.Point, None]) -> None:
-        """As the wire's, then keep the board's split points of a split end on the trunk's split plane (see the 3D view)."""
+        """
+        Move as the wire does, then keep the board's split points in place.
+
+        The split points of a split end stay on the trunk's split plane (see the 3D
+        view).
+
+        :param _: The Point that moved, or None.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         super()._update_position(_)
         self.parent.sync_board_split_ends()
 
     @_check_types.do
     def reload_splits(self) -> None:
-        """Read the split distances again after a split or a join: a split end lies at the split plane, and the distance is how far
-        beyond it the end was before the split."""
+        """
+        Read the split distances again after a split or a join.
+
+        A split end lies at the split plane, and the distance is how far beyond it the
+        end was before the split.
+        """
+
         self._start_split = float(self.db_obj.start_split_mm)
         self._stop_split = float(self.db_obj.stop_split_mm)
 
@@ -170,13 +247,23 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def _end_frame(self, start: bool) -> _Union[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray], None]:
-        """The flat frame at one end of the cable: where the cable's true end is (the split distance beyond the end it has now, when
-        the end is split), the direction going from it into the trunk, the direction across the trunk (the same side for both ends
-        of the cable) and the centre of the split plane (the end the cable has now).
-
-        :param start: The start end (True) or the stop end (False).
-        :returns: ``(end, inward, lateral, plane)``; ``None`` while the end segment has no length on the board.
         """
+        Build the flat frame at one end of the cable.
+
+        :param start: True for the start end, False for the stop end.
+        :type start: bool
+
+        :returns: ``(end, inward, lateral, plane)``, or None while the end segment has
+                  no length on the board. The four arrays are:
+
+                  * end: where the cable's true end is (the split distance beyond the
+                    end it has now, when the end is split).
+                  * inward: direction from that end into the trunk.
+                  * lateral: direction across the trunk, the same side at both ends.
+                  * plane: centre of the split plane (the end the cable has now).
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`, :class:`numpy.ndarray`, :class:`numpy.ndarray`] | None
+        """
+
         segments = list(self._segments())
 
         if not segments:
@@ -205,13 +292,23 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def _spacings(self, count: int, split: float) -> tuple[float, float]:
-        """How far apart the conductors sit across the trunk at the split plane, and how far apart their ends land: the trunk's
-        width shared out, and that projected onto the cable's true end, *split* mm beyond the plane, from a light behind it
-        (:func:`~harness_designer.objects.objects_3d.cable.fan_scale`, as in 3D).
-
-        :param count: How many conductors (and the shield) there are.
-        :param split: The distance from the split plane to the cable's true end, mm.
         """
+        Get the conductor spacing at the split plane and at the true end.
+
+        At the split plane the trunk's width is shared out. At the end that is
+        projected *split* mm beyond the plane from a light behind it (see
+        :func:`~harness_designer.objects.objects_3d.cable.fan_scale`), as in 3D.
+
+        :param count: Number of conductors, the shield included.
+        :type count: int
+
+        :param split: Distance from the split plane to the cable's true end in mm.
+        :type split: float
+
+        :returns: The spacing at the split plane and the spacing of the ends.
+        :rtype: tuple[float, float]
+        """
+
         inner = float(self._part.trunk_size[0]) / max(1, count)
         outer = inner * _cable_3d.fan_scale((count - 1) / 2.0 * inner, split)
 
@@ -219,11 +316,20 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def split_positions(self, start: bool) -> list[np.ndarray]:
-        """Where each conductor leaves the trunk at the split plane of one end: side by side across the trunk, in conductor
-        order (shield last). Only meaningful while that end is split.
-
-        :param start: The start end (True) or the stop end (False).
         """
+        Get where each conductor leaves the trunk at one end's split plane.
+
+        The conductors sit side by side across the trunk in conductor order (shield
+        last). Only meaningful while that end is split.
+
+        :param start: True for the start end, False for the stop end.
+        :type start: bool
+
+        :returns: One position per conductor, empty when there is no end frame or no
+                  conductor.
+        :rtype: list[:class:`numpy.ndarray`]
+        """
+
         frame = self._end_frame(start)
         count = len(self.db_obj.conductors)
 
@@ -237,12 +343,22 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def fan_out_positions(self, start: bool) -> list[np.ndarray]:
-        """Where each conductor's end lands when one end of the cable is split: across the cable's true end, in conductor
-        order (shield last). The places are fixed (one per conductor row, side by side); which conductor takes which is its
-        ``start_order`` / ``stop_order`` (by default its ``idx``, so each lands straight out from where it sits).
-
-        :param start: The start end (True) or the stop end (False).
         """
+        Get where each conductor's end lands when one end is split.
+
+        The places are fixed, side by side across the cable's true end. Which
+        conductor takes which is its ``start_order`` or ``stop_order`` (by default its
+        ``idx``, so each lands straight out from where it sits). An order that is not
+        a permutation of the places is ignored.
+
+        :param start: True for the start end, False for the stop end.
+        :type start: bool
+
+        :returns: One position per conductor in conductor order, empty when there is no
+                  end frame or no conductor.
+        :rtype: list[:class:`numpy.ndarray`]
+        """
+
         frame = self._end_frame(start)
         conductors = self.db_obj.conductors
         count = len(conductors)
@@ -269,8 +385,16 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def needs_seed(self) -> bool:
-        """Whether the cable has no presence on the board yet: it has a length in 3D, none of its own peg-board waypoints and
-        both its ends on the same spot (a cable placed before the peg board knew cables, or a fresh one)."""
+        """
+        Tell whether the cable has no presence on the board yet.
+
+        True for a cable with a length in 3D, no peg board waypoints of its own and
+        both ends on the same spot (placed before the board knew cables, or new).
+
+        :returns: True if :meth:`seed_from_3d` is needed.
+        :rtype: bool
+        """
+
         db_obj = self.db_obj
 
         if db_obj.length_mm < 0.001 or db_obj.waypoints_pegboard:
@@ -280,17 +404,26 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def seed_from_3d(self) -> None:
-        """Give the cable its presence on the board by unfolding its 3D path into the board plane: from the board start (the
-        3D start's X and Z), every 3D segment is stepped out by its own REAL length along its X / Z direction (a vertical one
-        keeps the previous direction, +X for the first), one board waypoint per interior 3D waypoint. The board stop is where
-        the walk ends, so the cable's length on the board is exactly its length in 3D.
         """
+        Give the cable its board presence by unfolding its 3D path.
+
+        The walk starts at the board start (the 3D start's X and Z) and steps out each
+        3D segment by its real length along its X/Z direction (a vertical segment
+        keeps the previous direction, +X for the first), adding one board waypoint per
+        interior 3D waypoint. The board stop is where the walk ends, so the length on
+        the board is exactly the length in 3D. The slack handler is held off
+        meanwhile, as the route is right as a whole but not step by step.
+        """
+
         with self.parent._slack_handler.suspended():  # NOQA -- the route is right as a whole, not step by step
             self._seed_from_3d()
 
     @_check_types.do
     def _seed_from_3d(self) -> None:
-        """The walk of :meth:`seed_from_3d`."""
+        """
+        Walk the 3D path, the body of :meth:`seed_from_3d`.
+        """
+
         ptables = self.parent.mainframe.project.ptables
         db_obj = self.db_obj
 
@@ -333,8 +466,16 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def _delete_waypoint(self, point: _point.Point) -> None:
-        """Remove one waypoint of the cable's route on the board: a cable has no layouts at its waypoints, so the point comes out of the
-        route and is deleted itself, then the cable catches up."""
+        """
+        Remove one waypoint of the cable's board route.
+
+        A cable has no layouts at its waypoints, so the point is taken out of the
+        route and deleted, then the cable is refreshed.
+
+        :param point: The waypoint's Point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         ptables = self.parent.mainframe.project.ptables
         point_id = point.db_id[:-2]
 
@@ -345,8 +486,13 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def refresh_waypoints(self) -> None:
-        """Call after the cable's own waypoint rows change so the live callbacks, the cached length and the geometry catch
-        up. As the wire's: the slack handler is told which points to watch now."""
+        """
+        Catch up after the cable's waypoint rows changed.
+
+        The callbacks are bound again, the geometry recalculated, and the slack
+        handler (if the facade has one yet) told which points to watch.
+        """
+
         self._bind_waypoints()
         self._recalculate_geometry()
         self.pegboard.Refresh()
@@ -358,10 +504,13 @@ class Cable(_wire_pegboard.Wire):
 
     @_check_types.do
     def get_context_menu(self) -> "CableMenu":
-        """Return the context menu.
+        """
+        Build the right click menu for this cable.
 
+        :returns: New menu for this cable.
         :rtype: :class:`CableMenu`
         """
+
         return CableMenu(self.pegboard.editor, self)
 
     @_check_types.do
@@ -369,13 +518,35 @@ class Cable(_wire_pegboard.Wire):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Drag the cable as a wire is dragged (a click and drag on the selected cable's body moves what the click is near: a
-        free end, the two waypoints round the segment, or the whole cable, see ``drag_handlers.editor_pegboard.cable``); a plain
-        click falls through to the default select / deselect. A cable is not placed on the board (it is placed in 3D and
-        seeded), so there is no placement session here.
-
-        :returns: Whether the interaction was handled.
         """
+        Drag the cable as a wire is dragged.
+
+        A press and drag on the selected cable's body moves what the press is near: a
+        free end, the two waypoints round the segment, or the whole cable (see
+        :mod:`harness_designer.drag_handlers.editor_pegboard.cable`). A press on a
+        waypoint handle drags that waypoint. A plain click falls through to the
+        default select toggle. A cable is placed in 3D and seeded, so there is no
+        placement session here.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         from ...drag_handlers.editor_pegboard import cable as _drag_cable  # NOQA -- avoid a cycle at import time
 
         if self._waypoint_drag:
@@ -417,7 +588,11 @@ class Cable(_wire_pegboard.Wire):
 
 
 class CableMenu(_cable_3d.CableMenu):
-    """The context menu of a cable on the peg board: the 3D one without the roll."""
+    """
+    Context menu of a cable on the peg board.
+
+    The 3D cable menu without the roll, Add Layout and solder sleeve items.
+    """
 
     _has_roll = False
     _has_add_layout = False

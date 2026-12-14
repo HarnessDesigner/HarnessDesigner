@@ -37,7 +37,15 @@ PLUGIN_TYPE_NAMES = {
 
 
 def plugin_type_names(plugin_type: int) -> list[str]:
-    """The labels of the categories in ``plugin_type``, lowest bit first; ``['General']`` for ``PLUGIN_TYPE_MISC``."""
+    """
+    Return the labels of the categories in a ``plugin_type``, lowest bit first.
+
+    :param plugin_type: ORed ``PLUGIN_TYPE_*`` bits.
+    :type plugin_type: int
+
+    :returns: The labels, or ``['General']`` for ``PLUGIN_TYPE_MISC``.
+    :rtype: list[str]
+    """
 
     names = [name for bit, name in PLUGIN_TYPE_NAMES.items() if plugin_type & bit]
 
@@ -48,10 +56,18 @@ def plugin_type_names(plugin_type: int) -> list[str]:
 
 
 def normalise_plugin_id(value) -> str:
-    """A plugin's id as the one canonical text (lower case, hyphenated GUID).
+    """
+    Return a plugin's id as the one canonical text.
 
-    :raises TypeError: ``value`` is not a string.
-    :raises ValueError: ``value`` is not a GUID, or is the all-zero GUID.
+    That text is a lower case, hyphenated GUID.
+
+    :param value: The id to check, expected to be a GUID string.
+
+    :returns: The canonical form.
+    :rtype: str
+
+    :raises TypeError: If *value* is not a string.
+    :raises ValueError: If *value* is not a GUID, or is the all-zero GUID.
     """
 
     if not isinstance(value, str):
@@ -69,7 +85,12 @@ def normalise_plugin_id(value) -> str:
 
 
 def get_plugins():
-    """The ``RegisterPlugin`` data of every listed plugin (activated or not)."""
+    """
+    Return the registration data of every listed plugin, activated or not.
+
+    :returns: The :class:`RegisterPlugin` instances.
+    :rtype: list[:class:`RegisterPlugin`]
+    """
 
     return [
         container.registration
@@ -79,10 +100,11 @@ def get_plugins():
 
 
 class _RegisterPluginMeta(type):
-    """Turns ``RegisterPlugin(...)`` into the two-step handshake with the loader.
+    """
+    Turn ``RegisterPlugin(...)`` into the two-step handshake with the loader.
 
     Discovery (the plugin's data is not known yet): build the instance, hand it
-    to the plugin's container and raise ``PluginRegistered`` so the rest of the
+    to the plugin's container and raise ``PluginRegistered``, so the rest of the
     module is not read -- nothing may be installed just to list a plugin.
 
     Activation (the data is already on the container): install the missing
@@ -104,6 +126,58 @@ class _RegisterPluginMeta(type):
         icon: str | None = None,
         requirements: list | tuple = ()
     ):
+        """
+        Run the step of the handshake that fits the current load context.
+
+        The arguments are those of :meth:`RegisterPlugin.__init__`. In an
+        activation read only *name* and *plugin_id* are compared with the stored
+        registration.
+
+        :param plugin_id: The plugin's GUID.
+        :type plugin_id: str
+
+        :param name: The plugin's name.
+        :type name: str
+
+        :param version: The plugin's version.
+        :type version: str
+
+        :param author: Who wrote the plugin.
+        :type author: str
+
+        :param description: What the plugin does.
+        :type description: str
+
+        :param plugin_type: ORed ``PLUGIN_TYPE_*`` bits of the plugin's classes.
+        :type plugin_type: int
+
+        :param license: The plugin's license.
+        :type license: str
+
+        :param url: The plugin's web page.
+        :type url: str
+
+        :param support_url: Where to get support.
+        :type support_url: str
+
+        :param icon: The plugin's icon.
+        :type icon: str | None
+
+        :param requirements: :class:`~harness_designer.plugins.libraries.Requirement`
+                             subclasses the plugin needs.
+        :type requirements: list | tuple
+
+        :returns: The stored registration (activation only; discovery never
+                  returns).
+        :rtype: :class:`RegisterPlugin`
+
+        :raises RuntimeError: If no plugin is being loaded, the call is
+                              repeated, the plugin was never discovered, or its
+                              name or id changed between the two reads.
+        :raises harness_designer.plugins.container.PluginRegistered:
+            In a discovery read, to stop the module.
+        """
+
         context = _container.current_context()
 
         if context is None:
@@ -158,22 +232,29 @@ class _RegisterPluginMeta(type):
 
 
 class RegisterPlugin(metaclass=_RegisterPluginMeta):
-    """What a plugin says about itself. Call it first in the plugin's ``__init__.py``.
+    """
+    What a plugin says about itself; call it first in its ``__init__.py``.
 
-    ``plugin_id`` is the plugin's identity: a GUID the author makes ONCE (``uuid.uuid4()``) and never changes. It,
-    not the folder name, is what the application stores (which plugins are turned on, a plugin's settings, the
-    plugins a project lists), so a plugin keeps its state when its folder is renamed or moved.
+    ``plugin_id`` is the plugin's identity: a GUID the author makes ONCE
+    (``uuid.uuid4()``) and never changes. It, not the folder name, is what the
+    application stores (which plugins are turned on, a plugin's settings, the
+    plugins a project lists), so a plugin keeps its state when its folder is
+    renamed or moved.
 
-    The first time the plugin file is read the call stops the module (that
-    read only gathers what the list of plugins shows); the second time, when
-    the user has chosen the plugin, it installs ``requirements`` and the rest
-    of the file loads. ``plugin_type`` is the ``PLUGIN_TYPE_*`` bits of every
-    category the plugin's classes use, ORed together; it is what the list of
-    plugins sorts by, and it has to match the plugin's classes. ``plugin`` (the
-    first constructed plugin class) and the UI slots ``ui_menus`` /
-    ``context_menus`` / ``toolbar`` / ``config_dialog`` (filled by the
-    ``ui_elements`` helper classes the plugin creates) are set during that
-    second read.
+    The first time the plugin file is read the call stops the module (that read
+    only gathers what the list of plugins shows); the second time, when the user
+    has chosen the plugin, it installs ``requirements`` and the rest of the file
+    loads. ``plugin_type`` is the ``PLUGIN_TYPE_*`` bits of every category the
+    plugin's classes use, ORed together; it is what the list of plugins sorts
+    by, and it has to match the plugin's classes.
+
+    These are set during the second read:
+
+    * plugin: The first constructed plugin class.
+    * ui_menus: Menu bar items, from the ``ui_elements`` helper classes.
+    * context_menus: Right-click menu items, likewise.
+    * toolbar: The plugin's toolbar, likewise.
+    * config_dialog: The plugin's settings page, likewise.
     """
 
     def __init__(
@@ -191,6 +272,50 @@ class RegisterPlugin(metaclass=_RegisterPluginMeta):
         icon: str | None = None,
         requirements: list | tuple = ()
     ):
+        """
+        Validate and store a plugin's registration data.
+
+        :param plugin_id: The plugin's GUID.
+        :type plugin_id: str
+
+        :param name: The plugin's name.
+        :type name: str
+
+        :param version: The plugin's version.
+        :type version: str
+
+        :param author: Who wrote the plugin.
+        :type author: str
+
+        :param description: What the plugin does.
+        :type description: str
+
+        :param plugin_type: ORed ``PLUGIN_TYPE_*`` bits of the plugin's classes.
+        :type plugin_type: int
+
+        :param license: The plugin's license.
+        :type license: str
+
+        :param url: The plugin's web page.
+        :type url: str
+
+        :param support_url: Where to get support.
+        :type support_url: str
+
+        :param icon: The plugin's icon.
+        :type icon: str | None
+
+        :param requirements: :class:`~harness_designer.plugins.libraries.Requirement`
+                             subclasses the plugin needs.
+        :type requirements: list | tuple
+
+        :raises TypeError: If ``plugin_type`` is not an integer, a requirement
+                           is not a subclass of ``Requirement``, or
+                           ``plugin_id`` is not a string.
+        :raises ValueError: If ``plugin_type`` has unknown bits or ``plugin_id``
+                            is not a usable GUID.
+        """
+
         if not isinstance(plugin_type, int) or isinstance(plugin_type, bool):
             raise TypeError(f'plugin_type must be the PLUGIN_TYPE_* bits ORed together, not {plugin_type!r}')
 
@@ -226,7 +351,11 @@ class RegisterPlugin(metaclass=_RegisterPluginMeta):
         self.plugin = None
 
     def clear_activation(self) -> None:
-        """Forget everything filled in by an activation (a failed or retried one starts from nothing)."""
+        """
+        Forget everything filled in by an activation.
+
+        A failed or retried activation starts from nothing.
+        """
 
         self.config_dialog = None
         self.ui_menus = []

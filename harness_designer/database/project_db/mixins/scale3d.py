@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D scale of a project row and its editor control.
+
+Defines :class:`Scale3DMixin` and :class:`Scale3DControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -15,9 +21,7 @@ if TYPE_CHECKING:
 
 class Scale3DMixin(BaseMixin):
     """
-    Represent a position 3dmixin in :mod:`harness_designer.database.project_db.mixins.scale3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The 3D scale of a project row, kept in a point row.
     """
 
     _stored_scale3d: _pjt_point3d.PJTPoint3D | DefaultStoredValueType | None = DefaultStoredValue
@@ -26,13 +30,16 @@ class Scale3DMixin(BaseMixin):
     @_check_types.do
     def scale3d(self) -> _point.Point:
         """
-        Return the scale 3D.
+        The 3D scale of this row, as a live shared point.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(1, 1, 1)`` (see :attr:`scale3d_id`). The row's scene object, when
+        there is one, is registered with the point row.
 
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
         """
+
         if self._stored_scale3d is DefaultStoredValue:
             point_id = self.scale3d_id
 
@@ -55,13 +62,15 @@ class Scale3DMixin(BaseMixin):
     @_check_types.do
     def scale3d_id(self) -> bytes:
         """
-        Return the scale 3D ID.
+        Row id of the point holding the 3D scale.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``scale3d_id`` is ``NULL`` a point is
+        inserted at ``(1, 1, 1)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('scale3d_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -76,13 +85,13 @@ class Scale3DMixin(BaseMixin):
     @scale3d_id.setter
     @_check_types.do
     def scale3d_id(self, value: bytes) -> None:
-        """Set the position 3D ID.
+        """
+        Point the 3D scale at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_scale3d = DefaultStoredValue
 
         self._table.update(self._db_id, scale3d_id=value)
@@ -91,21 +100,18 @@ class Scale3DMixin(BaseMixin):
 
 class Scale3DControl(_prop_ctrls.ScaleProperty):
     """
-    Represent a scale 3dcontrol in :mod:`harness_designer.database.project_db.mixins.scale3d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Property editor for :attr:`Scale3DMixin.scale3d`, labelled "3D Scale". Edits X, Y and Z.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
         """
-        Initialise the :class:`Scale3DControl` instance.
+        Create the "3D Scale" editor.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
         """
+
         self.db_obj: Scale3DMixin | None = None
 
         super().__init__(parent, '3D Scale', axes='xyz')
@@ -113,13 +119,12 @@ class Scale3DControl(_prop_ctrls.ScaleProperty):
     @_check_types.do
     def set_obj(self, db_obj: Scale3DMixin | None) -> None:
         """
-        Set the obj.
+        Show the 3D scale of an object.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Scale3DMixin`
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`Scale3DMixin` | None
         """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(None)

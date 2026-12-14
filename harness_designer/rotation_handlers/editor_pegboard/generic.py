@@ -41,9 +41,12 @@ if TYPE_CHECKING:
 
 
 class RingsPegboard(_base_pegboard.BasePegboard):
-    """Own a single Y-axis :class:`~..rotation_ring.
-    RotationRing` gizmo (torus + protractor) built around a selected
-    object -- see the module docstring.
+    """
+    The single-Y-axis rotation gizmo of the peg board view.
+
+    Owns one :class:`~.rotation_ring.RotationRing` (protractor only, no torus)
+    built around the selected object. The protractor is active from the start,
+    because with one axis there is nothing to pick. See the module docstring.
     """
 
     _rings: dict | None = None
@@ -51,12 +54,22 @@ class RingsPegboard(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_rotation_rings.RotationRings", selected: "_objects.ObjectBase",
                  mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`RingsPegboard` instance.
-
-        :param parent: Parent :class:`~..rotation_rings.RotationRings` wrapper.
-        :param selected: The object being rotated.
-        :param mainframe: MainFrame reference.
         """
+        Build the protractor around the selected object and start following it.
+
+        The ring is centered on a copy of the object's position, raised by
+        ``Config.rotation_handler.ring_height`` so it draws above the object.
+
+        :param parent: The wrapping gizmo.
+        :type parent: :class:`~harness_designer.rotation_handlers.rotation_rings.RotationRings`
+
+        :param selected: The object being rotated; its ``objpegboard`` view is used.
+        :type selected: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param mainframe: The application main frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         objpegboard = selected.objpegboard
 
         # Needed by begin_inner_drag/end_inner_drag below (the rotate
@@ -143,7 +156,10 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _build_colors(self) -> None:
-        """(Re)build the per-axis colors from config -- only ``y`` here."""
+        """
+        Build the Y ring colour and the outer ring colour from the config.
+        """
+
         ring_config = Config.rotation_handler
         self._colors = {axis: _color.Color(*ring_config.y_color) for axis in self._axes}
         self._outer_color = _color.Color(*ring_config.outer_ring_color)
@@ -151,7 +167,13 @@ class RingsPegboard(_base_pegboard.BasePegboard):
     @staticmethod
     @_check_types.do
     def _current_config_sig() -> tuple:
-        """Return a comparable snapshot of the gizmo-affecting config."""
+        """
+        Return a comparable snapshot of the settings that affect the gizmo.
+
+        :returns: Diameter scales and ring colours.
+        :rtype: tuple
+        """
+
         ring_config = Config.rotation_handler
         return (
             float(ring_config.diameter_scale),
@@ -162,7 +184,13 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _refresh_from_config(self) -> None:
-        """Re-apply config-driven properties after a config change."""
+        """
+        React to a change of the gizmo settings by recomputing the ring size.
+
+        There is no torus to rebuild here, so a change of the tube diameter has no
+        effect of its own.
+        """
+
         old_sig = self._config_sig
         self._config_sig = self._current_config_sig()
 
@@ -175,17 +203,28 @@ class RingsPegboard(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def _context(self) -> "_gl_context.GLContext":
+        """
+        The pegboard editor's GL context.
+
+        :returns: The context.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         return self.pegboard.context
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Track gizmo position changes -- no floor lock to defeat here.
-
-        Doesn't touch :attr:`_ring_center` -- see editor_schematic.
-        generic.Rings2D's identical method for why the object never
-        actually moves while its own rotation gizmo is up, so the
-        offset computed once at construction stays correct throughout.
         """
+        Follow a position change of the object.
+
+        Only the gizmo's own position and culling bounds are updated. The ring's
+        drawn centre is left alone: the object does not move while its rotation
+        gizmo is up, so the offset set at construction stays right.
+
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._o_position = position.copy()
         self.numpy_position[:] = position.as_numpy
 
@@ -194,7 +233,10 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """Mirror the tracked object's AABB (culling linked to the object)."""
+        """
+        Copy the tracked object's AABB, so culling follows the object.
+        """
+
         obj_aabb = self._obj_view.aabb
 
         for i in range(2):
@@ -203,12 +245,18 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """Mirror the tracked object's OBB (culling linked to the object)."""
+        """
+        Copy the tracked object's OBB, so culling follows the object.
+        """
+
         self._obb = np.array(self._obj_view.obb, dtype=np.float32, copy=True)
 
     @_check_types.do
     def detach(self) -> None:
-        """Unbind from the tracked object and free the GL buffers."""
+        """
+        Unbind from the tracked object and free the rings' GL buffers.
+        """
+
         self._position.unbind(self._update_position)
         self._obj_angle.unbind(self._on_obj_angle)
         if self._obj_scale is not None:
@@ -223,13 +271,16 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _compute_radius_values(self) -> tuple[float, float]:
-        """Derive (radius, object_radius) from the object's own AABB
-        space diagonal -- a pure computation, no side effects, safe to
-        call before ``self._radius``/``self._object_radius`` or
-        ``self._rings`` exist (see ``__init__``). No attached-parts
-        sizing here -- the pegboard doesn't overlay those the way the 3D
-        editor does.
         """
+        Derive the gizmo sizes from the object's bounding box diagonal.
+
+        Nothing is stored, so it can be called before the attributes exist. Attached
+        parts are not included.
+
+        :returns: ``(radius, object_radius)``, each at least 0.001.
+        :rtype: tuple[float, float]
+        """
+
         aabb = self._obj_view.aabb
 
         ring_config = Config.rotation_handler
@@ -246,9 +297,10 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _compute_size(self) -> None:
-        """Recompute size and propagate it to every already-built ring --
-        call whenever the tracked object's own scale/AABB changes.
         """
+        Recompute the gizmo sizes and pass them on to every ring that exists.
+        """
+
         self._radius, self._object_radius = self._compute_radius_values()
 
         rings = self._rings
@@ -258,7 +310,16 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def apply_drag_angle(self, axis: str, value: float) -> None:
-        """Write a drag-driven Euler value without re-triggering ourselves."""
+        """
+        Write a dragged or snapped Euler value without re-triggering the gizmo.
+
+        :param axis: ``'y'``, the only axis this gizmo has.
+        :type axis: str
+
+        :param value: New Euler value in degrees.
+        :type value: float
+        """
+
         self._obj_angle.unbind(self._on_obj_angle)
         try:
             _axis.set_axis(self._obj_angle, axis, value)
@@ -269,7 +330,22 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def pick(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> str | None:
-        """Return the axis whose torus ring is under the mouse, if any."""
+        """
+        Return the axis whose torus ring is under the mouse.
+
+        This gizmo has no torus; see
+        :meth:`~.rotation_ring.RotationRing.hit_test_torus`.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: The axis, or ``None``.
+        :rtype: str | None
+        """
+
         for axis in self._axes:
             if self._rings[axis].hit_test_torus(mouse_pos, camera):
                 return axis
@@ -277,7 +353,13 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def activate(self, axis: str) -> None:
-        """Show *axis*'s protractor."""
+        """
+        Show an axis's protractor.
+
+        :param axis: ``'y'``, the only axis this gizmo has.
+        :type axis: str
+        """
+
         for a, ring in self._rings.items():
             if a == axis:
                 ring.set_dimmed(False)
@@ -289,7 +371,10 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def deactivate(self) -> None:
-        """Hide the active protractor and restore normal torus picking."""
+        """
+        Hide the protractor.
+        """
+
         for ring in self._rings.values():
             ring.deactivate()
             ring.set_dimmed(False)
@@ -299,11 +384,25 @@ class RingsPegboard(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def active_axis(self) -> str | None:
+        """
+        The axis whose protractor is showing.
+
+        :returns: ``'y'`` or ``None``.
+        :rtype: str | None
+        """
+
         return self._active_axis
 
     @property
     @_check_types.do
     def is_inner_dragging(self) -> bool:
+        """
+        Whether a free-rotation drag is in progress on the inner band.
+
+        :returns: ``True`` while dragging.
+        :rtype: bool
+        """
+
         if self._active_axis is None:
             return False
 
@@ -311,10 +410,14 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def drag_reading(self) -> tuple | None:
-        """What the mouse pointer shows while the inner band is dragged: ``(degrees, direction, rgba)``, ``None`` when it is not.
-
-        *direction* is ``InnerRing.drag_sign``.
         """
+        Return what the mouse pointer shows while the inner band is dragged.
+
+        :returns: ``(degrees, direction, rgba)``, where *direction* is
+                  ``InnerRing.drag_sign``; ``None`` when nothing is being dragged.
+        :rtype: tuple | None
+        """
+
         if not self.is_inner_dragging:
             return None
 
@@ -325,6 +428,21 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def begin_inner_drag(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> bool:
+        """
+        Start a free-rotation drag on the inner band.
+
+        A project write gesture is opened before the drag begins.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+
+        :returns: ``True`` when the mouse was on the band and a drag started.
+        :rtype: bool
+        """
+
         if self._active_axis is None:
             return False
 
@@ -342,6 +460,13 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def update_inner_drag(self, mouse_pos: _point.Point) -> None:
+        """
+        Advance the free-rotation drag, if any.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._active_axis is None:
             return
 
@@ -351,6 +476,13 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def end_inner_drag(self) -> None:
+        """
+        End the free-rotation drag and close the project write gesture.
+
+        Does nothing when no axis is active. The gesture is closed even when ending
+        the drag raises, otherwise every later write would stay deferred.
+        """
+
         if self._active_axis is None:
             return
 
@@ -364,6 +496,16 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def update_outer_hover(self, mouse_pos: _point.Point, camera: "_camera_base.CameraBase") -> None:
+        """
+        Update the nearest-tick hover highlight of the outer ring.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param camera: Camera used for projection.
+        :type camera: :class:`~harness_designer.gl.canvas_base.camera_base.CameraBase`
+        """
+
         if self._active_axis is None:
             return
 
@@ -371,13 +513,14 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def click_outer_snap(self) -> bool:
-        """Snap the active axis's Euler value to the currently-hovered
-        outer-ring tick, if any.
-
-        :returns: Whether a tick was actually hovered (and so a snap
-            happened) -- lets the caller tell a real gizmo interaction
-            apart from a click that missed it entirely.
         """
+        Snap to the hovered outer-ring tick.
+
+        :returns: ``True`` when a tick was hovered and the snap happened, which lets
+                  the caller tell a gizmo click from a miss.
+        :rtype: bool
+        """
+
         if self._active_axis is None:
             return False
 
@@ -390,13 +533,16 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_obj_angle(self, _: _Union["_angle.Angle", None]) -> None:
-        """Update every ring's orientation when the tracked object rotates.
-
-        The rings' own sizes/offsets are fixed for this gizmo's whole
-        lifetime, but this wrapper's own culling bounds (_aabb/_obb,
-        mirrored from the tracked object) genuinely are angle-dependent,
-        so those still need refreshing here, every time.
         """
+        Follow a rotation of the tracked object.
+
+        Refreshes the rings and recomputes the culling bounds, whose shape changes
+        with the angle.
+
+        :param _: The changed angle; not used.
+        :type _: :class:`~harness_designer.geometry.angle.Angle` | None
+        """
+
         for ring in self._rings.values():
             ring.on_object_angle_changed()
 
@@ -405,11 +551,27 @@ class RingsPegboard(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_obj_scale(self, _: "_point.Point") -> None:
+        """
+        Resize the gizmo when the tracked object's scale changes.
+
+        :param _: The changed scale; not used.
+        :type _: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._compute_size()
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render the single-axis gizmo."""
+        """
+        Draw the gizmo.
+
+        The gizmo settings are checked each frame so edits apply live. Floor
+        reflection and the stripe clip window are turned off for the draw.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if self._config_sig != self._current_config_sig():
             self._refresh_from_config()
 

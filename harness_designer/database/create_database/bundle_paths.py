@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of ``pjt_bundle_paths``, the route of each placed bundle.
+"""
+
 from . import bundle_covers as _bundle_covers
 from . import points3d as _points3d
 from . import points_pegboard as _points_pegboard

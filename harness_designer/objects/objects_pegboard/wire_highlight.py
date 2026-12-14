@@ -61,8 +61,12 @@ Config = _config.Config.editor_pegboard
 
 @capturable(severity=2)
 class WireHighlight:
-    """The editor's single current wire highlight -- see the module
-    docstring."""
+    """
+    The peg board editor's single current wire highlight.
+
+    There is one per editor. It remembers what it lit, so a new selection or a
+    cleared one can undo it. See the module docstring for what gets lit.
+    """
 
     # Not a BaseVar descendant, so there's no ancestor severity to
     # inherit -- explicit severity=2 above matches the level a
@@ -77,11 +81,13 @@ class WireHighlight:
 
     @_check_types.do
     def __init__(self, editor: "_editor_pegboard.EditorPegboard"):
-        """Initialise the :class:`WireHighlight` instance.
-
-        :param editor: The Peg Board Editor to repaint after a change.
-        :type editor: :class:`_editor_pegboard.EditorPegboard`
         """
+        Start with nothing highlighted.
+
+        :param editor: The peg board editor to repaint after a change.
+        :type editor: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboard`
+        """
+
         self._editor = editor
         self._owner: _Union["_base_pegboard.BasePegboard", None] = None
         self._objects: list["_base_pegboard.BasePegboard"] = []
@@ -90,18 +96,26 @@ class WireHighlight:
 
     @_check_types.do
     def show(self, owner: "_base_pegboard.BasePegboard", ptables: "_project_db.PJTTables", wire_id: _Union[bytes, list[bytes]]) -> None:
-        """Highlight everything *wire_id* touches, replacing any
-        highlight already showing.
+        """
+        Highlight everything the given wires touch, replacing any current highlight.
 
-        :param owner: Whoever is asking (the table the selection was made
-            in) -- only that same owner can later :meth:`clear` it.
-        :type owner: object
+        The circuits are lit first: an object holds one override material, so the blue
+        applied afterwards wins on the wire, bundle and end parts. The first wire is
+        also selected in the concentric section widgets.
+
+        :param owner: Whoever is asking (the table the selection was made in). Only
+                      that owner can later :meth:`clear` it.
+        :type owner: :class:`~harness_designer.objects.objects_pegboard.base_pegboard.BasePegboard`
+
         :param ptables: The project's tables.
-        :type ptables: :class:`_project_db.PJTTables`
-        :param wire_id: The selected ``pjt_wires`` row id, or the ids of the wires a selected row stands for (a conductor's
-            pieces of wire, a cable's).
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param wire_id: The selected ``pjt_wires`` row id, or the ids of every wire a
+                        selected row stands for (the pieces of a conductor, the wires
+                        of a cable).
         :type wire_id: bytes | list[bytes]
         """
+
         self._undo()
         self._owner = owner
 
@@ -127,11 +141,13 @@ class WireHighlight:
 
     @_check_types.do
     def clear(self, owner: "_base_pegboard.BasePegboard") -> None:
-        """Remove the highlight, if *owner* is the one that made it.
+        """
+        Remove the highlight, but only for the one that made it.
 
         :param owner: Whoever is asking to clear.
-        :type owner: object
+        :type owner: :class:`~harness_designer.objects.objects_pegboard.base_pegboard.BasePegboard`
         """
+
         if owner is not self._owner:
             return
 
@@ -139,23 +155,40 @@ class WireHighlight:
 
     @_check_types.do
     def clear_all(self) -> None:
-        """Remove the highlight whoever made it -- for a selection that was
-        cleared somewhere that is not the owner (clicking off the cable in a
-        concentric section widget while a wire table made the highlight)."""
+        """
+        Remove the highlight whoever made it, and redraw.
+
+        It is for a selection cleared somewhere other than its owner, such as clicking
+        off the cable in a concentric section widget while a wire table made the
+        highlight.
+        """
+
         self._undo()
         self._select_in_sections(None)
         self._editor.Refresh()
 
     @_check_types.do
     def _select_in_sections(self, wire_id: _Union[bytes, None]) -> None:
-        """Select the wire's cable in every concentric section widget of this
-        editor (and clear their selection for ``None``)."""
+        """
+        Select a wire's cable in every concentric section widget of this editor.
+
+        :param wire_id: The ``pjt_wires`` row id, or None to clear their selection.
+        :type wire_id: bytes | None
+        """
+
         for section in _wire_drop.targets():
             if section.pegboard is self._editor:
                 section.select_wire(wire_id)
 
     @_check_types.do
     def _undo(self) -> None:
+        """
+        Restore everything that was lit and forget the owner.
+
+        Deleted objects are skipped. A circuit that is also selected (in the object
+        browser or circuit editor) keeps its own highlight.
+        """
+
         for obj in self._objects:
             if not obj.parent._deleted:  # NOQA
                 obj.identify(None)
@@ -177,9 +210,18 @@ class WireHighlight:
 
     @_check_types.do
     def _light_circuit(self, ptables: "_project_db.PJTTables", wire_id: bytes) -> None:
-        """Give every member of the wire's circuit the circuit material in all
-        three editors (``Circuit.highlight``) -- a wire with no circuit lights
-        nothing here."""
+        """
+        Light every member of a wire's circuit in all three editors.
+
+        A wire with no circuit lights nothing.
+
+        :param ptables: The project's tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param wire_id: The ``pjt_wires`` row id.
+        :type wire_id: bytes
+        """
+
         circuit_row = ptables.pjt_wires_table[wire_id].circuit
         if circuit_row is None:
             return
@@ -194,7 +236,17 @@ class WireHighlight:
     @_check_types.do
     def _add_object(self, facade: _Union["_object_base.ObjectBase", None],
                     material: _materials.GLMaterial) -> None:
-        """Light *facade*'s peg-board view (skipped if it has none)."""
+        """
+        Light an object's peg board view and remember it for undoing.
+
+        :param facade: Object to light. None, or one without a peg board view, is
+                       skipped.
+        :type facade: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :param material: Highlight material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+        """
+
         if facade is None or facade.objpegboard is None:
             return
 
@@ -204,6 +256,21 @@ class WireHighlight:
     @_check_types.do
     def _light_wire_or_bundles(self, ptables: "_project_db.PJTTables", wire_id: bytes,
                                material: _materials.GLMaterial) -> None:
+        """
+        Light the wire, or the bundles it runs through when it is not visible.
+
+        A wire inside a bundle is not drawn; the bundle is.
+
+        :param ptables: The project's tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param wire_id: The ``pjt_wires`` row id.
+        :type wire_id: bytes
+
+        :param material: Highlight material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+        """
+
         wire_facade = ptables.pjt_wires_table[wire_id].get_object()
 
         if wire_facade is not None and wire_facade.objpegboard is not None:
@@ -217,10 +284,28 @@ class WireHighlight:
     @_check_types.do
     def _light_cable(self, ptables: "_project_db.PJTTables", wire_id: bytes, material: _materials.GLMaterial,
                      lit_cables: set[bytes]) -> None:
-        """Light the CABLE a wire is a lead (or a piece of one) of: the cable is one of the components the wire runs through. The
-        cable itself when it is visible on the board, otherwise the bundle(s) it is routed through (a cable inside a bundle isn't
-        drawn), and the transition branches its route passes, like a plain wire. A wire that is not a cable's lead does nothing;
-        a cable is lit once however many of its wires are selected (*lit_cables*)."""
+        """
+        Light the cable a wire is a lead (or a piece of a lead) of.
+
+        The cable is one of the components the wire runs through. It is lit itself when
+        visible on the board, otherwise the bundles its route is in (a cable inside a
+        bundle is not drawn), plus the transition branches its route passes, like a
+        plain wire. A wire that is not a cable's lead does nothing.
+
+        :param ptables: The project's tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param wire_id: The ``pjt_wires`` row id.
+        :type wire_id: bytes
+
+        :param material: Highlight material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+
+        :param lit_cables: Ids of the cables already lit, added to here, so a cable is
+                           lit once however many of its wires are selected.
+        :type lit_cables: set[bytes]
+        """
+
         conductor_id = ptables.pjt_wires_table[wire_id].cable_conductor_id
         if conductor_id is None:
             return
@@ -243,9 +328,28 @@ class WireHighlight:
     @_check_types.do
     def _light_branches(self, ptables: "_project_db.PJTTables", wire_id: bytes,
                         material: _materials.GLMaterial, paths_table=None) -> None:
-        """Light each transition branch the wire is routed through --
-        the branch only, never the transition's hub or body. *paths_table* is the route table to read (a cable's is
-        ``pjt_cable_paths``; the default is the wires')."""
+        """
+        Light each transition branch a route passes through.
+
+        Only the branch is lit, never the transition's hub or body.
+
+        :param ptables: The project's tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param wire_id: Id of the wire, or of the cable when *paths_table* is the
+                        cable route table.
+        :type wire_id: bytes
+
+        :param material: Highlight material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+
+        :param paths_table: Route table to read; None means the wires' table. A cable's
+                            is ``pjt_cable_paths``.
+        :type paths_table: :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable` |
+                           :class:`~harness_designer.database.project_db.pjt_cable_path.PJTCablePathsTable` |
+                           None
+        """
+
         if paths_table is None:
             paths_table = ptables.pjt_wire_paths_table
 
@@ -270,9 +374,22 @@ class WireHighlight:
     @_check_types.do
     def _light_ends(self, ptables: "_project_db.PJTTables", wire_id: bytes,
                     material: _materials.GLMaterial) -> None:
-        """Light what each end of the wire is attached to: the housing
-        its terminal is seated in, or the terminal itself when it isn't
-        in one."""
+        """
+        Light what each end of a wire is attached to.
+
+        That is the housing the terminal is seated in, or the terminal itself when it
+        is in no housing. The ends are matched to terminals by their 3D points.
+
+        :param ptables: The project's tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param wire_id: The ``pjt_wires`` row id.
+        :type wire_id: bytes
+
+        :param material: Highlight material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+        """
+
         wire = ptables.pjt_wires_table[wire_id]
 
         for point_id in (wire.start_position3d_id, wire.stop_position3d_id):

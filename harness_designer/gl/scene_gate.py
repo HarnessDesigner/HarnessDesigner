@@ -25,10 +25,23 @@ if TYPE_CHECKING:
 
 
 class SceneGate:
-    """Any number of frames, or any number of changes, never both."""
+    """
+    Any number of frames, or any number of changes, never both.
+
+    The render threads draw inside :meth:`frame` and code that alters the scene in
+    several steps does so inside :meth:`change`. Waiting is on one condition
+    variable. After the last change ends, the frames that were waiting for it are
+    drawn before another change is let in.
+
+    The module's :data:`SCENE` is the one instance, shared by every canvas.
+    """
 
     @_check_types.do
     def __init__(self):
+        """
+        Start with no frame being drawn and no change in progress.
+        """
+
         self._condition = threading.Condition()
         self._frames = 0
         self._changes = 0
@@ -38,7 +51,17 @@ class SceneGate:
 
     @contextlib.contextmanager
     def change(self) -> Iterator[None]:
-        """Hold frames back while the scene is changed. May be nested, and held by one thread while another changes it."""
+        """
+        Hold frames back while the scene is changed.
+
+        Entry waits for the frames admitted by the previous change to start, and then
+        for the frames in progress to finish. It may be nested, and may be held by one
+        thread while another changes the scene.
+
+        :returns: A context manager; the scene may be changed inside it.
+        :rtype: Iterator[None]
+        """
+
         with self._condition:
             while self._admitted and not self._changes:
                 self._condition.wait()
@@ -61,8 +84,18 @@ class SceneGate:
 
     @contextlib.contextmanager
     def frame(self, abandon: threading.Event) -> Iterator[bool]:
-        """Around the drawing of one frame. Gives ``False``, and the frame is not to be drawn, if *abandon* is set while
-        it waits (see :meth:`wake`)."""
+        """
+        Wrap the drawing of one frame, waiting for any change to end first.
+
+        :param abandon: Set to give up waiting. The waiting thread only looks at it
+                        again when it is notified, see :meth:`wake`.
+        :type abandon: threading.Event
+
+        :returns: A context manager giving ``True`` if the frame is to be drawn, or
+                  ``False`` if *abandon* was set.
+        :rtype: Iterator[bool]
+        """
+
         with self._condition:
             self._waiting += 1
 
@@ -91,7 +124,10 @@ class SceneGate:
 
     @_check_types.do
     def wake(self) -> None:
-        """Make the waiting frames look at their ``abandon`` events again."""
+        """
+        Make the waiting frames look at their ``abandon`` events again.
+        """
+
         with self._condition:
             self._condition.notify_all()
 
@@ -105,10 +141,18 @@ _held: set | None = None
 
 @contextlib.contextmanager
 def one_redraw() -> Iterator[set]:
-    """Main thread: the redraws asked for inside are carried out once per canvas, when the outermost one ends.
-
-    Gives the set of canvases held back; one that draws itself another way is taken out of it.
     """
+    Carry out the redraws asked for inside once per canvas, at the end.
+
+    Main thread only. Canvases that ask to redraw while this is active are
+    collected through :func:`hold` and ``update()`` is called on each of them when
+    the outermost block ends. A nested block shares the outer one's set.
+
+    :returns: A context manager giving the set of canvases held back; a canvas
+              that draws itself another way is taken out of it.
+    :rtype: Iterator[set]
+    """
+
     global _held
 
     if _held is not None:
@@ -128,7 +172,19 @@ def one_redraw() -> Iterator[set]:
 
 @_check_types.do
 def hold(canvas: "_canvas_base.CanvasBase") -> bool:
-    """Main thread: ``True`` if *canvas* is not to redraw now because :func:`one_redraw` will do it."""
+    """
+    Defer a canvas's redraw to the surrounding :func:`one_redraw`, if any.
+
+    Main thread only.
+
+    :param canvas: Canvas that was asked to redraw.
+    :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
+
+    :returns: ``True`` if *canvas* is not to redraw now because
+              :func:`one_redraw` will do it.
+    :rtype: bool
+    """
+
     if _held is None:
         return False
 

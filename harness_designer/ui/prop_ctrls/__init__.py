@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property editor controls used by the object editor and database panels.
+
+Importing the package imports every control module and re-exports the control
+classes, :class:`~harness_designer.ui.prop_ctrls.category.Category` and
+:class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent` under their own
+names. The submodule aliases are deleted afterwards.
+"""
+
 from . import string_prop as _string_prop
 from . import long_string_prop as _long_string_prop
 from . import int_prop as _int_prop

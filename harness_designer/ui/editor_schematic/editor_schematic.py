@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The schematic editor dock: a flat top-down view of the harness.
+
+The rendering itself lives in :mod:`harness_designer.gl.canvas_schematic`; this
+module is the dock and the thin forwarding methods the main window calls.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -21,19 +28,21 @@ Config = _config.Config.editor_schematic
 
 
 class EditorSchematic(_dock_base.DockBase):
-    """Represent an editor 2D in :mod:`harness_designer.ui.editor_2d.editor2d`.
+    """
+    The schematic editor's dock, titled "Schematic Editor".
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    A :class:`~harness_designer.ui.dock_base.DockBase` holding an
+    :class:`EditorSchematicPanel`, placed in the right dock area. The main window
+    keeps it as ``editor2d`` and its Qt object name is ``editor_2d``.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
-        """Initialise the :class:`Editor2D` instance.
+        """
+        Build the canvas panel and the dock around it.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self._ui_obj = EditorSchematicPanel(mainframe)
@@ -43,106 +52,120 @@ class EditorSchematic(_dock_base.DockBase):
     @property
     @_check_types.do
     def editor(self) -> "EditorSchematicPanel":
+        """
+        The canvas panel shown in the dock.
+
+        :returns: The panel.
+        :rtype: :class:`EditorSchematicPanel`
+        """
+
         return self._ui_obj
 
     @property
     @_check_types.do
     def context(self) -> "_gl_context.GLContext":
-        """Return the GL context manager owned by the inner canvas.
-
-        Mirrors ``ui.editor_3d.editor3d.Editor3D.context``/
-        ``ui.editor_pegboard.editor_pegboard.EditorPegboard.context`` --
-        needed by ``objects.objectsvar.base_var.BaseVar``'s
-        ``self.editor.context.acquire()``/``.release()`` calls (``BaseSchematic.
-        editor`` resolves to ``mainframe.editor2d``), which otherwise have
-        nowhere to resolve to.
-
-        :returns: Property value.
-        :rtype: UNKNOWN
         """
+        The GL context manager owned by the inner canvas.
+
+        Mirrors ``Editor3D.context`` and ``EditorPegboard.context``. The schematic
+        views call ``context.acquire()`` / ``release()`` through it
+        (``BaseSchematic.editor`` resolves to ``mainframe.editor2d``), which otherwise
+        would have nowhere to resolve to.
+
+        :returns: The GL context.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         return self._ui_obj.context
 
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
-        """Set the selected.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Show *obj* as selected on the schematic.
+
+        :param obj: The selected object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
         self._ui_obj.set_selected(obj)
 
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
-        """Add an object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Add an object to the schematic.
+
+        :param obj: The object to draw.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         self._ui_obj.add_object(obj)
 
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
-        """Remove the object.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Remove an object from the schematic.
+
+        :param obj: The object to stop drawing.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         self._ui_obj.remove_object(obj)
 
     @_check_types.do
     def clear(self) -> None:
-        """Drop every scene object in bulk, without touching the database.
-
-        See :meth:`harness_designer.gl.canvas2d.canvas.Canvas.clear`.
         """
+        Drop every scene object in bulk, without touching the database.
+
+        See :meth:`harness_designer.gl.canvas_base.canvas_base.CanvasBase.clear`.
+        """
+
         self._ui_obj.clear()
 
     @_check_types.do
     def bind(self, signal_name: str, handler: Callable[..., None]) -> None:
-        """Execute the bind operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param signal_name: Value for ``signal_name``.
-        :type signal_name: UNKNOWN
-        :param handler: Value for ``handler``.
-        :type handler: UNKNOWN
         """
+        Connect a handler to one of the canvas's GL event signals.
+
+        :param signal_name: Event type name.
+        :type signal_name: str
+
+        :param handler: Slot to connect.
+        :type handler: collections.abc.Callable[..., None]
+        """
+
         self._ui_obj.bind(signal_name, handler)
 
     @_check_types.do
     def set_clone_obj(self, obj: _Union["_objects.ObjectBase", None]) -> None:
-        """Set the clone obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
         """
+        Pass the object being cloned to the canvas panel.
+
+        :param obj: The object being cloned, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
         self._ui_obj.set_clone_obj(obj)
 
 
 class EditorSchematicPanel(_canvas_schematic.CanvasSchematic):
-    """Represent an editor 2dpanel in :mod:`harness_designer.ui.editor_2d.editor2d`.
+    """
+    The GL canvas of the schematic editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Its virtual canvas is sized from ``Config.editor_schematic.virtual_canvas``.
     """
 
     @_check_types.do
     def __init__(self, parent: "_mainframe.MainFrame"):
-        """Initialise the :class:`Editor2DPanel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Size the virtual canvas if needed and create the canvas.
+
+        When no size is stored yet, the width of the desktop (all screens together) is
+        used with a 16:9 height, and saved to the settings.
+
+        :param parent: Main application window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         if not Config.virtual_canvas.width or not Config.virtual_canvas.height:
             max_x = 0
             max_y = 0
@@ -170,19 +193,21 @@ class EditorSchematicPanel(_canvas_schematic.CanvasSchematic):
     @_check_types.do
     def center_on_object(self, obj: "_objects.ObjectBase") -> None:
         """
-        Pan the schematic camera to bring *obj* into view, then zoom out
-        (never in) just enough to fit it if it wouldn't otherwise fit in
-        the visible window -- mirrors ``editor_pegboard.
-        EditorPegboardPanel.center_on_object``/``editor_3d.
-        Editor3DPanel.center_on_object`` exactly. Replaces
-        ``MainFrame._set_selected``'s old direct ``editor2d.editor.camera.
-        zoom_to_fit([obj])`` call, which always changed zoom (fits the
-        object exactly to the viewport) instead of just panning to it and
-        only widening zoom if actually needed.
+        Pan to an object, zooming out only if it would not fit.
 
-        :param obj: Object instance to operate on.
-        :type obj: UNKNOWN
+        The camera never zooms in. Nothing happens for an object with no schematic
+        position, or while the automatic whole-project framing is still showing, since
+        everything is already in view and panning would only cancel that framing.
+
+        Mirrors ``center_on_object`` of the peg board and 3D editor panels. It replaced
+        the main window's direct ``camera.zoom_to_fit([obj])`` call, which always
+        changed the zoom (fitting the object exactly to the viewport) instead of just
+        panning to it and widening the zoom only if needed.
+
+        :param obj: The object to bring into view.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase`
         """
+
         if obj.objschematic is None or obj.objschematic.position is None:
             return
 

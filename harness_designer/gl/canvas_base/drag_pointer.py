@@ -42,20 +42,45 @@ _TEXT_PADDING = 7
 
 
 class Pointer:
-    """One drag step's pointer: where it is, how big the canvas is, and for a turn the angle to show."""
+    """
+    The pointer of one drag or turn step.
+
+    Holds where the mouse is, how big the canvas is and, for a turn, the angle to
+    show. An instance takes what it needs from the widget when it is made and does
+    not change afterwards, so it can be drawn by whichever thread draws the canvas.
+    """
 
     @_check_types.do
-    def __init__(self, canvas: QtWidgets.QWidget, view_obj: object, handler: object, x: float, y: float,
+    def __init__(self, canvas: QtWidgets.QWidget, view_obj, handler, x: float, y: float,
                  reading: tuple | None = None):
-        """Main thread.
-
-        :param canvas: The widget the pointer is for.
-        :param view_obj: The view object being dragged or turned.
-        :param handler: The handler it has armed; once it is no longer armed the pointer is not drawn.
-        :param x: Mouse position in the widget.
-        :param y: Mouse position in the widget.
-        :param reading: ``(degrees, direction, rgba)`` for a turn, see ``drag_reading`` on the rotation gizmos; ``None`` for a drag.
         """
+        Record the mouse position and canvas geometry for one drag step.
+
+        Must be called on the main thread, since it reads from the widget.
+
+        :param canvas: Widget the pointer is for. Only its size, device pixel ratio and
+                       visible region are read, and no reference to it is kept.
+        :type canvas: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param view_obj: View object being dragged or turned.
+        :type view_obj: :class:`object`
+
+        :param handler: Handler the view object has armed. Once it is no longer the
+                        armed one the pointer is not drawn.
+        :type handler: :class:`object`
+
+        :param x: Horizontal mouse position in the widget, rounded down to a whole
+                  pixel.
+        :type x: float
+
+        :param y: Vertical mouse position in the widget, rounded down to a whole pixel.
+        :type y: float
+
+        :param reading: ``(degrees, direction, rgba)`` for a turn, see
+                        ``drag_reading`` on the rotation gizmos. ``None`` for a drag.
+        :type reading: tuple | None
+        """
+
         self._view_obj = view_obj
         self._handler = handler
         self._x = float(math.floor(x))
@@ -73,12 +98,31 @@ class Pointer:
     @property
     @_check_types.do
     def over_canvas(self) -> bool:
-        """Whether the mouse is over the part of the canvas that can be seen."""
+        """
+        Whether the mouse is over the part of the canvas that can be seen.
+
+        :returns: ``True`` if the mouse position given at creation is inside the
+                  bounding rectangle of the canvas's visible region.
+        :rtype: bool
+        """
+
         return self._over_canvas
 
     @_check_types.do
     def draw(self, program: "_shaders.program.TextureProgram") -> None:
-        """Draw on top of the picture in the bound framebuffer, whose viewport covers the whole canvas."""
+        """
+        Draw the pointer on top of the picture in the bound framebuffer.
+
+        The viewport of the framebuffer must cover the whole canvas. Nothing is drawn
+        if the handler is no longer the view object's armed one, or if the canvas has
+        no size. The vertex array, buffer and textures used are made for this one call
+        and deleted afterwards, and the depth test, face culling and blend state are
+        put back as they were found.
+
+        :param program: Textured quad shader program to draw with.
+        :type program: :class:`~harness_designer.gl.shaders.program.TextureProgram`
+        """
+
         # deselecting or cancelling can end the drag without a mouse event to take the pointer away
         if self._view_obj._active_handler is not self._handler:  # NOQA
             return
@@ -146,7 +190,15 @@ class Pointer:
 
     @_check_types.do
     def _screen_projection(self) -> np.ndarray:
-        """Widget pixels (x across, z down) to the whole viewport."""
+        """
+        Build the projection matrix from widget pixels to the whole viewport.
+
+        Widget pixels are taken as x across and z down.
+
+        :returns: 4x4 ``float32`` projection matrix.
+        :rtype: :class:`~numpy.ndarray`
+        """
+
         return np.array([
             [2.0 / self._width, 0.0, 0.0, -1.0],
             [0.0, 0.0, -2.0 / self._height, 1.0],
@@ -155,6 +207,20 @@ class Pointer:
 
     @_check_types.do
     def _draw_cross(self, program: "_shaders.program.TextureProgram", textures: list) -> None:
+        """
+        Draw the cross hair of a drag, across the whole width and height.
+
+        Each line is one pixel of light colour with a dark pixel either side of it, so
+        that it shows on a light background as well as on a dark one.
+
+        :param program: Textured quad shader program, already in use.
+        :type program: :class:`~harness_designer.gl.shaders.program.TextureProgram`
+
+        :param textures: List the texture ids made here are added to, so that the
+                         caller can delete them after the draw.
+        :type textures: list
+        """
+
         line = _texture(1, 1, _LINE_RGBA, textures)
         edge = _texture(1, 1, _EDGE_RGBA, textures)
 
@@ -168,6 +234,21 @@ class Pointer:
 
     @_check_types.do
     def _draw_protractor(self, program: "_shaders.program.TextureProgram", textures: list) -> None:
+        """
+        Draw the protractor of a turn, with the angle written beside it.
+
+        The dial and the angle are painted into one image, which is uploaded as a
+        texture with the middle of the dial on the mouse. The angle goes to the right
+        of the dial, or to its left at the right hand edge of the visible canvas.
+
+        :param program: Textured quad shader program, already in use.
+        :type program: :class:`~harness_designer.gl.shaders.program.TextureProgram`
+
+        :param textures: List the texture id made here is added to, so that the caller
+                         can delete it after the draw.
+        :type textures: list
+        """
+
         degrees, direction, rgba = self._reading
         # + 0.0 turns -0.0 into 0.0
         text = f'{round(degrees, 1) + 0.0:.1f}°'
@@ -221,10 +302,31 @@ class Pointer:
 
 @_check_types.do
 def _paint_dial(painter: QtGui.QPainter, center: QtCore.QPointF, degrees: float, direction: float, rgba: tuple) -> None:
-    """The protractor: ticks every 15 degrees, a wedge from zero (to the right) to the angle and a needle on it.
-
-    *direction* is the way round the angle grows on the screen, so that the needle turns the way the mouse does.
     """
+    Paint the protractor dial.
+
+    The dial has ticks every 15 degrees (longer every 90), a wedge from zero (to
+    the right) to the angle and a needle on the angle.
+
+    :param painter: Painter to draw with.
+    :type painter: :class:`~PySide6.QtGui.QPainter`
+
+    :param center: Middle of the dial.
+    :type center: :class:`~PySide6.QtCore.QPointF`
+
+    :param degrees: Angle to show, in degrees.
+    :type degrees: float
+
+    :param direction: The way round the angle grows on the screen, so that the
+                      needle turns the way the mouse does. The angle is multiplied
+                      by it.
+    :type direction: float
+
+    :param rgba: Colour of the wedge and needle. The first three items are used, as
+                 red, green and blue in the range 0.0 to 1.0.
+    :type rgba: tuple
+    """
+
     color = QtGui.QColor.fromRgbF(float(rgba[0]), float(rgba[1]), float(rgba[2]))
     shown = degrees * direction
 
@@ -261,13 +363,53 @@ def _paint_dial(painter: QtGui.QPainter, center: QtCore.QPointF, degrees: float,
 
 @_check_types.do
 def _on_circle(center: QtCore.QPointF, degrees: float | int, radius: float) -> QtCore.QPointF:
+    """
+    Get the point at an angle on a circle, in painter coordinates.
+
+    Angles are counter clockwise from three o'clock; the painter's y axis points
+    down.
+
+    :param center: Middle of the circle.
+    :type center: :class:`~PySide6.QtCore.QPointF`
+
+    :param degrees: Angle in degrees.
+    :type degrees: float | int
+
+    :param radius: Radius of the circle.
+    :type radius: float
+
+    :returns: Point on the circle.
+    :rtype: :class:`~PySide6.QtCore.QPointF`
+    """
+
     radians = math.radians(degrees)
     return QtCore.QPointF(center.x() + radius * math.cos(radians), center.y() - radius * math.sin(radians))
 
 
 @_check_types.do
 def _texture(width: int, height: int, pixels: bytes, textures: list) -> int:
-    """A texture of *pixels* (RGBA, top row first), added to *textures* so that it is deleted after the draw."""
+    """
+    Make an OpenGL texture from RGBA pixels.
+
+    The texture is left bound to ``GL_TEXTURE_2D``. It is added to *textures* so
+    that it is deleted after the draw.
+
+    :param width: Width in pixels.
+    :type width: int
+
+    :param height: Height in pixels.
+    :type height: int
+
+    :param pixels: RGBA pixel data, top row first.
+    :type pixels: bytes
+
+    :param textures: List the new texture id is appended to.
+    :type textures: list
+
+    :returns: OpenGL texture id.
+    :rtype: int
+    """
+
     texture = int(GL.glGenTextures(1))
     textures.append(texture)
 
@@ -283,6 +425,30 @@ def _texture(width: int, height: int, pixels: bytes, textures: list) -> int:
 
 @_check_types.do
 def _quad(program: "_shaders.program.TextureProgram", texture: int, left: float, top: float, width: float, height: float) -> None:
+    """
+    Draw one textured rectangle given in widget pixels.
+
+    The vertex array holding the unit square must already be bound.
+
+    :param program: Textured quad shader program, already in use.
+    :type program: :class:`~harness_designer.gl.shaders.program.TextureProgram`
+
+    :param texture: OpenGL id of the texture to draw.
+    :type texture: int
+
+    :param left: Left edge in widget pixels.
+    :type left: float
+
+    :param top: Top edge in widget pixels.
+    :type top: float
+
+    :param width: Width in widget pixels.
+    :type width: float
+
+    :param height: Height in widget pixels.
+    :type height: float
+    """
+
     GL.glBindTexture(GL.GL_TEXTURE_2D, texture)
     program.position = (float(left), 0.0, float(top + height / 2.0))
     program.scale = (float(width), 1.0, float(height))

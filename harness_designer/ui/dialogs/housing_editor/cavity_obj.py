@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The housing editor's own cavity object.
+"""
+
 import math
 from typing import TYPE_CHECKING
 
@@ -23,23 +27,29 @@ if TYPE_CHECKING:
 
 
 class Cavity(_objects.ObjectBase):
-    """Represent a cavity in :mod:`harness_designer.ui.dialogs.housing_editor.cavity_obj`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A cavity of the housing being edited, in the editor's own preview scene.
+
+    Public attributes:
+
+    * dialog: The housing editor dialog.
+    * obj3d: The :class:`Cavity3D`.
+    """
+
     obj3d: "Cavity3D" = None
 
     @_check_types.do
     def __init__(self, parent: "_housing_editor.HousingEditorDialog", cavity: "_cavity.Cavity"):
-        """Initialise the :class:`Cavity` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_housing_editor.HousingEditorDialog`
-        :param cavity: Value for ``cavity``.
-        :type cavity: :class:`_cavity.Cavity`
         """
+        Create the 3D cavity and add the object to the dialog's scene.
+
+        :param parent: The housing editor dialog.
+        :type parent: :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog`
+
+        :param cavity: The catalog cavity.
+        :type cavity: :class:`~harness_designer.database.global_db.cavity.Cavity`
+        """
+
         super().__init__(parent, cavity)
         self.dialog = parent
         self.obj3d = Cavity3D(self, cavity)
@@ -49,23 +59,27 @@ class Cavity(_objects.ObjectBase):
 
 
 class Cavity3D(_base_3d.Base3D):
-    """Represent a cavity 3D in :mod:`harness_designer.ui.dialogs.housing_editor.cavity_obj`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The box or cylinder that shows a cavity in the 3D preview.
+
+    It uses the catalog cavity's own angle, position and scale objects, and gives
+    the cavity panel read and write access to the catalog cavity's values.
+    """
+
     db_obj: "_cavity.Cavity" = None
 
     @_check_types.do
     def __init__(self, parent: Cavity, db_obj: "_cavity.Cavity"):
-        """Initialise the :class:`Cavity3D` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`Cavity`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_cavity.Cavity`
         """
+        Build the cavity's shape and set up the 3D object.
+
+        :param parent: The wrapper object.
+        :type parent: :class:`Cavity`
+
+        :param db_obj: The catalog cavity.
+        :type db_obj: :class:`~harness_designer.database.global_db.cavity.Cavity`
+        """
+
         self.dialog: "_housing_editor.HousingEditorDialog" = parent.dialog
         self.editor3d = parent.dialog
         self.db_obj = db_obj
@@ -92,13 +106,19 @@ class Cavity3D(_base_3d.Base3D):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Set the selected.
+        """
+        Show the cavity in the cavity panel, or clear the panel.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The editor's own selection, which enables dragging with the move and rotate
+        gizmos, is only engaged when the dialog allows selecting (``can_select``), that
+        is, outside its surface picking modes. Otherwise a terminal plane click, which
+        lands on a cavity face, would turn the next camera orbit drag into an object
+        drag.
 
-        :param flag: Value for ``flag``.
+        :param flag: Whether the cavity is being selected.
         :type flag: bool
         """
+
         if flag:
             self.dialog.cavity_panel.set_cavity(self)
         else:
@@ -116,202 +136,220 @@ class Cavity3D(_base_3d.Base3D):
     @property
     @_check_types.do
     def compat_terminals(self) -> list["_terminal.Terminal"]:
-        """Return the compat terminals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: list['_terminal.Terminal']
         """
+        The terminals compatible with the cavity.
+
+        :returns: The catalog cavity's compatible terminals.
+        :rtype: list[:class:`~harness_designer.database.global_db.terminal.Terminal`]
+        """
+
         return self.db_obj.compat_terminals
 
     @compat_terminals.setter
     @_check_types.do
     def compat_terminals(self, value: list[str]) -> None:
-        """Set the compat terminals.
+        """
+        Ignore the value, nothing is stored.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Not used.
         :type value: list[str]
         """
+
         pass
 
     @property
     @_check_types.do
     def width(self) -> float:
-        """Return the width.
+        """
+        Width of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The width.
         :rtype: float
         """
+
         return self.db_obj.width
 
     @width.setter
     @_check_types.do
     def width(self, value: float) -> None:
-        """Set the width.
+        """
+        Set the width of the cavity and of its shape.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new width.
         :type value: float
         """
+
         self.db_obj.width = value
         self._scale.x = value
 
     @property
     @_check_types.do
     def height(self) -> float:
-        """Return the height.
+        """
+        Height of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The height.
         :rtype: float
         """
+
         return self.db_obj.height
 
     @height.setter
     @_check_types.do
     def height(self, value: float) -> None:
-        """Set the height.
+        """
+        Set the height of the cavity and of its shape.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new height.
         :type value: float
         """
+
         self.db_obj.height = value
         self._scale.y = value
 
     @property
     @_check_types.do
     def length(self) -> float:
-        """Return the length.
+        """
+        Length of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The length.
         :rtype: float
         """
+
         return self.db_obj.length
 
     @length.setter
     @_check_types.do
     def length(self, value: float) -> None:
-        """Set the length.
+        """
+        Set the length of the cavity and of its shape.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new length.
         :type value: float
         """
+
         self.db_obj.length = value
         self._scale.z = value
 
     @property
     @_check_types.do
     def is_round(self) -> bool:
-        """Return the is round.
+        """
+        Whether the cavity is round.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The catalog cavity's ``round_terminal`` value.
         :rtype: bool
         """
+
         return self.db_obj.round_terminal
 
     @is_round.setter
     @_check_types.do
     def is_round(self, value: bool) -> None:
-        """Set the is round.
+        """
+        Set whether the cavity is round and rebuild its shape.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: ``True`` for a cylinder, ``False`` for a box.
         :type value: bool
         """
+
         self.db_obj.round_terminal = value
         self.build()
 
     @property
     @_check_types.do
     def terminal_sizes(self) -> list[float]:
-        """Return the terminal sizes.
+        """
+        The terminal sizes of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The sizes.
         :rtype: list[float]
         """
+
         return self.db_obj.terminal_sizes
 
     @terminal_sizes.setter
     @_check_types.do
     def terminal_sizes(self, value: list[float]) -> None:
-        """Set the terminal sizes.
+        """
+        Set the terminal sizes of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new sizes.
         :type value: list[float]
         """
+
         self.db_obj.terminal_sizes = value
 
     @property
     @_check_types.do
     def name(self) -> str:
-        """Return the name.
+        """
+        Name of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The name.
         :rtype: str
         """
+
         return self.db_obj.name
 
     @name.setter
     @_check_types.do
     def name(self, value: str) -> None:
-        """Set the name.
+        """
+        Set the name of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new name.
         :type value: str
         """
+
         self.db_obj.name = value
 
     @property
     @_check_types.do
     def idx(self) -> int:
-        """Return the idx.
+        """
+        Index of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The index.
         :rtype: int
         """
+
         return self.db_obj.idx
 
     @idx.setter
     @_check_types.do
     def idx(self, value: int) -> None:
-        """Set the idx.
+        """
+        Set the index of the cavity.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: The new index.
         :type value: int
         """
+
         self.db_obj.idx = value
 
     @_check_types.do
     def apply_analysis(self, kind: str, params: dict, d_start: float, d_end: float) -> None:
-        """Set position and orientation from surface analysis results."""
+        """
+        Set size, position and orientation from surface analysis results.
+
+        The catalog cavity's size, bounding boxes and shape, and the object's angle and
+        position, are all updated.
+
+        :param kind: ``'circle'`` or ``'rect'``.
+        :type kind: str
+
+        :param params: ``center``, ``normal``, ``u`` and ``v``, plus ``radius`` or
+                       ``half_w`` and ``half_h``.
+        :type params: dict
+
+        :param d_start: Start of the cavity's extent along the normal.
+        :type d_start: float
+
+        :param d_end: End of the cavity's extent along the normal.
+        :type d_end: float
+        """
 
         is_round = (kind == 'circle')
         length = abs(float(d_end) - float(d_start))
@@ -373,13 +411,16 @@ class Cavity3D(_base_3d.Base3D):
 
     @_check_types.do
     def build(self) -> "_vbo.PooledVBOHandler":
-        """Execute the build operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Create the cavity's shape and scale it to the cavity's size.
+
+        A round cavity uses a cylinder, with half the width as the scale in both cross
+        directions; any other uses a box.
+
+        :returns: The shape's VBO handler.
+        :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+        """
+
         with self.editor3d.mainframe.editor3d.context:
             if self.is_round:
                 width = height = float(_d(self.width) / _d(2.0))

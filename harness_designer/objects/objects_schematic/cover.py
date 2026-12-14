@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a cover, an inert placeholder.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base_schematic as _base_schematic
@@ -13,23 +17,26 @@ if TYPE_CHECKING:
 
 
 class Cover(_base_schematic.BaseSchematic):
-    """Represent a cover in :mod:`harness_designer.objects.objects_schematic.cover`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Inert schematic view of a cover.
+
+    Covers are mechanical accessories, which a wiring schematic does not show. The view exists so that the part
+    has one in every editor.
+    """
+
     _parent: "_cover.Cover" = None
     db_obj: "_pjt_cover.PJTCover"
 
     @_check_types.do
     def __init__(self, parent: "_cover.Cover", db_obj: "_pjt_cover.PJTCover"):
-        """Initialise the :class:`Cover` instance.
+        """
+        Create the placeholder with no mesh, transform or material.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.cover.Cover`
 
-        :param parent: Parent object.
-        :type parent: :class:`_cover.Cover`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_cover.PJTCover`
+        :param db_obj: Project database row of the part.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cover.PJTCover`
         """
 
         super().__init__(parent, db_obj, None, None,
@@ -37,4 +44,11 @@ class Cover(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw nothing: a cover has no schematic presence.
+
+        :param shaders: The canvas's compiled shader programs. Not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         pass

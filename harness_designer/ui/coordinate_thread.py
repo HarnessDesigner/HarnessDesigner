@@ -24,30 +24,35 @@ _CALLBACK_TIMEOUT = 1.0
 
 
 class CoordinateThread(threading.Thread):
-    """Runs the newest queued call on the GUI thread, one at a time.
+    """
+    Runs the newest queued call on the GUI thread, one at a time.
 
-    * :meth:`add` replaces whatever was waiting: only the newest call is ever
-      kept, older ones are dropped unrun.
+    * :meth:`add` replaces whatever was waiting: only the newest call is ever kept,
+      older ones are dropped unrun.
     * The thread sleeps while there is nothing queued (it never spins).
-    * Each call is posted to the GUI thread with :func:`app.CallAfter` and the
-      thread stalls until it has run, so there is never more than one call
-      outstanding however fast :meth:`add` is called.
-    * After each call it also waits ``min_interval`` seconds before taking
-      the next. Without that the stall alone is not a limit: as soon as the
-      GUI thread has run one call the next is posted, so the labels would be
-      rewritten about once per event loop pass, the very per-mouse-move
-      re-layout this thread exists to avoid.
+    * Each call is posted to the GUI thread with ``app.CallAfter`` and the thread
+      stalls until it has run, so there is never more than one call outstanding
+      however fast :meth:`add` is called.
+    * After each call it also waits ``min_interval`` seconds before taking the
+      next. Without that the stall alone is not a limit: as soon as the GUI thread
+      has run one call the next is posted, so the labels would be rewritten about
+      once per event loop pass, the very per-mouse-move re-layout this thread
+      exists to avoid.
 
     ``app.CallLater`` is not used for the hand-over: it is a
-    ``QTimer.singleShot(0, ...)``, which only fires on a thread that has its
-    own event loop, so called from here it would never run.
+    ``QTimer.singleShot(0, ...)``, which only fires on a thread that has its own
+    event loop, so called from here it would never run.
     """
 
     @_check_types.do
     def __init__(self, min_interval: float = 0.1):
         """
+        Create the daemon thread; it is not started here.
+
         :param min_interval: Least time, in seconds, between two calls.
+        :type min_interval: float
         """
+
         super().__init__(name='CoordinateThread', daemon=True)
 
         self._min_interval = min_interval
@@ -63,8 +68,18 @@ class CoordinateThread(threading.Thread):
 
     @_check_types.do
     def add(self, func: Callable, *args: Any) -> None:
-        """Queue ``func(*args)`` to run on the GUI thread, replacing any
-        call still waiting. Safe to call from any thread."""
+        """
+        Queue a call to run on the GUI thread.
+
+        It replaces any call still waiting. Safe to call from any thread.
+
+        :param func: Callable to run.
+        :type func: Callable
+
+        :param args: Positional arguments for ``func``.
+        :type args: Any
+        """
+
         with self._lock:
             self._pending = (func, args)
 
@@ -72,13 +87,23 @@ class CoordinateThread(threading.Thread):
 
     @_check_types.do
     def stop(self) -> None:
-        """Ask the thread to end; it wakes at once wherever it is waiting."""
+        """
+        Ask the thread to end; it wakes at once wherever it is waiting.
+        """
+
         self._exit.set()
         self._wake.set()
         self._done.set()
 
     @_check_types.do
     def run(self) -> None:
+        """
+        Post queued calls to the GUI thread until :meth:`stop` is called.
+
+        After posting a call it waits for it to run (or for ``_CALLBACK_TIMEOUT``),
+        then for the minimum interval.
+        """
+
         # Deferred: app is still importing when this module is.
         from .. import app as _app
 
@@ -112,7 +137,19 @@ class CoordinateThread(threading.Thread):
 
     @_check_types.do
     def _invoke(self, func: Callable, args: tuple[Any, ...]) -> None:
-        """Runs on the GUI thread."""
+        """
+        Run one queued call; this executes on the GUI thread.
+
+        An exception from the call is logged, not raised, and the worker is released
+        either way.
+
+        :param func: Callable to run.
+        :type func: Callable
+
+        :param args: Positional arguments for ``func``.
+        :type args: tuple[Any, ...]
+        """
+
         try:
             func(*args)
         except Exception as err:  # NOQA -- must not kill the GUI slot

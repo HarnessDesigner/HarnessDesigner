@@ -1,10 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The layer-building solver of the concentric-twist packer (``CONCENTRIC_TWIST_DESIGN.md`` sections 8 and 14.8).
+"""
+The layer-building solver of the concentric-twist packer (``CONCENTRIC_TWIST_DESIGN.md`` sections 8 and 14.8).
 
 Stage A: deterministic and headless. Given the wires of a cable (a twisted or jacketed multi-conductor cable is ONE
 wire), it builds the layers and returns every layout that no other layout beats, plus the questions only the user can
-answer. It computes no positions (Stage B, the geometry pass, comes later) and writes nothing to a database.
+answer. It computes no positions (see :mod:`harness_designer.concentric.positions` for those) and writes nothing to a
+database.
 
 The user's rules, as the code applies them:
 

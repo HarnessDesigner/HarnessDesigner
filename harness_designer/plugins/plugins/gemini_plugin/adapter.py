@@ -40,9 +40,19 @@ MAX_TOOL_RESULT_CHARS = 60_000
 
 
 class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
-    """Runs the Jobs of its Sessions on Gemini."""
+    """
+    Google's Gemini as an ``AIBase`` backend: it runs its Sessions' Jobs on
+    Gemini.
+
+    Each Session has its own history. A turn is added to it only when it
+    finished.
+    """
 
     def __init__(self):
+        """
+        Set up the plugin; SDK clients are made on first use.
+        """
+
         self._lock = threading.RLock()
         self._request_lock = threading.Lock()
         self._last_request = 0.0
@@ -56,6 +66,31 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _run(self, session: _ai_session.Session, job: _ai_job.Job, cancel: _ai_cancel.CancelToken) -> None:
+        """
+        Carry out one Job: request, run tools, repeat until Gemini answers in
+        text.
+
+        The turn is added to the Session's history only when it finished, so a
+        cancelled ("Send now") or failed attempt leaves the history as it was. A
+        message steered into a running Job is remembered for the retry.
+        ``job.on_usage`` and ``job.on_complete`` are called at the end.
+
+        :param session: Session the Job belongs to.
+        :type session: :class:`~harness_designer.plugins.ai.session.Session`
+
+        :param job: The Job to carry out.
+        :type job: :class:`~harness_designer.plugins.ai.job.Job`
+
+        :param cancel: Token of this attempt.
+        :type cancel: :class:`~harness_designer.plugins.ai.cancel.CancelToken`
+
+        :raises harness_designer.plugins.ai.cancel.Cancelled:
+            If the attempt was cancelled.
+        :raises harness_designer.plugins.plugins.gemini_plugin.errors.GeminiError:
+            If there is no key, a request fails, the model keeps asking for
+            tools or a structured answer is not valid JSON.
+        """
+
         steer = session.take_steer_message()
 
         if steer is not None:
@@ -128,7 +163,38 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
         job: _ai_job.Job,
         cancel: _ai_cancel.CancelToken
     ) -> tuple[list[_types.Part], int, int]:
-        """One streamed request; returns the model's parts and the tokens it used (sent, received)."""
+        """
+        Make one streamed request.
+
+        Requests go one at a time under a lock, spaced by the configured pause.
+        Text is passed to ``job.on_text`` as it arrives, and cancellation is
+        checked between chunks.
+
+        :param client: SDK client to use.
+        :type client: :class:`~google.genai.Client`
+
+        :param settings: The plugin's settings.
+        :type settings: :class:`~harness_designer.plugins.plugins.gemini_plugin.settings.GeminiSettings`
+
+        :param contents: History plus the current turn.
+        :type contents: list[:class:`~google.genai.types.Content`]
+
+        :param config: Request configuration.
+        :type config: :class:`~google.genai.types.GenerateContentConfig`
+
+        :param job: Job that receives the streamed text.
+        :type job: :class:`~harness_designer.plugins.ai.job.Job`
+
+        :param cancel: Token that stops the request.
+        :type cancel: :class:`~harness_designer.plugins.ai.cancel.CancelToken`
+
+        :returns: The model's parts, the tokens sent and the tokens received
+                  (which include thinking tokens).
+        :rtype: tuple[list[:class:`~google.genai.types.Part`], int, int]
+
+        :raises harness_designer.plugins.plugins.gemini_plugin.errors.GeminiError:
+            If the API reports an error.
+        """
 
         parts: list[_types.Part] = []
         usage = None
@@ -173,7 +239,17 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
     @staticmethod
     @_check_types.do
     def _add_part(parts: list[_types.Part], part: _types.Part) -> None:
-        """Append ``part``, joining it to the one before when both are plain text (streaming sends it in pieces)."""
+        """
+        Append a part, joining it to the one before when both are plain text.
+
+        Streaming sends text in pieces.
+
+        :param parts: Parts collected so far; changed in place.
+        :type parts: list[:class:`~google.genai.types.Part`]
+
+        :param part: The part that just arrived.
+        :type part: :class:`~google.genai.types.Part`
+        """
 
         if parts and GeminiPlugin._is_plain_text(parts[-1]) and GeminiPlugin._is_plain_text(part):
             parts[-1].text += part.text
@@ -184,6 +260,19 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
     @staticmethod
     @_check_types.do
     def _is_plain_text(part: _types.Part) -> bool:
+        """
+        Whether a part is nothing but text.
+
+        A part with a thought signature (or a thought, or a call) must stay as
+        the model sent it.
+
+        :param part: The part to check.
+        :type part: :class:`~google.genai.types.Part`
+
+        :returns: ``True`` for plain text.
+        :rtype: bool
+        """
+
         # A part with a thought signature (or a thought, or a call) must stay as the model sent it.
         return (
             part.text is not None and
@@ -194,7 +283,20 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _pace(self, settings: _settings.GeminiSettings, cancel: _ai_cancel.CancelToken) -> None:
-        """Wait out ``min_interval_seconds`` since the last request (stops early if cancelled)."""
+        """
+        Wait out ``min_interval_seconds`` since the last request.
+
+        The wait ends early if the token is cancelled.
+
+        :param settings: The plugin's settings.
+        :type settings: :class:`~harness_designer.plugins.plugins.gemini_plugin.settings.GeminiSettings`
+
+        :param cancel: Token that stops the wait.
+        :type cancel: :class:`~harness_designer.plugins.ai.cancel.CancelToken`
+
+        :raises harness_designer.plugins.ai.cancel.Cancelled:
+            If the token is cancelled.
+        """
 
         remaining = settings.min_interval_seconds - (time.monotonic() - self._last_request)
 
@@ -211,7 +313,28 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
         job: _ai_job.Job,
         cancel: _ai_cancel.CancelToken
     ) -> list[_types.Part]:
-        """Run the tools the model asked for; one response part per call, errors reported to the model."""
+        """
+        Run the tools the model asked for.
+
+        A tool that raises, or does not exist, is reported to the model as an
+        error; cancellation is passed on. ``job.on_tool`` is told about each
+        one.
+
+        :param calls: Function calls of the reply.
+        :type calls: list[:class:`~google.genai.types.FunctionCall`]
+
+        :param handlers: Tool handlers by tool name.
+        :type handlers: dict[str, Any]
+
+        :param job: Job that is told about each tool.
+        :type job: :class:`~harness_designer.plugins.ai.job.Job`
+
+        :param cancel: Token checked before each tool.
+        :type cancel: :class:`~harness_designer.plugins.ai.cancel.CancelToken`
+
+        :returns: One function response part per call.
+        :rtype: list[:class:`~google.genai.types.Part`]
+        """
 
         parts = []
 
@@ -248,8 +371,20 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @staticmethod
     @_check_types.do
-    def _result_text(value: object) -> str:
-        """A tool handler's return value as the text sent back to the model."""
+    def _result_text(value) -> str:
+        """
+        Turn a tool handler's return value into the text sent back to the model.
+
+        A string is used as it is, anything else is written as JSON, and a
+        result longer than ``MAX_TOOL_RESULT_CHARS`` is cut, with a note saying
+        so.
+
+        :param value: What the handler returned.
+        :type value: 
+
+        :returns: The text.
+        :rtype: str
+        """
 
         if isinstance(value, str):
             text = value
@@ -263,6 +398,21 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _config_for(self, session: _ai_session.Session, settings: _settings.GeminiSettings) -> _types.GenerateContentConfig:
+        """
+        Build the request configuration of a Session.
+
+        The SDK's automatic function calling is switched off.
+
+        :param session: Supplies the system prompt, tools and output schema.
+        :type session: :class:`~harness_designer.plugins.ai.session.Session`
+
+        :param settings: The plugin's settings.
+        :type settings: :class:`~harness_designer.plugins.plugins.gemini_plugin.settings.GeminiSettings`
+
+        :returns: The configuration.
+        :rtype: :class:`~google.genai.types.GenerateContentConfig`
+        """
+
         config = _types.GenerateContentConfig(
             system_instruction=session.system,
             max_output_tokens=settings.max_output_tokens,
@@ -287,7 +437,15 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _content_for(self, job: _ai_job.Job) -> str:
-        """The Job's instruction, with whatever the user added while it was running folded in."""
+        """
+        Return the Job's instruction with anything added while it ran folded in.
+
+        :param job: The Job.
+        :type job: :class:`~harness_designer.plugins.ai.job.Job`
+
+        :returns: The text to send.
+        :rtype: str
+        """
 
         with self._lock:
             added = list(self._steered.get(job, []))
@@ -301,7 +459,17 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _client_for_key(self) -> genai.Client:
-        """The SDK client for the stored key (one per key; a changed key gets a new one)."""
+        """
+        Return the SDK client for the stored key.
+
+        There is one per key; a changed key gets a new one.
+
+        :returns: The client.
+        :rtype: :class:`~google.genai.Client`
+
+        :raises harness_designer.plugins.plugins.gemini_plugin.errors.NoApiKeyError:
+            If no key is stored.
+        """
 
         key = self._key_store.get_key()
 
@@ -320,7 +488,17 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
 
     @_check_types.do
     def _history_for(self, session: _ai_session.Session) -> list[_types.Content]:
-        """The Session's history (forgotten once the Session is closed)."""
+        """
+        Return the Session's history, creating it on first use.
+
+        Histories of closed Sessions are dropped here.
+
+        :param session: The Session.
+        :type session: :class:`~harness_designer.plugins.ai.session.Session`
+
+        :returns: The history list itself.
+        :rtype: list[:class:`~google.genai.types.Content`]
+        """
 
         with self._lock:
             for closed in [known for known in self._histories if known.is_closed]:
@@ -331,7 +509,16 @@ class GeminiPlugin(_plugin.Plugin, _plugin.AIPlugin):
     @staticmethod
     @_check_types.do
     def _translate(err: _genai_errors.APIError) -> _errors.GeminiError:
-        """Turn the SDK's error into one of this plugin's, with a message the user can act on."""
+        """
+        Turn the SDK's error into one of this plugin's, with a message to act
+        on.
+
+        :param err: The SDK's error.
+        :type err: :class:`~google.genai.errors.APIError`
+
+        :returns: The matching error.
+        :rtype: :class:`~harness_designer.plugins.plugins.gemini_plugin.errors.GeminiError`
+        """
 
         code = err.code
         details = str(err)

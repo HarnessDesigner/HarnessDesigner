@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The schematic position of a project row and its editor control.
+
+Defines :class:`Position2DMixin` and :class:`Position2DControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -14,9 +20,8 @@ if TYPE_CHECKING:
 
 
 class Position2DMixin(BaseMixin):
-    """Represent a position 2dmixin in :mod:`harness_designer.database.project_db.mixins.position2d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    The schematic position of a project row, kept in a point row.
     """
 
     _stored_position2d: _pjt_point2d.PJTPoint2D | DefaultStoredValueType | None = DefaultStoredValue
@@ -24,13 +29,17 @@ class Position2DMixin(BaseMixin):
     @property
     @_check_types.do
     def position2d(self) -> _point.Point:
-        """Return the position 2D.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The schematic position of this row, as a live shared point.
+
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)`` (see :attr:`position2d_id`). The row's scene object, when
+        there is one, is registered with the point row.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_position2d is DefaultStoredValue:
             point_id = self.position2d_id
 
@@ -52,13 +61,16 @@ class Position2DMixin(BaseMixin):
     @property
     @_check_types.do
     def position2d_id(self) -> bytes:
-        """Return the position 2D ID.
+        """
+        Row id of the point holding the schematic position.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Reading it has a side effect: when ``point2d_id`` is ``NULL`` a point is
+        inserted at ``(0, 0, 0)``, stored in the column and returned.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: The point row id.
         :rtype: bytes
         """
+
         _rows = self._table.select('point2d_id', id=self._db_id)
         point_id = _rows[0][0] if _rows else None
 
@@ -73,13 +85,13 @@ class Position2DMixin(BaseMixin):
     @position2d_id.setter
     @_check_types.do
     def position2d_id(self, value: bytes) -> None:
-        """Set the position 2D ID.
+        """
+        Point the schematic position at another point row and drop the cached point.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_position2d = DefaultStoredValue
 
         self._table.update(self._db_id, point2d_id=value)
@@ -87,33 +99,32 @@ class Position2DMixin(BaseMixin):
 
 
 class Position2DControl(_prop_ctrls.PositionProperty):
-    """Represent a position 2dcontrol in :mod:`harness_designer.database.project_db.mixins.position2d`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
+    """
+    Property editor for :attr:`Position2DMixin.position2d`, labelled "Schematic Position". Edits X and Z.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`Position2DControl` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Schematic Position" editor.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: Position2DMixin | None = None
 
         super().__init__(parent, 'Schematic Position', axes='xz')
 
     @_check_types.do
     def set_obj(self, db_obj: Position2DMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`Position2DMixin`
         """
+        Show the schematic position of an object.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`Position2DMixin` | None
+        """
+
         self.db_obj = db_obj
         if db_obj is None:
             self.SetValue(None)

@@ -44,8 +44,14 @@ _DIFF_COLORS = {'+': QtGui.QColor('#6a9955'), '-': QtGui.QColor('#f44747'), '@':
 
 
 class AssistantPanel(QtWidgets.QWidget):
-    """:ivar settingsRequested: The user wants the Claude settings (or there
-        is no key yet): open the settings dialog.
+    """
+    The Claude assistant tab under the script editor.
+
+    The user ticks what to send, types a task and clicks Send; the answer streams
+    in and its code blocks can be inserted, swapped in for the script or copied.
+
+    * settingsRequested: Signal; the user wants the Claude settings (or there is no
+                         key yet): open the settings dialog.
     """
 
     settingsRequested = QtCore.Signal()
@@ -53,6 +59,20 @@ class AssistantPanel(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, editor: "_script_editor.ScriptEditorPanel", client: _claude.ClaudeClient,
                  parent: QtWidgets.QWidget | None = None):
+        """
+        Build the panel, start loading the Claude SDK and fill in what can be sent.
+
+        :param editor: The script editor panel whose script and selection can be sent
+                       and changed.
+        :type editor: :class:`~harness_designer.ui.editor_script.script_editor.ScriptEditorPanel`
+
+        :param client: The Claude client used for the conversation.
+        :type client: :class:`~harness_designer.plugins.plugins.claude_ai.client.ClaudeClient`
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+        """
+
         super().__init__(parent)
         self._editor = editor
         self._client = client
@@ -81,6 +101,10 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _build(self) -> None:
+        """
+        Create the widgets, the layout and the two timers.
+        """
+
         self._model_label = _wrap_label.WrapLabel('', self, wrap=False)
         self._settings_button = QtWidgets.QPushButton('Claude settings...', self)
         self._new_chat_button = QtWidgets.QPushButton('New chat', self)
@@ -196,6 +220,10 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _connect(self) -> None:
+        """
+        Connect the buttons, boxes, editor signals, timers and Ctrl+Enter.
+        """
+
         self._settings_button.clicked.connect(self.settingsRequested.emit)
         self._new_chat_button.clicked.connect(self.new_chat)
         self._send_button.clicked.connect(self.send)
@@ -226,8 +254,15 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def set_context(self, context: _assistant.AssistantContext | None) -> None:
-        """Where the page, its selection and the picked request come from
-        (the inspector); ``None`` means there is no browser."""
+        """
+        Say where the page, its selection and the picked request come from.
+
+        That is the scraper inspector.
+
+        :param context: The source of the context; ``None`` means there is no browser.
+        :type context: :class:`~harness_designer.scraping.assistant.AssistantContext` | None
+        """
+
         if context is None:
             self._context = _assistant.EmptyContext()
         else:
@@ -237,8 +272,12 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def refresh_header(self) -> None:
-        """Show which model and effort are in use (call after the settings
-        dialog closes)."""
+        """
+        Show which model and effort are in use.
+
+        Call after the settings dialog closes.
+        """
+
         settings = self._client.settings
         info = _claude.model_info(settings.model)
         if info is None:
@@ -250,7 +289,13 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def refresh_context(self) -> None:
-        """Re-read what can be sent, update the tick boxes and the size."""
+        """
+        Re-read what can be sent, update the tick boxes and the size.
+
+        A box the user has clicked keeps its state; the others follow their default.
+        Items that are not available are unticked and disabled.
+        """
+
         found = _assistant.list_items(self._context, self._editor.script_text(), self._editor.selected_text())
         for item in found:
             box = self._item_boxes[item.id]
@@ -267,11 +312,23 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def is_busy(self) -> bool:
+        """
+        Whether a request is in progress.
+
+        :returns: ``True`` while waiting for or receiving an answer.
+        :rtype: bool
+        """
+
         return self._busy
 
     @_check_types.do
     def new_chat(self) -> None:
-        """Forget the conversation. The next Send starts a fresh one."""
+        """
+        Forget the conversation and clear the answer.
+
+        The next Send starts a fresh one.
+        """
+
         self.stop()
         self._chat = None
         self._chat_settings = None
@@ -284,18 +341,31 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def stop(self) -> None:
+        """
+        Cancel the request in progress, if there is one.
+        """
+
         if self._busy and self._job is not None:
             self._job.cancel()
 
     @_check_types.do
     def shutdown(self) -> None:
-        """Stop anything in flight (the application is closing)."""
+        """
+        Stop anything in flight (the application is closing).
+        """
+
         self._refresh_timer.stop()
         self.stop()
 
     @_check_types.do
     def send(self) -> None:
-        """Send the task with the chosen context."""
+        """
+        Send the task with the chosen context.
+
+        Nothing is sent while a request is running, when the message has a problem, or
+        without an API key (the settings dialog is then asked for).
+        """
+
         if self.is_busy():
             return
 
@@ -341,6 +411,14 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _mode(self) -> str:
+        """
+        The kind of answer asked for by the radio buttons.
+
+        :returns: ``MODE_EDIT`` or ``MODE_ANSWER`` of
+                  :mod:`harness_designer.scraping.assistant`.
+        :rtype: str
+        """
+
         if self._edit_mode.isChecked():
             return _assistant.MODE_EDIT
 
@@ -348,18 +426,40 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _enabled_items(self) -> set[str]:
+        """
+        The context items that are ticked and available.
+
+        :returns: Their ids.
+        :rtype: set[str]
+        """
+
         return {item_id for item_id, box in self._item_boxes.items() if box.isEnabled() and box.isChecked()}
 
     @_check_types.do
     def _assemble(self) -> _assistant.AssembledMessage:
+        """
+        Put together the message as it would be sent now.
+
+        :returns: The message, its token estimate and any problems.
+        :rtype: :class:`~harness_designer.scraping.assistant.AssembledMessage`
+        """
+
         return _assistant.assemble(
             self._prompt.toPlainText(), self._mode(), self._enabled_items(), self._context,
             self._editor.script_text(), self._editor.selected_text())
 
     @_check_types.do
     def _conversation(self) -> _claude.Conversation:
-        """The chat to continue; a new one when there is none or the user
-        changed the model or effort (a conversation's settings are fixed)."""
+        """
+        The chat to continue.
+
+        A new one is started when there is none or the user changed the model or effort
+        (a conversation's settings are fixed).
+
+        :returns: The conversation.
+        :rtype: :class:`~harness_designer.plugins.plugins.claude_ai.conversation.Conversation`
+        """
+
         settings = self._client.settings
         if self._chat is None or self._chat_settings != settings:
             if self._chat is not None:
@@ -375,18 +475,38 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _current_context(self) -> _assistant.AssistantContext:
+        """
+        The context the assistant's tools should read.
+
+        :returns: The current context.
+        :rtype: :class:`~harness_designer.scraping.assistant.AssistantContext`
+        """
+
         return self._context
 
     # -- the answer ----------------------------------------------------------------
 
     @_check_types.do
     def _text_arrived(self, piece: str) -> None:
+        """
+        Add a streamed piece of the answer and schedule a redraw.
+
+        :param piece: The new text.
+        :type piece: str
+        """
+
         self._reply += piece
         if not self._render_timer.isActive():
             self._render_timer.start()
 
     @_check_types.do
     def _render_reply(self) -> None:
+        """
+        Show the answer so far as Markdown.
+
+        The view stays at the end if it was at the end.
+        """
+
         scrollbar = self._answer.verticalScrollBar()
         at_end = scrollbar.value() >= scrollbar.maximum() - 4
         self._answer.setMarkdown(self._reply)
@@ -395,6 +515,22 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _tool_called(self, name: str, arguments: dict[str, Any], result: str, is_error: bool) -> None:
+        """
+        Show that Claude used a tool; the last four uses are listed.
+
+        :param name: Tool name.
+        :type name: str
+
+        :param arguments: Arguments it was called with.
+        :type arguments: dict[str, typing.Any]
+
+        :param result: What the tool returned; not shown.
+        :type result: str
+
+        :param is_error: Whether the tool failed.
+        :type is_error: bool
+        """
+
         shown = ', '.join(f'{key}={value!r}' for key, value in arguments.items())
         if len(shown) > _TOOL_ARGUMENT_CHARS:
             shown = shown[:_TOOL_ARGUMENT_CHARS] + '...'
@@ -410,6 +546,15 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _finished(self, response: _claude.Response) -> None:
+        """
+        Show the complete answer, its code blocks and its cost.
+
+        The prompt box is cleared.
+
+        :param response: Claude's response.
+        :type response: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Response`
+        """
+
         self._render_timer.stop()
         self._reply = response.text
         self._render_reply()
@@ -421,6 +566,15 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _failed(self, problem: _claude.ClaudeError) -> None:
+        """
+        Show why the request failed.
+
+        A missing API key also asks for the settings dialog.
+
+        :param problem: The error.
+        :type problem: :class:`~harness_designer.plugins.plugins.claude_ai.errors.ClaudeError`
+        """
+
         self._render_timer.stop()
         self._render_reply()
         self._set_busy(False)
@@ -430,6 +584,10 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _cancelled(self) -> None:
+        """
+        Keep what had arrived and say that the request was stopped.
+        """
+
         self._render_timer.stop()
         self._render_reply()
         self._set_busy(False)
@@ -437,6 +595,13 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _show_cost(self, response: _claude.Response) -> None:
+        """
+        Show the estimated cost of the answer and of the chat so far.
+
+        :param response: Claude's response.
+        :type response: :class:`~harness_designer.plugins.plugins.claude_ai.messages.Response`
+        """
+
         parts: list[str] = []
         cost = response.estimated_cost
         if cost is not None:
@@ -459,6 +624,16 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _set_blocks(self, blocks: list[_assistant.CodeBlock]) -> None:
+        """
+        Fill the code block list from an answer.
+
+        The block that looks like a whole new script is selected. The code buttons are
+        disabled when there are no blocks.
+
+        :param blocks: The code blocks of the answer.
+        :type blocks: list[:class:`~harness_designer.scraping.assistant.CodeBlock`]
+        """
+
         self._blocks = blocks
         self._block_box.blockSignals(True)
         self._block_box.clear()
@@ -484,6 +659,13 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _chosen_block(self) -> _assistant.CodeBlock | None:
+        """
+        The code block selected in the list.
+
+        :returns: The block, or ``None``.
+        :rtype: :class:`~harness_designer.scraping.assistant.CodeBlock` | None
+        """
+
         index = self._block_box.currentIndex()
         if index < 0 or index >= len(self._blocks):
             return None
@@ -492,6 +674,10 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _insert(self) -> None:
+        """
+        Insert the chosen code block at the editor's cursor.
+        """
+
         block = self._chosen_block()
         if block is not None:
             self._editor.insert_at_cursor(block.code)
@@ -499,6 +685,10 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _replace(self) -> None:
+        """
+        Replace the whole script with the chosen code block.
+        """
+
         block = self._chosen_block()
         if block is not None:
             self._editor.replace_script(block.code)
@@ -507,6 +697,10 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _copy(self) -> None:
+        """
+        Copy the chosen code block to the clipboard.
+        """
+
         block = self._chosen_block()
         if block is not None:
             QtWidgets.QApplication.clipboard().setText(block.code)
@@ -514,11 +708,25 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _block_changed(self, *_args: tuple[Any]) -> None:
+        """
+        Redraw the changes view for a newly chosen block, if it is showing.
+
+        :param _args: Signal arguments; ignored.
+        :type _args: tuple[typing.Any]
+        """
+
         if self._diff_button.isChecked():
             self._show_diff()
 
     @_check_types.do
     def _toggle_diff(self, shown: bool) -> None:
+        """
+        Show or hide the changes view.
+
+        :param shown: Whether "View changes" is pressed.
+        :type shown: bool
+        """
+
         if shown:
             self._show_diff()
             self._diff.show()
@@ -527,6 +735,10 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _show_diff(self) -> None:
+        """
+        Show a coloured diff from the script to the chosen code block.
+        """
+
         self._diff.clear()
         block = self._chosen_block()
         if block is None:
@@ -552,20 +764,48 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _item_clicked(self, item_id: str) -> None:
+        """
+        Remember that the user set this tick box themselves.
+
+        :param item_id: Id of the context item.
+        :type item_id: str
+        """
+
         self._touched.add(item_id)
         self._update_size()
 
     @_check_types.do
     def _editor_changed(self) -> None:
+        """
+        Re-read the context after the script or its selection changes.
+        """
+
         self.refresh_context()
 
     @_check_types.do
     def _toggle_preview(self, shown: bool) -> None:
+        """
+        Show or hide the preview of the message.
+
+        :param shown: Whether "Preview" is pressed.
+        :type shown: bool
+        """
+
         self._preview.setVisible(shown)
         self._update_size()
 
     @_check_types.do
     def _update_size(self, *_args: tuple[Any]) -> None:
+        """
+        Show the size and rough cost of the message as it stands.
+
+        Also shows the first problem with it once a task has been typed, and refreshes
+        the preview when it is visible.
+
+        :param _args: Signal arguments; ignored.
+        :type _args: tuple[typing.Any]
+        """
+
         message = self._assemble()
         text = f'About {message.estimated_tokens:,} tokens to send'
 
@@ -588,6 +828,13 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _set_busy(self, busy: bool) -> None:
+        """
+        Enable and disable the controls for a request starting or ending.
+
+        :param busy: Whether a request is in progress.
+        :type busy: bool
+        """
+
         self._busy = busy
         self._send_button.setEnabled(not busy)
         self._stop_button.setEnabled(busy)
@@ -597,15 +844,36 @@ class AssistantPanel(QtWidgets.QWidget):
 
     @_check_types.do
     def _set_status(self, text: str) -> None:
+        """
+        Show a short message above the answer.
+
+        :param text: The message.
+        :type text: str
+        """
+
         self._status.setText(text)
 
     @_check_types.do
     def showEvent(self, event: QtGui.QShowEvent) -> None:  # NOQA -- Qt override
+        """
+        Start watching for new context when the panel is shown.
+
+        :param event: The show event.
+        :type event: QtGui.QShowEvent
+        """
+
         super().showEvent(event)
         self._refresh_timer.start()
         self.refresh_context()
 
     @_check_types.do
     def hideEvent(self, event: QtGui.QHideEvent) -> None:  # NOQA -- Qt override
+        """
+        Stop watching for new context when the panel is hidden.
+
+        :param event: The hide event.
+        :type event: QtGui.QHideEvent
+        """
+
         super().hideEvent(event)
         self._refresh_timer.stop()

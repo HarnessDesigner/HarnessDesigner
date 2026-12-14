@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a text note.
+"""
+
 from typing import TYPE_CHECKING, Any
 
 from PySide6 import QtCore, QtWidgets
@@ -25,19 +29,21 @@ Config = _config.Config.editor_schematic
 
 
 class Note(_base_schematic.BaseSchematic):
-    """Represent a note in the 2D schematic editor -- mirrors
-    ``objects.objects_3d.note.Note``/``objects.objects_pegboard.note.Note``
-    exactly (same ``Text``-as-``_vbo`` approach -- see shapes/text.py's
-    own "VBOHandlerBase-compatible interface" docstring -- so this
-    class needs no ``render()``/``_compute_obb``/``_compute_aabb``
-    override of its own, the generic ``BaseVar`` pipeline handles all
-    of it), adapted for the schematic's own ``position2d``/``angle2d``
-    columns (and this view's own fixed ``shapes.text.TOP_DOWN_TILT``).
-    ``size``/``h_align``/``style`` are shared by every view (see
-    ``pjt_note.PJTNotesTable.insert()``'s own docstring) -- this Note
-    stays in sync with changes made from any other view via the
-    ``bind()`` calls at the end of __init__.
     """
+    Schematic view of a note, a text label.
+
+    It works like the 3D and peg board notes: a
+    :class:`~harness_designer.shapes.text.Text` is the object's ``_vbo``, so the
+    generic ``BaseVar`` pipeline does the drawing and the bounding boxes. It uses
+    the schematic's own ``position2d`` and ``angle2d`` columns and the fixed
+    ``shapes.text.TOP_DOWN_TILT``. The text, ``size``, ``h_align`` and ``style``
+    are shared by every view, and the binds made in :meth:`__init__` keep this view
+    in step with changes made from any other.
+
+    A note belongs to exactly one view. One that was never placed in the schematic
+    is an inert, invisible placeholder here.
+    """
+
     _parent: "_note.Note" = None
     db_obj: "_pjt_note.PJTNote"
     _bounds_tag = _bounds.TAG_OBSTACLE
@@ -49,13 +55,22 @@ class Note(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def __init__(self, parent: "_note.Note", db_obj: "_pjt_note.PJTNote"):
-        """Initialise the :class:`Note` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_note.Note`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_note.PJTNote`
         """
+        Build the label, or an inert placeholder when the note is not placed here.
+
+        ``position2d_id`` is only set when the note was placed in the schematic, and it
+        is never created lazily by a read. Without it the object has no mesh, position,
+        angle, scale or material, and is marked not visible by setting the in memory
+        flag directly, which avoids a pointless database write of the view's own
+        ``is_visible2d``.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.note.Note`
+
+        :param db_obj: Project database row of the note.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_note.PJTNote`
+        """
+
         self.db_obj = db_obj
 
         with parent.mainframe.editor2d.context:
@@ -98,6 +113,16 @@ class Note(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _on_label_changed(self, *_: tuple[Any], **__: dict[str, Any]) -> None:
+        """
+        Rebuild the label and redraw after a text or style field changed.
+
+        :param _: Ignored callback arguments.
+        :type _: tuple
+
+        :param __: Ignored callback keyword arguments.
+        :type __: dict
+        """
+
         with self.editor2d.context:
             self._rebuild()
         self.editor2d.Refresh()
@@ -105,6 +130,14 @@ class Note(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the text is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for notes when it has
+                  none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_notes
@@ -114,6 +147,13 @@ class Note(_base_schematic.BaseSchematic):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -123,22 +163,18 @@ class Note(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _build_label(self) -> _text.Text:
-        """Build this note's own text label, from this note's live
-        db_obj fields -- see objects_3d.note.Note._build_label's own
-        docstring for the one real behavior change from the old
-        create()/create_vbo() API (fixed 1.0-unit depth) that applies
-        here identically. h_align is passed straight through to
-        ``Text`` itself -- it handles per-line LEFT/CENTER/RIGHT
-        alignment natively (relevant only once ``notes`` has more than
-        one line; a single line always renders the same regardless).
-        ``local_tilt=_text.TOP_DOWN_TILT`` -- see that constant's own
-        docstring for why the schematic view specifically needs it.
-        ``center_anchor=True`` so this note's own stored position (what
-        a drag actually moves) is the label's own center, not its
-        bottom-left corner -- the anchor a mouse dragging it around
-        actually expects to be holding, regardless of how many lines/
-        how long the text is.
         """
+        Build the text mesh from the note's current database fields.
+
+        The depth is a fixed 1.0 unit, as in the 3D note. ``h_align`` is handled per
+        line by ``Text`` (it only matters with more than one line). The label is center
+        anchored so the stored position, which a drag moves, is the middle of the text
+        whatever its length.
+
+        :returns: A new text.
+        :rtype: :class:`~harness_designer.shapes.text.Text`
+        """
+
         return _text.Text(
             self.db_obj.notes, self.db_obj.size,
             _ocp_ops.FontStyle(self.db_obj.style),
@@ -147,55 +183,81 @@ class Note(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def _rebuild(self) -> None:
-        """Rebuild this note's label from its current db_obj fields and
-        re-derive its OBB/AABB -- called by every ``set_*`` method below.
         """
+        Rebuild the label and recompute its bounding boxes.
+        """
+
         self._vbo = self._build_label()
         self._compute_obb()
         self._compute_aabb()
 
     @_check_types.do
     def set_size(self, size: int) -> None:
-        """Set this note's (shared) font size -- rebuild/refresh happens
-        via the bound callback from __init__, for every view, not just
-        this one.
         """
+        Set the note's font size, which every view shares.
+
+        The label is rebuilt by the callback bound in :meth:`__init__`.
+
+        :param size: Font size.
+        :type size: int
+        """
+
         self.db_obj.size = size
 
     @_check_types.do
     def set_style(self, style: int) -> None:
-        """Set this note's (shared) font style -- see :meth:`set_size`."""
+        """
+        Set the note's font style, which every view shares.
+
+        :param style: Value of a font style enum member.
+        :type style: int
+        """
+
         self.db_obj.style = style
 
     @_check_types.do
     def set_alignment(self, alignment: int) -> None:
-        """Set this note's (shared) horizontal alignment -- see
-        :meth:`set_size`."""
+        """
+        Set the note's horizontal text alignment, which every view shares.
+
+        :param alignment: Value of a text alignment enum member.
+        :type alignment: int
+        """
+
         self.db_obj.h_align = alignment
 
     @_check_types.do
     def set_text(self, text: str) -> None:
-        """Set this note's (shared) text -- see :meth:`set_size`."""
+        """
+        Set the note's text, which every view shares.
+
+        :param text: New text of the note.
+        :type text: str
+        """
+
         self.db_obj.notes = text
 
 
 class NoteMenu(QtWidgets.QMenu):
-    """Represent a note menu in :mod:`harness_designer.objects.objects_schematic.note`.
+    """
+    Right click menu of a note in the schematic.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Nothing creates it at present: the schematic ``Note`` does not override
+    ``get_context_menu``.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", selected: "Note"):
-        """Initialise the :class:`NoteMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions and submenus.
+
+        :param canvas: The schematic editor panel.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+        :param selected: The note's schematic view.
+        :type selected: :class:`Note`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -224,9 +286,17 @@ class NoteMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_set_text(self) -> None:
-        """Edit the note text."""
+        """
+        Ask for new note text in a dialog, deferred to the event loop.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Show the multi line input dialog and apply the text if it changed.
+
+            Cancelling, or entering nothing, leaves the note as it was.
+            """
 
             mainframe = self.selected.mainframe
             current = self.selected.db_obj.notes
@@ -243,24 +313,24 @@ class NoteMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Handle the clone event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Clone" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Handle the delete event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Delete" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Handle the properties event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Properties" entry. Not implemented; does nothing.
+        """
+
         pass

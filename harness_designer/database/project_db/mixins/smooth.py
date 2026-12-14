@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The smooth shading option of a project row and its checkbox control.
+
+Defines :class:`SmoothMixin` and :class:`SmoothControl`.
+"""
+
 from typing import TYPE_CHECKING
 
 from ....ui import prop_ctrls as _prop_ctrls
@@ -13,21 +19,24 @@ if TYPE_CHECKING:
 
 
 class SmoothMixin(BaseMixin):
-    """Represent a smooth mixin in :mod:`harness_designer.database.project_db.mixins.smooth`.
+    """
+    The per object smooth shading option (``smooth``).
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The option has three states: on, off, or ``None`` for "use the global
+    setting".
     """
     
     @property
     @_check_types.do
     def smooth(self) -> bool | None:
         """
-        Return whether to use smooth shading.
+        Whether to use smooth shading for this object.
 
-        If the return is None then the global smoothing option is used.
-
+        :returns: The stored option; ``None`` means the global smoothing option is
+                  used.
         :rtype: bool | None
         """
+
         _rows = self._table.select('smooth', id=self._db_id)
         value = _rows[0][0] if _rows else None
         if value is not None:
@@ -39,12 +48,13 @@ class SmoothMixin(BaseMixin):
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
         """
-        Set whether to use smooth shading for this opject.
+        Set whether to use smooth shading for this object.
 
-        Set to None to use the global shading setting if available.
-
+        :param value: The new option, ``None`` to use the global shading setting if
+                      available.
         :type value: bool | None
         """
+
         if value is None:
             db_value = None
         else:
@@ -56,16 +66,18 @@ class SmoothMixin(BaseMixin):
 
 class SmoothControl(_prop_ctrls.TriStateCheckboxProperty):
     """
-    Represent a smooth control in :mod:`harness_designer.database.project_db.mixins.smooth`.
+    The "Smooth" three state checkbox for :attr:`SmoothMixin.smooth`.
     """
 
     @_check_types.do
     def __init__(self, parent: "QtWidgets.QWidget"):
-        """Initialise the :class:`SmoothControl` instance.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the "Smooth" editor and connect its change signal.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         self.db_obj: SmoothMixin | None = None
 
         super().__init__(parent, 'Smooth')
@@ -75,25 +87,26 @@ class SmoothControl(_prop_ctrls.TriStateCheckboxProperty):
     @_check_types.do
     def _on_smooth(self, evt: "_prop_events.PropertyEvent") -> None:
         """
-        Handle the smooth event.
+        Store the checkbox state on the object.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
+        :param evt: Property event carrying the new state.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         value = evt.GetValue()
         self.db_obj.smooth = value
 
     @_check_types.do
     def set_obj(self, db_obj: SmoothMixin | None) -> None:
-        """Set the obj.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`SmoothMixin`
         """
+        Show the smooth option of an object.
+
+        With no object the checkbox is cleared and disabled.
+
+        :param db_obj: The object to edit, or ``None`` to clear the control.
+        :type db_obj: :class:`SmoothMixin` | None
+        """
+
         self.db_obj = db_obj
 
         if db_obj is None:

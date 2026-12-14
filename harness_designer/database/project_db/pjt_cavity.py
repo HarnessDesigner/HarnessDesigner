@@ -214,6 +214,7 @@ class PJTCavitiesTable(PJTTableBase):
         :rtype: :class:`PJTCavity`
 
         :raises IndexError: There is no row with that id.
+
         :raises KeyError: ``item`` is a string.
         """
 
@@ -643,11 +644,10 @@ class PJTCavity(PJTEntryBase, Position3DMixin, Position2DMixin, PositionPegboard
     @_check_types.do
     def wire_position3d(self) -> _point.Point:
         """
-        The wire-side layout point, where a wire's layout attaches on the cavity's
-        wire-exit side.
+        The wire-side layout point of the cavity.
 
-        It is lazily created and persisted on first access, see
-        :attr:`wire_position3d_id`.
+        This is where a wire's layout attaches on the cavity's wire-exit side. It is
+        lazily created and persisted on first access, see :attr:`wire_position3d_id`.
 
         :returns: The point.
         :rtype: :class:`~harness_designer.geometry.point.Point`

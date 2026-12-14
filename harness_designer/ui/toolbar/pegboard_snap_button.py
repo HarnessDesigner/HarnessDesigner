@@ -32,23 +32,17 @@ from ... import check_types as _check_types
 
 class PegboardSnapButton(QtWidgets.QToolButton):
     """
-    A QToolButton for use in a QToolBar.
+    Toolbar button for peg board grid snapping.
 
-    Renders the grid-snap icon (with a checkbox state overlay). Left click
-    toggles grid snapping; right click opens the manual-spacing popup.
+    Left click toggles snapping (shown by a checkbox drawn on the icon); right
+    click opens a popup with an "Auto" check box and a spacing spin box. "Auto"
+    means no manual override, so the canvas keeps using the live grid spacing.
 
-    Signals
-    -------
-    snapEnabledChanged(bool)     emitted when the toggle state changes.
-    manualSpacingChanged(object) emitted when the manual spacing override
-                                 changes; carries a ``float`` or ``None``
-                                 (``None`` means "Auto").
+    Public signals:
 
-    Parameters
-    ----------
-    label          : Human-readable name → tooltip.
-    checked_icon   : QIcon shown while snapping is enabled.
-    unchecked_icon : QIcon shown while snapping is disabled.
+    * snapEnabledChanged: Emitted with a ``bool`` when the toggle changes.
+    * manualSpacingChanged: Emitted with the manual spacing as a ``float``, or
+                            ``None`` for "Auto".
     """
 
     snapEnabledChanged: QtCore.SignalInstance = QtCore.Signal(bool)
@@ -57,6 +51,22 @@ class PegboardSnapButton(QtWidgets.QToolButton):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str,
                  checked_icon: QtGui.QIcon, unchecked_icon: QtGui.QIcon):
+        """
+        Build the button and its popup, snapping off and spacing Auto.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param label: Name shown in the tooltip.
+        :type label: str
+
+        :param checked_icon: Icon shown while snapping is on.
+        :type checked_icon: :class:`~PySide6.QtGui.QIcon`
+
+        :param unchecked_icon: Icon shown while snapping is off.
+        :type unchecked_icon: :class:`~PySide6.QtGui.QIcon`
+        """
+
         super().__init__(parent)
 
         self._label = label
@@ -115,13 +125,24 @@ class PegboardSnapButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def GetManualSpacing(self) -> float | None:
-        """Return the current manual spacing override (``None`` = Auto)."""
+        """
+        Return the manual spacing override.
+
+        :returns: Spacing in millimetres, or ``None`` for "Auto".
+        :rtype: float | None
+        """
+
         return self._manual_spacing
 
     @_check_types.do
     def SetManualSpacing(self, value: float | None) -> None:
-        """Set the manual spacing override programmatically (no signal
-        emitted)."""
+        """
+        Set the manual spacing without emitting a signal.
+
+        :param value: Spacing in millimetres, or ``None`` for "Auto".
+        :type value: float | None
+        """
+
         self._manual_spacing = None if value is None else float(value)
 
         with QtCore.QSignalBlocker(self._auto_check), QtCore.QSignalBlocker(self._spin):
@@ -135,12 +156,24 @@ class PegboardSnapButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def IsSnapEnabled(self) -> bool:
-        """Return whether grid snapping is enabled."""
+        """
+        Tell whether grid snapping is on.
+
+        :returns: ``True`` if on.
+        :rtype: bool
+        """
+
         return self._enabled_state
 
     @_check_types.do
     def SetSnapEnabled(self, enabled: bool) -> None:
-        """Set the toggle state programmatically (no signal emitted)."""
+        """
+        Set the toggle state without emitting a signal.
+
+        :param enabled: ``True`` to show snapping as on.
+        :type enabled: bool
+        """
+
         self._enabled_state = bool(enabled)
         self._refresh_icon()
 
@@ -148,6 +181,15 @@ class PegboardSnapButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Open the popup on a right click.
+
+        Other buttons are handled by ``QToolButton``.
+
+        :param event: Mouse press event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() == QtCore.Qt.MouseButton.RightButton:
             self._menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
             event.accept()
@@ -157,17 +199,32 @@ class PegboardSnapButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def _on_clicked(self, _: bool = False) -> None:
+        """
+        Toggle snapping and emit ``snapEnabledChanged``.
+
+        :param _: Checked state from the ``clicked`` signal; not used.
+        :type _: bool
+        """
+
         self._enabled_state = not self._enabled_state
         self._refresh_icon()
         self.snapEnabledChanged.emit(self._enabled_state)
 
     @_check_types.do
     def _refresh_icon(self) -> None:
+        """
+        Show the checked or unchecked icon to match the state.
+        """
+
         self.setIcon(self._checked_icon if self._enabled_state
                      else self._unchecked_icon)
 
     @_check_types.do
     def _refresh_text(self) -> None:
+        """
+        Show the spacing, or ``Auto``, under the icon.
+        """
+
         if self._manual_spacing is None:
             self.setText('Auto')
         else:
@@ -175,6 +232,13 @@ class PegboardSnapButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def _on_auto_toggled(self, checked: bool) -> None:
+        """
+        Switch between automatic and manual spacing.
+
+        :param checked: ``True`` when "Auto" is checked.
+        :type checked: bool
+        """
+
         self._spin.setEnabled(not checked)
 
         new_value = None if checked else self._spin.value()
@@ -188,6 +252,15 @@ class PegboardSnapButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def _on_spin_changed(self, value: float) -> None:
+        """
+        Commit a new manual spacing.
+
+        Nothing happens while "Auto" is checked.
+
+        :param value: Spin box value.
+        :type value: float
+        """
+
         if self._auto_check.isChecked():
             return
 

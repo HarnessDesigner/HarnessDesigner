@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a three axis angle.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -15,24 +19,30 @@ if TYPE_CHECKING:
 
 class AngleProperty(QtWidgets.QGroupBox):
     """
-    Represent an angle 3dproperty in :mod:`harness_designer.ui.prop_ctrls.angle3d_prop`.
+    Group box of X, Y and Z controls bound to an angle object.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The controls and the bound angle are kept in step in both directions.
+    Each axis runs from -180 to 180 degrees.
+
+    Public attributes:
+
+    * x_ctrl, y_ctrl, z_ctrl: The axis
+                              :class:`~harness_designer.ui.prop_ctrls.float_prop.FloatProperty`
+                              controls, ``None`` for an axis not requested.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, axes: str = 'xyz'):
-        """Initialise the :class:`Angle3DProperty` instance.
+        """
+        Build the group box and one control per requested axis.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-
-        :param label: Value for ``label``.
+        :param label: Title of the group box.
         :type label: str
 
-        :param axes: Value for ``axes``.
+        :param axes: Which axes to show, any of ``x``, ``y`` and ``z`` (case is ignored).
         :type axes: str
         """
 
@@ -77,6 +87,13 @@ class AngleProperty(QtWidgets.QGroupBox):
 
     @_check_types.do
     def _on_angle(self, angle: "_angle_geo.Angle") -> None:
+        """
+        Refresh the controls after the bound angle changed elsewhere.
+
+        :param angle: The bound angle.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         x, y, z = angle.as_euler_float
         if self.x_ctrl is not None:
             self.x_ctrl.SetValue(x)
@@ -89,12 +106,13 @@ class AngleProperty(QtWidgets.QGroupBox):
 
     @_check_types.do
     def SetValue(self, angle: _Union["_angle_geo.Angle", None]) -> None:
-        """Execute the set value operation.
+        """
+        Bind the controls to an angle, or disable them for ``None``.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The previously bound angle is unbound first.
 
-        :param angle: Value for ``angle``.
-        :type angle: UNKNOWN
+        :param angle: Angle to edit, or ``None``.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle` | None
         """
 
         if self._angle is not None:
@@ -115,48 +133,71 @@ class AngleProperty(QtWidgets.QGroupBox):
 
     @_check_types.do
     def _on_x(self, evt: _events.PropertyEvent) -> None:
-        """Handle the x event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Write the X control's value into the bound angle.
+
+        This control's own callback is unbound during the write so the change is
+        not echoed back to it.
+
+        :param evt: Change event of the X control.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self._angle.unbind(self._on_angle)
         self._angle.x = evt.GetValue()
         self._angle.bind(self._on_angle)
 
     @_check_types.do
     def _on_y(self, evt: _events.PropertyEvent) -> None:
-        """Handle the y event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Write the Y control's value into the bound angle.
+
+        This control's own callback is unbound during the write so the change is
+        not echoed back to it.
+
+        :param evt: Change event of the Y control.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self._angle.unbind(self._on_angle)
         self._angle.y = evt.GetValue()
         self._angle.bind(self._on_angle)
 
     @_check_types.do
     def _on_z(self, evt: _events.PropertyEvent) -> None:
-        """Handle the z event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Write the Z control's value into the bound angle.
+
+        This control's own callback is unbound during the write so the change is
+        not echoed back to it.
+
+        :param evt: Change event of the Z control.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+        """
+
         self._angle.unbind(self._on_angle)
         self._angle.z = evt.GetValue()
         self._angle.bind(self._on_angle)
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the title of the group box.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self.setTitle(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

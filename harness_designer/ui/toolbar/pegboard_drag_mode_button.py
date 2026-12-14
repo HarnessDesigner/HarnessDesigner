@@ -22,22 +22,29 @@ from ... import check_types as _check_types
 
 class PegboardDragModeButton(QtWidgets.QToolButton):
     """
-    A QToolButton for use in a QToolBar.
+    Toolbar button switching the peg board's drag mode.
 
-    Left click toggles the peg board's drag mode between "clamp" (dragging
-    stops at each segment's length limit) and "pull" (dragging past a
-    taut segment pulls the neighboring point along instead of stopping).
+    Left click toggles between "clamp" (dragging stops at each segment's length
+    limit) and "pull" (dragging past a taut segment pulls the neighboring point
+    along instead of stopping). The button text shows the active mode.
 
-    Signals
-    -------
-    dragModeChanged(str)  emitted when the mode changes; carries "clamp" or
-                          "pull".
+    Public signals:
+
+    * dragModeChanged: Emitted with ``'clamp'`` or ``'pull'`` when the user
+                       changes the mode.
     """
 
     dragModeChanged: QtCore.SignalInstance = QtCore.Signal(str)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget):
+        """
+        Build the button in "clamp" mode.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+        """
+
         super().__init__(parent)
 
         self._mode = 'clamp'
@@ -55,12 +62,24 @@ class PegboardDragModeButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def GetDragMode(self) -> str:
-        """Return the current drag mode ("clamp" or "pull")."""
+        """
+        Return the current drag mode.
+
+        :returns: ``'clamp'`` or ``'pull'``.
+        :rtype: str
+        """
+
         return self._mode
 
     @_check_types.do
     def SetDragMode(self, mode: str) -> None:
-        """Set the drag mode programmatically (no signal emitted)."""
+        """
+        Set the drag mode without emitting a signal.
+
+        :param mode: ``'pull'``; any other value selects "clamp".
+        :type mode: str
+        """
+
         self._mode = 'pull' if mode == 'pull' else 'clamp'
         self._refresh()
 
@@ -68,12 +87,23 @@ class PegboardDragModeButton(QtWidgets.QToolButton):
 
     @_check_types.do
     def _on_clicked(self, _: bool = False) -> None:
+        """
+        Toggle the mode and emit ``dragModeChanged``.
+
+        :param _: Checked state from the ``clicked`` signal; not used.
+        :type _: bool
+        """
+
         self._mode = 'pull' if self._mode == 'clamp' else 'clamp'
         self._refresh()
         self.dragModeChanged.emit(self._mode)
 
     @_check_types.do
     def _refresh(self) -> None:
+        """
+        Update the button text and tooltip for the mode.
+        """
+
         label = 'Pull' if self._mode == 'pull' else 'Clamp'
         self.setText(label)
         self.setToolTip(

@@ -61,7 +61,22 @@ _reported_empty: set[str] = set()
 
 
 class TwistLook(_NamedTuple):
-    """How a tube is drawn (see ``TubeMixin._build_twist``); the same for every segment of the path."""
+    """
+    How a tube is drawn; the same for every segment of the path.
+
+    Public attributes:
+
+    * rate: Twist rate, radians per mm.
+    * outer_radius: Radius of the circle that holds the whole cable, mm.
+    * circles: Where each conductor sits, as ``(centre x, centre y, radius)`` in
+               mm, conductor 0 first.
+    * materials: Each conductor's insulation material.
+    * stripes: Each conductor's stripe material, ``None`` where it has no stripe.
+    * rounded: Whether a corner of the path is rounded to a bend of
+               ``shapes.twisted_wire.BEND_RADIUS_DIAMETERS`` diameters: every
+               look but a ribbon cable's (a flat cable does not bend round its
+               own width).
+    """
 
     rate: float
     """Twist rate, radians per mm."""
@@ -84,7 +99,19 @@ class TwistLook(_NamedTuple):
 
 
 class TwistSegment(_NamedTuple):
-    """One piece of the path, with what a cable's conductor leads need to meet it."""
+    """
+    One piece of the path, with what a cable's conductor leads need to meet it.
+
+    Public attributes:
+
+    * position: World position of the start of the piece.
+    * rotation: Orientation of the piece as a quaternion.
+    * matrix: Rotation matrix of the piece; its third column is the direction the
+              piece runs in.
+    * length: Length of the piece, mm.
+    * twist: Twist phase and end mitres of the piece.
+    * rings: Number of rings the piece is drawn with.
+    """
 
     position: tuple[float, float, float]
     rotation: list[float, float, float, float]
@@ -95,7 +122,11 @@ class TwistSegment(_NamedTuple):
 
 
 class TubeMixin:
-    """Draw the object's path as tubes through the frame's batch. See the module docstring."""
+    """
+    Draw the object's path as tubes through the frame's batch.
+
+    See the module docstring for what the class using this mixin has to supply.
+    """
 
     # True for a wire: its first / last piece is drawn as the bare conductor where it crimps into a terminal. A cable (its
     # siblings are always None) and a bundle never are.
@@ -103,7 +134,14 @@ class TubeMixin:
 
     @_check_types.do
     def _init_tubes(self) -> None:
-        """Set up the state the drawing keeps: the plan, the pool rows and the batch entries. Call from ``__init__``."""
+        """
+        Set up the state the drawing keeps.
+
+        That is the plan, the pool rows and the batch entries. Call it from
+        ``__init__``. The object's rows in the wire pool are released when it is
+        garbage collected.
+        """
+
         # _twist_plan is the per-segment bookkeeping, thrown away by _recalculate_geometry and rebuilt when the object is next
         # drawn; _gpu_look is the look of a plain tube (one conductor on the axis), built the first time it is wanted (see
         # _active_look), and _twist_plan_look is the look _twist_plan was worked out for
@@ -135,11 +173,19 @@ class TubeMixin:
 
     @_check_types.do
     def _build_twist(self, outer_diameter: float) -> TwistLook:
-        """The look of this wire as a twisted pair / triple: the twist rate, where each conductor sits in the cable and
-        each conductor's materials. Only called for a wire whose part ``is_twisted``.
+        """
+        The look of this wire as a twisted pair or triple.
+
+        It gives the twist rate, where each conductor sits in the cable and each
+        conductor's materials. Only called for a wire whose part ``is_twisted``.
 
         :param outer_diameter: The cable's diameter, mm.
+        :type outer_diameter: float
+
+        :returns: The look.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook`
         """
+
         part = self._part
         materials, stripes = self._conductor_materials()
 
@@ -149,32 +195,53 @@ class TubeMixin:
 
     @_check_types.do
     def _make_look(self, diameter: float) -> _Union[TwistLook, None]:
-        """The look of the wire's conductors, ``None`` for a plain tube: a twisted pair / triple for a part that ``is_twisted``.
-        A cable view overrides it for a ribbon.
+        """
+        The look of the wire's conductors, or ``None`` for a plain tube.
+
+        A part that ``is_twisted`` gets a twisted pair or triple. A cable view
+        overrides this for a ribbon.
 
         :param diameter: The cable's diameter, mm.
+        :type diameter: float
+
+        :returns: The look, or ``None``.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook` | None
         """
+
         if self._part.is_twisted:
             return self._build_twist(diameter)
 
         return None
 
     def _single_radius(self) -> float:
-        """The radius of a plain tube, mm: half the trunk's width. A bundle says otherwise (its diameter can change).
-
-        Called a few times per object per frame, so not wrapped in ``check_types.do``.
         """
+        The radius of a plain tube, mm: half the trunk's width.
+
+        A bundle says otherwise (its diameter can change). It is called a few times
+        per object per frame, so it is not wrapped in ``check_types.do``.
+
+        :returns: The radius.
+        :rtype: float
+        """
+
         return self._trunk_size(self._part)[0] * 0.5
 
     @_check_types.do
     def _build_single(self) -> TwistLook:
-        """The look of a plain wire: one conductor centred on the axis, in the wire's own colour.
-
-        A wire with a stripe twists at the pitch of the stripe's helix mesh (``shapes.helix.PITCH_MM``), so the stripe winds
-        round the wire as the mesh does. A wire without one does not twist: a centred circle turning on its own centre looks
-        the same at any rate, so it gets the fewest rings. (``shapes.twisted_wire.profile`` is for 2 or more conductors; for 1
-        it is degenerate, hence the circle here.)
         """
+        The look of a plain wire: one conductor centred on the axis.
+
+        It is in the wire's own colour. A wire with a stripe twists at the pitch of
+        the stripe's helix mesh (``shapes.helix.PITCH_MM``), so the stripe winds
+        round the wire as the mesh does. A wire without one does not twist: a centred
+        circle turning on its own centre looks the same at any rate, so it gets the
+        fewest rings. (``shapes.twisted_wire.profile`` is for 2 or more conductors;
+        for 1 it is degenerate, hence the circle built here.)
+
+        :returns: The look.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook`
+        """
+
         radius = self._single_radius()
         stripe = None
         rate = 0.0
@@ -186,11 +253,17 @@ class TubeMixin:
         return TwistLook(rate, radius, [(0.0, 0.0, radius)], [self._material], [stripe])
 
     def _active_look(self) -> TwistLook:
-        """The look this wire is drawn with right now: its twist look, else the single-wire look (rebuilt when the wire's
-        material has changed).
-
-        Called a few times per wire per frame, so not wrapped in ``check_types.do``.
         """
+        The look this wire is drawn with right now.
+
+        That is its twist look, else the single wire look, which is rebuilt when the
+        wire's material or radius has changed. It is called a few times per wire per
+        frame, so it is not wrapped in ``check_types.do``.
+
+        :returns: The look.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook`
+        """
+
         if self._twist is not None:
             return self._twist
 
@@ -204,8 +277,17 @@ class TubeMixin:
 
     @_check_types.do
     def _conductor_materials(self) -> tuple[list[_materials.GLMaterial], list[_Union[_materials.GLMaterial, None]]]:
-        """Each conductor's insulation material and stripe material (``None`` for no stripe), from the part's conductor rows
-        (``wire_conductors``), conductor 0 first."""
+        """
+        Each conductor's insulation and stripe material, conductor 0 first.
+
+        They come from the part's conductor rows (``wire_conductors``).
+
+        :returns: The insulation materials and the stripe materials (``None`` for no
+                  stripe).
+        :rtype: tuple[list[:class:`~harness_designer.gl.materials.material.GLMaterial`],
+                list[:class:`~harness_designer.gl.materials.material.GLMaterial` | None]]
+        """
+
         materials = []
         stripes = []
 
@@ -222,9 +304,20 @@ class TubeMixin:
     @staticmethod
     @_check_types.do
     def _segment_joins(segments: list[tuple]) -> list[bool]:
-        """For each path segment, whether it starts where the one before it ends (the first never reads as joined): a stretch
-        hidden inside a bundle breaks the chain. *segments* are ``(position, angle, scale, length)`` as
-        ``_segment_transforms`` yields them."""
+        """
+        For each path segment, whether it starts where the one before it ends.
+
+        The first segment never reads as joined. A stretch hidden inside a bundle
+        breaks the chain.
+
+        :param segments: ``(position, angle, scale, length)`` of each segment, as
+                         ``_segment_transforms`` yields them.
+        :type segments: list[tuple]
+
+        :returns: One flag per segment.
+        :rtype: list[bool]
+        """
+
         joined = [False]
 
         for i in range(1, len(segments)):
@@ -237,8 +330,17 @@ class TubeMixin:
 
     @_check_types.do
     def _twist_segments(self) -> list[TwistSegment]:
-        """The path segments with their twist phase, mitres and ring counts, worked out once per change of the path
-        (``_recalculate_geometry`` clears it) rather than every frame."""
+        """
+        The path pieces with their twist phase, mitres and ring counts.
+
+        They are worked out once per change of the path (``_recalculate_geometry``
+        clears the plan) or of the look, rather than every frame. The pool rows are
+        packed at the same time.
+
+        :returns: The pieces, from the start of the path to its end.
+        :rtype: list[:class:`~harness_designer.objects.mixins.tube.TwistSegment`]
+        """
+
         look = self._active_look()
 
         if self._twist_plan is not None and self._twist_plan_look is look:
@@ -293,8 +395,16 @@ class TubeMixin:
 
     @_check_types.do
     def _curve_chords(self) -> list[tuple[np.ndarray, np.ndarray]]:
-        """The path as drawn, as ``(start, end)`` of each short straight piece (a rounded corner is several), in world space.
-        A stretch hidden inside a bundle is not there."""
+        """
+        The path as drawn, as short straight pieces in world space.
+
+        A rounded corner is several pieces. A stretch hidden inside a bundle is not
+        there.
+
+        :returns: ``(start, end)`` of each piece.
+        :rtype: list[tuple[np.ndarray, np.ndarray]]
+        """
+
         chords = []
 
         for piece in self._twist_segments():
@@ -305,9 +415,18 @@ class TubeMixin:
 
     @_check_types.do
     def _render_floor_outline(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Cast the outline of the path as seen from above onto the floor, in the floor-projection colour and width of the config (``Config.debug.rendering3d``):
-        the path as drawn (rounded corners), a tube wide, flattened along Y. Replaces the rectangle per section the selected
-        overlay used to project. Needs the GL context; draws only while the object is selected and visible."""
+        """
+        Cast the outline of the path, seen from above, onto the floor.
+
+        The outline follows the path as drawn (rounded corners), a tube wide,
+        flattened along Y, in the floor projection colour and width of the config
+        (``Config.debug.rendering3d``). It needs the GL context and draws only while
+        the object is selected and visible.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         global _outline_material, _outline_color
 
         if not self.is_selected or not self.is_visible:
@@ -340,13 +459,20 @@ class TubeMixin:
 
     @_check_types.do
     def _render_tubes(self) -> None:
-        """Hand the wire to the frame's batch (``gl/wire_batch.py``), which draws every wire of the frame with one call when
-        the canvas has drawn its objects. Selected, every conductor takes the selection colour, so the highlight stays one
-        uniform colour.
-
-        Only the faces pass is drawn: the debug edge / normal / vertex passes have no twist mode (TWISTED_WIRE_DESIGN.md,
-        section 5), and a crimp end is not drawn at the conductor's own diameter.
         """
+        Hand the wire to the frame's batch, if it is visible.
+
+        The batch (``gl/wire_batch.py``) draws every wire of the frame with one call
+        when the canvas has drawn its objects. Selected, every conductor takes the
+        selection colour, so the highlight stays one uniform colour. The object's
+        bounding boxes are recomputed if its buffer is dirty and marked visible.
+
+        Only the faces pass is drawn: the debug edge, normal and vertex passes have
+        no twist mode (TWISTED_WIRE_DESIGN.md, section 5), and a crimp end is not
+        drawn at the conductor's own diameter. A path with no length is not drawn and
+        is logged once.
+        """
+
         if not self.is_visible:
             return
 
@@ -375,8 +501,13 @@ class TubeMixin:
 
     @_check_types.do
     def _write_pool_rows(self) -> None:
-        """Make sure the pool holds the rows of the current path (writing them when the path has changed since the wire was
-        last drawn). Needs the GL context."""
+        """
+        Make sure the wire pool holds the rows of the current path.
+
+        They are written when the path has changed since the wire was last drawn.
+        This needs the GL context.
+        """
+
         self._twist_segments()
 
         if self._pool_dirty:
@@ -384,16 +515,30 @@ class TubeMixin:
             self._pool_dirty = False
 
     def _batch_wire(self, look: TwistLook, selected: bool) -> None:
-        """Hand the wire to this frame's batch (``gl/wire_batch.py``): one entry per conductor, with the wire's material, stripe,
-        rate and size in it, drawn with every other wire of the frame in one call. A one-conductor wire whose end crimps into a
-        terminal gets an entry of its own for the bare conductor there (the conductor's diameter and the core's material), as it
-        always had. The entries are made again only when what they were made for has changed (the wire's place in the pool, its
-        look, the selection, which ends are bare); a frame in which nothing about the wire changed costs a few comparisons and a
-        list append per conductor. Selected, every conductor takes the selection colour and has no stripe, and no end is bare, so
-        the highlight is one uniform colour.
-
-        Called once per wire per frame, so not wrapped in ``check_types.do``.
         """
+        Add the wire's entries to this frame's batch, one per conductor.
+
+        Each entry carries the wire's material, stripe, rate and size, and is drawn
+        with every other wire of the frame in one call. A one conductor wire whose
+        end crimps into a terminal gets an entry of its own for the bare conductor
+        there (the conductor's diameter and the core's material).
+
+        The entries are made again only when what they were made for has changed (the
+        wire's place in the pool, its look, the selection, the selection material,
+        which ends are bare); a frame in which nothing about the wire changed costs a
+        few comparisons and a list append per conductor. Selected, every conductor
+        takes the selection colour and has no stripe, and no end is bare.
+
+        It is called once per wire per frame, so it is not wrapped in
+        ``check_types.do``.
+
+        :param look: The look to draw the wire with.
+        :type look: :class:`~harness_designer.objects.mixins.tube.TwistLook`
+
+        :param selected: Whether the object is selected.
+        :type selected: bool
+        """
+
         self._write_pool_rows()
 
         stamp = _wire_pool.WirePool.stamp(self._pool_key)
@@ -431,12 +576,22 @@ class TubeMixin:
 
     @_check_types.do
     def ray_trace_meshes(self) -> Iterator[tuple[np.ndarray, np.ndarray, _materials.GLMaterial]]:
-        """The triangles the ray tracer renders for this object (``ray_tracing.scene.Scene.add_object``): the tubes the viewport
-        draws, made on the CPU by ``ray_tracing/tube_mesh.py`` from the same pieces, so the corners are as rounded, the conductors
-        as twisted and the joints as smooth. Yields ``(vertices, normals, material)`` (world space, three corners per triangle)
-        for each conductor, and for its stripe. Selected, every conductor takes the selection material and has no stripe, and no
-        end is bare, as in the viewport; a wire that crimps into a terminal has its bare conductor drawn there.
         """
+        The triangles the ray tracer renders for this object.
+
+        Used by ``ray_tracing.scene.Scene.add_object``. They are the tubes the
+        viewport draws, made on the CPU by ``ray_tracing/tube_mesh.py`` from the same
+        pieces, so the corners are as rounded, the conductors as twisted and the
+        joints as smooth. Selected, every conductor takes the selection material and
+        has no stripe, and no end is bare, as in the viewport; a wire that crimps
+        into a terminal has its bare conductor drawn there.
+
+        :returns: Yields ``(vertices, normals, material)`` (world space, three
+                  corners per triangle) for each conductor, and for its stripe.
+        :rtype: Iterator[tuple[np.ndarray, np.ndarray,
+                :class:`~harness_designer.gl.materials.material.GLMaterial`]]
+        """
+
         look = self._active_look()
         pieces = self._twist_segments()
         selected = self.is_selected
@@ -478,9 +633,24 @@ class TubeMixin:
                 yield stripe[0], stripe[1], stripe_material
 
     def _bare_ends(self, look: TwistLook, selected: bool) -> tuple[int, int]:
-        """How many pieces at the start and at the end of the path are drawn as the bare conductor: the straight piece cut from
-        the first (last) input segment when this is a one-conductor wire that crimps into a terminal there, not selected. A wire of
-        a single piece is bare throughout when either end crimps. Not wrapped in ``check_types.do`` (per wire per frame)."""
+        """
+        How many pieces at each end are drawn as the bare conductor.
+
+        That is the straight piece cut from the first (last) input segment when this
+        is a one conductor wire that crimps into a terminal there and is not
+        selected. A wire of a single piece is bare throughout when either end crimps.
+        Not wrapped in ``check_types.do`` (it runs per wire per frame).
+
+        :param look: The look the wire is drawn with.
+        :type look: :class:`~harness_designer.objects.mixins.tube.TwistLook`
+
+        :param selected: Whether the object is selected.
+        :type selected: bool
+
+        :returns: The number of bare pieces at the start and at the end.
+        :rtype: tuple[int, int]
+        """
+
         if selected or not self._has_bare_ends or len(look.circles) != 1 or self._twist is not None:
             return 0, 0
 
@@ -507,12 +677,20 @@ class TubeMixin:
         return start_pieces, stop_pieces
 
     def _conductor_segment_ends(self) -> tuple[bool, bool]:
-        """(start_is_conductor, stop_is_conductor): whether the first / last sub-segment crimps directly into a Terminal and is
-        drawn bare-conductor-sized and coloured instead of at the wire's insulation diameter and material.
+        """
+        Whether each end of the path crimps directly into a terminal.
 
-        Checked via the sibling graph (``parent.start_sibling`` / ``stop_sibling``, a cheap weakref lookup maintained by
-        ``Terminal.add_wire``) rather than the raw point ids: a splice or wire service loop sibling never gets the conductor
-        treatment, only an actual Terminal. (False, False) for anything that is not a wire."""
+        Such an end is drawn bare conductor sized and coloured, instead of at the
+        wire's insulation diameter and material. It is checked through the sibling
+        graph (``parent.start_sibling`` / ``stop_sibling``, a cheap weak reference
+        lookup maintained by ``Terminal.add_wire``) rather than the raw point ids: a
+        splice or wire service loop sibling never gets the conductor treatment.
+
+        :returns: ``(start_is_conductor, stop_is_conductor)``; both ``False`` for
+                  anything that is not a wire.
+        :rtype: tuple[bool, bool]
+        """
+
         if not self._has_bare_ends:
             return False, False
 
@@ -528,9 +706,19 @@ class TubeMixin:
 
     @_check_types.do
     def _bare_conductor(self) -> tuple[float, object]:
-        """The bare conductor's radius and material: ``conductor_dia_mm`` (which already falls back to an AWG-derived estimate when
-        the wire_size_dia column is NULL; two thirds of the outside diameter is the last resort for a part missing both, the ratio a
-        stranded copper core typically is of its insulated OD) and the core's polished metal."""
+        """
+        The bare conductor's radius and material, built once.
+
+        The diameter is the part's ``conductor_dia_mm`` (which already falls back to
+        an AWG derived estimate when the ``wire_size_dia`` column is NULL). Two
+        thirds of the outside diameter is the last resort for a part missing both,
+        the ratio a stranded copper core typically is of its insulated outside
+        diameter. The material is the core's polished metal.
+
+        :returns: The radius in mm and the material.
+        :rtype: tuple[float, :class:`~harness_designer.gl.materials.material.GLMaterial`]
+        """
+
         if self._bare is None:
             conductor_dia = self._part.conductor_dia_mm
 

@@ -28,9 +28,14 @@ if TYPE_CHECKING:
 
 
 class BufferArena(_arena_pool.ArenaMap):
-    """One GPU buffer that fixed-size slots (vertices of a mesh, rows of a wire path) are sub-allocated from.
+    """
+    One GPU buffer that fixed-size slots are sub-allocated from.
 
-    ``capacity_vertices`` and the other sizes of :class:`arena_pool.ArenaMap` count slots, whatever a slot is.
+    A slot is whatever the subclass says it is (a vertex of a mesh, a row of a wire
+    path); ``capacity_vertices`` and the other sizes of
+    :class:`~harness_designer.gl.arena_pool.ArenaMap` count slots. A subclass sets
+    ``STRIDE_BYTES``, the number of bytes in a slot. Every method that touches the
+    buffer needs a current GL context.
     """
 
     # bytes per slot; a subclass sets it
@@ -38,6 +43,19 @@ class BufferArena(_arena_pool.ArenaMap):
 
     @_check_types.do
     def __init__(self, capacity_vertices: int, tier: int = _arena_pool.TIER_SHORT, uid: int = 0):
+        """
+        Create the arena and its GL buffer.
+
+        :param capacity_vertices: Number of slots.
+        :type capacity_vertices: int
+
+        :param tier: ``TIER_SHORT`` or ``TIER_LONG``.
+        :type tier: int
+
+        :param uid: Identifier of the arena; ``0`` takes a new one.
+        :type uid: int
+        """
+
         super().__init__(capacity_vertices, tier, uid)
 
         self._buffer = None
@@ -46,11 +64,30 @@ class BufferArena(_arena_pool.ArenaMap):
     @property
     @_check_types.do
     def buffer(self) -> int:
+        """
+        Name of the GL buffer.
+
+        :returns: The buffer id.
+        :rtype: int
+        """
+
         return int(self._buffer)
 
     @classmethod
     @_check_types.do
     def _create_empty_array_buffer(cls, capacity_vertices: int) -> int:
+        """
+        Create an uninitialised GL buffer big enough for a number of slots.
+
+        The new buffer is left bound to ``GL_ARRAY_BUFFER``.
+
+        :param capacity_vertices: Number of slots.
+        :type capacity_vertices: int
+
+        :returns: The buffer id.
+        :rtype: int
+        """
+
         buffer_id = GL.glGenBuffers(1)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer_id)
 
@@ -62,16 +99,32 @@ class BufferArena(_arena_pool.ArenaMap):
 
     @_check_types.do
     def _create_buffer(self) -> None:
+        """
+        Create this arena's buffer and unbind ``GL_ARRAY_BUFFER``.
+        """
+
         self._buffer = self._create_empty_array_buffer(self.capacity_vertices)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
 
     @_check_types.do
     def _buffer_replaced(self) -> None:
-        """Called after ``_rebuild`` put a new buffer in place of the old one; a subclass that points something else at the
-        buffer (a texture buffer) points it at the new one here."""
+        """
+        React to :meth:`_rebuild` putting a new buffer in place of the old one.
+
+        A subclass that points something else at the buffer (a texture buffer) points it
+        at the new one here. The base does nothing.
+        """
 
     @_check_types.do
     def debug_metrics(self) -> dict:
+        """
+        Collect the state of the arena for debug output.
+
+        :returns: Buffer id, capacity, used and free slots, allocation count, free
+                  ranges and their statistics, tier and lock flag.
+        :rtype: dict
+        """
+
         free_ranges = list(self.free_ranges)
 
         return dict(buffer_id=self._buffer,
@@ -89,6 +142,27 @@ class BufferArena(_arena_pool.ArenaMap):
     @classmethod
     @_check_types.do
     def _gpu_copy(cls, src_buffer: int, dst_buffer: int, src_slot: int, dst_slot: int, slot_count: int) -> None:
+        """
+        Copy slots from one GL buffer to another on the GPU.
+
+        The two buffers are left bound to the copy read and write targets.
+
+        :param src_buffer: Buffer to read.
+        :type src_buffer: int
+
+        :param dst_buffer: Buffer to write.
+        :type dst_buffer: int
+
+        :param src_slot: First slot to read.
+        :type src_slot: int
+
+        :param dst_slot: First slot to write.
+        :type dst_slot: int
+
+        :param slot_count: Number of slots.
+        :type slot_count: int
+        """
+
         size = slot_count * cls.STRIDE_BYTES
         read_offset = src_slot * cls.STRIDE_BYTES
         write_offset = dst_slot * cls.STRIDE_BYTES
@@ -101,7 +175,16 @@ class BufferArena(_arena_pool.ArenaMap):
 
     @_check_types.do
     def adopt(self, key: str, source: "BufferArena") -> None:
-        """Move model *key* from *source* into this arena (GPU to GPU, no CPU round trip)."""
+        """
+        Move a model from another arena into this one, GPU to GPU with no CPU round trip.
+
+        :param key: Key of the model.
+        :type key: str
+
+        :param source: Arena the model is in now; it frees the model afterwards.
+        :type source: :class:`BufferArena`
+        """
+
         source_alloc = source.get_allocation(key)
         alloc = self.allocate(key, source_alloc.count)
 
@@ -111,8 +194,16 @@ class BufferArena(_arena_pool.ArenaMap):
 
     @_check_types.do
     def _rebuild(self, capacity_vertices: int) -> None:
-        """Copy every model, packed down, into a fresh buffer of *capacity_vertices* and drop the old one (a copy inside one
-        buffer may not overlap itself, so sliding in place is not possible)."""
+        """
+        Copy every model, packed down, into a fresh buffer and drop the old one.
+
+        Sliding in place is not possible because a copy inside one buffer may not
+        overlap itself.
+
+        :param capacity_vertices: Number of slots of the new buffer.
+        :type capacity_vertices: int
+        """
+
         moves = self.slide()
         new_buffer = self._create_empty_array_buffer(capacity_vertices)
 
@@ -138,6 +229,15 @@ class BufferArena(_arena_pool.ArenaMap):
 
     @_check_types.do
     def compact(self) -> bool:
+        """
+        Pack the models down so the free space is one block, keeping the capacity.
+
+        An empty arena only has its free list reset.
+
+        :returns: ``True`` when the buffer was rebuilt.
+        :rtype: bool
+        """
+
         if not self.allocations:
             self.free_ranges = [(0, self.capacity_vertices)]
             return False
@@ -147,7 +247,13 @@ class BufferArena(_arena_pool.ArenaMap):
 
     @_check_types.do
     def trim(self) -> bool:
-        """Pack the models down and cut the capacity to what they use."""
+        """
+        Pack the models down and cut the capacity to what they use.
+
+        :returns: ``True`` when the buffer was rebuilt; ``False`` for an empty arena.
+        :rtype: bool
+        """
+
         if not self.allocations:
             return False
 
@@ -156,17 +262,27 @@ class BufferArena(_arena_pool.ArenaMap):
 
     @_check_types.do
     def destroy(self) -> None:
+        """
+        Delete the GL buffer.
+        """
+
         GL.glDeleteBuffers(1, [self._buffer])
         self._buffer = None
 
 
 class ArenaPoolBase:
-    """The mechanics every pool of arenas shares. A pool is a class with class-level state (like ``PooledVBOHandler``), never
-    instantiated for this; it mixes this class in and fills in the ``_pool_arenas`` ... ``_log_pass`` hooks.
+    """
+    The mechanics that every pool of arenas shares.
 
-    A change that a pass could do something about (a model freed, resized, a tier boundary crossed) calls
-    ``_request_maintenance``. That asks ``app.CallLater`` for ONE pass, unless one is already asked for: ``_maintenance_pending``
-    is set when ``CallLater`` is called and cleared, in a ``finally``, when the pass has ended, however it ended.
+    A pool is a class with class-level state (like ``PooledVBOHandler``) that is
+    never instantiated for this; it mixes this class in and fills in the hooks, from
+    :meth:`_pool_arenas` to :meth:`_log_pass`.
+
+    A change that a pass could do something about (a model freed or resized, a tier
+    boundary crossed) calls :meth:`_request_maintenance`. That asks
+    ``app.CallLater`` for ONE pass unless one is already asked for:
+    ``_maintenance_pending`` is set when ``CallLater`` is called and cleared, in a
+    ``finally``, when the pass has ended, however it ended.
     """
 
     # the main frame that owns the pools; the pass takes its 3D editor's GL context. One for all pools.
@@ -180,8 +296,17 @@ class ArenaPoolBase:
     @classmethod
     @_check_types.do
     def set_owner(cls, owner: "_mainframe.MainFrame") -> None:
-        """Say which main frame owns the pools. The pass enters ``owner.editor3d.context`` before it touches a buffer; the pools
-        import no canvas module, they are handed the instance once at startup."""
+        """
+        Say which main frame owns the pools.
+
+        The pass enters ``owner.editor3d.context`` before it touches a buffer. The pools
+        import no canvas module, so they are handed the instance once at startup. Only a
+        weak reference is kept.
+
+        :param owner: The main frame.
+        :type owner: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         ArenaPoolBase._owner = weakref.ref(owner)
 
     # ---- hooks -------------------------------------------------------------------------------------------------------
@@ -189,60 +314,161 @@ class ArenaPoolBase:
     @classmethod
     @_check_types.do
     def _pool_arenas(cls) -> list[BufferArena]:
-        """The pool's list of arenas itself (steps that create or delete an arena add to / remove from it)."""
+        """
+        Hook returning the pool's own list of arenas.
+
+        It has to be the list itself, not a copy: steps that create or delete an arena
+        add to it and remove from it.
+
+        :returns: The arenas.
+        :rtype: list[:class:`BufferArena`]
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _compact_threshold(cls) -> float:
+        """
+        Hook giving the fragmentation at which an arena is compacted.
+
+        :returns: The threshold.
+        :rtype: float
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _compact_min_free(cls) -> int:
+        """
+        Hook giving the free slots an arena needs before it is compacted.
+
+        :returns: The slot count.
+        :rtype: int
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _long_capacity(cls) -> int:
+        """
+        Hook giving the capacity of a new long-tier arena.
+
+        :returns: The slot count.
+        :rtype: int
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _short_capacity(cls) -> int:
+        """
+        Hook giving the capacity of a new short-tier arena.
+
+        :returns: The slot count.
+        :rtype: int
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _desired_tiers(cls) -> dict[str, int]:
-        """The tier each allocation (by key) should be in."""
+        """
+        Hook giving the tier each allocation should be in.
+
+        :returns: Tier by allocation key.
+        :rtype: dict[str, int]
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _make_arena(cls, op: _arena_pool.ArenaOp) -> BufferArena:
-        """Build the arena a ``create`` step names (``op.capacity``, ``op.tier``, and ``op.uid`` as its uid)."""
+        """
+        Hook building the arena that a ``create`` step names.
+
+        :param op: The step; the arena takes ``op.capacity``, ``op.tier`` and ``op.uid``.
+        :type op: :class:`~harness_designer.gl.arena_pool.ArenaOp`
+
+        :returns: The new arena.
+        :rtype: :class:`BufferArena`
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _executed(cls, moved: list[tuple[str, BufferArena]], rebuilt: list[BufferArena]) -> None:
-        """Called when a plan has been replayed: the pool tells whatever holds an arena or an offset what changed (*moved*: the
-        key and the arena it is in now; *rebuilt*: arenas whose buffer or offsets changed), and makes the copies visible to the
-        other GL contexts."""
+        """
+        Hook called when a plan has been replayed.
+
+        The pool tells whatever holds an arena or an offset what changed, and makes the
+        copies visible to the other GL contexts.
+
+        :param moved: Key of each moved model and the arena it is in now.
+        :type moved: list[tuple[str, :class:`BufferArena`]]
+
+        :param rebuilt: Arenas whose buffer or offsets changed.
+        :type rebuilt: list[:class:`BufferArena`]
+
+        :raises NotImplementedError: The pool did not implement it.
+        """
+
         raise NotImplementedError
 
     @classmethod
     @_check_types.do
     def _log_pass(cls, ops: list[_arena_pool.ArenaOp], before: list, after: list) -> None:
-        """Optional debug output of a pass that did something (arena metrics before and after)."""
+        """
+        Optional hook for debug output of a pass that did something.
+
+        The base does nothing.
+
+        :param ops: The steps that were run.
+        :type ops: list[:class:`~harness_designer.gl.arena_pool.ArenaOp`]
+
+        :param before: :meth:`BufferArena.debug_metrics` of every arena before the pass.
+        :type before: list
+
+        :param after: The same, after the pass.
+        :type after: list
+        """
 
     # ---- the mechanics ---------------------------------------------------------------------------------------------------
 
     @classmethod
     @_check_types.do
     def _maintenance_wanted(cls) -> bool:
-        """A cheap check: is there anything a pass would do. (The pass itself plans the details and may find nothing.)"""
+        """
+        Cheaply check whether a pass would have anything to do.
+
+        The pass itself plans the details and may still find nothing.
+
+        :returns: ``True`` when the pool is dirty, or an arena is empty, can be locked
+                  and trimmed, should be compacted or could be drained into the others of
+                  its tier.
+        :rtype: bool
+        """
+
         if cls._dirty:
             return True
 
@@ -280,7 +506,14 @@ class ArenaPoolBase:
     @classmethod
     @_check_types.do
     def _request_maintenance(cls) -> None:
-        """Ask for one pass at idle time with ``app.CallLater``, if one is needed and none is already asked for."""
+        """
+        Ask ``app.CallLater`` for one pass at idle time.
+
+        Nothing happens when a pass is already asked for, none is needed or there is no
+        Qt application. From a thread other than the main one the request is handed to
+        the main thread.
+        """
+
         if cls._maintenance_pending:
             return
 
@@ -311,7 +544,12 @@ class ArenaPoolBase:
     @classmethod
     @_check_types.do
     def _run_maintenance(cls) -> None:
-        """The callback ``app.CallLater`` runs: take the owner's GL context, plan, and run the plan."""
+        """
+        Callback of ``app.CallLater``: take the owner's GL context, plan and replay.
+
+        A failure is logged and leaves the pool dirty for the next trigger.
+        """
+
         try:
             if ArenaPoolBase._owner is None:
                 raise RuntimeError('set_owner() has not been called')
@@ -330,7 +568,13 @@ class ArenaPoolBase:
     @classmethod
     @_check_types.do
     def _maintain(cls) -> bool:
-        """One pass: plan, replay. Needs the GL context."""
+        """
+        Run one pass: plan, then replay the plan. Needs the GL context.
+
+        :returns: ``True`` when the plan had any step.
+        :rtype: bool
+        """
+
         ops = _arena_pool.plan(cls._pool_arenas(), cls._desired_tiers(), cls._long_capacity(), cls._short_capacity(),
                                cls._compact_threshold(), cls._compact_min_free())
 
@@ -347,6 +591,15 @@ class ArenaPoolBase:
     @classmethod
     @_check_types.do
     def _execute(cls, ops: list[_arena_pool.ArenaOp]) -> None:
+        """
+        Replay the steps of a plan on the real buffers, then call :meth:`_executed`.
+
+        :param ops: The steps, in order.
+        :type ops: list[:class:`~harness_designer.gl.arena_pool.ArenaOp`]
+
+        :raises ValueError: A step of an unknown kind.
+        """
+
         pool = cls._pool_arenas()
         arenas = {arena.uid: arena for arena in pool}
         rebuilt: dict[int, BufferArena] = {}

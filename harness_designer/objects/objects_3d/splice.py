@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a splice or solder sleeve, and its context menu.
+
+A splice is drawn as a cylinder. A part that is a solder sleeve is drawn as a
+translucent tube with its solder ring inside the wall (see
+SHIELD_SLEEVE_DESIGN.md).
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -44,12 +52,20 @@ _RING_COLOR = (178, 181, 188)
 
 @_check_types.do
 def sleeve_tube_material(part: "_global_splice.Splice") -> "_materials.GLMaterial":
-    """The translucent material of a solder sleeve's tube, for the 3D view and the peg board: the part's colour, or a translucent blue
-    when it has none or a light one (see ``_SLEEVE_COLOR``).
+    """
+    Make the translucent material of a solder sleeve's tube.
+
+    Used by the 3D view and the peg board. The colour is the part's, or a
+    translucent blue when the part has none or a light one (see
+    ``_SLEEVE_COLOR``).
 
     :param part: The catalog sleeve.
-    :type part: :class:`_global_splice.Splice`
+    :type part: :class:`~harness_designer.database.global_db.splice.Splice`
+
+    :returns: A plastic material with the alpha of ``_SLEEVE_ALPHA``.
+    :rtype: :class:`~harness_designer.gl.materials.GLMaterial`
     """
+
     tube_color = part.color
     has_color = tube_color is not None and tube_color.db_id not in (None, b'\x00' * 16)
     tube_rgb = tuple(tube_color.ui.rgb)[:3] if has_color else _SLEEVE_COLOR
@@ -62,10 +78,18 @@ def sleeve_tube_material(part: "_global_splice.Splice") -> "_materials.GLMateria
 
 @capturable()
 class Splice(_base_3d.Base3D):
-    """Represent a splice in :mod:`harness_designer.objects.objects_3d.splice`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a splice.
+
+    The view runs along the splice's start and stop points and has a third, branch
+    point for a wire leaving the side. An ordinary splice is a rubber cylinder in
+    the part's colour, as long as the part and sized from the combined
+    cross-sectional area of the attached wires. A solder sleeve is a hollow tube
+    sized from the cable it is on, with a metal solder ring drawn by
+    :meth:`render`. A 3D model, when the part has one, replaces the mesh once it
+    has loaded.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_p1', severity=2),
@@ -79,14 +103,14 @@ class Splice(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_splice.Splice",
                  db_obj: "_pjt_splice.PJTSplice"):
-        """Initialise the :class:`Splice` instance.
+        """
+        Build the splice mesh and start loading the part's model.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: The splice wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.splice.Splice`
 
-        :param parent: Parent object.
-        :type parent: :class:`_splice.Splice`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_splice.PJTSplice`
+        :param db_obj: The splice's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_splice.PJTSplice`
         """
 
         with parent.mainframe.editor3d.context:
@@ -174,13 +198,23 @@ class Splice(_base_3d.Base3D):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the splice. A solder sleeve is a translucent tube with its solder ring INSIDE the wall, so the ring is drawn first (an
-        opaque cylinder, writing depth) and the tube over it, blended, without writing depth: the ring shows through the tube, and
-        what the tube is drawn over (the cable, the ring) stays. A selected sleeve is drawn by the canvas's own translucent passes,
-        which set the depth mask themselves, so it is left alone then.
+        """
+        Draw the splice, with the solder ring when it is a solder sleeve.
+
+        A solder sleeve is a translucent tube with its solder ring INSIDE the wall, so
+        the ring is drawn first (an opaque cylinder, writing depth) and the tube over
+        it, blended, without writing depth: the ring shows through the tube, and what
+        the tube is drawn over (the cable, the ring) stays. A selected sleeve is drawn
+        by the canvas's own translucent passes, which set the depth mask themselves,
+        so it is left alone then.
+
+        Once a loaded model has replaced the sleeve mesh the view is drawn as any
+        other object.
 
         :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
+
         if self._ring_vbo is None or not self.is_visible or self._vbo is not _sleeve.create_vbo():
             super().render(shaders)
             return
@@ -200,8 +234,18 @@ class Splice(_base_3d.Base3D):
 
     @_check_types.do
     def _render_ring(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the solder ring of a sleeve: a cylinder inside the wall of the tube, centred on it along its axis, from the sleeve's
-        start point to its stop point."""
+        """
+        Draw the solder ring of a sleeve.
+
+        The ring is a cylinder inside the wall of the tube, centred on it along its
+        axis, which runs from the sleeve's start point to its stop point. Its position
+        is worked out again only when one of those points has moved. Nothing is drawn
+        when the two points coincide before a position has been worked out.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         start = self._p1.as_numpy
         stop = self._p2.as_numpy
         key = (tuple(start), tuple(stop))
@@ -230,22 +274,35 @@ class Splice(_base_3d.Base3D):
     def start_add(
         cls, mainframe: "_ui.MainFrame", wire: _Union["_wire_facade.Wire", None] = None
     ) -> _Union["_splice.Splice", None]:
-        """Wire-snapping splice placement, ported from
-        handlers.splice_handler.AddSpliceHandler. Always interactive --
-        unlike Terminal's cavity-given Mode 1, there is no "everything
-        already known" synchronous case here, since a splice always has
-        to be snapped to a wire's exact position/orientation, either by
-        the user's own mouse or (for the context-menu path) resolved
-        against *wire*'s current geometry at commit time.
-
-        A placeholder preview is armed immediately either way -- when
-        *wire* is given and AWG-compatible it's replaced right away with
-        a real one locked to that wire (matching AddSpliceHandler's own
-        "immediately lock to it" __init__ behavior for the context-menu
-        case); otherwise it stays an invisible placeholder until the
-        first hover over a compatible wire recreates it (see
-        add_handlers.editor_3d.splice.Splice._recreate_preview).
         """
+        Create a splice and arm the session that snaps it onto a wire.
+
+        The part is taken from the database editor's selection or else from a part
+        search dialog. Every wire the part fits is highlighted, and a splice row is
+        made with a placeholder segment one part length long, hidden until a wire is
+        picked.
+
+        Placement is always interactive. Unlike a terminal added to a given cavity,
+        there is no case where everything is already known: a splice always has to be
+        snapped to a wire's exact position and orientation, either by the user's own
+        mouse or (for the context menu path) resolved against the geometry of ``wire``
+        at commit time. When ``wire`` is given and fits the part, the placeholder is
+        replaced right away by a preview locked to that wire; otherwise it stays
+        invisible until the first hover over a compatible wire recreates it (see
+        ``add_handlers.editor_3d.splice.Splice._recreate_preview``).
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param wire: Wire to lock the preview to, or ``None`` to let the user hover
+                     over one.
+        :type wire: :class:`~harness_designer.objects.wire.Wire` | None
+
+        :returns: The wrapper object of the splice being placed, or ``None`` when the
+                  part search was cancelled.
+        :rtype: :class:`~harness_designer.objects.splice.Splice` | None
+        """
+
         from ...handlers import splice_handler as _splice_handler
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
@@ -319,9 +376,33 @@ class Splice(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import splice as _add_splice  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_splice.Splice):
@@ -345,6 +426,14 @@ class Splice(_base_3d.Base3D):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the splice is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_splices`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_splices
@@ -354,6 +443,14 @@ class Splice(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -363,63 +460,83 @@ class Splice(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "SpliceMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this splice.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`SpliceMenu`
+        """
+
         return SpliceMenu(self.mainframe.editor3d.editor, self)
 
     @property
     @_check_types.do
     def start_position(self) -> _point.Point:
-        """Wire start position (Point instance)"""
+        """
+        The splice's start point.
+
+        :returns: The live start point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @property
     @_check_types.do
     def wire_position(self) -> _point.Point:
-        """Return the wire position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The point a wire attaches to, which is the branch point.
+
+        :returns: The live branch point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.branch_position
 
     @property
     @_check_types.do
     def branch_position(self) -> _point.Point:
-        """Wire branch position (Point instance)"""
+        """
+        The splice's branch point.
+
+        :returns: The live branch point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p3
 
     @property
     @_check_types.do
     def stop_position(self) -> _point.Point:
-        """Wire stop position (Point instance)"""
+        """
+        The splice's stop point.
+
+        :returns: The live stop point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
 
 class SpliceMenu(QtWidgets.QMenu):
-    """Represent a splice menu in :mod:`harness_designer.objects.objects_3d.splice`.
+    """
+    The right click menu of a splice in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Add Wire, Trace Circuit, Select, Clone, Delete and Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Splice"):
-        """Initialise the :class:`SpliceMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The splice view the menu was opened on.
+        :type selected: :class:`Splice`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -447,10 +564,14 @@ class SpliceMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Start the interactive wire placement flow, pinned to this
-        splice's own branch point -- the part-search dialog (pre-filtered
-        to wires whose diameter fits) opens immediately, straight into
-        phase 1, same as a terminal's/cavity's own pinned Add Wire."""
+        """
+        Start placing a wire pinned to this splice's branch point.
+
+        The part search dialog (pre-filtered to wires whose diameter fits) opens
+        straight away, the same as the pinned Add Wire of a terminal or cavity. It is
+        deferred until the menu has closed.
+        """
+
         from . import wire as _wire_3d
 
         mainframe = self.selected.mainframe
@@ -458,31 +579,50 @@ class SpliceMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the wire's placement start for this splice.
+            """
+
             _wire_3d.Wire.start_add(mainframe, splice=splice_obj)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Highlight every object on this splice's circuit."""
+        """
+        Highlight every object on this splice's circuit.
+        """
+
         _menu_ops.trace_circuit(self.selected)
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this splice the active selection."""
+        """
+        Make this splice the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this splice as the template."""
+        """
+        Arm clone mode using this splice as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this splice from the project."""
+        """
+        Delete this splice from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this splice's properties in the object editor."""
+        """
+        Open the properties dialog for this splice.
+        """
+
         _menu_ops.show_properties(self.selected)

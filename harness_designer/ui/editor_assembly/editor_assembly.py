@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The assembly editor dock, currently an empty placeholder panel.
+"""
+
 from typing import TYPE_CHECKING
 
 
@@ -14,16 +18,18 @@ if TYPE_CHECKING:
 
 class EditorAssembly(_dock_base.DockBase):
     """
-    Represent an editor assembly in :mod:`harness_designer.ui.editor_assembly.editor_assembly`.
+    Dock wrapper of the assembly editor.
+
+    Unlike the other editors it forwards no scene calls.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`EditorAssembly` instance.
+        Create the panel and put it in a dock on the left side.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self._ui_obj = EditorAssemblyPanel(mainframe)
@@ -34,21 +40,30 @@ class EditorAssembly(_dock_base.DockBase):
     @property
     @_check_types.do
     def editor(self) -> "EditorAssemblyPanel":
+        """
+        The panel inside the dock.
+
+        :returns: The panel.
+        :rtype: EditorAssemblyPanel
+        """
+
         return self._ui_obj
 
 
 class EditorAssemblyPanel(QtWidgets.QWidget):
     """
-    Represent an editor assembly panel in :mod:`harness_designer.ui.editor_assembly.editor_assembly`.
+    Empty panel of the assembly editor.
+
+    * mainframe: The main window.
     """
 
     @_check_types.do
     def __init__(self, parent: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`EditorAssemblyPanel` instance.
+        Create the empty panel.
 
-        :param parent: Parent object.
-        :type parent: :class:`_mainframe.MainFrame`
+        :param parent: The main window, also used as the parent widget.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         QtWidgets.QWidget.__init__(self, parent)

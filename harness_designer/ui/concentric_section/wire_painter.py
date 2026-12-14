@@ -34,12 +34,28 @@ _BRAID_ALPHA = 90
 
 @_check_types.do
 def _color(rgb: tuple[int, int, int]) -> QtGui.QColor:
+    """
+    Make a ``QColor`` from an RGB tuple.
+
+    :param rgb: Red, green and blue, each 0 to 255.
+    :type rgb: tuple[int, int, int]
+
+    :returns: The opaque color.
+    :rtype: QtGui.QColor
+    """
+
     return QtGui.QColor(rgb[0], rgb[1], rgb[2])
 
 
 @_check_types.do
 def _outline_pen() -> QtGui.QPen:
-    """A 1 pixel outline that stays 1 pixel at any scale."""
+    """
+    Make the 1 pixel outline pen that stays 1 pixel at any scale.
+
+    :returns: A cosmetic, translucent black pen.
+    :rtype: QtGui.QPen
+    """
+
     pen = QtGui.QPen(QtGui.QColor(0, 0, 0, _OUTLINE_ALPHA))
     pen.setCosmetic(True)
     pen.setWidthF(1.0)
@@ -49,6 +65,25 @@ def _outline_pen() -> QtGui.QPen:
 @_check_types.do
 def _disc(painter: QtGui.QPainter, x: float, y: float, radius: float,
           rgb: tuple[int, int, int]) -> None:
+    """
+    Draw a filled, outlined disc.
+
+    :param painter: Painter to draw with, already in millimetres.
+    :type painter: QtGui.QPainter
+
+    :param x: X position of the centre, in mm.
+    :type x: float
+
+    :param y: Y position of the centre, in mm.
+    :type y: float
+
+    :param radius: Radius of the disc, in mm.
+    :type radius: float
+
+    :param rgb: Fill color as red, green and blue.
+    :type rgb: tuple[int, int, int]
+    """
+
     painter.setPen(_outline_pen())
     painter.setBrush(_color(rgb))
     painter.drawEllipse(QtCore.QPointF(x, y), radius, radius)
@@ -57,7 +92,32 @@ def _disc(painter: QtGui.QPainter, x: float, y: float, radius: float,
 @_check_types.do
 def _stripe_path(x: float, y: float, outer_radius: float, inner_radius: float,
                  start_deg: float, sweep_deg: float) -> QtGui.QPainterPath:
-    """The stripe's cross-section: a piece of the insulation ring."""
+    """
+    Build the stripe's cross-section, a piece of the insulation ring.
+
+    :param x: X position of the conductor's centre, in mm.
+    :type x: float
+
+    :param y: Y position of the conductor's centre, in mm.
+    :type y: float
+
+    :param outer_radius: Outer radius of the ring piece, in mm.
+    :type outer_radius: float
+
+    :param inner_radius: Inner radius of the ring piece, in mm.
+    :type inner_radius: float
+
+    :param start_deg: Angle the piece starts at, in degrees, as Qt measures arc
+                      angles.
+    :type start_deg: float
+
+    :param sweep_deg: How many degrees of the circumference the piece covers.
+    :type sweep_deg: float
+
+    :returns: The closed path of the ring piece.
+    :rtype: QtGui.QPainterPath
+    """
+
     outer = QtCore.QRectF(x - outer_radius, y - outer_radius, 2.0 * outer_radius, 2.0 * outer_radius)
     inner = QtCore.QRectF(x - inner_radius, y - inner_radius, 2.0 * inner_radius, 2.0 * inner_radius)
 
@@ -72,8 +132,25 @@ def _stripe_path(x: float, y: float, outer_radius: float, inner_radius: float,
 @_check_types.do
 def paint_conductor(painter: QtGui.QPainter, x: float, y: float,
                     conductor: _section_model.ConductorSpec) -> None:
-    """Draw one insulated conductor centred at ``(x, y)``: insulation disc
-    (the OD), the stripe if it has one, then the conductor metal."""
+    """
+    Draw one insulated conductor.
+
+    Draws the insulation disc (the OD), then the stripe if it has one, then the
+    conductor metal on top.
+
+    :param painter: Painter to draw with, already in millimetres.
+    :type painter: QtGui.QPainter
+
+    :param x: X position of the conductor's centre, in mm.
+    :type x: float
+
+    :param y: Y position of the conductor's centre, in mm.
+    :type y: float
+
+    :param conductor: Sizes and colors of the conductor.
+    :type conductor: :class:`~harness_designer.ui.concentric_section.section_model.ConductorSpec`
+    """
+
     outer_radius = conductor.radius_mm
     metal_radius = conductor.conductor_radius_mm
 
@@ -93,9 +170,25 @@ def paint_conductor(painter: QtGui.QPainter, x: float, y: float,
 
 @_check_types.do
 def paint_cable(painter: QtGui.QPainter, cable: _section_model.CableSpec, angle_deg: float) -> None:
-    """Draw a whole cable centred on the painter's origin, turned by
-    *angle_deg*: jacket, shield, core fill, then every conductor in its place
-    in the pack."""
+    """
+    Draw a whole cable centred on the painter's origin.
+
+    Draws the jacket, the shield (with a dotted line through it so that it reads as
+    a braid), the core fill, then every conductor in its place in the pack. A
+    cable with no jacket and no shield gets only its conductors. The painter's
+    state is saved and restored.
+
+    :param painter: Painter to draw with, already in millimetres and translated to
+                    the cable's centre.
+    :type painter: QtGui.QPainter
+
+    :param cable: The cable to draw.
+    :type cable: :class:`~harness_designer.ui.concentric_section.section_model.CableSpec`
+
+    :param angle_deg: Rotation to draw the cable with, in degrees.
+    :type angle_deg: float
+    """
+
     painter.save()
     painter.rotate(angle_deg)
 

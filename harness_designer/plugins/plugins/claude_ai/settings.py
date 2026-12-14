@@ -25,13 +25,16 @@ from .... import check_types as _check_types
 @dataclass
 class ClaudeSettings:
     """
-    :ivar model: Model id (see :mod:`~harness_designer.claude.models`).
-    :ivar effort: ``output_config.effort`` -- how hard Claude thinks.
-    :ivar max_tokens: Upper limit on one answer (a cap, not a charge).
-    :ivar refusal_fallback: When a safety classifier declines, let Anthropic
-        retry the request on another model server-side.
-    :ivar max_retries: How often the SDK retries rate limits / server errors.
-    :ivar timeout_seconds: Per-request network timeout.
+    The settings used for requests to Claude.
+
+    * model: Model id (see
+             :mod:`~harness_designer.plugins.plugins.claude_ai.models`).
+    * effort: ``output_config.effort`` -- how hard Claude thinks.
+    * max_tokens: Upper limit on one answer (a cap, not a charge).
+    * refusal_fallback: When a safety classifier declines, let Anthropic retry
+                        the request on another model server-side.
+    * max_retries: How often the SDK retries rate limits and server errors.
+    * timeout_seconds: Per-request network timeout.
     """
 
     model: str = _models.DEFAULT_MODEL
@@ -43,7 +46,14 @@ class ClaudeSettings:
 
     @_check_types.do
     def validate(self) -> None:
-        """:raises ValueError: A value cannot be sent to the API."""
+        """
+        Check that every value can be sent to the API.
+
+        :raises ValueError: If the model is blank, the effort is unknown,
+                            ``max_tokens`` is below 1, ``max_retries`` is
+                            negative or ``timeout_seconds`` is not positive.
+        """
+
         if not self.model.strip():
             raise ValueError('model must not be empty')
 
@@ -61,7 +71,19 @@ class ClaudeSettings:
 
     @_check_types.do
     def changed(self, **changes: dict[str, Any]) -> 'ClaudeSettings':
-        """A validated copy with *changes* applied."""
+        """
+        Return a validated copy with changes applied.
+
+        :param changes: New values by field name.
+        :type changes: Any
+
+        :returns: The copy.
+        :rtype: :class:`ClaudeSettings`
+
+        :raises TypeError: If a name is not a field.
+        :raises ValueError: If a value is not acceptable.
+        """
+
         updated = replace(self, **changes)
         updated.validate()
         return updated
@@ -69,23 +91,46 @@ class ClaudeSettings:
     @property
     @_check_types.do
     def uses_fallback(self) -> bool:
-        """Whether requests with these settings carry the refusal fallback:
-        it is switched on and the model has one."""
+        """
+        Whether requests with these settings carry the refusal fallback.
+
+        :returns: ``True`` when it is switched on and the model has one.
+        :rtype: bool
+        """
+
         info = _models.model_info(self.model)
         return self.refusal_fallback and info is not None and info.supports_fallback
 
 
 class SettingsBackend:
-    """Where settings are persisted. The application supplies one."""
+    """
+    Where settings are persisted; the application supplies one.
+    """
 
     @_check_types.do
     def load(self) -> dict[str, object]:
-        """The saved values (any subset of the settings' field names)."""
+        """
+        Return the saved values; subclasses implement this.
+
+        :returns: Any subset of the settings' field names with their values.
+        :rtype: dict[str, object]
+
+        :raises NotImplementedError: Unless overridden.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def save(self, values: dict[str, object]) -> None:
-        """Store all the settings' values."""
+        """
+        Store all the settings' values; subclasses implement this.
+
+        :param values: Every field name with its value.
+        :type values: dict[str, object]
+
+        :raises NotImplementedError: Unless overridden.
+        """
+
         raise NotImplementedError
 
 
@@ -96,17 +141,31 @@ _backend: SettingsBackend | None = None
 
 @_check_types.do
 def current() -> ClaudeSettings:
-    """The settings in force right now (a copy: change them with :func:`update`)."""
+    """
+    Return the settings in force right now.
+
+    :returns: A copy; change the settings with :func:`update`.
+    :rtype: :class:`ClaudeSettings`
+    """
+
     with _lock:
         return replace(_current)
 
 
 @_check_types.do
 def update(**changes: dict[str, Any]) -> ClaudeSettings:
-    """Change settings, validate them, persist them, and return the result.
-
-    :raises ValueError: A value is not acceptable; nothing is changed.
     """
+    Change settings, validate them, persist them and return the result.
+
+    :param changes: New values by field name.
+    :type changes: Any
+
+    :returns: A copy of the new settings.
+    :rtype: :class:`ClaudeSettings`
+
+    :raises ValueError: If a value is not acceptable; nothing is changed.
+    """
+
     global _current
 
     with _lock:
@@ -121,12 +180,21 @@ def update(**changes: dict[str, Any]) -> ClaudeSettings:
 
 @_check_types.do
 def set_backend(backend: SettingsBackend | None) -> ClaudeSettings:
-    """Use *backend* for persistence, loading what it has saved.
+    """
+    Choose where settings are persisted and load what it has saved.
 
     Values the backend returns that are not settings, or are not valid, are
-    ignored (a database written by a newer version must not stop startup);
-    the rest replace the defaults.
+    ignored (a database written by a newer version must not stop startup); the
+    rest replace the defaults.
+
+    :param backend: The new backend, or ``None`` to keep settings in memory
+                    only, which resets them to the defaults.
+    :type backend: :class:`SettingsBackend` | None
+
+    :returns: A copy of the settings now in force.
+    :rtype: :class:`ClaudeSettings`
     """
+
     global _current, _backend
 
     with _lock:

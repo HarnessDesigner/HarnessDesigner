@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "Help" menu of the menu bar.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -14,15 +18,20 @@ if TYPE_CHECKING:
 
 class HelpMenu(QtWidgets.QMenu):
     """
-    Represent a help menu in :mod:`harness_designer.ui.system_menu.help`.
+    Menu with the About entry.
+
+    Public attributes:
+
+    * mainframe: The main application window.
     """
+
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialise the :class:`HelpMenu` instance.
+        Build the menu entries.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__('Help', mainframe)
@@ -32,7 +41,9 @@ class HelpMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_about(self) -> None:
-        """Open the About dialog."""
+        """
+        Open the About dialog.
+        """
 
         dlg = _about_dialog.AboutDialog(self.mainframe)
         dlg.exec()

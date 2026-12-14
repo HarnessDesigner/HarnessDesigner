@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The main window's menu bar, assembled from one class per menu.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -20,16 +24,21 @@ if TYPE_CHECKING:
 
 class SystemMenu(QtWidgets.QMenuBar):
     """
-    Represent a system menu in :mod:`harness_designer.ui.system_menu.__init__`.
+    Menu bar holding the top level menus of the application.
+
+    Public attributes:
+
+    * mainframe: The main application window.
+    * file, edit, view, database, settings, window, help: The menus.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialise the :class:`SystemMenu` instance.
+        Create and add every menu.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__(mainframe)

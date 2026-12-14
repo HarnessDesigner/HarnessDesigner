@@ -1,5 +1,14 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The housing editor dialog for catalog housings.
+
+The dialog shows the housing model in its own 3D scene, lets the user pick
+wire side and terminal side surfaces on it, detects cavities from those
+surfaces (or from shapes drawn by hand and holes cut through a face) and
+commits them to the parts database.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 import numpy as np
@@ -36,11 +45,22 @@ Config = _dialog_config.Config
 @_check_types.do
 def _shape_polygon_points(kind: str, params: dict, segments: int = 24) -> list:
     """
-    Build world-space outline points for a manually-drawn cavity marker.
+    Build the world space outline points of a manually drawn cavity marker.
 
-    ``params`` matches the schema produced by
-    ``connector_analysis.classify_loop``/``plane_frame``: ``center``, ``u``,
-    ``v``, plus ``radius`` (circle) or ``half_w``/``half_h`` (rect).
+    :param kind: ``'circle'``, anything else is treated as a rectangle.
+    :type kind: str
+
+    :param params: The schema produced by
+                   :func:`~.connector_analysis.classify_loop`: ``center``, ``u``
+                   and ``v``, plus ``radius`` (circle) or ``half_w`` and
+                   ``half_h`` (rectangle).
+    :type params: dict
+
+    :param segments: Number of points around a circle.
+    :type segments: int
+
+    :returns: The outline points, four corners for a rectangle.
+    :rtype: list
     """
 
     center = np.asarray(params['center'], dtype=np.float64)
@@ -75,10 +95,26 @@ _TERMINAL_COLORS: list[tuple[float, float, float]] = [
 
 
 class SurfaceOverlay(QtWidgets.QWidget):
-    """Transparent child widget that projects selected surfaces as 2D highlights."""
+    """
+    Transparent child widget that draws surface highlights over the 3D canvas.
+
+    The picked surfaces, pending cavities, hand drawn shapes and selected holes
+    are projected with the camera matrix and painted in 2D.
+    """
 
     @_check_types.do
     def __init__(self, gl_widget: QtWidgets.QWidget, dialog: "HousingEditorDialog"):
+        """
+        Attach the overlay to the GL widget and keep it in step with it.
+
+        :param gl_widget: Widget that renders the 3D scene.  The overlay covers
+                          it.
+        :type gl_widget: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param dialog: Dialog whose selection state is drawn.
+        :type dialog: :class:`HousingEditorDialog`
+        """
+
         super().__init__(gl_widget)
         self._dialog = dialog
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -94,6 +130,19 @@ class SurfaceOverlay(QtWidgets.QWidget):
 
     @_check_types.do
     def eventFilter(self, obj: QtWidgets.QWidget, event: QtCore.QEvent) -> bool:
+        """
+        Resize the overlay whenever the GL widget is resized.
+
+        :param obj: The GL widget.
+        :type obj: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param event: Event sent to the widget.
+        :type event: :class:`~PySide6.QtCore.QEvent`
+
+        :returns: Always ``False``, so the event is still delivered.
+        :rtype: bool
+        """
+
         if event.type() == QtCore.QEvent.Type.Resize:
             self.setGeometry(QtCore.QRect(0, 0, obj.width(), obj.height()))
 
@@ -101,6 +150,21 @@ class SurfaceOverlay(QtWidgets.QWidget):
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        """
+        Draw all highlights for the current camera view.
+
+        Drawn in order: the wire plane groups (orange, red when selected in the
+        tree), the terminal plane groups (blue, red when selected), the surfaces
+        of the selected cavity tab when no pick mode is active (yellow wire,
+        cyan terminal), the individual terminal surfaces, the pending cavities
+        and finally the hand drawn shapes and selected holes.
+
+        Nothing is drawn until the mesh surfaces and the camera matrices exist.
+
+        :param event: Paint event from Qt, not used.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         dlg = self._dialog
         if not dlg.surfaces or dlg.vertices is None:
             return
@@ -124,6 +188,17 @@ class SurfaceOverlay(QtWidgets.QWidget):
 
         @_check_types.do
         def project(pt: np.ndarray) -> QtCore.QPointF | None:
+            """
+            Project a world space point into logical widget coordinates.
+
+            :param pt: ``(x, y, z)`` position.
+            :type pt: :class:`numpy.ndarray`
+
+            :returns: The widget position, or ``None`` if the homogeneous ``w``
+                      of the projected point is close to zero.
+            :rtype: :class:`~PySide6.QtCore.QPointF` | None
+            """
+
             v = np.array([pt[0], pt[1], pt[2], 1.0], dtype=np.float64)
             clip = clip_mat @ v
 
@@ -140,6 +215,27 @@ class SurfaceOverlay(QtWidgets.QWidget):
 
         @_check_types.do
         def draw_surf(surf_: "_mesh_surface.Surface", r_: int, g_: int, b_: int, alpha: int = 80) -> None:
+            """
+            Fill all triangles of a surface with one colour.
+
+            A triangle with a corner that cannot be projected is skipped.
+
+            :param surf_: Surface to draw.
+            :type surf_: :class:`~harness_designer.utils.mesh_surface.Surface`
+
+            :param r_: Red component, 0 - 255.
+            :type r_: int
+
+            :param g_: Green component, 0 - 255.
+            :type g_: int
+
+            :param b_: Blue component, 0 - 255.
+            :type b_: int
+
+            :param alpha: Opacity, 0 - 255.
+            :type alpha: int
+            """
+
             painter.setBrush(QtGui.QBrush(QtGui.QColor(r_, g_, b_, alpha)))
             for ti_ in surf_.tri_indices:
                 pts_ = [project(verts[3 * ti_ + k]) for k in range(3)]
@@ -226,6 +322,30 @@ class SurfaceOverlay(QtWidgets.QWidget):
         # --- manually-drawn cavity markers (single-plane housings) ---
         @_check_types.do
         def draw_shape(kind: str, params: dict[str, Any], r_: int, g_: int, b_: int, a_: int = 140) -> None:
+            """
+            Fill the outline of a circle or rectangle cavity marker.
+
+            The marker is skipped if any of its points cannot be projected.
+
+            :param kind: ``'circle'`` or ``'rect'``.
+            :type kind: str
+
+            :param params: Shape parameters, see :func:`_shape_polygon_points`.
+            :type params: dict[str, typing.Any]
+
+            :param r_: Red component, 0 - 255.
+            :type r_: int
+
+            :param g_: Green component, 0 - 255.
+            :type g_: int
+
+            :param b_: Blue component, 0 - 255.
+            :type b_: int
+
+            :param a_: Opacity, 0 - 255.
+            :type a_: int
+            """
+
             poly_pts = [project(pt) for pt in _shape_polygon_points(kind, params)]
             if all(p is not None for p in poly_pts):
                 painter.setBrush(QtGui.QBrush(QtGui.QColor(r_, g_, b_, a_)))
@@ -250,11 +370,22 @@ class SurfaceOverlay(QtWidgets.QWidget):
 
 
 class _SurfaceSelectFilter(QtCore.QObject):
-    """Event filter installed on the inner canvas to intercept clicks for
-    surface picking."""
+    """
+    Event filter on the inner canvas that turns clicks into surface picks.
+
+    A click only picks when a pick mode is active, and a press that turns into a
+    drag (camera movement) is ignored.
+    """
 
     @_check_types.do
     def __init__(self, dialog: "HousingEditorDialog"):
+        """
+        Install the filter on the dialog's GL canvas.
+
+        :param dialog: Dialog that receives the picked surfaces.
+        :type dialog: :class:`HousingEditorDialog`
+        """
+
         super().__init__(dialog.canvas._canvas)  # NOQA
         self._dialog = dialog
         self._is_moved = False
@@ -272,6 +403,20 @@ class _SurfaceSelectFilter(QtCore.QObject):
 
     @_check_types.do
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent | QtGui.QMouseEvent) -> bool:
+        """
+        Pick a surface on a left click that did not move.
+
+        :param obj: Object the event was sent to, not used.
+        :type obj: :class:`~PySide6.QtCore.QObject`
+
+        :param event: Event sent to the canvas.
+        :type event: :class:`~PySide6.QtCore.QEvent` |
+                     :class:`~PySide6.QtGui.QMouseEvent`
+
+        :returns: Always ``False``, so the canvas still handles the event.
+        :rtype: bool
+        """
+
         dlg = self._dialog
         t = event.type()
 
@@ -300,11 +445,41 @@ class _SurfaceSelectFilter(QtCore.QObject):
 
 class HousingEditorDialog(_dialog_base.BaseDialog):
     """
-    Housing editor with integrated surface-picking for cavity detection.
+    Housing editor with integrated surface picking for cavity detection.
+
+    The dialog owns a self-contained 3D scene and stands in for the main window
+    towards it, providing ``editor3d``, ``context``, ``config``,
+    ``bounds_manager`` and ``Refresh``.
+
+    The tabs below the canvas are "Cavity Detection", "Cavities" and
+    "Accessories".  OK is disabled while the detection tab is being viewed until
+    "Accept Cavities" has been clicked once.  Call :meth:`SetValue` to load a
+    housing before showing the dialog.
+
+    * db_obj: Catalog housing being edited.
+    * canvas: The dialog's 3D canvas.
+    * housing: The dialog's own housing scene object.
+    * cavity_panel: Cavity tabs.
+    * accessory_panel: Accessory tabs.
+    * surfaces: Planar surfaces of the housing mesh.
+    * select_mode: ``'wire'``, ``'terminal_plane'``, ``'terminal'`` or ``None``.
+    * manual_cavities: Hand drawn cavities as ``{'kind', 'params'}`` dicts.
+    * hole_cavities: Holes selected in place of their plane, the same dicts plus
+      ``'source_si'``.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame"):
+        """
+        Build the dialog, its 3D canvas and the picking controls.
+
+        The canvas gets its own bounds manager so that its objects never mix
+        into the picking pools of the live editors.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+        """
+
         self.db_obj = None
 
         _dialog_base.BaseDialog.__init__(
@@ -602,12 +777,29 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
     @property
     @_check_types.do
     def can_select(self) -> bool:
+        """
+        Whether clicking may select objects in the 3D scene.
+
+        :returns: ``False`` while a surface pick mode is active.
+        :rtype: bool
+        """
+
         return self.select_mode not in ('wire', 'terminal_plane', 'terminal')
 
     # ── SetValue ──────────────────────────────────────────────────────────────
 
     @_check_types.do
     def SetValue(self, db_obj: "_global_housing.Housing") -> None:
+        """
+        Load a catalog housing into the dialog.
+
+        Creates the 3D housing, the cavity and accessory tabs, the surface
+        picking filter and overlay, and finds the planar surfaces of the mesh.
+
+        :param db_obj: Housing to edit.
+        :type db_obj: :class:`~harness_designer.database.global_db.housing.Housing`
+        """
+
         self.db_obj = db_obj
 
         self.housing = _housing_obj.Housing(self, db_obj)
@@ -654,6 +846,20 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def pick_surface_at(self, px: int, py: int) -> int:
+        """
+        Return the mesh surface under a canvas position.
+
+        :param px: X position on the canvas in pixels.
+        :type px: int
+
+        :param py: Y position on the canvas in pixels.
+        :type py: int
+
+        :returns: Surface index, or ``-1`` if nothing was hit or there is no
+                  picker.
+        :rtype: int
+        """
+
         if self._picker is None:
             return -1
 
@@ -665,6 +871,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _next_color(self) -> tuple[float, float, float]:
+        """
+        Return the next colour for an individually picked terminal surface.
+
+        :returns: ``(r, g, b)`` in the range 0 - 1, cycling through the palette.
+        :rtype: tuple[float, float, float]
+        """
+
         col = _TERMINAL_COLORS[self.term_color_idx % len(_TERMINAL_COLORS)]
         self.term_color_idx += 1
 
@@ -672,6 +885,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_add_terminal_toggled(self, checked: bool) -> None:
+        """
+        Enter or leave the mode that picks individual terminal recesses.
+
+        :param checked: ``True`` to enter the mode.
+        :type checked: bool
+        """
+
         if checked:
             # Clear both plane trees' own selections first, while
             # select_mode still holds whatever it was before -- lets their
@@ -693,10 +913,22 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
     def _manual_cavity_idxs_for_plane(
         self, normal: np.ndarray, plane_dist: float,
     ) -> list[int]:
-        """Indices into self.manual_cavities whose own (normal, plane_dist)
-        match the given plane -- the same geometric match
-        _manual_covered_group_idxs uses, just returning manual_cavities
-        indices instead of term_plane_groups indices."""
+        """
+        Return the hand drawn cavities that lie on a plane.
+
+        This is the same geometric match that :meth:`_manual_covered_group_idxs`
+        uses, but it returns indexes into :attr:`manual_cavities` instead of
+        plane group indexes.
+
+        :param normal: Unit normal of the plane.
+        :type normal: :class:`numpy.ndarray`
+
+        :param plane_dist: Signed distance of the plane from the origin.
+        :type plane_dist: float
+
+        :returns: Indexes into :attr:`manual_cavities`.
+        :rtype: list[int]
+        """
 
         tol = self.plane_tol
         result = []
@@ -713,6 +945,17 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_draw_cavities_requested(self, group_idx: int) -> None:
+        """
+        Open the paint dialog to draw cavities on a terminal plane.
+
+        The plane group's boundary loops and the shapes already drawn on that
+        plane are projected into local 2D coordinates.  If the paint dialog is
+        accepted, its shapes replace the ones that were on the plane.
+
+        :param group_idx: Index into the terminal plane groups.
+        :type group_idx: int
+        """
+
         if not (0 <= group_idx < len(self.term_plane_seeds)):
             return
 
@@ -787,6 +1030,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_remove_manual_cavity(self, idxs: list) -> None:
+        """
+        Delete hand drawn cavities.
+
+        :param idxs: Indexes into :attr:`manual_cavities`.
+        :type idxs: list
+        """
+
         if not idxs:
             return
 
@@ -807,6 +1057,17 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def assign_surface(self, idx: int) -> None:
+        """
+        Apply a surface picked on the canvas to the active pick mode.
+
+        In the wire and terminal plane modes the surface's plane is added or
+        removed. In the individual terminal mode the single surface is added or
+        removed.
+
+        :param idx: Index of the picked surface.
+        :type idx: int
+        """
+
         if self.select_mode in ('wire', 'terminal_plane'):
             self._toggle_plane_group(idx)
 
@@ -830,6 +1091,18 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _coplanar_idxs(self, idx: int) -> list[int]:
+        """
+        Return the surfaces on the same plane as a surface.
+
+        The plane distance tolerance is :attr:`plane_tol`.
+
+        :param idx: Index of the reference surface.
+        :type idx: int
+
+        :returns: Surface indexes, including ``idx``.
+        :rtype: list[int]
+        """
+
         ref = self.surfaces[idx]
         tol = self.plane_tol
 
@@ -841,6 +1114,18 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _toggle_plane_group(self, idx: int) -> None:
+        """
+        Add or remove the plane of a picked surface.
+
+        Works on the wire or the terminal groups depending on
+        :attr:`select_mode`. If the surface, or any surface coplanar with it, is
+        already in a group that group is removed, otherwise a new group is
+        added.  The tree is kept selected so that pick mode stays active.
+
+        :param idx: Index of the picked surface.
+        :type idx: int
+        """
+
         is_wire = self.select_mode == 'wire'
         groups = self.wire_plane_groups if is_wire else self.term_plane_groups
         seeds = self.wire_plane_seeds if is_wire else self.term_plane_seeds
@@ -890,6 +1175,16 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _surface_area(self, si: int) -> float:
+        """
+        Return the area of a surface, computing it once.
+
+        :param si: Surface index.
+        :type si: int
+
+        :returns: Area in mesh units squared.
+        :rtype: float
+        """
+
         if si not in self._surface_area_cache:
             self._surface_area_cache[si] = _analysis.surface_area(
                 self.surfaces[si], self.vertices)
@@ -898,6 +1193,10 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _reload_wire_tree(self) -> None:
+        """
+        Refill the wire side tree from the wire plane groups.
+        """
+
         areas = {si: self._surface_area(si)
                  for group in self.wire_plane_groups for si in group}
 
@@ -905,6 +1204,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _reload_term_tree(self) -> None:
+        """
+        Refill the terminal side tree and rebuild the selected holes.
+
+        Every change to the terminal plane groups ends up here, so this is the
+        one place where the hole list is kept in step with them.
+        """
+
         areas = {si: self._surface_area(si)
                  for group in self.term_plane_groups for si in group}
 
@@ -926,6 +1232,17 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _surface_holes(self, si: int) -> list[dict]:
+        """
+        Return the holes of a surface, computing them once.
+
+        :param si: Surface index.
+        :type si: int
+
+        :returns: ``{'kind', 'params'}`` dicts, see
+                  :func:`~.connector_analysis.surface_holes`.
+        :rtype: list[dict]
+        """
+
         if si not in self._surface_holes_cache:
             self._surface_holes_cache[si] = _analysis.surface_holes(
                 self.surfaces[si], self.vertices)
@@ -934,6 +1251,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _rebuild_hole_cavities(self) -> None:
+        """
+        Rebuild :attr:`hole_cavities` from the inverted terminal plane groups.
+
+        Inverted markers of plane groups that no longer exist are dropped first,
+        so a plane that is picked again later starts out as a plain plane.
+        """
+
         # A group that no longer exists can't stay inverted -- if its seed
         # surface is picked again later it starts out as a plain plane.
         self.term_inverted_seeds.intersection_update(self.term_plane_seeds)
@@ -952,9 +1276,17 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_term_invert_holes(self, group_idxs: list) -> None:
-        """Toggle "select the holes in these plane groups instead of the
-        plane surface itself" -- for housings whose cavities are holes cut
-        through a face rather than recessed surfaces the picker can click.
+        """
+        Switch plane groups between selecting the surface and selecting its
+        holes.
+
+        This is for housings whose cavities are holes cut through a face rather
+        than recessed surfaces the picker can click.  If all of the given groups
+        are inverted they are restored, otherwise every group that has holes is
+        inverted.
+
+        :param group_idxs: Indexes into the terminal plane groups.
+        :type group_idxs: list
         """
 
         group_idxs = [g for g in group_idxs
@@ -1001,6 +1333,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _update_analyze_enabled(self) -> None:
+        """
+        Enable the Analyze button when there is something to analyze.
+
+        That takes at least one wire plane and at least one terminal plane,
+        terminal surface, hand drawn cavity or selected hole.
+        """
+
         enabled = bool(self.wire_plane_groups) and bool(
             self.term_plane_groups or self.terminal_surf_idxs or
             self.manual_cavities or self.hole_cavities)
@@ -1011,11 +1350,19 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _manual_covered_group_idxs(self) -> set:
-        """term_plane_groups indices that are coplanar with a manually-drawn
-        cavity — "the original single surface is ignored because the cavity
-        was added manually."  Geometric, not index-based, so it stays correct
-        even as groups are added/removed independently of manual draws.
         """
+        Return the terminal plane groups that must not be analyzed as surfaces.
+
+        A group is covered when its holes are selected, or when it is coplanar
+        with a hand drawn cavity or selected hole, since the original single
+        surface is then ignored.  The match is geometric rather than index
+        based, so it stays correct while groups are added and removed
+        independently of the drawn shapes.
+
+        :returns: Indexes into the terminal plane groups.
+        :rtype: set
+        """
+
         tol = self.plane_tol
         covered = set()
 
@@ -1043,14 +1390,35 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
     def _match_wire_surface(self, n_t: np.ndarray, boundary_pts: np.ndarray,
                             wire_surf_items: list[tuple[int, "_mesh_surface.Surface"]]
                             ) -> tuple[int | None, _Union["_mesh_surface.Surface", None], np.ndarray | None]:
-        """Find the wire-side surface that fully contains the terminal
-        shape's own footprint once extruded straight along the terminal's
-        normal -- not just the nearest one in cross-section, since a
-        nearby-but-wrong (too small, or belonging to a different cavity)
-        wire surface must never be picked just because its centroid happens
-        to be close. When more than one surface contains it, the tightest
-        (smallest-area) one wins.
         """
+        Find the wire side surface that belongs to a terminal shape.
+
+        The wanted surface fully contains the terminal shape's own footprint
+        once extruded straight along the terminal normal.  Merely being the
+        nearest in cross section is not enough, a nearby but wrong wire surface
+        (too small, or belonging to a different cavity) must never be picked
+        just because its centroid happens to be close.  When more than one
+        surface contains the shape the one with the smallest area wins.
+
+        When none contains it, the nearest in cross section is used so that a
+        hairline containment miss from mesh imprecision does not drop the
+        cavity.
+
+        :param n_t: Unit normal of the terminal side.
+        :type n_t: :class:`numpy.ndarray`
+
+        :param boundary_pts: ``(N, 3)`` outline points of the terminal shape.
+        :type boundary_pts: :class:`numpy.ndarray`
+
+        :param wire_surf_items: ``(surface index, surface)`` pairs to choose
+                                from.
+        :type wire_surf_items: list[tuple[int, :class:`~harness_designer.utils.mesh_surface.Surface`]]
+
+        :returns: ``(surface index, surface, centroid)`` of the match, all
+                  ``None`` if there are no candidates.
+        :rtype: tuple[int | None, :class:`~harness_designer.utils.mesh_surface.Surface` | None, :class:`numpy.ndarray` | None]
+        """
+
         best_ws_si = None
         best_ws = None
         best_wc = None
@@ -1100,6 +1468,19 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def run_analysis(self) -> None:
+        """
+        Detect cavities from the selected surfaces and shapes and preview them.
+
+        Each selected terminal surface that is not covered by a drawn shape or
+        selected hole has its footprint classified, and each drawn shape or hole
+        is used as it is.  All are matched with a wire side surface to get their
+        length. A terminal surface whose analysis raises is left out.
+
+        The results are sorted top to bottom and left to right, numbered after
+        the existing cavities and loaded into the detected cavity list.  Nothing
+        reaches the database until "Accept Cavities" is clicked.
+        """
+
         covered_groups = self._manual_covered_group_idxs()
 
         all_terminal = [i for gi, grp in enumerate(self.term_plane_groups)
@@ -1252,6 +1633,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_accept_cavities(self) -> None:
+        """
+        Commit the detected cavities and clear the picking state.
+
+        This also releases the OK button for the rest of the session and
+        switches to the "Cavities" tab.
+        """
+
         if self.cavity_panel is not None:
             items = self.cavity_tree_panel.items()
             start_idx = len(self.cavity_panel.cavities)
@@ -1278,6 +1666,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_controls_tab_changed(self, index: int) -> None:
+        """
+        Show "Accept Cavities" only on the detection tab and gate OK with it.
+
+        :param index: Index of the newly shown tab.
+        :type index: int
+        """
+
         is_picking_tab = self.controls.widget(index) is self._picking_page
         self._btn_accept_cavities.setVisible(is_picking_tab)
 
@@ -1286,6 +1681,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_cavity_tree_sel_changed(self, item_idxs: list) -> None:
+        """
+        Load the selected detected cavity into the edit panel.
+
+        :param item_idxs: Selected rows, only the first is used.
+        :type item_idxs: list
+        """
+
         items = self.cavity_tree_panel.items()
 
         if item_idxs and 0 <= item_idxs[0] < len(items):
@@ -1300,6 +1702,10 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_remove_all_cavities(self) -> None:
+        """
+        Throw away all detected cavities that have not been accepted.
+        """
+
         self.cavity_tree_panel.load([])
         self._edit_panel.load(None)
         self.analysis_selected = -1
@@ -1311,6 +1717,10 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_cavity_item_edited(self) -> None:
+        """
+        Refresh the list labels and overlay after a detected cavity was edited.
+        """
+
         self.cavity_tree_panel.refresh_labels()
 
         if self.surface_overlay is not None:
@@ -1320,17 +1730,37 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_length_changed(self, value: int) -> None:
+        """
+        Set how much of the full cavity depth the next analysis uses.
+
+        :param value: Slider value in percent.
+        :type value: int
+        """
+
         self._len_label.setText(f'Length: {value}%')
         self.length_factor = value / 100.0
 
     @_check_types.do
     def _on_tol_changed(self, value: int) -> None:
+        """
+        Set the plane distance tolerance and regroup the selected planes.
+
+        :param value: Slider value in hundredths.
+        :type value: int
+        """
+
         self.plane_tol = value / 100.0
         self._tol_label.setText(f'Tol: {self.plane_tol:.2f}')
         self._reexpand_all_groups()
 
     @_check_types.do
     def _reexpand_all_groups(self) -> None:
+        """
+        Recompute every plane group from its seed surface.
+
+        Surfaces the user removed from a group stay removed.
+        """
+
         for i, seed in enumerate(self.wire_plane_seeds):
             expanded = self._coplanar_idxs(seed)
             self.wire_plane_groups[i] = [
@@ -1349,6 +1779,10 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _clear_terminals(self) -> None:
+        """
+        Forget all terminal side picks, drawn cavities and selected holes.
+        """
+
         self.term_plane_groups = []
         self.term_plane_seeds = []
         self.term_plane_excludes = []
@@ -1374,6 +1808,10 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _clear_all(self) -> None:
+        """
+        Forget all wire side and terminal side picks.
+        """
+
         self.wire_plane_groups = []
         self.wire_plane_seeds = []
         self.wire_plane_excludes = []
@@ -1382,6 +1820,10 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_remove_all_wire(self) -> None:
+        """
+        Forget all wire side planes.
+        """
+
         self.wire_plane_groups = []
         self.wire_plane_seeds = []
         self.wire_plane_excludes = []
@@ -1397,6 +1839,16 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_wire_sel_changed(self, surf_idxs: list) -> None:
+        """
+        Arm or disarm wire pick mode from the wire tree selection.
+
+        Selecting anything, the placeholder row included, arms the mode and
+        deselects the terminal side so only one tree is ever active.
+
+        :param surf_idxs: Surface indexes of the selected rows.
+        :type surf_idxs: list
+        """
+
         self.wire_sel_surf_idxs = set(surf_idxs)
 
         if self.wire_tree_panel.has_selection():
@@ -1422,6 +1874,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_term_sel_changed(self, surf_idxs: list) -> None:
+        """
+        Arm or disarm terminal plane pick mode from the terminal tree selection.
+
+        :param surf_idxs: Surface indexes of the selected rows.
+        :type surf_idxs: list
+        """
+
         self.term_sel_surf_idxs = set(surf_idxs)
 
         if self.term_tree_panel.has_selection():
@@ -1443,6 +1902,25 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
         self, surf_idxs: list,
         groups: list, seeds: list, excludes: list,
     ) -> None:
+        """
+        Take surfaces out of the plane groups and drop groups that become empty.
+
+        The removed surfaces are remembered in the group's excludes so that
+        regrouping does not add them back.  The lists are changed in place.
+
+        :param surf_idxs: Surface indexes to remove.
+        :type surf_idxs: list
+
+        :param groups: Plane groups, one list of surface indexes each.
+        :type groups: list
+
+        :param seeds: Seed surface index of each group.
+        :type seeds: list
+
+        :param excludes: Set of removed surface indexes of each group.
+        :type excludes: list
+        """
+
         to_remove = set(surf_idxs)
         empty_groups: list[int] = []
 
@@ -1466,6 +1944,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_wire_remove(self, surf_idxs: list) -> None:
+        """
+        Remove surfaces from the wire side.
+
+        :param surf_idxs: Surface indexes to remove.
+        :type surf_idxs: list
+        """
+
         if not surf_idxs:
             return
 
@@ -1481,6 +1966,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_term_remove(self, surf_idxs: list) -> None:
+        """
+        Remove surfaces from the terminal side.
+
+        :param surf_idxs: Surface indexes to remove.
+        :type surf_idxs: list
+        """
+
         if not surf_idxs:
             return
 
@@ -1496,6 +1988,16 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_cavity_selected(self, wire_si: int, term_si: int) -> None:
+        """
+        Highlight the surfaces of the cavity whose tab is active.
+
+        :param wire_si: Wire side surface index, ``-1`` if unknown.
+        :type wire_si: int
+
+        :param term_si: Terminal side surface index, ``-1`` if unknown.
+        :type term_si: int
+        """
+
         self.selected_cavity_wire_si = wire_si
         self.selected_cavity_term_si = term_si
 
@@ -1506,6 +2008,13 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        """
+        Release the surface picker and the canvas when the dialog is closed.
+
+        :param event: Close event from Qt.
+        :type event: :class:`~PySide6.QtGui.QCloseEvent`
+        """
+
         if self._picker is not None:
             self._picker.cleanup()
 
@@ -1515,43 +2024,108 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
     @property
     @_check_types.do
     def editor2d(self) -> None:
+        """
+        There is no schematic editor in this dialog.
+
+        :returns: Always ``None``.
+        :rtype: None
+        """
+
         return None
 
     @property
     @_check_types.do
     def editor3d(self) -> "HousingEditorDialog":
+        """
+        The dialog itself, which acts as the 3D editor of its own scene.
+
+        :returns: ``self``.
+        :rtype: HousingEditorDialog
+        """
+
         return self
 
     @property
     @_check_types.do
     def editor_pegboard(self) -> None:
+        """
+        There is no peg board editor in this dialog.
+
+        :returns: Always ``None``.
+        :rtype: None
+        """
+
         return None
 
     @property
     @_check_types.do
     def bounds_manager(self) -> "_bounds.Manager":
+        """
+        Bounding box storage that belongs to this dialog's scene only.
+
+        :returns: The dialog's bounds manager.
+        :rtype: :class:`~harness_designer.bounds.Manager`
+        """
+
         return self._bounds_manager
 
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:
+        """
+        Add an object to the dialog's 3D scene.
+
+        :param obj: Object to add.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
+
         self.canvas.add_object(obj)
 
     @_check_types.do
     def remove_object(self, obj: "_objects.ObjectBase") -> None:
+        """
+        Remove an object from the dialog's 3D scene.
+
+        :param obj: Object to remove.
+        :type obj: :class:`~harness_designer.objects.ObjectBase`
+        """
+
         self.canvas.remove_object(obj)
 
     @_check_types.do
     def _set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
+        """
+        Record the selected object and tell the canvas about it.
+
+        :param obj: Selected object, or ``None``.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         self._selected_obj = obj
         self.canvas.set_selected(obj)
 
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:  # NOQA
+        """
+        Select an object.
+
+        ``None`` is ignored.
+
+        :param obj: Object to select.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         if obj is not None:
             obj.set_selected(True)
 
     @_check_types.do
     def get_selected(self) -> _Union["_objects.ObjectBase", None]:
+        """
+        Return the selected object.
+
+        :returns: The object, or ``None``.
+        :rtype: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
         return self._selected_obj
 
     # `Config.editor_3d`'s metaclass is `ConfigDB`, a `type` subclass, so a
@@ -1561,10 +2135,29 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
     @property
     @_check_types.do
     def config(self) -> object:
+        """
+        Configuration of the dialog's 3D scene.
+
+        The annotation is ``object`` on purpose, see the comment above the
+        property.
+
+        :returns: The ``editor_3d`` settings class of the dialog's
+                  configuration.
+        :rtype: 
+        """
+
         return Config.editor_3d
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
+        """
+        Repaint the canvas and the surface overlay.
+
+        :param _: Ignored.
+
+        :param __: Ignored.
+        """
+
         self.canvas.update()
         if self.surface_overlay is not None:
             self.surface_overlay.update()
@@ -1572,4 +2165,11 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
     @property
     @_check_types.do
     def context(self) -> "_gl_context.GLContext":
+        """
+        OpenGL context of the dialog's canvas.
+
+        :returns: The canvas context.
+        :rtype: :class:`~harness_designer.gl.context.GLContext`
+        """
+
         return self.canvas.context

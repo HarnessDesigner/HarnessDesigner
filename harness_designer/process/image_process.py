@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Downloading of images, data sheets and CAD files on pool threads.
+
+Progress and errors are sent to the main thread with ``app.CallAfter``.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 import traceback
@@ -26,7 +32,16 @@ def _show_progress(
 ) -> None:
 
     """
-    Runs on the main thread.
+    Record a download's progress; runs on the main thread.
+
+    :param resource: Resource state row of the download.
+    :type resource: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
+
+    :param db_obj: Row of the file being downloaded.
+    :type db_obj: :class:`~harness_designer.database.global_db.image.Image` | :class:`~harness_designer.database.global_db.datasheet.Datasheet` | :class:`~harness_designer.database.global_db.cad.CAD`
+
+    :param step: Step that was reached.
+    :type step: int
     """
 
     db_obj.set_progress(step)
@@ -39,7 +54,16 @@ def _show_done(
 ) -> None:
 
     """
-    Runs on the main thread.
+    Finish a successful download; runs on the main thread.
+
+    The resource state row is deleted and the file's row is told the download is
+    complete.
+
+    :param resource: Resource state row of the download.
+    :type resource: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
+
+    :param db_obj: Row of the downloaded file.
+    :type db_obj: :class:`~harness_designer.database.global_db.image.Image` | :class:`~harness_designer.database.global_db.datasheet.Datasheet` | :class:`~harness_designer.database.global_db.cad.CAD`
     """
 
     db_obj.set_progress(5)
@@ -54,7 +78,16 @@ def _show_error(
 ) -> None:
 
     """
-    Runs on the main thread.
+    Record a failed download; runs on the main thread.
+
+    :param resource: Resource state row of the download.
+    :type resource: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
+
+    :param db_obj: Row of the file that failed.
+    :type db_obj: :class:`~harness_designer.database.global_db.image.Image` | :class:`~harness_designer.database.global_db.datasheet.Datasheet` | :class:`~harness_designer.database.global_db.cad.CAD`
+
+    :param message: The job's data plus what is known about the error.
+    :type message: dict[str, Any]
     """
 
     db_obj.set_progress(-1)
@@ -63,14 +96,17 @@ def _show_error(
 
 class ImageHandler(_pool.Handler):
     """
-    Downloads and registers the images, datasheets and CAD files that are
-    missing from the resource folders. Each thread has a database connection
-    of its own; the only thing written through it is the file's uuid and
-    file type.
+    Download and register the images, data sheets and CAD files that are
+    missing.
+
+    Each thread has a database connection of its own; the only thing written
+    through it is the file's uuid and file type.
     """
 
     def __init__(self, credentials: dict[str, Any]):
         """
+        Store how to open the database.
+
         :param credentials: How to open the database, as
                             ``db_broker.connect_to_database`` wants it.
         :type credentials: dict[str, Any]
@@ -82,6 +118,15 @@ class ImageHandler(_pool.Handler):
         self._app = app
 
     def open(self) -> "_db_broker.BaseConnector":
+        """
+        Open the database connection of a pool thread.
+
+        :returns: The connector, which the pool passes to :meth:`run`.
+        :rtype: :class:`~harness_designer.process.db_broker.BaseConnector`
+
+        :raises RuntimeError: If the database type is unknown.
+        """
+
         from . import db_broker
 
         connector = db_broker.connect_to_database(self._credentials)
@@ -92,9 +137,31 @@ class ImageHandler(_pool.Handler):
         return connector
 
     def close(self, state: "_db_broker.BaseConnector") -> None:
+        """
+        Close a pool thread's database connection.
+
+        :param state: The connector that :meth:`open` returned.
+        :type state: :class:`~harness_designer.process.db_broker.BaseConnector`
+        """
+
         state.close()
 
     def _step(self, job: _pool.Job, message: dict[str, Any], step: int) -> None:
+        """
+        Report a step of a download to the main thread.
+
+        Step 5 is the last one and finishes the download.
+
+        :param job: The download.
+        :type job: :class:`~harness_designer.process.pool.Job`
+
+        :param message: The job's report; its ``step`` is set.
+        :type message: dict[str, Any]
+
+        :param step: Step that was reached, 1 to 5.
+        :type step: int
+        """
+
         message['step'] = step
 
         if step == 5:
@@ -103,11 +170,39 @@ class ImageHandler(_pool.Handler):
             self._app.CallAfter(_show_progress, job.resource, job.key, step)
 
     def _error(self, job: _pool.Job, message: dict[str, Any]) -> None:
+        """
+        Report a failed download to the main thread.
+
+        ``allow_retry`` is cleared for the errors a retry cannot help with.
+
+        :param job: The download.
+        :type job: :class:`~harness_designer.process.pool.Job`
+
+        :param message: The job's report, holding ``err_no``.
+        :type message: dict[str, Any]
+        """
+
         message['allow_retry'] = message['err_no'] not in _NO_RETRY
 
         self._app.CallAfter(_show_error, job.resource, job.key, message)
 
     def fail(self, job: _pool.Job, err_no: int, err_msg: str, trace: str) -> None:
+        """
+        Report a download that ended in an error nothing else handled.
+
+        :param job: The download.
+        :type job: :class:`~harness_designer.process.pool.Job`
+
+        :param err_no: Error number.
+        :type err_no: int
+
+        :param err_msg: Error message.
+        :type err_msg: str
+
+        :param trace: Formatted traceback.
+        :type trace: str
+        """
+
         message = job.data.copy()
 
         message['step'] = 0
@@ -118,6 +213,19 @@ class ImageHandler(_pool.Handler):
         self._error(job, message)
 
     def run(self, state: "_db_broker.BaseConnector", job: _pool.Job) -> None:
+        """
+        Download one file and record its uuid and file type.
+
+        Failures are reported to the main thread rather than raised.
+
+        :param state: The thread's database connector.
+        :type state: :class:`~harness_designer.process.db_broker.BaseConnector`
+
+        :param job: The download; its data holds the row ``id`` and resource
+                    ``type``.
+        :type job: :class:`~harness_designer.process.pool.Job`
+        """
+
         connector = state
         db_id = job.data['id']
         type_ = job.data['type']

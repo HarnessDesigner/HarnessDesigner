@@ -60,6 +60,17 @@ _ATI_VBO_FREE_MEMORY = 0x87FB
 
 @_check_types.do
 def _has_extension(name: str) -> bool:
+    """
+    Check whether the current GL context lists an extension.
+
+    :param name: Extension name, such as ``GL_ATI_meminfo``.
+    :type name: str
+
+    :returns: ``True`` if listed; ``False`` if not or if the list cannot be
+              read.
+    :rtype: bool
+    """
+
     try:
         count = int(GL.glGetIntegerv(GL.GL_NUM_EXTENSIONS))
         for i in range(count):
@@ -73,6 +84,13 @@ def _has_extension(name: str) -> bool:
 
 @_check_types.do
 def _get_renderer() -> str | None:
+    """
+    Read ``GL_RENDERER`` from the current GL context.
+
+    :returns: The renderer string, or ``None`` if it cannot be read.
+    :rtype: str | None
+    """
+
     try:
         renderer = GL.glGetString(GL.GL_RENDERER)
         if isinstance(renderer, bytes):
@@ -83,16 +101,24 @@ def _get_renderer() -> str | None:
 
 
 class GLMemInfoBackend(GPUBackend):
-    """Best-effort VRAM and static specs, read off the current GL context
-    plus (see this module's own docstring) a matched spec table.
+    """
+    Best-effort VRAM and static specs read off the current GL context.
 
-    Fields this backend never touches (``driver_*``, live utilization,
-    fan/temp -- nothing here or in a static table can supply those) stay at
-    :class:`.backend_base.GPUBackend`'s default.
+    The GL readings are combined with a matched spec table (see the module
+    docstring). Fields this backend never touches (``driver_*``, live
+    utilization, fan and temperature -- nothing here or in a static table can
+    supply those) stay at the
+    :class:`~harness_designer.gpu.backend_base.GPUBackend` default.
     """
 
     @_check_types.do
     def __init__(self):
+        """
+        Read the VRAM figures and apply the matching spec table entry.
+
+        An OpenGL context must be current on the calling thread.
+        """
+
         renderer = _get_renderer()
         spec = _gpu_specs_lookup.lookup(renderer) if renderer else None
 

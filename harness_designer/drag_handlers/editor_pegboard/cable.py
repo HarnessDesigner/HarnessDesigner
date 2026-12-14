@@ -148,7 +148,7 @@ class Cable(_wire.Wire):
         table = ptables.pjt_points_pegboard_table
         seen: set[bytes] = set()
 
-        def add(point_id: bytes, point: object) -> None:
+        def add(point_id: bytes, point) -> None:
             """
             Record a point as part of the dragged unit, once only.
 

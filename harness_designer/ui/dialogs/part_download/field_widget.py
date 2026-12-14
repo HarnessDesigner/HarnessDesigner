@@ -28,11 +28,39 @@ STATE_TEXT = {
 
 
 class FieldWidget(QtWidgets.QFrame):
+    """
+    Editor of one field, framed in the color of its state.
+
+    A combo box is used for choice and boolean fields, a line edit for all
+    others. A check button is shown while the value needs review.
+
+    * spec: Description of the field.
+    * choices: Choices of a choice field.
+
+    Signals:
+
+    * edited: The user changed the field.  It is not emitted by
+              :meth:`set_text`.
+    """
+
     #: the user changed the field (not emitted for :meth:`set_text`)
     edited = QtCore.Signal()
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, spec: _part_types.FieldSpec, choices: list[str]):
+        """
+        Build the editor and set it to its default.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param spec: Description of the field.
+        :type spec: :class:`~harness_designer.ui.dialogs.part_download.part_types.FieldSpec`
+
+        :param choices: Choices of a choice field, empty for other kinds.
+        :type choices: list[str]
+        """
+
         super().__init__(parent)
 
         self.spec = spec
@@ -91,6 +119,13 @@ class FieldWidget(QtWidgets.QFrame):
 
     @_check_types.do
     def text(self) -> str:
+        """
+        Return the text in the editor.
+
+        :returns: The text.
+        :rtype: str
+        """
+
         if self._combo is not None:
             return self._combo.currentText()
 
@@ -98,6 +133,16 @@ class FieldWidget(QtWidgets.QFrame):
 
     @_check_types.do
     def _show_text(self, text: str) -> None:
+        """
+        Put text into the editor without changing its source.
+
+        A combo box that is not editable falls back to the empty entry when the
+        text is not one of its items.
+
+        :param text: Text to show.
+        :type text: str
+        """
+
         if self._combo is None:
             self._line.setText(text)
             self._line.setCursorPosition(0)
@@ -114,7 +159,21 @@ class FieldWidget(QtWidgets.QFrame):
 
     @_check_types.do
     def set_text(self, text: str, source: str) -> bool:
-        """Show ``text``. ``False`` when this field only takes its own choices and ``text`` is not one."""
+        """
+        Show a text and record where it came from.
+
+        :param text: Text to show.
+        :type text: str
+
+        :param source: One of the ``SOURCE_*`` values of
+                       :mod:`~.field_values`.
+        :type source: str
+
+        :returns: ``False`` when the field only takes its own choices and
+                  ``text`` is not one of them, ``True`` otherwise.
+        :rtype: bool
+        """
+
         if (text and self.spec.kind == _part_types.CHOICE and not self.spec.open_choice and
                 _values.match_choice(text, self.choices) is None):
             return False
@@ -126,24 +185,58 @@ class FieldWidget(QtWidgets.QFrame):
 
     @_check_types.do
     def reset(self) -> None:
-        """Back to the default value, or empty."""
+        """
+        Go back to the default value, or to empty.
+        """
+
         self.set_text(_values.format_value(self.spec, self.spec.default), _values.SOURCE_DEFAULT)
 
     @property
     def source(self) -> str:
+        """
+        Where the current text came from.
+
+        :returns: One of the ``SOURCE_*`` values.
+        :rtype: str
+        """
+
         return self._source
 
     @_check_types.do
     def state(self) -> _values.State:
+        """
+        Return the state of the field.
+
+        :returns: The state.
+        :rtype: :class:`~harness_designer.ui.dialogs.part_download.field_values.State`
+        """
+
         return _values.state_of(self.spec, self.text(), self._source)
 
     @_check_types.do
     def value(self) -> Any:
-        """The value, ``None`` when empty. Raises ``ValueError`` when the text does not fit."""
+        """
+        Return the value of the field.
+
+        :returns: The value, or ``None`` when empty.
+        :rtype: typing.Any
+
+        :raises ValueError: If the text does not fit the field.
+        """
+
         return _values.parse_value(self.spec, self.text(), self.choices)
 
     @_check_types.do
     def _on_user_edit(self, *_: tuple[Any]) -> None:
+        """
+        Record a change made by the user.
+
+        Emptying the field makes it count as default again.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         if self.text().strip():
             self._source = _values.SOURCE_ENTERED
         else:
@@ -154,12 +247,26 @@ class FieldWidget(QtWidgets.QFrame):
 
     @_check_types.do
     def _on_checked(self, *_: tuple[Any]) -> None:
+        """
+        Accept a value that needed review.
+
+        :param _: Signal arguments, not used.
+        :type _: tuple[typing.Any]
+        """
+
         self._source = _values.SOURCE_ENTERED
         self._refresh()
         self.edited.emit()
 
     @_check_types.do
     def _refresh(self) -> None:
+        """
+        Update the frame color, tooltip and check button.
+
+        A value that does not fit the field is framed like a missing one and the
+        reason is shown as the tooltip.
+        """
+
         state = self.state()
         color = STATE_COLORS[state]
         tooltip = STATE_TEXT[state]

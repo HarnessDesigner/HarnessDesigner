@@ -29,7 +29,11 @@ TWO = 2.0
 
 
 class AngleMeta(type):
-    """Metaclass that reuses :class:`Angle` instances keyed by ``db_id``."""
+    """
+    Metaclass that reuses :class:`Angle` instances keyed by ``db_id``.
+
+    Angles made without a ``db_id`` are always new objects.
+    """
 
     _instances: dict[bytes, weakref.ReferenceType] = {}
     # Guards `_instances` against concurrent mutation from multiple threads
@@ -42,12 +46,12 @@ class AngleMeta(type):
     @_check_types.do
     def _remove_instance(cls, ref: weakref.ReferenceType) -> None:
         """
-        Remove a collected cached angle reference.
+        Remove a collected angle's entry from the cache.
 
-        :param ref: Weak reference stored in :attr:`_instances`.
+        This is the callback of the weak references held in :attr:`_instances`.
+
+        :param ref: The dead weak reference.
         :type ref: :class:`weakref.ReferenceType`
-        :returns: ``None``
-        :rtype: None
         """
 
         with cls._instances_lock:
@@ -65,19 +69,27 @@ class AngleMeta(type):
                  db_id: bytes | None = None, euler_view: np.ndarray | None = None,
                  matrix_view: np.ndarray | None = None) -> "Angle":
         """
-        Return a cached or new :class:`Angle` instance.
+        Return the live angle for a ``db_id``, or a new one.
+
+        When a live angle already exists for ``db_id`` it is returned and the other
+        arguments are ignored.
 
         :param q: Quaternion backing the angle.
-        :type q: :class:`~.quaternion.Quaternion` | None
-        :param euler_angles: Optional Euler-angle cache.
-        :type euler_angles: list[float, float, float] | None
-        :param db_id: Optional cache key.
+        :type q: :class:`~harness_designer.geometry.angle.quaternion.Quaternion` | None
+
+        :param euler_angles: Euler angles in degrees.
+        :type euler_angles: list[float] | None
+
+        :param db_id: Cache key.
         :type db_id: bytes | None
-        :param euler_view: Optional pool row that becomes the Euler storage.
+
+        :param euler_view: Pool row that becomes the Euler storage.
         :type euler_view: :class:`numpy.ndarray` | None
-        :param matrix_view: Optional pool row that becomes the matrix storage.
+
+        :param matrix_view: Pool row that becomes the matrix storage.
         :type matrix_view: :class:`numpy.ndarray` | None
-        :returns: Shared or new angle instance.
+
+        :returns: Shared or new angle.
         :rtype: :class:`Angle`
         """
 
@@ -99,30 +111,52 @@ class AngleMeta(type):
 
 @capturable(severity=2)
 class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMeta):
-    """Represent an orientation using quaternion and Euler-angle forms."""
+    """
+    A rotation held as a quaternion, with Euler angles and a matrix.
+
+    The quaternion is the rotation itself and the ``3 x 3`` column-vector matrix is
+    kept in step with it. The Euler angles (degrees, :attr:`x`, :attr:`y`,
+    :attr:`z`) are a cache that only exists when the angle was given some: without it
+    they read as ``nan`` and setting them does nothing. Callbacks bound to the angle
+    fire when it is changed, and ``db_id`` angles are shared (see
+    :class:`AngleMeta`).
+    """
 
     @_check_types.do
     def __array_ufunc__(self, func: np.ufunc, method: str, inputs: _Union["_point.Point", "Angle", "_line.Line", "_quaternion.Quaternion", np.ndarray, tuple, list, float, int, None], instance: _Union["_point.Point", "Angle", "_line.Line", "_quaternion.Quaternion", np.ndarray, tuple, list, float, int, None],
                          out: tuple[np.ndarray, ...] | None = None,
                          **kwargs: dict[str, Any]) -> _Union[np.ndarray, _quaternion.Quaternion, "Angle"]:  # NOQA
         """
-        Handle selected NumPy ufuncs involving an angle.
+        Handle NumPy ``matmul``, ``add`` and ``subtract`` with an angle on the right.
 
-        :param func: NumPy ufunc being invoked.
-        :type func: object
-        :param method: Ufunc method name.
+        ``matmul`` rotates the left array by the quaternion. For ``add`` and
+        ``subtract`` the left array is read as Euler angles when its shape is ``(3,)``, a
+        quaternion when it is ``(4,)`` and a rotation matrix otherwise, and the result is
+        returned in the same form (written into ``out`` when given).
+
+        :param func: The ufunc being invoked.
+        :type func: :class:`numpy.ufunc`
+
+        :param method: Name of the ufunc method.
         :type method: str
-        :param inputs: Left-hand NumPy input.
-        :type inputs: :class:`numpy.ndarray` | None
-        :param instance: Operand instance chosen by NumPy dispatch.
-        :type instance: :class:`numpy.ndarray` | None
-        :param out: Optional output array.
-        :type out: tuple[:class:`numpy.ndarray`] | None
-        :param kwargs: Additional ufunc keyword arguments.
-        :type kwargs: dict
-        :returns: Angle-compatible NumPy result.
-        :rtype: :class:`numpy.ndarray` | :class:`~.quaternion.Quaternion` | :class:`Angle`
-        :raises RuntimeError: If the ufunc is unsupported.
+
+        :param inputs: The ufunc's first input.
+        :type inputs: :class:`~harness_designer.geometry.point.Point` | :class:`Angle` | :class:`~harness_designer.geometry.line.Line` | :class:`~harness_designer.geometry.angle.quaternion.Quaternion` | :class:`numpy.ndarray` | tuple | list | float | int | None
+
+        :param instance: The ufunc's second input; has to be an :class:`Angle`.
+        :type instance: :class:`~harness_designer.geometry.point.Point` | :class:`Angle` | :class:`~harness_designer.geometry.line.Line` | :class:`~harness_designer.geometry.angle.quaternion.Quaternion` | :class:`numpy.ndarray` | tuple | list | float | int | None
+
+        :param out: Output arrays supplied by NumPy.
+        :type out: tuple[:class:`numpy.ndarray`, ...] | None
+
+        :param kwargs: Other ufunc keyword arguments.
+        :type kwargs: dict[str, Any]
+
+        :returns: The result.
+        :rtype: :class:`numpy.ndarray` | :class:`~harness_designer.geometry.angle.quaternion.Quaternion` | :class:`Angle`
+
+        :raises RuntimeError: The ufunc is not handled, or the right operand is not an
+                              angle.
         """
 
         if func == np.matmul:
@@ -239,17 +273,21 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
         """
         Create an angle.
 
-        :param q: Quaternion representation. Identity is used when omitted.
-        :type q: :class:`~.quaternion.Quaternion` | None
-        :param euler_angles: Optional cached Euler angles in degrees.
-        :type euler_angles: list[float, float, float] | None
-        :param db_id: Optional shared-instance identifier.
+        :param q: Quaternion of the rotation; identity when omitted.
+        :type q: :class:`~harness_designer.geometry.angle.quaternion.Quaternion` | None
+
+        :param euler_angles: Euler angles in degrees to cache.
+        :type euler_angles: list[float] | None
+
+        :param db_id: Shared-instance identifier.
         :type db_id: bytes | None
-        :param euler_view: A float32 ``(3,)`` pool row that becomes the Euler
-            storage (``euler_angles`` is then ignored). See :meth:`from_views`.
+
+        :param euler_view: A float32 ``(3,)`` pool row that becomes the Euler storage
+                           (``euler_angles`` is then ignored). See :meth:`from_views`.
         :type euler_view: :class:`numpy.ndarray` | None
-        :param matrix_view: A float32 ``(3, 3)`` pool row that becomes the
-            rotation-matrix storage; it is not recomputed.
+
+        :param matrix_view: A float32 ``(3, 3)`` pool row that becomes the matrix
+                            storage; it is not recomputed.
         :type matrix_view: :class:`numpy.ndarray` | None
         """
 
@@ -280,15 +318,14 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def inverse(self) -> "Angle":
         """
-        Return the inverse rotation -- the angle that, applied after
-        this one, undoes it (no net rotation). Delegates straight to
-        :meth:`~harness_designer.geometry.angle.quaternion.Quaternion.
-        __neg__` -- see that method's own docstring for the full
-        distinction between this (compositional, "undo") and
-        ``Quaternion.negation`` (component sign-flip, same rotation,
-        never "undo").
+        The inverse rotation: applied after this one, it undoes it.
 
-        :returns: Inverse angle.
+        Delegates to
+        :meth:`~harness_designer.geometry.angle.quaternion.Quaternion.__neg__`; see
+        there for the full distinction between this (compositional, "undo") and
+        ``Quaternion.negation`` (component sign flip, the same rotation, never "undo").
+
+        :returns: A new angle.
         :rtype: :class:`Angle`
         """
 
@@ -298,14 +335,14 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __neg__(self) -> "Angle":
         """
-        Return the inverse rotation -- ``-angle`` is exactly
-        :attr:`inverse`, provided so ``point @= -angle`` reads naturally
-        as "un-rotate this point." See :attr:`inverse`'s own docstring
-        (and, for the full compositional-inverse-vs-same-rotation
-        distinction, :meth:`~harness_designer.geometry.angle.quaternion.
-        Quaternion.__neg__`'s).
+        Return the inverse rotation; ``-angle`` is exactly :attr:`inverse`.
 
-        :returns: Inverse angle.
+        Provided so that ``point @= -angle`` reads naturally as "un-rotate this point".
+        See :attr:`inverse` and, for the compositional inverse against same-rotation
+        distinction,
+        :meth:`~harness_designer.geometry.angle.quaternion.Quaternion.__neg__`.
+
+        :returns: A new angle.
         :rtype: :class:`Angle`
         """
 
@@ -316,9 +353,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def x(self) -> float:
         """
-        Return the cached X Euler angle or ``nan`` when UNKNOWN.
+        The cached X Euler angle in degrees.
 
-        :returns: X-axis rotation in degrees, or ``nan`` when the Euler cache is unavailable.
+        :returns: The angle, or ``nan`` when there is no Euler cache.
         :rtype: float
         """
 
@@ -332,12 +369,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def x(self, value: float) -> None:
         """
-        Set the cached X Euler angle and update the quaternion.
+        Set the X Euler angle, rebuild the rotation and fire the callbacks.
 
-        :param value: New X-axis rotation in degrees.
+        Does nothing when there is no Euler cache.
+
+        :param value: New X angle in degrees.
         :type value: float
-        :returns: ``None``
-        :rtype: None
         """
 
         if self.__euler_angles is None:
@@ -354,12 +391,10 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __update_quat(self, q: _quaternion.Quaternion) -> None:
         """
-        Copy quaternion component values into the cached quaternion.
+        Copy a quaternion's components into this angle's own and refresh the matrix.
 
         :param q: Source quaternion.
-        :type q: :class:`~.quaternion.Quaternion`
-        :returns: ``None``
-        :rtype: None
+        :type q: :class:`~harness_designer.geometry.angle.quaternion.Quaternion`
         """
 
         self._q.w = q.w
@@ -372,9 +407,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def y(self) -> float:
         """
-        Return the cached Y Euler angle or ``nan`` when UNKNOWN.
+        The cached Y Euler angle in degrees.
 
-        :returns: Y-axis rotation in degrees, or ``nan`` when the Euler cache is unavailable.
+        :returns: The angle, or ``nan`` when there is no Euler cache.
         :rtype: float
         """
 
@@ -388,12 +423,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def y(self, value: float) -> None:
         """
-        Set the cached Y Euler angle and update the quaternion.
+        Set the Y Euler angle, rebuild the rotation and fire the callbacks.
 
-        :param value: New Y-axis rotation in degrees.
+        Does nothing when there is no Euler cache.
+
+        :param value: New Y angle in degrees.
         :type value: float
-        :returns: ``None``
-        :rtype: None
         """
 
         if self.__euler_angles is None:
@@ -410,9 +445,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def z(self) -> float:
         """
-        Return the cached Z Euler angle or ``nan`` when UNKNOWN.
+        The cached Z Euler angle in degrees.
 
-        :returns: Z-axis rotation in degrees, or ``nan`` when the Euler cache is unavailable.
+        :returns: The angle, or ``nan`` when there is no Euler cache.
         :rtype: float
         """
 
@@ -426,12 +461,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def z(self, value: float) -> None:
         """
-        Set the cached Z Euler angle and update the quaternion.
+        Set the Z Euler angle, rebuild the rotation and fire the callbacks.
 
-        :param value: New Z-axis rotation in degrees.
+        Does nothing when there is no Euler cache.
+
+        :param value: New Z angle in degrees.
         :type value: float
-        :returns: ``None``
-        :rtype: None
         """
 
         if self.__euler_angles is None:
@@ -448,9 +483,11 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def _leave_pool(self) -> None:
         """
-        Take a private copy of the quaternion, Euler angles and matrix, so this
-        angle no longer aliases pool rows. Called by ``SlotPool.release`` for an
-        angle that outlives its block (see the module docstring of ``database/project_db/pjt_housing.py`` ("POOLED 3D STORAGE"), section 3).
+        Take private copies of the quaternion, Euler angles and matrix.
+
+        Called by ``SlotPool.release`` for an angle that outlives its block (see the
+        module docstring of ``database/project_db/pjt_housing.py`` ("POOLED 3D
+        STORAGE"), section 3).
         """
 
         self._q._data = self._q._data.copy()  # NOQA
@@ -463,9 +500,10 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def copy(self) -> "Angle":
         """
-        Return a copy of this angle.
+        Return an unshared copy of this angle.
 
-        :returns: New angle with the same quaternion and cached Euler data when available.
+        :returns: A new angle with the same quaternion and, when there is one, the same
+                  Euler cache.
         :rtype: :class:`Angle`
         """
 
@@ -478,14 +516,20 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __get_quat_from_other(other: _Union["Angle", np.ndarray | _quaternion.Quaternion]) -> _quaternion.Quaternion:
         """
-        Convert supported operands into a quaternion.
+        Turn an angle-like operand into a quaternion.
 
-        :param other: Angle-like operand.
-        :type other: :class:`Angle` | :class:`numpy.ndarray` | :class:`~.quaternion.Quaternion`
-        :returns: Converted quaternion.
-        :rtype: :class:`~.quaternion.Quaternion`
-        :raises ValueError: If a NumPy array has an unsupported shape.
-        :raises TypeError: If ``other`` is an unsupported type.
+        A ``(4,)`` array is read as a quaternion and a ``(3,)`` array as Euler angles in
+        degrees.
+
+        :param other: The operand.
+        :type other: :class:`Angle` | :class:`numpy.ndarray` | :class:`~harness_designer.geometry.angle.quaternion.Quaternion`
+
+        :returns: The quaternion.
+        :rtype: :class:`~harness_designer.geometry.angle.quaternion.Quaternion`
+
+        :raises ValueError: An array of another shape.
+
+        :raises TypeError: An unsupported type.
         """
 
         if isinstance(other, Angle):
@@ -511,10 +555,7 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __update_matrix(self) -> None:
         """
-        Refresh the cached rotation matrix from the quaternion.
-
-        :returns: ``None``
-        :rtype: None
+        Refresh the stored rotation matrix from the quaternion, in place.
         """
 
         matrix = self._q.as_matrix
@@ -526,12 +567,17 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __iadd__(self, other: _Union["Angle", np.ndarray]) -> _Self:
         """
-        Compose this angle with ``other`` in place.
+        Compose this angle with another in place and fire the callbacks.
 
-        :param other: Angle-like operand.
+        When ``other`` is an angle and both have Euler angles, those are added component
+        by component and the rotation is rebuilt from the sum. Otherwise the quaternions
+        are composed.
+
+        :param other: Angle, Euler array or quaternion array.
         :type other: :class:`Angle` | :class:`numpy.ndarray`
-        :returns: This angle instance.
-        :rtype: Self
+
+        :returns: This angle.
+        :rtype: :class:`Angle`
         """
 
         if isinstance(other, Angle):
@@ -562,11 +608,16 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __add__(self, other: _Union["Angle", np.ndarray]) -> "Angle":
         """
-        Return the composition of this angle with ``other``.
+        Return the composition of this angle with another.
 
-        :param other: Angle-like operand.
+        When ``other`` is an angle and both have Euler angles the result is built from
+        their component sums; otherwise the quaternions are composed and the result has
+        no Euler cache.
+
+        :param other: Angle, Euler array or quaternion array.
         :type other: :class:`Angle` | :class:`numpy.ndarray`
-        :returns: Combined angle.
+
+        :returns: A new angle.
         :rtype: :class:`Angle`
         """
 
@@ -589,12 +640,17 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __isub__(self, other: _Union["Angle", np.ndarray]) -> _Self:
         """
-        Subtract ``other`` from this angle in place.
+        Subtract another angle from this one in place and fire the callbacks.
 
-        :param other: Angle-like operand.
+        When ``other`` is an angle and both have Euler angles, those are subtracted
+        component by component and the rotation is rebuilt. Otherwise the quaternion
+        difference is taken.
+
+        :param other: Angle, Euler array or quaternion array.
         :type other: :class:`Angle` | :class:`numpy.ndarray`
-        :returns: This angle instance.
-        :rtype: Self
+
+        :returns: This angle.
+        :rtype: :class:`Angle`
         """
 
         if isinstance(other, Angle):
@@ -625,11 +681,16 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __sub__(self, other: _Union["Angle", np.ndarray]) -> "Angle":
         """
-        Return this angle minus ``other``.
+        Return this angle minus another.
 
-        :param other: Angle-like operand.
+        When ``other`` is an angle and both have Euler angles the result is built from
+        their component differences; otherwise from the quaternion difference, with no
+        Euler cache.
+
+        :param other: Angle, Euler array or quaternion array.
         :type other: :class:`Angle` | :class:`numpy.ndarray`
-        :returns: Angle difference.
+
+        :returns: A new angle.
         :rtype: :class:`Angle`
         """
 
@@ -651,11 +712,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __rmatmul__(self, other: np.ndarray | _point.Point) -> np.ndarray | _point.Point:
         """
-        Apply this angle to ``other`` in place when supported.
+        Rotate the left operand of ``@`` in place by this angle's quaternion.
 
-        :param other: Vector or point to rotate.
+        :param other: Vectors or point.
         :type other: :class:`numpy.ndarray` | :class:`~harness_designer.geometry.point.Point`
-        :returns: Rotated operand.
+
+        :returns: The operand.
         :rtype: :class:`numpy.ndarray` | :class:`~harness_designer.geometry.point.Point`
         """
 
@@ -688,11 +750,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __matmul__(self, other: np.ndarray | _point.Point) -> np.ndarray | _point.Point:
         """
-        Return ``other`` rotated by this angle.
+        Apply this angle's quaternion to ``other`` as ``other @ quaternion``.
 
-        :param other: Vector or point to rotate.
+        :param other: Vectors or point.
         :type other: :class:`numpy.ndarray` | :class:`~harness_designer.geometry.point.Point`
-        :returns: Rotated copy of ``other``.
+
+        :returns: The rotated operand.
         :rtype: :class:`numpy.ndarray` | :class:`~harness_designer.geometry.point.Point`
         """
 
@@ -719,9 +782,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __bool__(self) -> bool:
         """
-        Return whether this angle is not the identity rotation.
+        Tell whether this is not the identity rotation.
 
-        :returns: ``True`` when the quaternion differs from identity.
+        :returns: ``True`` when the quaternion is not close to ``(1, 0, 0, 0)``.
         :rtype: bool
         """
 
@@ -731,11 +794,14 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __eq__(self, other: "Angle") -> bool:
         """
-        Return whether this angle matches ``other``.
+        Compare the quaternions of two angles, within ``numpy.isclose`` tolerance.
+
+        ``q`` and ``-q`` compare unequal although they are the same rotation.
 
         :param other: Angle to compare against.
         :type other: :class:`Angle`
-        :returns: ``True`` when the quaternions are numerically equal.
+
+        :returns: ``True`` when the quaternions are close.
         :rtype: bool
         """
 
@@ -745,11 +811,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __ne__(self, other: "Angle") -> bool:
         """
-        Return whether this angle differs from ``other``.
+        The negation of :meth:`__eq__`.
 
         :param other: Angle to compare against.
         :type other: :class:`Angle`
-        :returns: ``True`` when the quaternions are not numerically equal.
+
+        :returns: ``True`` when the quaternions are not close.
         :rtype: bool
         """
 
@@ -759,9 +826,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def as_euler_numpy(self) -> np.ndarray:
         """
-        Return cached Euler angles as a NumPy array.
+        The cached Euler angle array itself, in degrees.
 
-        :returns: Cached Euler values.
+        :returns: The ``(3,)`` array, or ``None`` when there is no cache.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -772,9 +839,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def as_euler_float(self) -> tuple[float, float, float]:
         """
-        Return cached Euler angles as floats.
+        The cached Euler angles as floats, in degrees.
 
-        :returns: ``[x, y, z]`` Euler values.
+        :returns: ``(x, y, z)``; three ``nan`` values when there is no cache.
         :rtype: tuple[float, float, float]
         """
 
@@ -786,9 +853,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def as_quat_numpy(self) -> np.ndarray:
         """
-        Return quaternion components as a NumPy array.
+        The quaternion's ``(w, x, y, z)`` array itself.
 
-        :returns: Quaternion data.
+        :returns: The component array.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -798,10 +865,10 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def as_quat_float(self) -> tuple[float, float, float, float]:
         """
-        Return quaternion components as floats.
+        The quaternion components as floats.
 
-        :returns: Quaternion values.
-        :rtype: tuple[float, float, float]
+        :returns: ``(w, x, y, z)``.
+        :rtype: tuple[float, float, float, float]
         """
 
         return tuple(float(str(item)) for item in self._q.as_numpy.tolist())
@@ -810,9 +877,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def as_euler_int(self) -> tuple[int, int, int]:
         """
-        Return cached Euler angles truncated to integers.
+        The cached Euler angles truncated to integers.
 
-        :returns: Integer Euler values.
+        :returns: ``(x, y, z)``.
         :rtype: tuple[int, int, int]
         """
 
@@ -824,10 +891,10 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
         self
     ) -> tuple[list[float, float, float], list[float, float, float], list[float, float, float]]:
         """
-        Return the cached rotation matrix as nested float lists.
+        The rotation matrix as nested float lists.
 
-        :returns: Rotation matrix rows.
-        :rtype: list[list[float, float, float], list[float, float, float], list[float, float, float]]
+        :returns: The three rows.
+        :rtype: tuple[list[float], list[float], list[float]]
         """
 
         return tuple([float(str(item)) for item in row] for row in self._matrix.tolist())
@@ -836,9 +903,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def as_matrix_numpy(self) -> np.ndarray:
         """
-        Return the cached rotation matrix.
+        The stored ``3 x 3`` rotation matrix itself.
 
-        :returns: Rotation matrix.
+        It is the column-vector matrix (``R @ v``), while the rest of the code applies
+        rotations to row vectors as ``v @ R.T``.
+
+        :returns: The matrix.
         :rtype: :class:`numpy.ndarray`
         """
 
@@ -847,9 +917,11 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __iter__(self) -> Iterable[float]:
         """
-        Iterate over Euler-angle components.
+        Iterate over the Euler angles computed from the quaternion.
 
-        :returns: Iterator yielding Euler angles in degrees.
+        The cached Euler angles are not used.
+
+        :returns: Iterator giving X, Y and Z in degrees.
         :rtype: collections.abc.Iterable[float]
         """
 
@@ -860,9 +932,9 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def __str__(self) -> str:
         """
-        Return a readable Euler-angle string.
+        Return a readable string of the Euler angles computed from the quaternion.
 
-        :returns: String form of the angle.
+        :returns: ``'X: ..., Y: ..., Z: ...'``.
         :rtype: str
         """
 
@@ -873,35 +945,33 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @classmethod
     @_check_types.do
     def from_direction(cls, direction: np.ndarray) -> "Angle":
-        """Create quaternion to rotate +Z axis to align with direction
-        -- *direction* must already be a unit vector, same contract as
-        before.
+        """
+        Create the rotation that takes the +Z axis onto a direction.
 
-        Uses the "shortest arc between two unit vectors" quaternion
-        identity (``w = 1 + dot``, ``xyz = cross(a, b)``, then
-        normalize -- ``Quaternion.__init__`` already does that last
-        step) instead of the old ``axis = cross(...)/|cross(...)|`` +
-        ``acos(dot)`` construction, which had a real, confirmed bug:
-        its "already aligned with a pole" special case snapped ANY
-        *direction* within its 0.0001 dot-product tolerance of +/-Z
-        (roughly the nearest 0.8 degrees of arc) to the EXACT pole
-        rotation (identity, or the fixed 180-degree-about-X flip),
-        discarding the true residual angle entirely. For a smooth sweep
-        of directions passing near a pole -- exactly what
-        rotation_handlers/rotation_ring's per-tick growth directions
-        are (one per tick around a full circle; the rings now place their
-        labels with the array form of this formula,
-        ``geometry.batch.quaternions_from_directions``) -- that produced a frozen band of ticks
-        all snapped to the same flat orientation, then a visible jump
-        where the general formula picked back up just outside that
-        band: confirmed directly by comparing both formulas' rotated-
-        axis output across a sweep through the pole (2026-09-24,
-        Kevin) -- the old one holds flat for about 1.5 degrees around
-        the pole then jumps, the new one traces a smooth curve through
-        it with no discontinuity. This formula has no such special
-        case to begin with: ``w``/``xyz`` shrink together, smoothly,
-        all the way to the true antiparallel direction, which is the
-        only point where both are exactly zero (guarded below).
+        Uses the "shortest arc between two unit vectors" identity (``w = 1 + dot``,
+        ``xyz = cross(a, b)``, then normalise, which ``Quaternion.__init__`` does). It
+        replaced an ``axis = cross(...) / |cross(...)|`` plus ``acos(dot)`` construction
+        that had a real, confirmed bug: its "already aligned with a pole" special case
+        snapped any direction within a 0.0001 dot-product tolerance of +/-Z (roughly the
+        nearest 0.8 degrees of arc) to the exact pole rotation (identity, or the fixed
+        180 degree flip about X), discarding the residual angle. For a smooth sweep of
+        directions passing near a pole, which is what the per-tick growth directions of
+        ``rotation_handlers/rotation_ring`` are (the rings now place their labels with
+        the array form of this formula,
+        ``geometry.batch.quaternions_from_directions``), that gave a frozen band of ticks
+        all snapped to one flat orientation and then a visible jump where the general
+        formula resumed. Confirmed by comparing both formulas' rotated axis across a
+        sweep through the pole (2026-09-24): the old one holds flat for about 1.5 degrees
+        around the pole and then jumps, this one traces a smooth curve with no
+        discontinuity. ``w`` and ``xyz`` shrink together all the way to the antiparallel
+        direction, the only place where both are zero; a direction that close to -Z is
+        guarded and gets the half turn about X.
+
+        :param direction: Unit vector to point +Z at. It must already be normalised.
+        :type direction: :class:`numpy.ndarray`
+
+        :returns: The angle, with no Euler cache.
+        :rtype: :class:`Angle`
         """
 
         z_axis = np.array([0.0, 0.0, 1.0], dtype=np.float32)
@@ -927,13 +997,17 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
 
         :param x: Rotation about the X axis.
         :type x: float
+
         :param y: Rotation about the Y axis.
         :type y: float
+
         :param z: Rotation about the Z axis.
         :type z: float
-        :param db_id: Optional shared-instance identifier.
+
+        :param db_id: Shared-instance identifier.
         :type db_id: bytes | None
-        :returns: New angle instance.
+
+        :returns: The angle, with the given values as its Euler cache.
         :rtype: :class:`Angle`
         """
 
@@ -946,25 +1020,29 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     def from_views(cls, quat_view: np.ndarray, euler_view: np.ndarray, matrix_view: np.ndarray,
                    db_id: bytes | None = None) -> "Angle":
         """
-        Create an angle whose quaternion, Euler angles and rotation matrix ARE
-        rows of a pool (see :mod:`~harness_designer.geometry.slot_pool`):
-        nothing is copied, and a write by the pool's owner is seen by the angle
-        and the other way round. The rows must stay the same arrays for the
-        angle's whole life.
+        Create an angle whose data are rows of a pool.
+
+        The quaternion, Euler angles and rotation matrix ARE the given rows (see
+        :mod:`~harness_designer.geometry.slot_pool`): nothing is copied, and a write by
+        the pool's owner is seen by the angle and the other way round. The rows must stay
+        the same arrays for the angle's whole life. How and why pool rows are used: see
+        the module docstring of ``database/project_db/pjt_housing.py`` ("POOLED 3D
+        STORAGE"), sections 3 and 7.
 
         :param quat_view: float32 ``(4,)`` row, ``(w, x, y, z)``.
         :type quat_view: :class:`numpy.ndarray`
+
         :param euler_view: float32 ``(3,)`` row, degrees.
         :type euler_view: :class:`numpy.ndarray`
+
         :param matrix_view: float32 ``(3, 3)`` row.
         :type matrix_view: :class:`numpy.ndarray`
-        :param db_id: Optional shared-instance identifier.
+
+        :param db_id: Shared-instance identifier.
         :type db_id: bytes | None
+
         :returns: The angle.
         :rtype: :class:`Angle`
-
-        How and why pool rows are used: see the module docstring of ``database/project_db/pjt_housing.py`` ("POOLED 3D STORAGE"),
-        sections 3 and 7.
         """
 
         q = _quaternion.Quaternion(q=quat_view)  # NOQA
@@ -978,13 +1056,17 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
         """
         Create an angle from quaternion data.
 
-        :param q: Quaternion components or quaternion object.
-        :type q: list[float, float, float, float] | :class:`numpy.ndarray` | :class:`~.quaternion.Quaternion`
-        :param euler_angles: Optional cached Euler values.
-        :type euler_angles: list[float, float, float] | None
-        :param db_id: Optional shared-instance identifier.
+        :param q: ``(w, x, y, z)`` components, or a quaternion that is then used as it
+                  is.
+        :type q: list[float] | :class:`numpy.ndarray` | :class:`~harness_designer.geometry.angle.quaternion.Quaternion`
+
+        :param euler_angles: Euler angles in degrees to cache.
+        :type euler_angles: list[float] | None
+
+        :param db_id: Shared-instance identifier.
         :type db_id: bytes | None
-        :returns: New angle instance.
+
+        :returns: The angle.
         :rtype: :class:`Angle`
         """
 
@@ -996,7 +1078,20 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @classmethod
     @_check_types.do
     def from_matrix(cls, matrix: np.ndarray, db_id: bytes | None = None) -> "Angle":
-        """Convert a 3x3 rotation matrix to a unit quaternion (w, x, y, z)."""
+        """
+        Create an angle from a ``3 x 3`` rotation matrix.
+
+        The quaternion with a non-negative ``w`` is chosen.
+
+        :param matrix: Column-vector rotation matrix.
+        :type matrix: :class:`numpy.ndarray`
+
+        :param db_id: Shared-instance identifier.
+        :type db_id: bytes | None
+
+        :returns: The angle, with no Euler cache.
+        :rtype: :class:`Angle`
+        """
 
         m00 = matrix[0, 0]
         m01 = matrix[0, 1]
@@ -1058,17 +1153,21 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     def from_points(cls, p1: _point.Point, p2: _point.Point,
                     db_id: bytes | None = None) -> "Angle":  # NOQA
         """
-        Create an angle that aligns the local forward axis to the line ``p1`` → ``p2``.
+        Create the rotation that lines the object's forward axis up with a line.
 
-        :param p1: Start point.
+        :param p1: Start point of the line.
         :type p1: :class:`~harness_designer.geometry.point.Point`
-        :param p2: End point.
+
+        :param p2: End point of the line.
         :type p2: :class:`~harness_designer.geometry.point.Point`
-        :param db_id: Optional shared-instance identifier.
+
+        :param db_id: Shared-instance identifier.
         :type db_id: bytes | None
-        :returns: Angle derived from the two points.
+
+        :returns: The angle; identity when the points (nearly) coincide.
         :rtype: :class:`Angle`
-        :raises RuntimeError: If a valid right vector cannot be computed.
+
+        :raises RuntimeError: No usable right vector can be computed.
         """
 
         # the sign for all of the verticies in the array needs to be flipped in
@@ -1122,17 +1221,29 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
                    up_ref: _point.Point,
                    db_id: bytes | None = None) -> "Angle":
         """
-        Create an angle from a full orientation frame (position + forward + up).
+        Create an angle from a full orientation frame: position, forward and up.
 
-        Unlike :meth:`from_points`, this method does not assume world Y as the
-        up direction.  Pass the object's local Y axis reference point so that
-        roll is correctly preserved through arbitrary delta rotations.
+        Unlike :meth:`from_points` this does not assume world Y as up. Passing a point on
+        the object's local Y axis keeps the roll correct through arbitrary rotations.
 
         :param pos: Object position in world space.
-        :param fwd_ref: Point 10 units along the object's local +Z in world space.
-        :param up_ref: Point 10 units along the object's local +Y in world space.
-        :param db_id: Optional shared-instance identifier.
+        :type pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param fwd_ref: Point along the object's local +Z in world space, 10 units out.
+        :type fwd_ref: :class:`~harness_designer.geometry.point.Point`
+
+        :param up_ref: Point along the object's local +Y in world space, 10 units out.
+        :type up_ref: :class:`~harness_designer.geometry.point.Point`
+
+        :param db_id: Shared-instance identifier.
+        :type db_id: bytes | None
+
+        :returns: The angle; identity when a reference point (nearly) coincides with
+                  ``pos``. When forward and up are parallel, :meth:`from_points` of
+                  ``pos`` and ``fwd_ref`` is used.
+        :rtype: :class:`Angle`
         """
+
         pos_np = pos.as_numpy
 
         fwd = fwd_ref.as_numpy - pos_np
@@ -1162,15 +1273,18 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
     @_check_types.do
     def from_axis_angle(cls, axis: np.ndarray, angle: float, db_id: bytes | None = None) -> "Angle":
         """
-        Create an angle from an axis-angle rotation.
+        Create an angle from a rotation axis and an angle.
 
         :param axis: Rotation axis.
         :type axis: :class:`numpy.ndarray`
-        :param angle: Rotation amount in radians.
+
+        :param angle: Rotation in radians.
         :type angle: float
-        :param db_id: Optional shared-instance identifier.
+
+        :param db_id: Shared-instance identifier.
         :type db_id: bytes | None
-        :returns: New angle instance.
+
+        :returns: The angle, with no Euler cache.
         :rtype: :class:`Angle`
         """
 

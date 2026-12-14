@@ -95,14 +95,38 @@ PICK_SCRIPT = r'''
 
 @_check_types.do
 def pick_script(x: int, y: int) -> str:
-    """:data:`PICK_SCRIPT` for a click at (*x*, *y*) CSS pixels."""
+    """
+    Fill :data:`PICK_SCRIPT` in for a click position.
+
+    :param x: X of the click in CSS pixels.
+    :type x: int
+
+    :param y: Y of the click in CSS pixels.
+    :type y: int
+
+    :returns: The JavaScript to run in the page.
+    :rtype: str
+    """
+
     return PICK_SCRIPT.replace('%X%', str(int(x))).replace('%Y%', str(int(y)))
 
 
 @_check_types.do
-def parse_pick(text: object) -> dict[str, str] | None:
-    """The page's answer to :data:`PICK_SCRIPT` as a dict of strings, or
-    ``None`` if it is missing or malformed."""
+def parse_pick(text) -> dict[str, str] | None:
+    """
+    Validate the page's answer to :data:`PICK_SCRIPT`.
+
+    The answer is untrusted data from the browsed page. Over-long selectors are
+    rejected and long text is cut.
+
+    :param text: What the script returned.
+    :type text: 
+
+    :returns: A dict with ``tag``, ``selector``, ``similar``, ``text``, ``href``
+              and ``src``, or ``None`` when it is missing or malformed.
+    :rtype: dict[str, str] | None
+    """
+
     if not isinstance(text, str):
         return None
 
@@ -136,12 +160,38 @@ def parse_pick(text: object) -> dict[str, str] | None:
 def pick_snippet(pick: dict[str, str], what: str = 'text', *, every_similar: bool = False,
                  doc_name: str = 'html', soup_name: str = 'soup', parser: str = 'lxml',
                  taken: set[str] | None = None) -> _snippets.Snippet:
-    """Code that reads the picked element out of the downloaded page.
+    """
+    Make code that reads the picked element out of the downloaded page.
+
+    :param pick: The validated pick from :func:`parse_pick`.
+    :type pick: dict[str, str]
 
     :param what: ``'text'``, ``'href'`` or ``'src'``.
+    :type what: str
+
     :param every_similar: Use the broader selector and read every match.
+    :type every_similar: bool
+
+    :param doc_name: Variable holding the page source in the script.
+    :type doc_name: str
+
+    :param soup_name: Variable for the BeautifulSoup object; the line creating it
+                      is left out when the name is already in *taken*.
+    :type soup_name: str
+
+    :param parser: BeautifulSoup parser name.
+    :type parser: str
+
+    :param taken: Variable names already used in the script.
+    :type taken: set[str] | None
+
+    :returns: The snippet, with a warning that the selector came from the rendered
+              page.
+    :rtype: :class:`~harness_designer.scraping.snippets.Snippet`
+
     :raises ValueError: The pick has no usable selector or no such attribute.
     """
+
     if what not in ('text', 'href', 'src'):
         raise ValueError(f'cannot read "{what}" from an element')
 

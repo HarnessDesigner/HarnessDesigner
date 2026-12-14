@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Base class of the schematic view objects and its plane geometry helpers.
+
+The schematic is the X/Z plane seen from straight above, so dragging is locked
+to that plane and rotation is about world Y only.
+"""
+
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 import math
@@ -35,9 +42,25 @@ Config = _config.Config.editor_schematic
 
 @_check_types.do
 def box_hit_test(obb: np.ndarray | None, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
-    """Whether a ray hits the oriented box *obb* (``(8, 3)``, the pool's
-    corner order) -- what a label's hit test is: the box, never its glyph
-    triangles."""
+    """
+    Whether a ray hits an oriented box.
+
+    This is what the hit test of a label is: the box, never its glyph triangles.
+
+    :param obb: ``(8, 3)`` box corners in the pool's corner order, or None.
+    :type obb: :class:`numpy.ndarray` | None
+
+    :param ray_origin: ``(3,)`` world space start of the ray.
+    :type ray_origin: :class:`numpy.ndarray`
+
+    :param ray_direction: ``(3,)`` world space direction of the ray.
+    :type ray_direction: :class:`numpy.ndarray`
+
+    :returns: True when the ray hits the box, False when it misses or *obb* is
+              None.
+    :rtype: bool
+    """
+
     if obb is None:
         return False
 
@@ -50,26 +73,44 @@ def box_hit_test(obb: np.ndarray | None, ray_origin: np.ndarray, ray_direction: 
 
 @_check_types.do
 def _quat_about_y(degrees: float) -> _quaternion.Quaternion:
-    """Return the quaternion rotating *degrees* about world Y.
-
-    Not used by ``BaseSchematic`` itself -- ``_render_geometry``/``BaseVar``'s
-    ``_compute_obb``/``_compute_aabb`` all use ``self._angle``'s own
-    native quaternion directly (``angle2d.y``, since that's the axis a
-    Y=0-flat 2D primitive must spin about to stay flat). Kept as
-    a plain utility for callers that need a raw Y-rotation quaternion/
-    point-rotation without going through a live ``Angle`` object at all
-    (e.g. ``objects_schematic/housing.py``'s extras positioning).
     """
+    Build the quaternion that rotates about world Y.
+
+    :class:`BaseSchematic` does not use it: rendering and the bounding boxes use
+    the object's own ``_angle`` quaternion directly (the Y axis is the one a flat
+    2D primitive must spin about to stay flat). It is a utility for callers that
+    need a raw Y rotation without a live
+    :class:`~harness_designer.geometry.angle.angle.Angle` object, such as the
+    positioning of the extras in ``objects_schematic/housing.py``.
+
+    :param degrees: Rotation about world Y in degrees.
+    :type degrees: float
+
+    :returns: The rotation.
+    :rtype: :class:`~harness_designer.geometry.angle.quaternion.Quaternion`
+    """
+
     return _quaternion.Quaternion.from_axis_angle([0.0, 1.0, 0.0], math.radians(degrees))
 
 
 @_check_types.do
 def _rotate_about_y(points: np.ndarray, degrees: float) -> np.ndarray:
-    """Rotate an ``(N, 3)`` array of points about world Y by *degrees*.
-
-    Same quaternion-vector rotation formula already used throughout the
-    project_db angle-update paths (e.g. ``PJTHousing._update_angle3d``).
     """
+    Rotate an array of points about world Y.
+
+    It is the same quaternion vector rotation formula the ``project_db`` angle
+    update paths use.
+
+    :param points: ``(N, 3)`` array of points.
+    :type points: :class:`numpy.ndarray`
+
+    :param degrees: Rotation about world Y in degrees.
+    :type degrees: float
+
+    :returns: The rotated ``(N, 3)`` array. *points* is not modified.
+    :rtype: :class:`numpy.ndarray`
+    """
+
     q = _quat_about_y(degrees)
     qvec = np.array([q.x, q.y, q.z], dtype=np.float32)
     t = np.cross(qvec, points)
@@ -78,18 +119,19 @@ def _rotate_about_y(points: np.ndarray, degrees: float) -> np.ndarray:
 
 class BaseSchematic(_objectsvar.BaseVar):
     """
-    Base class for 2D schematic representations of objects
+    Base class of the 2D schematic view of an object, drawn with OpenGL.
 
-    Uses OpenGL for rendering in the 2D schematic editor. Objects that
-    render via a shared primitive VBO (see ``shapes/``) pass ``vbo``/
-    ``scale``/``material`` and get the same lifecycle
-    ``objects.objects_3d.base_3d.Base3D`` uses (``_compute_obb``/
-    ``_compute_aabb``, bound position/angle/scale updates, selection
-    material swap, ``_render_geometry``) -- see ``objects_schematic/housing.py``
-    for the first (and so far only) real user of this path. Object types
-    not yet migrated from the legacy immediate-mode ``render_gl()`` path
-    (terminal, cavity, wire, ...) simply don't pass them and keep working
-    unchanged (``vbo`` stays ``None``).
+    Object types that render a VBO (a shared primitive from ``shapes``, or a
+    :class:`~harness_designer.shapes.text.Text`) pass ``vbo``, ``scale`` and
+    ``material`` and get the same lifecycle the 3D base uses: bounding boxes, bound
+    position, angle and scale updates, the selection material swap and the render
+    passes. Types that have no schematic presence pass None for all of them and
+    ``vbo`` stays None.
+
+    Public attributes:
+
+    * ``editor2d``: The schematic editor.
+    * ``mainframe``: The application main window.
     """
 
     @_check_types.do
@@ -97,27 +139,38 @@ class BaseSchematic(_objectsvar.BaseVar):
                  vbo: _vbo.VBOHandlerBase | _text.Text | None, angle: _angle.Angle | None,
                  position: _point.Point | None, scale: _point.Point | None,
                  material: _materials.GLMaterial | None):
-        """Initialise the :class:`BaseSchematic` instance.
+        """
+        Attach the view to the schematic editor and its bounding box pools.
 
-        :param parent: Parent object.
-        :type parent: _ObjectBase
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_project_db.PJTEntryBase`
-        :param position: Position value (``position2d``).
-        :type position: :class:`_point.Point`
-        :param angle: Value for ``angle`` (``angle2d``; only ``.z`` is
-            meaningful -- this app's single-DOF 2D rotation convention).
-        :type angle: :class:`_angle.Angle`
-        :param vbo: Shared primitive VBO to render with (or a
-            ``shapes.text.Text``, which duck-types the same VBO-handler
-            interface -- see its own "VBOHandlerBase-compatible
-            interface" docstring). ``None`` (default) for object types
-            still on the legacy immediate-mode path.
-        :type vbo: :class:`_vbo.VBOHandlerBase` | :class:`_text.Text` | None
-        :param scale: World-space size to render the unit-sized ``vbo`` at.
-        :type scale: :class:`_point.Point` | None
-        :param material: Fill material/colour.
-        :type material: :class:`_materials.GLMaterial` | None
+        Initialisation stops early, leaving the object unset, when *parent* has no
+        main window or editor to attach to. Visibility is read from and followed on the
+        database entry's ``is_visible2d``; an entry without it is not visible.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param db_obj: Database entry the object shows, or None.
+        :type db_obj: :class:`~harness_designer.database.global_db.bases.EntryBase` |
+                      :class:`~harness_designer.database.project_db.pjt_bases.PJTEntryBase` |
+                      None
+
+        :param vbo: Primitive VBO (or text) handler to render with, or None for a type
+                    that is not drawn here.
+        :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase` |
+                   :class:`~harness_designer.shapes.text.Text` | None
+
+        :param angle: Schematic angle. Only rotation about Y is meaningful.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle` | None
+
+        :param position: Schematic position.
+        :type position: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param scale: World size the unit sized *vbo* is rendered at.
+        :type scale: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param material: Fill material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial` |
+                        None
         """
 
         try:
@@ -139,11 +192,17 @@ class BaseSchematic(_objectsvar.BaseVar):
 
     @_check_types.do
     def drag(self, delta: _point.Point) -> None:
-        """Same as :meth:`BaseVar.drag`, but locked to the X/Z board
-        plane -- this view's camera is permanently locked top-down
-        looking straight down world Y, so Y movement is never meaningful
-        here regardless of object type.
         """
+        Apply a drag step locked to the X/Z board plane.
+
+        The camera of this view is locked looking straight down world Y, so movement
+        in Y is never meaningful here. The boxes are recomputed afterwards. An object
+        without a VBO has its scale, material and box attributes cleared instead.
+
+        :param delta: World space distance to move this step; its Y part is ignored.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super().drag(_point.Point(delta.x, 0.0, delta.z))
 
         if self._vbo is None:
@@ -164,17 +223,37 @@ class BaseSchematic(_objectsvar.BaseVar):
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Generic locked-X/Z drag arming/dispatch, plus rotation-gizmo
-        arming/dispatch (see rotation_handlers.rotation_rings.
-        RotationRings) -- applies to any schematic object type that
-        doesn't need bespoke drag behavior (see drag_handlers.
-        editor_schematic.generic.Generic's own docstring for the full
-        list). Wire overrides this outright with its own segment-drag
-        arm/forward logic instead of this generic one; WireMarker
-        overrides it to arm its own handler class -- and get no rotation
-        support at all as a result, same reasoning as
-        objects_3d.base_3d.Base3D's own version of this docstring.
         """
+        Arm and feed the generic drag handler and rotation gizmo.
+
+        It serves every schematic object type that needs no special drag behaviour. A
+        right press on the selected object arms the rotation gizmo and a left press on
+        it arms a plane locked drag. A release that ends a drag with no motion is not
+        consumed, so a plain click still toggles the selection. Wire overrides this
+        with its own segment drag, and WireMarker to arm its own handler class (and so
+        gets no rotation).
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels. It is
+                         only used for motion while a drag handler is armed.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed by a handler.
+        :rtype: bool
+        """
+
         from ...rotation_handlers import rotation_rings as _rotation_rings
 
         if isinstance(self._active_handler, _rotation_rings.RotationRings):
@@ -224,23 +303,36 @@ class BaseSchematic(_objectsvar.BaseVar):
         self, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forward one mouse event to the already-armed rotation gizmo --
-        see objects_3d.base_3d.Base3D._handle_rotation_interaction (same
-        shape, this view's own single Y-axis ring instead of 3 axes, and
-        the same "only consume what actually hit the gizmo" rule, plus
-        the same RIGHT_UP-not-RIGHT_DOWN, motion-gated toggle-off, so the
-        camera's own mouse controls still work while the ring/protractor
-        are on screen).
-
-        Simpler than Base3D's own LEFT_DOWN branch: this view's gizmo has
-        no torus and comes up with its one axis already active (see
-        rotation_handlers.editor_schematic.generic's own module
-        docstring), so there is no "pick a torus to activate" state and
-        no sibling axis to switch to -- a miss on both protractor bands
-        is a click-off: the gizmo closes on the LEFT_UP if nothing moved
-        in between (see :attr:`_rotation_click_missed`), so a left-drag
-        on open space still pans the camera with the gizmo left up.
         """
+        Forward one mouse event to the armed rotation gizmo.
+
+        It has the shape of the 3D version, with one Y axis ring instead of three: only
+        what actually hits the gizmo is consumed, and the toggle off happens on a
+        motionless right release, so the camera's own mouse controls keep working while
+        the protractor is on screen.
+
+        This gizmo comes up with its single axis already active, so there is no torus
+        to pick. A left press that misses both protractor bands is a click off: the
+        gizmo closes on the left release if nothing moved in between, and a left drag
+        on open space still pans the camera with the gizmo left up.
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None. Not used.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
+        """
+
         rings = self._active_handler
         camera = self.editor2d.editor.camera
 
@@ -300,20 +392,19 @@ class BaseSchematic(_objectsvar.BaseVar):
 
     @_check_types.do
     def render_handler(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render whatever's currently armed on :attr:`_active_handler`
-        (a drag or rotation handler) -- e.g. the rotation-rings
-        protractor (this view has no move-arrows axis-lock gizmo of its
-        own -- see drag_handlers/editor_schematic's own module docstring,
-        a locked top-down 2D drag has no ambiguous axis to lock at all).
-
-        Called directly by ``canvas_base.py``'s own selected-object
-        rendering, not an automatic ``render()`` tail call, and the
-        handler itself is deliberately never registered as its own scene
-        object via ``mainframe.add_object`` -- see
-        ``objects_3d.base_3d.Base3D.render_handler``'s own docstring
-        (same shape, this view's own single Y-axis ring instead of 3
-        axes) for the full reasoning.
         """
+        Draw the armed drag or rotation handler.
+
+        The canvas calls this as part of drawing the selected object; it is not a tail
+        call of ``render``, and the handler is deliberately not a scene object of its
+        own. This view has no move arrow gizmo, since a locked top down drag has no
+        ambiguous axis. Nothing is drawn unless the object has a mesh and a complete
+        transform.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if self._active_handler is None:
             return
 
@@ -334,30 +425,37 @@ class BaseSchematic(_objectsvar.BaseVar):
     @property
     @_check_types.do
     def editor(self) -> "_editor_schematic.EditorSchematic":
+        """
+        The schematic editor.
+
+        :returns: The editor this view object is shown in.
+        :rtype: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematic`
+        """
+
         return self.editor2d
 
     @property
     @_check_types.do
     def is_visible(self) -> bool:
-        """Return the is visible.
+        """
+        Whether the object is shown in the schematic.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: True when visible.
         :rtype: bool
         """
+
         return self._is_visible
 
     @is_visible.setter
     @_check_types.do
     def is_visible(self, value: bool) -> None:
-        """Set the is visible.
+        """
+        Show or hide the object in the schematic.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: True to show the object.
         :type value: bool
         """
+
         self._is_visible = value
         try:
             self.db_obj.is_visible_schematic = value
@@ -366,12 +464,29 @@ class BaseSchematic(_objectsvar.BaseVar):
 
     @_check_types.do
     def _is_visible_callback(self, *_: tuple[Any], **__: dict[str, Any]) -> None:
+        """
+        Re-read the database visibility and redraw the schematic.
+
+        :param _: Ignored callback arguments.
+        :type _: tuple
+
+        :param __: Ignored callback keyword arguments.
+        :type __: dict
+        """
+
         self._is_visible = self.db_obj.is_visible2d  # NOQA
         self.mainframe.editor2d.Refresh()
 
     @property
     @_check_types.do
     def _selected_color(self) -> _color.Color:
+        """
+        The configured schematic selection color.
+
+        :returns: A new color from the configuration.
+        :rtype: :class:`~harness_designer.color.Color`
+        """
+
         return _color.Color(*Config.colors.selected)
 
     # ------------------------------------------------------------------

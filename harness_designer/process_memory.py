@@ -69,6 +69,13 @@ def _windows_memory() -> tuple[int | None, int | None]:
     from ctypes import wintypes
 
     class _ProcessMemoryCountersEx(ctypes.Structure):
+        """
+        The Windows ``PROCESS_MEMORY_COUNTERS_EX`` structure.
+
+        ``GetProcessMemoryInfo`` fills it in.  ``cb`` has to be set to the size of
+        the structure before the call.  Only ``WorkingSetSize`` and
+        ``PrivateUsage`` are read back by :func:`_windows_memory`.
+        """
 
         _fields_ = [
             ('cb', wintypes.DWORD),

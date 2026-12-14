@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for text too long to edit in one line.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -8,24 +12,29 @@ from ... import check_types as _check_types
 
 
 class LongStringDialog(QtWidgets.QDialog):
-    """Represent a long string dialog in :mod:`harness_designer.ui.prop_ctrls.long_string_prop`.
+    """
+    Dialog with a plain text editor and OK/Cancel buttons.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Public attributes:
+
+    * ctrl: The ``QTextEdit`` holding the text.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, value: str, title: str = 'Enter Text'):
-        """Initialise the :class:`LongStringDialog` instance.
+        """
+        Build the dialog around the initial text.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param value: Value to store or process.
+        :param value: Initial text.
         :type value: str
-        :param title: Value for ``title``.
+
+        :param title: Window title.
         :type title: str
         """
+
         QtWidgets.QDialog.__init__(
             self, parent,
             QtCore.Qt.WindowType.Dialog | QtCore.Qt.WindowType.WindowStaysOnTopHint |
@@ -55,38 +64,44 @@ class LongStringDialog(QtWidgets.QDialog):
 
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
+        """
+        Return the edited text.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The plain text.
         :rtype: str
         """
+
         return self.ctrl.toPlainText()
 
 
 class LongStringProperty(QtWidgets.QWidget):
-    """Represent a long string property in :mod:`harness_designer.ui.prop_ctrls.long_string_prop`.
+    """
+    Read only one line view of a text with an edit button.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The ``...`` button opens :class:`LongStringDialog`; ``propertyChanged`` is
+    emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the accepted text differs.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, style: int = 0, units: str | None = None):
-        """Initialise the :class:`LongStringProperty` instance.
+        """
+        Build the caption, text field and edit button.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: `str`
-        :param style: Value for ``style``.
-        :type style: `int`
-        :param units: Value for ``units``.
-        :type units: `str | None`
+        :param label: Caption shown beside the control.
+        :type label: str
+
+        :param style: Not used by this control.
+        :type style: int
+
+        :param units: Unit text shown after the button, or ``None``.
+        :type units: str | None
         """
 
         super().__init__(parent)
@@ -122,9 +137,9 @@ class LongStringProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetDialogTitle(self, value: str) -> None:
         """
-        Execute the set dialog title operation.
+        Set the title of the edit dialog.
 
-        :param value: Value to store or process.
+        :param value: Window title.
         :type value: str
         """
 
@@ -133,9 +148,9 @@ class LongStringProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> str:
         """
-        Execute the get value operation.
+        Return the current text.
 
-        :returns: Return value. UNKNOWN details.
+        :returns: The text.
         :rtype: str
         """
 
@@ -144,9 +159,9 @@ class LongStringProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: str) -> None:
         """
-        Execute the set value operation.
+        Show a text without emitting ``propertyChanged``.
 
-        :param value: Value to store or process.
+        :param value: New text.
         :type value: str
         """
 
@@ -160,8 +175,9 @@ class LongStringProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_dialog_button(self) -> None:
         """
-        Handle the dialog button event.
+        Edit the text in the dialog and report a change.
         """
+
         dlg = LongStringDialog(self, self._value, self._dialog_title)
         dlg.adjustSize()
         dlg.move(self.mapToGlobal(self.rect().center()) - dlg.rect().center())
@@ -182,9 +198,25 @@ class LongStringProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

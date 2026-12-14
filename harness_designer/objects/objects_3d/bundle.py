@@ -1,5 +1,12 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a bundle and its context menu.
+
+A bundle is drawn as one plain tube along its path, through the tube drawing
+of :class:`~harness_designer.objects.mixins.tube.TubeMixin`.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -46,10 +53,18 @@ Config = _config.Config.editor_3d
 
 @capturable()
 class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.WaypointOwnerMixin):
-    """Represent a bundle in :mod:`harness_designer.objects.objects_3d.bundle`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a bundle: a tube along start, waypoints and stop.
+
+    The path's corners are drawn rounded, and the drawn tube is as wide as the
+    bundle's effective diameter. A selected bundle casts the outline of its drawn
+    path on the floor and its waypoints are its drag handles (see
+    :class:`~harness_designer.objects.mixins.waypoint_handles.WaypointOwnerMixin`).
+
+    ``_scale.x`` and ``_scale.y`` hold the diameter and ``_scale.z`` the total
+    length of the path.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_diameter', severity=2),
@@ -71,14 +86,19 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     @_check_types.do
     def __init__(self, parent: "_bundle.Bundle",
                  db_obj: "_pjt_bundle.PJTBundle"):
-        """Initialise the :class:`Bundle` instance.
+        """
+        Build the tube from the bundle's current path.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The diameter is ``handlers.bundle_diameter.effective_diameter``: the larger of
+        what the bundle's own wires need and the catalog minimum of any transition
+        branch it is plugged into (growing that branch's diameter to match, as a side
+        effect, when the wires need more room than the branch's minimum allows).
 
-        :param parent: Parent object.
-        :type parent: :class:`_bundle.Bundle`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_bundle.PJTBundle`
+        :param parent: The bundle wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.bundle.Bundle`
+
+        :param db_obj: The bundle's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
         """
 
         with parent.mainframe.editor3d.context:
@@ -141,22 +161,35 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     def _new_placeholder_bundle_db(
             mainframe: "_ui.MainFrame", part_id: bytes, part: "_bundle_cover.BundleCover",
     ) -> "_pjt_bundle.PJTBundle":
-        """Insert a fresh ``pjt_bundles`` row spanning two degenerate
-        (0, 0, 0) placeholder points -- shared by every :meth:`start_add`/
-        :meth:`start_add_from_branch` entry point so they can't drift
-        apart.
-
-        No ``pjt_concentrics`` row is created here (2026-09-29, user
-        decision -- concentrics detached from bundles for now):
-        concentric twisting is being redesigned and not every harness is
-        concentric-twisted, so a skeleton bundle carries no attachment to
-        it at all, same treatment ``PJTTransitionBranch`` already got
-        (BUNDLE_PLACEMENT.md section 9 #5). ``PJTBundle.concentric`` (and
-        everything derived from it -- ``.wires``, ``.diameter``, this
-        view's own diameter/color seeding, ``BundleLayout``'s) is
-        guarded to return ``None``/an empty default instead of crashing
-        when no concentric row exists.
         """
+        Insert a ``pjt_bundles`` row spanning two points at the origin.
+
+        Shared by :meth:`start_add` and :meth:`start_add_from_branch` so the two entry
+        points can't drift apart.
+
+        No ``pjt_concentrics`` row is created here (2026-09-29, user decision:
+        concentrics are detached from bundles for now). Concentric twisting is being
+        redesigned and not every harness is concentric twisted, so a skeleton bundle
+        carries no attachment to it at all, the same treatment
+        ``PJTTransitionBranch`` already got (BUNDLE_PLACEMENT.md section 9 #5).
+        ``PJTBundle.concentric``, everything derived from it (``.wires``,
+        ``.diameter``, this view's diameter and colour seeding, the bundle layout's)
+        returns ``None`` or an empty default instead of failing when no concentric row
+        exists.
+
+        :param mainframe: Main application frame, which holds the open project.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param part_id: Database id of the bundle cover part.
+        :type part_id: bytes
+
+        :param part: The bundle cover part, used to name the row.
+        :type part: :class:`~harness_designer.database.global_db.bundle_cover.BundleCover`
+
+        :returns: The new row.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+        """
+
         ptables = mainframe.project.ptables
 
         start_db = ptables.pjt_points3d_table.insert(0.0, 0.0, 0.0)
@@ -168,17 +201,26 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     @classmethod
     @_check_types.do
     def start_add(cls, mainframe: "_ui.MainFrame") -> _Union["_bundle.Bundle", None]:
-        """Skeleton-first free bundle placement -- BUNDLE_PLACEMENT.md
-        section 3 (toolbar "Add Bundle": always free/interactive, no
-        housing/wire argument -- the old wire-snapping flow this
-        replaced always spanned one whole wire end to end; a bundle now
-        starts empty and wires are routed onto it afterwards).
-
-        A placeholder preview (start = stop = the origin) is armed
-        immediately, same reasoning as ``Wire._start_free_space``: the
-        very first hover call relocates the growing (start) point to the
-        cursor, or onto a free transition branch if one is under it.
         """
+        Start placing a new, empty bundle from the toolbar.
+
+        This is skeleton first placement (BUNDLE_PLACEMENT.md section 3): the toolbar
+        "Add Bundle" is always free and interactive and takes no housing or wire. A
+        bundle starts empty and wires are routed onto it afterwards.
+
+        The bundle cover is taken from the database editor's selection or else from a
+        part search dialog. A hidden placeholder with both ends at the origin is armed
+        right away, so the first hover moves the growing (start) point to the cursor,
+        or onto a free transition branch under it.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :returns: The wrapper object of the bundle being placed, or ``None`` when the
+                  part search was cancelled.
+        :rtype: :class:`~harness_designer.objects.bundle.Bundle` | None
+        """
+
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
         from ...add_handlers.editor_3d import bundle as _add_bundle
@@ -229,28 +271,38 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
         cls, mainframe: "_ui.MainFrame", transition: "_transition_obj.Transition",
         branch: "_transition_3d.Branch"
     ) -> _Union["_bundle.Bundle", None]:
-        """Interactive placement of a new, empty bundle whose START point
-        is pre-attached to *branch* -- started only from a branch's own
-        context menu (``objects_3d.transition.BranchMenu.on_add_bundle``),
-        never the toolbar (see :meth:`start_add` for that).
-
-        Builds the exact same placeholder facade + ``add_handlers.
-        editor_3d.bundle.Bundle`` session :meth:`start_add` does (phase
-        0), then immediately replays a phase-0 "click" on *branch*
-        (``Bundle._handle_first_click``, which reads only its own
-        ``self._hovered_branch``, never the mouse position it's passed)
-        so the start attach goes through the session's own real attach
-        path -- diameter narrowing, the branch's own diameter raised to
-        match, the joint ``BundleLayout`` marker -- instead of a second,
-        separately maintained copy of it.
-
-        Only a bundle cover part whose own diameter range overlaps
-        *branch*'s own (``branch_min <= bundle_max and
-        branch_max >= bundle_min``) can be used: the DB editor's
-        currently-selected cover is used only if it already fits, and
-        the part-search dialog (opened otherwise) is pre-filtered to
-        exactly that compatible set.
         """
+        Start placing a new bundle that begins on a transition branch.
+
+        Started only from a branch's context menu
+        (``objects_3d.transition.BranchMenu.on_add_bundle``), never from the toolbar
+        (see :meth:`start_add` for that).
+
+        It builds the same placeholder and session as :meth:`start_add` (phase 0) and
+        then replays a phase 0 click on the branch (``_handle_first_click``, which
+        reads only the session's ``_hovered_branch``, never the mouse position passed
+        to it), so the start is attached through the session's own attach path
+        (diameter narrowing, the branch's diameter raised to match, the joint bundle
+        layout) instead of a second copy of it.
+
+        Only a bundle cover whose diameter range overlaps the branch's can be used:
+        the database editor's selected cover is used only if it already fits, else the
+        part search dialog is opened, pre-filtered to the covers that do.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param transition: Wrapper object of the transition that owns the branch.
+        :type transition: :class:`~harness_designer.objects.transition.Transition`
+
+        :param branch: The branch the bundle's start is attached to.
+        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
+
+        :returns: The wrapper object of the bundle being placed, or ``None`` when the
+                  part search was cancelled.
+        :rtype: :class:`~harness_designer.objects.bundle.Bundle` | None
+        """
+
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
         from ...add_handlers.editor_3d import bundle as _add_bundle
@@ -262,6 +314,16 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
         @_check_types.do
         def _fits(cover) -> bool:
+            """
+            Test whether a bundle cover's diameter range overlaps the branch's.
+
+            :param cover: Catalog bundle cover to test.
+            :type cover: :class:`~harness_designer.database.global_db.bundle_cover.BundleCover`
+
+            :returns: ``True`` when the two ranges overlap.
+            :rtype: bool
+            """
+
             return (float(cover.max_dia) >= branch.min_diameter and
                     float(cover.min_dia) <= branch.max_diameter)
 
@@ -316,11 +378,36 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Add-session check first (see start_add), then falls through
-        to this class's own existing rigid whole-path drag handling
-        below -- not Base3D's generic single-position drag, so this
-        stays a full override rather than a super() call.
         """
+        Route a mouse event to a waypoint drag, placement session or path drag.
+
+        An armed waypoint drag gets the event first, then an add session (see
+        :meth:`start_add`), then an armed drag of the bundle. Otherwise a left press
+        on the already selected bundle arms the drag of the waypoint whose handle was
+        pressed, or else the rigid drag of the whole path.
+
+        This class drags differently from the generic single position drag, so this is
+        a full override that does not call the base class.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import bundle as _add_bundle  # NOQA -- avoid a cycle at import time
 
         if self._waypoint_drag:
@@ -376,6 +463,14 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the bundle is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_bundles`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_bundles
@@ -385,6 +480,14 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -395,11 +498,30 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     @property
     @_check_types.do
     def diameter(self) -> float:
+        """
+        The diameter the bundle is drawn at.
+
+        :returns: Diameter in mm.
+        :rtype: float
+        """
+
         return self._diameter
 
     @diameter.setter
     @_check_types.do
     def diameter(self, value: float) -> None:
+        """
+        Set the drawn diameter.
+
+        ``_scale.x`` and ``_scale.y`` hold the diameter itself, not a radius, matching
+        ``__init__`` and :meth:`set_diameter`. Halving it into a radius here once drew
+        the bundle at half its real diameter whenever this property was the one that
+        set it (found 2026-10-01 while wiring up ``handlers.bundle_diameter``).
+
+        :param value: Diameter in mm.
+        :type value: float
+        """
+
         # self._scale.x/.y hold the rendered diameter directly, not a
         # radius -- matches __init__'s own scale = Point(self._diameter,
         # self._diameter, 0.0) and set_diameter's own self._scale.x =
@@ -414,15 +536,18 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _bind_waypoints(self) -> None:
-        """(Re-)bindthis bundle's own _update_position callback to every
-        current interior waypoint's live Point, unbinding it from whatever
-        set was bound before.
-
-        Called once at construction and again (as refresh_waypoints) by
-        any handler that adds/removes/reorders this bundle's own
-        waypoints, so live position-change callbacks always match the
-        current set.
         """
+        Bind the position callback to the current interior waypoints.
+
+        The callback is first unbound from whatever set was bound before. Called at
+        construction and again (through :meth:`refresh_waypoints`) by any handler that
+        adds, removes or reorders the bundle's waypoints, so the live callbacks always
+        match the current set.
+
+        The waypoint rows are held on to: a point writes its moves back to its row
+        through a weak callback, so a move is saved only while something holds the row.
+        """
+
         for point in self._waypoint_points:
             point.unbind(self._update_position)
 
@@ -436,36 +561,46 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def refresh_waypoints(self) -> None:
-        """Public entry point for handlers: call after this bundle's own
-        waypoint rows change (added, removed, or reordered) so live
-        callbacks, cached length, and geometry all catch up."""
+        """
+        Catch up after the bundle's waypoint rows have changed.
+
+        Handlers call this after waypoints are added, removed or reordered, so the
+        live callbacks, the length and the geometry all follow.
+        """
+
         self._bind_waypoints()
         self._recalculate_geometry()
         self.editor3d.Refresh()
 
     @_check_types.do
     def refresh_diameter(self) -> None:
-        """Public entry point for handlers: call after anything that
-        could change this bundle's own effective diameter (its wire
-        content, or which branch(es) it's attached to -- see
-        ``handlers.bundle_diameter``'s own module docstring) so the
-        rendered geometry catches up. Growing an attached branch's own
-        ``diameter`` to match, when the wires need more room than its
-        own minimum allows, is a side effect of the recompute itself.
         """
+        Recompute the effective diameter and redraw with it.
+
+        Handlers call this after anything that could change the diameter (the wires in
+        the bundle or the branches it is attached to, see
+        ``handlers.bundle_diameter``). Growing an attached branch's ``diameter`` to
+        match, when the wires need more room than its minimum allows, is a side effect
+        of the computation.
+        """
+
         self.diameter = _bundle_diameter.effective_diameter(self.db_obj)
         self._recalculate_geometry()
         self.editor3d.Refresh()
 
     @_check_types.do
     def set_start_position(self, point: _point.Point) -> None:
-        """Repoint this bundle's own start end to *point* entirely.
-
-        Not a merge/delegation (see Point.attach for that) -- the old
-        start point is left alone as an independent point, and *point*
-        must already be exactly where this bundle's start should be --
-        nothing here moves it.
         """
+        Make a different point the bundle's start.
+
+        This is not a merge (see ``Point.attach`` for that): the old start point is
+        left alone as an independent point, and ``point`` must already be exactly where
+        the bundle should start, since nothing here moves it.
+
+        :param point: The new start point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p1.unbind(self._update_position)
         self._p1 = point
         self._p1.bind(self._update_position)
@@ -473,7 +608,15 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def set_stop_position(self, point: _point.Point) -> None:
-        """See set_start_position."""
+        """
+        Make a different point the bundle's stop.
+
+        See :meth:`set_start_position`.
+
+        :param point: The new stop point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p2.unbind(self._update_position)
         self._p2 = point
         self._p2.bind(self._update_position)
@@ -481,45 +624,61 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """Update the scale.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param scale: Value for ``scale``.
-        :type scale: :class:`_point.Point`
         """
+        Ignore scale changes; the scale here is derived from the path.
+
+        :param scale: The changed scale point.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         pass
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Update the angle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Recompute the geometry from the path when the angle changes.
+
+        :param angle: The changed angle, which is not used.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self._update_position(None)
 
     def _single_radius(self) -> float:
-        """Half the bundle's diameter, which can change (``diameter``, ``set_diameter``)."""
+        """
+        Half the bundle's diameter, which can change.
+
+        See :attr:`diameter` and :meth:`set_diameter`.
+
+        :returns: Radius of the drawn tube in mm.
+        :rtype: float
+        """
+
         return self._scale.x * 0.5
 
     @_check_types.do
     def _endpoint_diameter(self) -> float:
+        """
+        The diameter used to size the endpoint snap tolerance.
+
+        :returns: The row's ``diameter`` value, in mm.
+        :rtype: float
+        """
+
         return self.db_obj.diameter
 
     @_check_types.do
     def _recalculate_geometry(self) -> None:
-        """Compute total length, an aggregate angle, and OBB/AABB from the
-        bundle's current start/interior-waypoints/stop path.
-
-        Per-segment position/angle/scale for actual drawing and hit-
-        testing are computed fresh in render()/hit_test_step3 from
-        WireTypeMixin._segments() -- this only maintains the aggregate
-        values anything outside this class still reads (.scale, .angle,
-        .obb, .aabb).
         """
+        Recompute the length, overall angle, OBB and AABB from the path.
+
+        The cached tube plan is dropped. Each segment's position, angle and scale for
+        drawing and picking are worked out when they are needed; only the values that
+        code outside this class still reads (``scale``, ``angle``, ``obb``, ``aabb``)
+        are kept here. The angle is the direction from start to stop and is not used
+        for drawing.
+        """
+
         self._twist_plan = None
 
         segments = self._segments()
@@ -549,19 +708,34 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _update_position(self, _: _point.Point | None) -> None:
-        """Recompute geometry immediately, not deferred to the next render
-        pass -- bound to the start/stop endpoints and every interior
-        waypoint (see _bind_waypoints), so any of them moving keeps the
-        bundle's aggregate scale/OBB/AABB current before the next repaint.
         """
+        Recompute the geometry as soon as a point of the path moves.
+
+        Bound to both end points and every interior waypoint (see
+        :meth:`_bind_waypoints`), so the scale, OBB and AABB are current before the
+        next repaint rather than at the next render.
+
+        :param _: The point that moved, which is not used.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         self._recalculate_geometry()
 
     @_check_types.do
     def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
-        """Yield (position, angle, scale, length) for every sub-segment of
-        this bundle's current path -- the values render()/hit_test_step3
-        both draw/test against, computed fresh each call since a bundle's
-        waypoints can change at any time."""
+        """
+        Work out the transform of every segment of the current path.
+
+        Computed on each call, since the waypoints can change at any time. Segments of
+        zero length are skipped. The segments are straight; the rounding of the drawn
+        corners is not applied.
+
+        :returns: Yields ``(position, angle, scale, length)`` for each segment.
+        :rtype: Iterator[tuple[:class:`~harness_designer.geometry.point.Point`,
+                :class:`~harness_designer.geometry.angle.Angle`,
+                :class:`~harness_designer.geometry.point.Point`, float]]
+        """
+
         diameter = self._scale.x
 
         for seg_p1, seg_p2 in self._segments():
@@ -579,13 +753,15 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """Union AABB across every sub-segment, expressed as an 8-corner
-        box (same shape find_object/_ray_intersect_obb expects) -- a
-        single rigid OBB has no meaningful orientation for a bundle with
-        more than one bend, so this degenerates to the same envelope as
-        _compute_aabb rather than a tight rotated box. Conservative but
-        always correct; see hit_test_step3 for the precise, per-segment
-        mesh test."""
+        """
+        Set the OBB to the axis aligned envelope of every segment.
+
+        A single rigid oriented box has no meaningful orientation for a bundle with
+        more than one bend, so this is the same envelope as :meth:`_compute_aabb`, in
+        the eight corner form picking expects. It is conservative but always correct;
+        :meth:`hit_test_step3` does the precise, per segment mesh test.
+        """
+
         if self._vbo is None:
             return
 
@@ -614,7 +790,12 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """See _compute_obb -- same union-of-segments envelope."""
+        """
+        Set the AABB to the envelope of every segment.
+
+        See :meth:`_compute_obb`.
+        """
+
         if self._vbo is None:
             return
 
@@ -628,9 +809,17 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _segment_world_corners(self) -> np.ndarray:
-        """World-space AABB corners (8 per segment) for every sub-segment,
-        stacked into one array -- the shared building block for both
-        _compute_obb and _compute_aabb's union-of-segments envelope."""
+        """
+        Collect the world space box corners of every segment.
+
+        These eight corners per segment are what the OBB and AABB envelopes are built
+        from. When every segment has zero length the start point is repeated eight
+        times, which is still a valid, if trivial, bound.
+
+        :returns: Array of corner points, one row per corner.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         local_min = self._vbo.local_aabb[0]
         local_max = self._vbo.local_aabb[1]
         x1, y1, z1 = local_min
@@ -662,9 +851,23 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """Precise per-segment mesh hit test (see BaseVar.hit_test_step3):
-        tests every sub-segment's own transformed triangles individually
-        instead of assuming one rigid transform for the whole bundle."""
+        """
+        Test a picking ray against the mesh of every segment.
+
+        Each segment's own transformed triangles are tested, instead of assuming one
+        rigid transform for the whole bundle. A ray that misses the tube still hits
+        when it passes through a waypoint handle of the selected bundle.
+
+        :param ray_origin: Origin of the ray in world space.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: ``True`` when the ray hits.
+        :rtype: bool
+        """
+
         if self._vbo is None:
             return False
 
@@ -684,24 +887,39 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
         return self._handle_hit(ray_origin, ray_dir)
 
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the bundle: hand it to the frame's batch (``objects/mixins/tube.py``), drawn with every wire and cable of the frame
-        in one call when the canvas has drawn its objects. The path's corners are rounded to a bend of one diameter.
+        """
+        Draw the bundle by handing it to the frame's tube batch.
 
-        Geometry is always current by the time this runs -- _update_position recomputes it synchronously the moment any endpoint
-        or waypoint moves, so there is nothing to catch up on here. Only the faces pass is drawn (no debug edge / normal / vertex
-        passes).
+        The batch (``objects/mixins/tube.py``) draws every wire and cable of the frame
+        in one call once the canvas has drawn its objects. The path's corners are
+        rounded to a bend of one diameter.
+
+        The geometry is always current by the time this runs, since
+        :meth:`_update_position` recomputes it as soon as a point moves. Only the
+        faces pass is drawn (no debug edge, normal or vertex passes).
 
         Called once per bundle per frame, so not wrapped in ``check_types.do``.
+
+        :param shaders: The canvas's shader programs, which are not used here.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
+
         self._render_tubes()
 
     @_check_types.do
     def render_selected_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the bundle's AABB/OBB/floor-projection overlays for every
-        sub-segment of its current path, plus each waypoint layout
-        marker's own overlays -- see ``objects_3d/wire.py``'s own
-        ``render_selected_overlay``, which this mirrors exactly.
         """
+        Draw the selection overlays of the bundle.
+
+        The AABB, OBB and floor projection overlays are drawn for every segment of the
+        path, then those of each waypoint marker, then the floor outline. Nothing is
+        drawn when the bundle is not selected. This mirrors the 3D wire view's
+        ``render_selected_overlay``.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if not self.is_selected:
             return
 
@@ -720,13 +938,17 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _render_waypoint_layouts(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw each waypoint layout marker's own AABB/OBB/floor-projection
-        overlays for completeness -- see ``objects_3d/wire.py``'s own
-        ``_render_waypoint_layouts``, which this mirrors exactly (sphere
-        marker, identity rotation, swap-call-restore idiom), just using
-        this bundle's own ``self._diameter`` instead of a wire part's
-        ``od_mm``.
         """
+        Draw the selection overlays of each waypoint marker.
+
+        A sphere marker sized from the bundle's diameter is swapped in for each
+        waypoint in turn and the view's own values are restored afterwards, the same
+        as the 3D wire view's ``_render_waypoint_layouts``.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if not self._waypoint_points:
             return
 
@@ -748,7 +970,18 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     @staticmethod
     @_check_types.do
     def _rotation_from_direction(direction: np.ndarray) -> _angle.Angle:
-        """Create quaternion to rotate +Z axis to align with direction"""
+        """
+        Work out the rotation that turns the +Z axis onto a direction.
+
+        The unit cylinder points along +Z, so this is what lays it along a segment.
+
+        :param direction: Unit direction vector.
+        :type direction: :class:`numpy.ndarray`
+
+        :returns: The rotation.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         # Unit cylinder points along +Z, rotate it to point along 'direction'
         z_axis = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 
@@ -772,20 +1005,23 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def set_diameter(self, value: float) -> None:
-        """Set this bundle's own diameter, and -- if either end is
-        attached to a Transition (see objects.bundle.Bundle.set_sibling)
-        -- that branch's own diameter to match, so the fitting's opening
-        always reflects whatever bundle currently plugs into it.
-
-        There is nothing further to cascade into past a Transition: under
-        the waypoint model, two bundle rows never share an endpoint with
-        each other directly any more (ordinary bends are same-row
-        waypoints; a bundle's own end can only ever attach to a
-        Transition; two bundles touching merge into one row instead of
-        staying two, see handlers.bundle_topology.merge_bundles) -- so
-        the old cross-row cascade through BundleLayout.set_diameter this
-        replaces no longer has any boundary to walk across.
         """
+        Set the diameter, and that of any transition branch the bundle plugs into.
+
+        The branch is kept in step so that the fitting's opening always matches the
+        bundle in it.
+
+        There is nothing further to cascade past a transition: under the waypoint
+        model two bundle rows never share an end point directly (ordinary bends are
+        waypoints of one row, a bundle's end can only attach to a transition, and two
+        bundles that touch merge into one row, see
+        ``handlers.bundle_topology.merge_bundles``), so there is no other boundary to
+        walk across.
+
+        :param value: Diameter in mm.
+        :type value: float
+        """
+
         self._diameter = value
         self._scale.x = value
         self._scale.y = value
@@ -806,13 +1042,15 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def add_wire(self, wire: "_wire_3d.Wire") -> None:
-        """Add a wire.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param wire: Value for ``wire``.
-        :type wire: :class:`_wire_3d.Wire`
         """
+        Record a wire as being in this bundle and hide it in the 3D view.
+
+        Only a weak reference to the wire view is kept.
+
+        :param wire: 3D view of the wire.
+        :type wire: :class:`~harness_designer.objects.objects_3d.wire.Wire`
+        """
+
         # Store weak reference to the wire
         wire_ref = weakref.ref(wire, self._on_wire_deleted)
         self._wires.append(wire_ref)
@@ -823,13 +1061,15 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def remove_wire(self, wire: "_wire_3d.Wire") -> None:
-        """Remove the wire.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param wire: Value for ``wire``.
-        :type wire: :class:`_wire_3d.Wire`
         """
+        Take a wire out of this bundle's record and show it again.
+
+        Dead references met on the way are dropped.
+
+        :param wire: 3D view of the wire.
+        :type wire: :class:`~harness_designer.objects.objects_3d.wire.Wire`
+        """
+
         # Remove the weak reference
         for ref in self._wires[:]:
             w = ref()
@@ -843,14 +1083,28 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _on_wire_deleted(self, ref: weakref.ReferenceType) -> None:
-        """Callback when a wire is garbage collected."""
+        """
+        Drop the reference of a wire that has been garbage collected.
+
+        :param ref: The dead weak reference.
+        :type ref: :class:`weakref.ReferenceType`
+        """
+
         if ref in self._wires:
             self._wires.remove(ref)
 
     @property
     @_check_types.do
     def wires(self) -> Iterator["_wire_3d.Wire"]:
-        """Get all wires in this bundle (that still exist)."""
+        """
+        The wires recorded in this bundle that still exist.
+
+        Only wires added through :meth:`add_wire` in this session are listed.
+
+        :returns: Yields each 3D wire view.
+        :rtype: Iterator[:class:`~harness_designer.objects.objects_3d.wire.Wire`]
+        """
+
         for ref in self._wires[:]:
             wire = ref()
             if wire is None:
@@ -861,7 +1115,13 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
     @property
     @_check_types.do
     def wire_count(self) -> int:
-        """Return the number of wires in this bundle."""
+        """
+        The number of recorded wires that still exist.
+
+        :returns: Wire count.
+        :rtype: int
+        """
+
         count = 0
         for ref in self._wires[:]:
             if ref() is None:
@@ -873,15 +1133,15 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def _delete(self) -> None:
-        """Make every wire this bundle covers visible again in the 3D view
-        before the bundle goes away.
-
-        Membership is read from the concentric rows (the DB is the truth --
-        ``_wires`` is only what this session happened to add through
-        :meth:`add_wire`, and is empty after a project reload). Runs from
-        ``ObjectBase.delete`` before ``db_obj.delete()``, so the rows are
-        still there to read.
         """
+        Show the bundle's wires again, then do the base teardown.
+
+        Membership is read from the concentric rows: the database is the truth, while
+        ``_wires`` only holds what this session added through :meth:`add_wire` and is
+        empty after a project reload. This runs from ``ObjectBase.delete`` before
+        ``db_obj.delete()``, so the rows are still there to read.
+        """
+
         for concentric_wire in self.db_obj.wires:
             wire = concentric_wire.wire.get_object()
             wire.obj3d.is_visible = True
@@ -892,45 +1152,60 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
     @_check_types.do
     def get_context_menu(self) -> "BundleMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this bundle.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`BundleMenu`
+        """
+
         return BundleMenu(self.mainframe.editor3d.editor, self)
 
     @property
     @_check_types.do
     def start_position(self) -> _point.Point:
-        """Wire start position (Point instance)"""
+        """
+        The bundle's start point.
+
+        :returns: The live start point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @property
     @_check_types.do
     def stop_position(self) -> _point.Point:
-        """Wire stop position (Point instance)"""
+        """
+        The bundle's stop point.
+
+        :returns: The live stop point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
 
 class BundleMenu(QtWidgets.QMenu):
-    """Represent a bundle menu in :mod:`harness_designer.objects.objects_3d.bundle`.
+    """
+    The right click menu of a bundle in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Add Layout, Delete Layout, Add Transition, Wire Contents, Select,
+    Delete and Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Bundle"):
-        """Initialise the :class:`BundleMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The bundle view the menu was opened on.
+        :type selected: :class:`Bundle`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -963,15 +1238,16 @@ class BundleMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_handle(self) -> None:
-        """Start the interactive waypoint-placement flow (see
-        add_handlers.editor_3d.bundle_layout), seeded at the point on
-        the bundle that was right-clicked to open this menu (falls back
-        to the bundle's own midpoint if no click point was captured --
-        e.g. the menu was opened some other way). A live preview follows
-        the cursor from there (snapping onto the bundle's own true
-        start/stop when close enough) until the next click commits it --
-        mirroring objects.objects_3d.wire.WireMenu.on_add_handle.
         """
+        Start placing a waypoint where the bundle was right clicked.
+
+        The placement session (see ``add_handlers.editor_3d.bundle_layout``) is seeded
+        at the point on the bundle that was clicked to open this menu, or at the
+        bundle's midpoint when no click position was captured. A live preview follows
+        the cursor from there (snapping onto the bundle's true start and stop when
+        close) until the next click places it, the same as the wire menu's Add Layout.
+        """
+
         from . import bundle_layout as _bundle_layout_3d
 
         mainframe = self.selected.mainframe
@@ -989,24 +1265,40 @@ class BundleMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the waypoint placement start.
+            """
+
             _bundle_layout_3d.BundleLayout.start_add(mainframe, bundle, initial_pos)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_delete_layout(self) -> None:
-        """Remove the waypoint nearest the right click that opened this menu."""
+        """
+        Remove the waypoint nearest the right click that opened this menu.
+        """
+
         self.selected.delete_closest_waypoint(self.selected._context_menu_click_pos)  # NOQA
 
     @_check_types.do
     def on_add_transition(self) -> None:
-        """Start the interactive transition placement flow."""
+        """
+        Start placing a transition.
+
+        The part is chosen, and the placement started, after the menu has closed.
+        """
+
         from . import transition as _transition_3d
 
         mainframe = self.selected.mainframe
 
         @_check_types.do
         def _do() -> None:
+            """
+            Pick a transition part and start its placement session.
+            """
+
             part_id = _menu_ops.get_part_id(
                 mainframe, mainframe.editor_db.editor.transitions,
                 mainframe.global_db.transitions_table, 'Add Transition')
@@ -1020,7 +1312,10 @@ class BundleMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_wire_contents(self) -> None:
-        """Open the read-only wire-contents dialog for this bundle."""
+        """
+        Open the read only wire contents dialog for this bundle.
+        """
+
         from ...ui.dialogs import bundle_wires_dialog as _dlg
 
         mainframe = self.selected.mainframe
@@ -1030,15 +1325,24 @@ class BundleMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this bundle the active selection."""
+        """
+        Make this bundle the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this bundle from the project."""
+        """
+        Delete this bundle from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this bundle's properties in the object editor."""
+        """
+        Open the properties dialog for this bundle.
+        """
+
         _menu_ops.show_properties(self.selected)

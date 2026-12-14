@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The table base class every page of the parts database editor builds on.
+
+:class:`EditorList` shows one catalog table, fetching rows a window at a time
+as the user scrolls, with multi-column sorting, per-column header search and
+thumbnails.
+"""
+
 from typing import TYPE_CHECKING, Callable
 
 import time
@@ -18,27 +26,33 @@ if TYPE_CHECKING:
 
 
 class _HeaderSearchPopup(QtWidgets.QWidget):
-    """Small popup shown on right-clicking a column header, letting the
-    user type a per-column search value.
+    """
+    Small popup for typing a search value for one column.
 
-    Uses the ``Qt.Popup`` window flag, which Qt closes automatically on
-    any click outside the widget or loss of focus -- "click outside
-    cancels" needs no extra event handling because of it.
+    Shown on right-clicking a column header.
+
+    Uses the ``Qt.Popup`` window flag, which Qt closes automatically on any click
+    outside the widget or loss of focus, so "click outside cancels" needs no extra
+    event handling.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, initial_text: str,
                  on_ok: Callable[[str], None]):
-        """Initialise the :class:`_HeaderSearchPopup` instance.
+        """
+        Build the popup with its text field and OK button.
 
         :param parent: Parent widget the popup is anchored near.
-        :type parent: QWidget
+        :type parent: QtWidgets.QWidget
+
         :param initial_text: Current search text for the column, if any.
         :type initial_text: str
-        :param on_ok: Called with the entered text when OK is pressed
-            (Enter in the field, or the button).
-        :type on_ok: Callable[[str], None]
+
+        :param on_ok: Called with the entered text when OK is pressed (Enter in the
+                      field, or the button).
+        :type on_ok: collections.abc.Callable[[str], None]
         """
+
         super().__init__(parent, QtCore.Qt.WindowType.Popup)
         self._on_ok = on_ok
 
@@ -61,25 +75,33 @@ class _HeaderSearchPopup(QtWidgets.QWidget):
 
     @_check_types.do
     def showEvent(self, event: QtGui.QShowEvent) -> None:
-        """Grab focus into the text field once the popup is actually shown.
+        """
+        Grab focus into the text field once the popup is actually shown.
 
         :param event: Show event.
         :type event: QtGui.QShowEvent
         """
+
         super().showEvent(event)
         self._edit.setFocus()
 
     @_check_types.do
     def _accept(self) -> None:
-        """Report the entered text and close the popup."""
+        """
+        Report the entered text and close the popup.
+        """
+
         self._on_ok(self._edit.text())
         self.close()
 
 
 class EditorDBConfig(metaclass=_config.ConfigDB):
-    """Represent an editor database config in :mod:`harness_designer.ui.editor_db.base`.
+    """
+    Stored settings of the parts database editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    * double_click_average: Learned average gap in milliseconds between the two
+                            presses of the user's double clicks. 0 means nothing
+                            has been learned yet.
     """
 
     # Learned average gap (ms) between the two presses of the user's
@@ -88,19 +110,22 @@ class EditorDBConfig(metaclass=_config.ConfigDB):
 
 
 class ScrollTracker:
-    """Represent a scroll tracker in :mod:`harness_designer.ui.editor_db.base`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    Sizes the row window to fetch from how fast the user is scrolling.
+
+    ``min_buffer`` and ``max_buffer`` are class attributes shared by every list;
+    :meth:`EditorList.resizeEvent` sets them from the number of rows on screen.
+    """
+
     min_buffer = 10
     max_buffer = 500
 
     @_check_types.do
     def __init__(self):
-        """Initialise the :class:`ScrollTracker` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Start tracking from row 0.
+        """
+
         self.last_row = 0
         self.last_time = time.monotonic_ns()
         self._start_query = time.monotonic_ns()
@@ -108,32 +133,39 @@ class ScrollTracker:
 
     @_check_types.do
     def start_query(self) -> None:
-        """Start the query.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Note the time a database query starts.
+        """
+
         self._start_query = time.monotonic_ns()
 
     @_check_types.do
     def stop_query(self) -> None:
-        """Stop the query.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Add the time since :meth:`start_query` to the query time.
+
+        That time is left out of the next scrolling speed measurement.
+        """
+
         now = time.monotonic_ns()
         self._query_elapsed += (now - self._start_query) * 1e-9
 
     @_check_types.do
     def get_buffer_size(self, current_row: int) -> int:
-        """Return the buffer size.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param current_row: Value for ``current_row``.
-        :type current_row: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Work out how many rows to fetch around a row.
+
+        The scrolling speed in rows per second is measured since the last call, not
+        counting time spent in queries. A faster scroll gives a bigger result, limited
+        by ``min_buffer`` and ``max_buffer``.
+
+        :param current_row: Row now being asked for.
+        :type current_row: int
+
+        :returns: Number of rows to fetch.
+        :rtype: int
+        """
+
         now = time.monotonic_ns()
         elapsed = (now - self.last_time) * 1e-9
         elapsed -= self._query_elapsed
@@ -155,36 +187,37 @@ class ScrollTracker:
 
 class _EditorModel(QtCore.QAbstractTableModel):
     """
-    Qt model backing EditorList
+    The Qt model behind an :class:`EditorList`.
 
-    Feeds data on demand from the DB via
-    the same row-cache and buffer strategy as the original wx.ListCtrl
-    virtual implementation.
+    Holds no data of its own; cell text and icons are asked for on demand from the
+    list's row cache. Column 0 is the picture, and column ``n + 1`` is entry ``n``
+    of the list's ``column_mapping``.
     """
 
     @_check_types.do
     def __init__(self, editor_list: "EditorList"):
-        """Initialise the :class:`_EditorModel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param editor_list: Value for ``editor_list``.
-        :type editor_list: UNKNOWN
         """
+        Create the model for a list.
+
+        :param editor_list: The list this model serves.
+        :type editor_list: :class:`EditorList`
+        """
+
         super().__init__()
         self._list = editor_list
 
     @_check_types.do
     def rowCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
-        """Execute the row count operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the number of rows matching the current filters.
+
+        :param parent: Parent index; a table has no child rows.
+        :type parent: QtCore.QModelIndex
+
+        :returns: The row count, or 0 for a valid parent.
+        :rtype: int
+        """
+
         if parent.isValid():
             return 0
 
@@ -192,15 +225,16 @@ class _EditorModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def columnCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
-        """Execute the column count operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the number of columns, the picture column included.
+
+        :param parent: Parent index; a table has no child columns.
+        :type parent: QtCore.QModelIndex
+
+        :returns: The column count, or 0 for a valid parent.
+        :rtype: int
+        """
+
         if parent.isValid():
             return 0
 
@@ -215,19 +249,25 @@ class _EditorModel(QtCore.QAbstractTableModel):
         role: int = QtCore.Qt.ItemDataRole.DisplayRole
     ) -> str | None:
 
-        """Execute the header data operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param section: Value for ``section``.
-        :type section: UNKNOWN
-        :param orientation: Value for ``orientation``.
-        :type orientation: UNKNOWN
-        :param role: Value for ``role``.
-        :type role: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return a column header's text.
+
+        The label carries the column's header search text, and a triangle for its sort
+        direction (with its priority when several columns are sorted).
+
+        :param section: Column number; 0 is the picture column.
+        :type section: int
+
+        :param orientation: Only the horizontal header has text.
+        :type orientation: QtCore.Qt.Orientation
+
+        :param role: Only ``DisplayRole`` is answered.
+        :type role: int
+
+        :returns: The header text, or ``None``.
+        :rtype: str | None
+        """
+
         if (
             orientation != QtCore.Qt.Orientation.Horizontal or
             role != QtCore.Qt.ItemDataRole.DisplayRole
@@ -271,16 +311,20 @@ class _EditorModel(QtCore.QAbstractTableModel):
         role: int = QtCore.Qt.ItemDataRole.DisplayRole
     ) -> QtGui.QIcon | str | QtCore.Qt.AlignmentFlag | None:
 
-        """Execute the data operation.
+        """
+        Return the picture, text or alignment of a cell.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        An exception is printed and raised again.
 
-        :param index: Index value.
-        :type index: UNKNOWN
-        :param role: Value for ``role``.
-        :type role: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
+        :param index: The cell.
+        :type index: QtCore.QModelIndex
+
+        :param role: What is asked for.
+        :type role: int
+
+        :returns: The icon for column 0, the text of other cells, the alignment, or
+                  ``None``.
+        :rtype: QtGui.QIcon | str | QtCore.Qt.AlignmentFlag | None
         """
 
         try:
@@ -315,36 +359,71 @@ class _EditorModel(QtCore.QAbstractTableModel):
 
     @_check_types.do
     def invalidate_row(self, row_id: int) -> None:
-        """Execute the invalidate row operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row_id: Identifier for the row.
-        :type row_id: UNKNOWN
         """
+        Tell the view that a row's cells have changed.
+
+        :param row_id: Row index in the view.
+        :type row_id: int
+        """
+
         self.dataChanged.emit(self.index(row_id, 0),
                               self.index(row_id, self.columnCount() - 1))
 
     @_check_types.do
     def invalidate_icon(self, row_id: int) -> None:
+        """
+        Tell the view that a row's picture has changed.
+
+        :param row_id: Row index in the view.
+        :type row_id: int
+        """
+
         idx = self.index(row_id, 0)
         self.dataChanged.emit(
             idx, idx, [QtCore.Qt.ItemDataRole.DecorationRole])
 
     @_check_types.do
     def reset_all(self) -> None:
-        """Execute the reset all operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Reset the model so the view asks for everything again.
+        """
+
         self.beginResetModel()
         self.endResetModel()
 
 
 class EditorList(QtWidgets.QTableView):
-    """Represent an editor list in :mod:`harness_designer.ui.editor_db.base`.
+    """
+    A table of one catalog table of the parts database.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Subclasses describe their table with class attributes:
+
+    * __table_name__: Name of the database table.
+    * column_mapping: Column number to ``(label, info)`` or
+                      ``(label, info, unique)``. ``info`` has ``alias`` and
+                      ``field_name``, and for a foreign key also ``ref_table`` and
+                      ``ref_field``.
+    * _has_image: Whether rows have an ``image_id`` picture.
+    * _has_model_3d: Whether the last column is the 3D model.
+    * _hidden_fields: Names of columns of the table returned with each row but not
+                      shown.
+    * _hidden_subselects: Alias to a scalar sub-select, written with ``paged.id``
+                          for the row's id. It is evaluated only for the rows of
+                          the requested page, after the paging, not for every row
+                          of the table.
+
+    The hidden values are for what a page needs but does not show as a column (for
+    the picture of a wire: the ids behind the name columns and the cable's
+    conductors). They come from the same paged query, so a page never has to make a
+    row object per line to get them. They cannot be used with ``_has_model_3d``,
+    which reads the model flag from the end of the row.
+
+    Signals:
+
+    * itemSelected: The view row index, whenever a row becomes selected, including
+                    when the selection moves from one row to another.
+    * itemUnselected: Only when the state changes from a row being selected to
+                      nothing being selected.
     """
 
     # Emitted with the visible row index whenever a row becomes selected,
@@ -398,24 +477,25 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def GetLabel(self) -> str:
-        """Execute the get label operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the page's label, as used in the edit dialog's title.
+
+        :returns: The label.
+        :rtype: str
+        """
+
         return self._label
 
     @_check_types.do
     def GetSelection(self) -> bytes | None:
-        """Execute the get selection operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the database id of the selected row.
+
+        :returns: The id, or ``None`` when no row is selected or the selected row index
+                  can no longer be read.
+        :rtype: bytes | None
+        """
+
         indexes = self.selectedIndexes()
         if not indexes:
             return None
@@ -436,7 +516,19 @@ class EditorList(QtWidgets.QTableView):
     def set_filter(self, where_clause: str = '',
                    where_params: list | None = None) -> None:
 
-        """Replace the active WHERE clause and refresh the list."""
+        """
+        Replace the active WHERE clause and refresh the list.
+
+        The cached rows, icons and the selection are dropped and the rows counted
+        again. Header searches stay in effect.
+
+        :param where_clause: SQL condition without the ``WHERE`` keyword, on the table
+                             alias ``t``; empty for no filter.
+        :type where_clause: str
+
+        :param where_params: Values for the ``?`` placeholders of the condition.
+        :type where_params: list | None
+        """
 
         self._where_clause = where_clause or ''
         self._where_params = list(where_params or [])
@@ -448,23 +540,25 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _header_search_predicate(self, col: str, text: str) -> tuple[str, str]:
-        """Build a self-contained ``LIKE`` predicate for one header-search
-        column.
+        """
+        Build a self-contained ``LIKE`` predicate for one header-search column.
 
-        Must not reference a JOINed table's alias directly (e.g.
-        ``mfg_name.name``) the way the paginated results query's own
-        SELECT can -- :attr:`record_count`'s ``COUNT(*)`` query has no
-        JOINs in scope, only ``t``, so an FK column is matched via a
-        self-contained subquery instead (same technique already used by
+        Must not reference a JOINed table's alias directly (e.g. ``mfg_name.name``) the
+        way the paginated results query's own SELECT can: :attr:`record_count`'s
+        ``COUNT(*)`` query has no JOINs in scope, only ``t``, so an FK column is
+        matched via a self-contained subquery instead (same technique already used by
         the search dialog's FK filter panels).
 
         :param col: Column alias, as used in ``column_mapping``.
         :type col: str
+
         :param text: Raw search text (unescaped, becomes a bound param).
         :type text: str
+
         :returns: The SQL fragment and its single bound parameter.
         :rtype: tuple[str, str]
         """
+
         for entry in self.column_mapping.values():
             info = entry[1]
             if info['alias'] != col:
@@ -483,14 +577,17 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _combined_where(self) -> tuple[str, list]:
-        """Combine the externally-set filter (e.g. the search dialog's
-        keyword box and filter panels) with any active per-column header
-        searches, AND'd together.
+        """
+        Combine the outside filter with the header searches, AND'd together.
 
-        :returns: The combined WHERE body (no ``WHERE`` keyword) and its
-            bound parameters, in the same order.
+        The outside filter is what :meth:`set_filter` set (e.g. the search dialog's
+        keyword box and filter panels).
+
+        :returns: The combined WHERE body (no ``WHERE`` keyword) and its bound
+                  parameters, in the same order.
         :rtype: tuple[str, list]
         """
+
         clauses = []
         params: list = []
 
@@ -507,12 +604,15 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _on_header_context_menu(self, pos: QtCore.QPoint) -> None:
-        """Show the per-column search popup for the header section that
-        was right-clicked.
+        """
+        Show the search popup for the header section that was right-clicked.
+
+        The picture column has no search.
 
         :param pos: Click position, in the header's own coordinates.
-        :type pos: QPoint
+        :type pos: QtCore.QPoint
         """
+
         header = self.horizontalHeader()
         logical = header.logicalIndexAt(pos)
 
@@ -533,14 +633,16 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _apply_header_search(self, col: str, text: str) -> None:
-        """Set (or clear, if ``text`` is blank) one column's header search
-        and refresh the list.
+        """
+        Set or clear one column's header search and refresh the list.
 
         :param col: Column alias whose search value changed.
         :type col: str
+
         :param text: New search text; blank clears the search.
         :type text: str
         """
+
         text = text.strip()
 
         if text:
@@ -561,13 +663,19 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _build_query(self) -> str:
-        """Build the paginated SELECT template from ``column_mapping``.
-
-        Called once at construction.  The static parts (column list, JOIN
-        clauses, table name) are baked in; the dynamic parts are left as
-        ``str.format`` placeholders: ``{sort_clause}``, ``{start_row}``,
-        ``{end_row}``, and ``{where_clause}``.
         """
+        Build the paginated SELECT template from ``column_mapping``.
+
+        Called once at construction. The static parts (column list, JOIN clauses, table
+        name) are baked in; the dynamic parts are left as ``str.format`` placeholders:
+        ``{sort_clause}``, ``{start_row}``, ``{end_row}`` and ``{where_clause}``.
+
+        :returns: The query template.
+        :rtype: str
+
+        :raises RuntimeError: The page has hidden columns and ``_has_model_3d``.
+        """
+
         select_cols = []
         joins = []
 
@@ -610,17 +718,21 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def hidden_index(self, name: str) -> int:
-        """Return the position, in a row of :meth:`get_row`, of the hidden field or sub-select ``name``.
+        """
+        Return the position in a row of a hidden field or sub-select.
 
-        A row is ``(RowNum, the columns of column_mapping, image_id if the page has images, the hidden fields, the hidden
-        sub-selects)``.
+        A row of :meth:`get_row` is ``(RowNum, the columns of column_mapping, image_id
+        if the page has images, the hidden fields, the hidden sub-selects)``.
 
         :param name: A name from ``_hidden_fields`` or a key of ``_hidden_subselects``.
         :type name: str
+
         :returns: The index into the row tuple.
         :rtype: int
+
         :raises ValueError: ``name`` is not a hidden value of this page.
         """
+
         names = list(self._hidden_fields) + list(self._hidden_subselects)
         # RowNum, then one value per column of the mapping, then image_id
         return 1 + len(self.column_mapping) + (1 if self._has_image else 0) + names.index(name)
@@ -628,13 +740,15 @@ class EditorList(QtWidgets.QTableView):
     @property
     @_check_types.do
     def record_count(self) -> int:
-        """Return the record count.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The number of rows matching the current filters.
+
+        Each read runs a ``COUNT(*)`` query.
+
+        :returns: The row count.
+        :rtype: int
+        """
+
         where_body, params = self._combined_where()
 
         sql = f'SELECT COUNT(*) FROM {self.table_name} AS t'
@@ -654,11 +768,14 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def sort_clause(self) -> str:
         """
-        Build the ORDER BY expression from the current sort stack.
+        The ORDER BY expression for the current sort stack.
 
-        ``sort_columns`` is a list of ``(column_name, 'ASC'|'DESC')``
-        pairs in priority order.  When empty we fall back to ``id ASC``
-        so the window function always has a deterministic ordering.
+        ``sort_columns`` is a list of ``(column_name, 'ASC'|'DESC')`` pairs in priority
+        order. When it is empty this is ``id ASC``, so the window function always has a
+        deterministic ordering.
+
+        :returns: The expression, without ``ORDER BY``.
+        :rtype: str
         """
 
         if not self.sort_columns:
@@ -670,10 +787,16 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def _column_is_unique(self, column_name: str) -> bool:
         """
-        Return True when *column_name* is marked unique in
-        ``column_mapping``.  The mapping entry must be a 3-tuple
-        ``(label, db_column, unique)``; older 2-tuple entries are
-        treated as non-unique.
+        Whether a column is marked unique in ``column_mapping``.
+
+        The mapping entry must be a 3-tuple ``(label, info, unique)``; a 2-tuple entry
+        is treated as not unique.
+
+        :param column_name: Column alias.
+        :type column_name: str
+
+        :returns: ``True`` if the column is marked unique.
+        :rtype: bool
         """
 
         for entry in self.column_mapping.values():
@@ -688,8 +811,13 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def _sorted_column_index(self, column_name: str) -> int:
         """
-        Return the 0-based position of *column_name* in
-        ``sort_columns``, or -1 when not present.
+        Return a column's position in the sort stack.
+
+        :param column_name: Column alias.
+        :type column_name: str
+
+        :returns: The 0-based position in ``sort_columns``, or -1 when not present.
+        :rtype: int
         """
 
         for i, (col, _dir) in enumerate(self.sort_columns):
@@ -701,9 +829,12 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def _active_unique_column(self) -> str | None:
         """
-        Return the column name if a unique column is currently the
-        **last** entry in the sort stack (i.e. it would block further
-        additions), otherwise None.
+        Return the unique column that ends the sort stack, if one does.
+
+        A unique column as the last entry blocks further additions.
+
+        :returns: Its alias, or ``None``.
+        :rtype: str | None
         """
 
         if not self.sort_columns:
@@ -718,13 +849,11 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def _rebuild_sort_indicators(self) -> None:
         """
-        Trigger a header repaint so every section re-fetches its label
-        from ``_EditorModel.headerData``, which now embeds the arrow and
-        priority number directly in the label text.
+        Repaint the header so every label shows the current sort state.
 
-        Qt's native single-column sort indicator is not used (it can only
-        mark one section at a time).  All visual feedback is carried by
-        the label string itself, e.g. ``"Part Number ↓2"``.
+        ``_EditorModel.headerData`` puts the arrow and priority number directly in the
+        label text. Qt's own sort indicator is not used, because it can only mark one
+        section at a time.
         """
 
         self._model.headerDataChanged.emit(
@@ -737,15 +866,18 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def get_obj_id(self, row: int) -> bytes | None:
-        """Return the obj ID.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row: Value for ``row``.
-        :type row: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Query the database id of the record at one SQL row number.
+
+        The current filters and sort order apply.
+
+        :param row: ``RowNum`` of the record, which the query counts from 1.
+        :type row: int
+
+        :returns: The id, or ``None`` when there is no such row.
+        :rtype: bytes | None
+        """
+
         where_body, params = self._combined_where()
         where_sql = f'WHERE {where_body}' if where_body else ''
 
@@ -766,15 +898,18 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def get_row(self, row: int) -> tuple | None:
-        """Return the row.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row: Value for ``row``.
-        :type row: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return a row from the cache, fetching a window of rows if it is missing.
+
+        The size of the window comes from the scroll speed, and it is centred on *row*.
+
+        :param row: Row index in the view.
+        :type row: int
+
+        :returns: The row tuple (see :meth:`hidden_index` for its layout), or ``None``.
+        :rtype: tuple | None
+        """
+
         if row not in self.rows:
             self.buffer_size = self.scroll_tracker.get_buffer_size(row)
             start_row = max(0, row - self.buffer_size // 2)
@@ -787,15 +922,19 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def get_rows(self, start: int, stop: int) -> None:
-        """Return the rows.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param start: Value for ``start``.
-        :type start: UNKNOWN
-        :param stop: Value for ``stop``.
-        :type stop: UNKNOWN
         """
+        Fetch a range of rows from the database into the cache.
+
+        The rows whose ``RowNum`` lies between *start* and *stop* are cached under
+        indexes counting up from *start*.
+
+        :param start: First row of the range.
+        :type start: int
+
+        :param stop: Last row of the range, inclusive.
+        :type stop: int
+        """
+
         self.scroll_tracker.start_query()
 
         where_body, params = self._combined_where()
@@ -819,15 +958,18 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def prune_cache(self, current_row: int, buffer_size: int) -> None:
-        """Execute the prune cache operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param current_row: Value for ``current_row``.
-        :type current_row: UNKNOWN
-        :param buffer_size: Value for ``buffer_size``.
-        :type buffer_size: UNKNOWN
         """
+        Drop cached rows that are far from the current row.
+
+        Rows more than twice *buffer_size* away are dropped.
+
+        :param current_row: Row to keep the cache around.
+        :type current_row: int
+
+        :param buffer_size: Size of the last fetched window.
+        :type buffer_size: int
+        """
+
         keep_range = buffer_size * 2
         min_row = current_row - keep_range
         max_row = current_row + keep_range
@@ -841,17 +983,22 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _get_cell_text(self, row_id: int, col_id: int) -> str:
-        """Return the cell text.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row_id: Identifier for the row.
-        :type row_id: UNKNOWN
-        :param col_id: Identifier for the col.
-        :type col_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the text of a cell.
+
+        Byte values are shown as hex. The 3D model column shows a check mark when the
+        row has a model.
+
+        :param row_id: Row index in the view.
+        :type row_id: int
+
+        :param col_id: Column index in the view; column 0 is the picture.
+        :type col_id: int
+
+        :returns: The text, empty when the row cannot be read.
+        :rtype: str
+        """
+
         if row_id < 0:
             return ''
 
@@ -877,6 +1024,18 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _update_progress(self, image: "_global_image.Image", step: int) -> None:
+        """
+        Show the download progress of an image as the row's picture.
+
+        Called by the image loader. Images that are not being downloaded are ignored.
+
+        :param image: The image being loaded.
+        :type image: :class:`~harness_designer.database.global_db.image.Image`
+
+        :param step: Progress step from 0 to 5, or -1 when the download failed.
+        :type step: int
+        """
+
         db_id = image.db_id
         if db_id not in self.downloading_images:
             return
@@ -896,6 +1055,17 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def _load_icon(self, image: "_global_image.Image",
                    pixmap: QtGui.QPixmap) -> None:
+        """
+        Store a finished image as an icon and repaint the row waiting for it.
+
+        Called by the image loader.
+
+        :param image: The image that was loaded.
+        :type image: :class:`~harness_designer.database.global_db.image.Image`
+
+        :param pixmap: The picture, which is scaled to fit 64 x 64.
+        :type pixmap: QtGui.QPixmap
+        """
 
         db_id = image.db_id
         pixmap = pixmap.scaled(64, 64, QtCore.Qt.AspectRatioMode.KeepAspectRatio,
@@ -913,15 +1083,19 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _get_icon(self, row_id: int) -> QtGui.QIcon | None:
-        """Return the icon.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param row_id: Identifier for the row.
-        :type row_id: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the picture of a row, starting to load it if needed.
+
+        While the image loads, a download progress icon is returned. Pages without
+        images and rows without an ``image_id`` get the "no image" icon.
+
+        :param row_id: Row index in the view.
+        :type row_id: int
+
+        :returns: The icon, or ``None`` when the row cannot be read.
+        :rtype: QtGui.QIcon | None
+        """
+
         if row_id < 0:
             return None
 
@@ -968,21 +1142,23 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
-        """Execute the resize event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: UNKNOWN
         """
+        Resize the table and update the scroll buffer limits to match.
+
+        The limits are set once the event loop has applied the new size.
+
+        :param event: The resize event.
+        :type event: QtGui.QResizeEvent
+        """
+
         super().resizeEvent(event)
 
         @_check_types.do
         def _do() -> None:
-            """Execute the do operation.
-
-            UNKNOWN details are inferred from the callable name and signature.
             """
+            Set the :class:`ScrollTracker` limits from the rows now on screen.
+            """
+
             count = self.rowsPerPage()
             if count > 0:
                 ScrollTracker.min_buffer = (count + 1) * 2
@@ -992,13 +1168,13 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def rowsPerPage(self) -> int:
-        """Execute the rows per page operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return how many rows fit in the visible area.
+
+        :returns: The row count, at least 1.
+        :rtype: int
+        """
+
         if self._row_height > 0:
             row_h = self._row_height
         else:
@@ -1008,32 +1184,36 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
-        """Execute the context menu event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: UNKNOWN
         """
+        Show no context menu.
+
+        A stub that subclasses may override.
+
+        :param event: The context menu event.
+        :type event: QtGui.QContextMenuEvent
+        """
+
         # stub; subclasses may override
         pass
 
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
-        """Handle mouse presses, adding deselect behaviour.
+        """
+        Handle mouse presses, adding deselect behaviour.
 
-        A left click on the row that is already selected, or on the empty
-        area below the rows, clears the selection.
+        A left click on the row that is already selected, or on the empty area below the
+        rows, clears the selection.
 
-        A double click is delivered by Qt as a normal press first, so a
-        click on the selected row only schedules the deselect; it is
-        carried out after the double-click interval elapses with no second
-        click. :meth:`mouseDoubleClickEvent` cancels it so a double click
-        keeps the row selected and activates it.
+        A double click is delivered by Qt as a normal press first, so a click on the
+        selected row only schedules the deselect; it is carried out after the
+        double-click interval elapses with no second click.
+        :meth:`mouseDoubleClickEvent` cancels it so a double click keeps the row
+        selected and activates it.
 
         :param event: Mouse event.
-        :type event: :class:`QtGui.QMouseEvent`
+        :type event: QtGui.QMouseEvent
         """
+
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             self._deselect_timer.stop()
             self._pending_deselect_row = None
@@ -1056,15 +1236,17 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
-        """Handle double clicks, cancelling any pending deselect.
+        """
+        Handle double clicks, cancelling any pending deselect.
 
-        Double-clicking an already-selected row keeps it selected and lets
-        the default activation behaviour run. The gap between the two
-        presses is also sampled to refine the learned double-click speed.
+        Double-clicking an already-selected row keeps it selected and lets the default
+        activation behaviour run. The gap between the two presses is also sampled to
+        refine the learned double-click speed.
 
         :param event: Mouse event.
-        :type event: :class:`QtGui.QMouseEvent`
+        :type event: QtGui.QMouseEvent
         """
+
         if (
             event.button() == QtCore.Qt.MouseButton.LeftButton and
             self._last_press_ns is not None
@@ -1081,16 +1263,18 @@ class EditorList(QtWidgets.QTableView):
     @classmethod
     @_check_types.do
     def _record_double_click_gap(cls, gap_ms: float) -> None:
-        """Fold a measured double-click gap into the learned average.
+        """
+        Fold a measured double-click gap into the learned average.
 
-        The newest gap joins a rolling window of 5 samples. The highest
-        and lowest samples are discarded, the previously stored average
-        (when one exists) is added back in, and the mean of what remains
-        becomes the new persisted average.
+        The newest gap joins a rolling window of 5 samples. The highest and lowest
+        samples are discarded (when there are at least 3), the previously stored average
+        (when one exists) is added back in, and the mean of what remains becomes the
+        new persisted average.
 
         :param gap_ms: Milliseconds between the two presses.
         :type gap_ms: float
         """
+
         cls._dc_samples.append(gap_ms)
 
         samples = sorted(cls._dc_samples)
@@ -1106,16 +1290,17 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _deselect_wait_ms(self) -> int:
-        """Return how long a click on the selected row should wait for a
-        possible second click before deselecting.
+        """
+        How long a click on the selected row waits before deselecting.
 
-        Uses the learned double-click average plus margin, clamped between
-        :attr:`_DESELECT_MIN_MS` and the OS double-click interval. Falls
-        back to the OS interval until an average has been learned.
+        The wait is for a possible second click. It is the learned double-click average
+        plus margin, clamped between :attr:`_DESELECT_MIN_MS` and the OS double-click
+        interval. The OS interval is used until an average has been learned.
 
         :returns: Wait time in milliseconds.
         :rtype: int
         """
+
         os_interval = QtWidgets.QApplication.doubleClickInterval()
         avg = EditorDBConfig.double_click_average
 
@@ -1127,9 +1312,13 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _on_deselect_timeout(self) -> None:
-        """Carry out a deselect scheduled by :meth:`mousePressEvent` once
-        the double-click interval has passed with no second click.
         """
+        Carry out a deselect scheduled by :meth:`mousePressEvent`.
+
+        Runs once the wait has passed with no second click, and does nothing if the
+        selection has moved since.
+        """
+
         row = self._pending_deselect_row
         self._pending_deselect_row = None
 
@@ -1138,11 +1327,13 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
-        """Handle key presses, clearing the selection on Escape.
+        """
+        Handle key presses, clearing the selection on Escape.
 
         :param event: Key event.
-        :type event: :class:`QtGui.QKeyEvent`
+        :type event: QtGui.QKeyEvent
         """
+
         if (
             event.key() == QtCore.Qt.Key.Key_Escape and
             self.selectionModel().hasSelection()
@@ -1161,16 +1352,18 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def _on_selection_changed(self, selected: QtCore.QItemSelection,
                               deselected: QtCore.QItemSelection) -> None:
-        """Handle the selection changed event.
+        """
+        Keep :attr:`selected` in step with the selection model.
 
-        Keeps :attr:`selected` in sync with the selection model and emits
-        :attr:`itemSelected` / :attr:`itemUnselected`.
+        Emits :attr:`itemSelected` or :attr:`itemUnselected`.
 
         :param selected: Newly selected items.
-        :type selected: :class:`QtCore.QItemSelection`
+        :type selected: QtCore.QItemSelection
+
         :param deselected: Newly deselected items.
-        :type deselected: :class:`QtCore.QItemSelection`
+        :type deselected: QtCore.QItemSelection
         """
+
         indexes = self.selectionModel().selectedIndexes()
         previous = self.selected
 
@@ -1184,23 +1377,28 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _clear_selection_state(self) -> None:
-        """Clear :attr:`selected`, emitting ``itemUnselected`` when a row
-        was selected beforehand. Used by programmatic resets that bypass
-        the selection model (filter changes, sort changes).
         """
+        Clear :attr:`selected`, announcing it if a row was selected.
+
+        Used by programmatic resets that bypass the selection model (filter changes,
+        sort changes).
+        """
+
         if self.selected is not None:
             self.selected = None
             self.itemUnselected.emit()
 
     @_check_types.do
     def _on_activated(self, index: QtCore.QModelIndex) -> None:
-        """Handle the activated event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param index: Index value.
-        :type index: UNKNOWN
         """
+        Open the edit dialog for an activated row.
+
+        The row is read again from the database once the dialog closes.
+
+        :param index: The activated cell.
+        :type index: QtCore.QModelIndex
+        """
+
         row_id = index.row()
         self.selected = row_id
         db_id = self.get_obj_id(row_id)
@@ -1218,13 +1416,16 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _on_header_clicked(self, logical_index: int) -> None:
-        """Handle the header clicked event.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param logical_index: Value for ``logical_index``.
-        :type logical_index: UNKNOWN
         """
+        Cycle a column through ascending, descending and unsorted.
+
+        A newly sorted column is added at the end of the sort stack, unless the last
+        column in it is unique, in which case the click is ignored.
+
+        :param logical_index: Column number of the clicked header.
+        :type logical_index: int
+        """
+
         if logical_index not in self.column_lookup:
             return
 
@@ -1261,10 +1462,10 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def _on_idle(self) -> None:
-        """Handle the idle event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Prune the row cache if rows were fetched since the last timer tick.
+        """
+
         if self.needs_pruning:
             self.prune_cache(self.current_row, self.buffer_size)
             self.needs_pruning = False
@@ -1278,19 +1479,22 @@ class EditorList(QtWidgets.QTableView):
                  mainframe: "_mainframe.MainFrame",
                  label: str, table):
 
-        """Initialise the :class:`EditorList` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param mainframe: Main application frame.
-        :type mainframe: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
-        :param table: Value for ``table``.
-        :type table: UNKNOWN
         """
+        Build the table view and load the row count.
+
+        :param parent: Parent widget.
+        :type parent: QtWidgets.QWidget | None
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param label: Singular name of the part type, used in the edit dialog's title.
+        :type label: str
+
+        :param table: The catalog table to show.
+        :type table: :class:`~harness_designer.database.global_db.bases.TableBase`
+        """
+
         self._where_clause = ''
         self._where_params: list = []
         self._header_search: dict[str, str] = {}
@@ -1427,23 +1631,25 @@ class EditorList(QtWidgets.QTableView):
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
-        """Execute the refresh operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
-        :param __: Value for ``__``.
-        :type __: UNKNOWN
         """
+        Redraw the table.
+
+        Any arguments are accepted and ignored. The cached rows and the row count are
+        kept.
+
+        :param _: Ignored positional arguments.
+
+        :param __: Ignored keyword arguments.
+        """
+
         self._model.reset_all()
         self.viewport().update()
 
     @_check_types.do
     def Destroy(self) -> None:
-        """Execute the destroy operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Stop the pruning timer and schedule the widget for deletion.
+        """
+
         self._idle_timer.stop()
         self.deleteLater()

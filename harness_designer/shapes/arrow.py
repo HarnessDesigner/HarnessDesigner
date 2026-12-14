@@ -26,17 +26,19 @@ _MESH_CACHE_VERSION = 2
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached arrow VBO.
+    """
+    Create or return the cached arrow VBO.
 
     The geometry is built and triangulated by
-    :func:`harness_designer.ocp_ops.build_arrow_mesh` and wrapped in a
-    :class:`harness_designer.gl.vbo.PooledVBOHandler`. The tessellated mesh
-    itself (skipping the OCCT work, not the VBO upload) is also cached to
-    disk across app launches -- see shapes/mesh_cache.py.
+    :func:`~harness_designer.ocp_ops.build_arrow_mesh` and wrapped in a
+    :class:`~harness_designer.gl.vbo.PooledVBOHandler`. The tessellated mesh
+    itself (skipping the OCCT work, not the VBO upload) is also cached to disk
+    across app launches -- see ``shapes/mesh_cache.py``.
 
-    :returns: Cached vertex-buffer object data for the move arrow mesh.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :returns: Cached vertex buffer object for the move arrow mesh.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
+
     global _vbo
 
     if _vbo is not None:

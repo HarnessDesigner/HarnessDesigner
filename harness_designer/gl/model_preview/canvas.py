@@ -1,10 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Model preview canvas — wx.glcanvas.GLCanvas → QOpenGLWidget
+OpenGL widget that previews a single 3D model.
 
-The OBB calculation, camera setup, and all rendering logic are completely
-unchanged.  Only the canvas host widget changes.
+Fits an oriented bounding box to the model, points the camera at it from the
+direction of one of the box corners and draws it with fixed-function OpenGL
+lighting (not the application's shader pipeline).
 """
 
 from typing import Union as _Union
@@ -30,15 +31,20 @@ if TYPE_CHECKING:
 
 @_check_types.do
 def _calculate_obb(vertices: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Calculate the OBB.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param vertices: Value for ``vertices``.
-    :type vertices: UNKNOWN
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
     """
+    Fit an oriented bounding box to a set of vertices.
+
+    The box axes are the principal axes of the vertex cloud (eigenvectors of its
+    covariance matrix), kept right handed.
+
+    :param vertices: ``(N, 3)`` array of vertex positions.
+    :type vertices: numpy.ndarray
+
+    :returns: The box center, the half extents along the three axes and the
+              ``(8, 3)`` array of corner positions.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]
+    """
+
     center = np.mean(vertices, axis=0)
     centered = vertices - center
     cov = np.cov(centered.T)
@@ -69,17 +75,20 @@ def _calculate_obb(vertices: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nda
 
 @_check_types.do
 def _find_best_corner_view(center: np.ndarray, corners: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Find the best corner view.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param center: Value for ``center``.
-    :type center: UNKNOWN
-    :param corners: Value for ``corners``.
-    :type corners: UNKNOWN
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
     """
+    Pick the box corner farthest from the center as the view reference.
+
+    :param center: Center of the bounding box.
+    :type center: numpy.ndarray
+
+    :param corners: ``(8, 3)`` array of box corners.
+    :type corners: numpy.ndarray
+
+    :returns: The chosen corner and the unit vector from that corner toward the
+              center.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
+    """
+
     distances = np.linalg.norm(corners - center, axis=1)
     farthest_idx = np.argmax(distances)
     chosen_corner = corners[farthest_idx]
@@ -90,21 +99,28 @@ def _find_best_corner_view(center: np.ndarray, corners: np.ndarray) -> tuple[np.
 
 @_check_types.do
 def _calculate_camera_distance(extents: np.ndarray, fov_degrees: float, aspect_ratio: float, padding_factor: float = 1.15) -> float:
-    """Calculate the camera distance.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param extents: Value for ``extents``.
-    :type extents: UNKNOWN
-    :param fov_degrees: Value for ``fov_degrees``.
-    :type fov_degrees: UNKNOWN
-    :param aspect_ratio: Value for ``aspect_ratio``.
-    :type aspect_ratio: UNKNOWN
-    :param padding_factor: Value for ``padding_factor``.
-    :type padding_factor: UNKNOWN
-    :returns: Return value. UNKNOWN details.
-    :rtype: UNKNOWN
     """
+    Work out how far the camera must be for the model to fit the view.
+
+    The largest dimension of the box is fitted to both the vertical and the
+    horizontal field of view and the larger distance wins.
+
+    :param extents: Half extents of the bounding box.
+    :type extents: numpy.ndarray
+
+    :param fov_degrees: Vertical field of view in degrees.
+    :type fov_degrees: float
+
+    :param aspect_ratio: Viewport width divided by height.
+    :type aspect_ratio: float
+
+    :param padding_factor: Factor applied to the distance to leave a margin.
+    :type padding_factor: float
+
+    :returns: Distance from the box center to the camera.
+    :rtype: float
+    """
+
     max_extent = np.max(extents) * 2
     fov_rad = math.radians(fov_degrees)
     dist_for_height = (max_extent / 2.0) / math.tan(fov_rad / 2.0)
@@ -121,21 +137,32 @@ class Canvas(QtOpenGLWidgets.QOpenGLWidget):
     """
     Standalone 3D model preview widget.
 
-    wx: subclassed glcanvas.GLCanvas with explicit attribList, GLContext,
-        EVT_PAINT, EVT_SIZE, SetCurrent, SwapBuffers.
-    Qt: subclasses QOpenGLWidget; initializeGL / resizeGL / paintGL
-        override pattern; context managed automatically.
+    A :class:`PySide6.QtOpenGLWidgets.QOpenGLWidget` that draws one model with
+    the ``initializeGL`` / ``resizeGL`` / ``paintGL`` pattern.
+
+    Public attributes:
+
+    * initialized: ``True`` once ``initializeGL`` has run.
+    * center: Center of the model's bounding box.
+    * extents: Half extents of the bounding box.
+    * corners: Corners of the bounding box.
+    * corner_pos: Corner used as the view reference.
+    * view_dir: Unit vector that places the camera relative to the center.
+    * vertices: Vertex array of the model.
+    * faces: Face index array of the model.
+    * data: Corner positions, normals and corner count that are drawn.
+    * color: Color the model is drawn in.
     """
 
     @_check_types.do
     def __init__(self, parent: _Union["QtWidgets.QWidget", None] = None):
-        """Initialise the :class:`Canvas` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
         """
+        Create the widget with no model loaded.
+
+        :param parent: Parent widget.
+        :type parent: :class:`PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self.initialized = False
 
@@ -155,17 +182,22 @@ class Canvas(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def set_model(self, color: str, vertices: np.ndarray, faces: np.ndarray) -> None:
-        """Set the model.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param color: Value for ``color``.
-        :type color: UNKNOWN
-        :param vertices: Value for ``vertices``.
-        :type vertices: UNKNOWN
-        :param faces: Value for ``faces``.
-        :type faces: UNKNOWN
         """
+        Set the model to preview and repaint.
+
+        Computes the bounding box, the view direction and smooth normals. Passing
+        ``None`` for *vertices* clears the preview.
+
+        :param color: Color of the model; it is unpacked into ``glColor4f``.
+        :type color: str
+
+        :param vertices: ``(V, 3)`` array of vertex positions, or ``None``.
+        :type vertices: numpy.ndarray
+
+        :param faces: Array of vertex indices for each face.
+        :type faces: numpy.ndarray
+        """
+
         self.color = color
         self.vertices = vertices
         self.faces = faces
@@ -189,7 +221,10 @@ class Canvas(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def initializeGL(self) -> None:
-        """One-time GL setup (replaces init_gl called from on_paint)."""
+        """
+        Do the one-time GL setup of depth testing, lighting and culling.
+        """
+
         GL.glEnable(GL.GL_DEPTH_TEST)
         GL.glDepthFunc(GL.GL_LEQUAL)
 
@@ -212,14 +247,26 @@ class Canvas(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def resizeGL(self, width: int, height: int) -> None:
-        """Called by Qt on resize (replaces on_size)."""
+        """
+        Update the viewport when the visible widget is resized.
+
+        :param width: New width in pixels.
+        :type width: int
+
+        :param height: New height in pixels.
+        :type height: int
+        """
+
         if not self.isVisible():
             return
         GL.glViewport(0, 0, width, max(height, 1))
 
     @_check_types.do
     def paintGL(self) -> None:
-        """Render one frame (replaces on_paint)."""
+        """
+        Render one frame if the widget is visible.
+        """
+
         if not self.isVisible():
             return
 
@@ -235,10 +282,12 @@ class Canvas(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def setup_projection(self) -> None:
-        """Execute the setup projection operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Load the perspective projection and the view that frame the model.
+
+        Requires a loaded model.
+        """
+
         w = max(self.width(), 1)
         h = max(self.height(), 1)
         aspect = w / float(h)
@@ -273,10 +322,10 @@ class Canvas(QtOpenGLWidgets.QOpenGLWidget):
 
     @_check_types.do
     def render_model(self) -> None:
-        """Render the model.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Draw the loaded model; does nothing without one.
+        """
+
         if self.data is None:
             return
 

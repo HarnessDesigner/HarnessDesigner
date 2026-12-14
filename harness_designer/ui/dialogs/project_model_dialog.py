@@ -30,13 +30,33 @@ Config = _config.Config
 
 
 class ProjectModelDialog(_dialog_base.BaseDialog):
-    """Pick a 3D model file and the color to draw it in.
+    """
+    Pick a 3D model file and the color to draw it in.
 
     :meth:`GetValue` returns ``(path, color_id)``.
+
+    Public attributes:
+
+    * model_ctrl: The model file path.
+    * color_ctrl: The model color.
+    * open_button: Opens the file dialog.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", project_db: "_project.Project"):
+        """
+        Build the dialog and fill it with the project's current model and color.
+
+        The title says "Add" or "Edit" depending on whether the project already has a
+        model. The color is gray when the project has none.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param project_db: Database object of the project.
+        :type project_db: :class:`~harness_designer.database.project_db.project.Project`
+        """
+
         title = 'Add Project Model'
         current_model = project_db.model
 
@@ -87,15 +107,32 @@ class ProjectModelDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self) -> tuple[str, bytes]:
-        """Return ``(path, color_id)`` for the chosen model file and color."""
+        """
+        Get the chosen model file and color.
+
+        :returns: The file path and the database id of the color.
+        :rtype: tuple[str, bytes]
+        """
+
         return self.model_ctrl.GetValue(), self.color_ctrl.GetColor().db_id
 
     @_check_types.do
     def _on_model_text(self, _text: str = '') -> None:
-        """Flag a path that isn't an existing file in red."""
+        """
+        Schedule a check that draws a path that is not a file in red.
+
+        The check runs on the next pass of the event loop.
+
+        :param _text: New text of the control, not used.
+        :type _text: str
+        """
 
         @_check_types.do
         def _do() -> None:
+            """
+            Set the path's text color according to whether it is a file.
+            """
+
             path = self.model_ctrl.GetValue()
 
             if os.path.isfile(path):
@@ -111,7 +148,13 @@ class ProjectModelDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _on_open_file(self) -> None:
-        """Browse for the model file."""
+        """
+        Let the user browse for the model file.
+
+        The file dialog starts in the folder of the current path, or else in the
+        remembered model folder. The folder of a chosen file is remembered.
+        """
+
         path = self.model_ctrl.GetValue()
 
         if path:

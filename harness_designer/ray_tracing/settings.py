@@ -1,10 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""A plain-Python snapshot of ``Config.ray_trace`` for one render.
+"""
+A plain-Python snapshot of ``Config.ray_trace`` for one render.
 
-``Config`` is database backed, so it is only read on the thread that starts
-a render; the worker thread then works from this snapshot and never touches
-the database.
+``Config`` is database backed, so it is only read on the thread that starts a
+render; the worker thread then works from this snapshot and never touches the
+database.
 """
 
 from dataclasses import dataclass, field
@@ -20,7 +21,35 @@ _FALLBACK_RESOLUTION = (1920, 1080)
 
 @dataclass
 class RenderSettings:
-    """Everything a render needs from ``Config.ray_trace``, copied by value."""
+    """
+    Everything a render needs from ``Config.ray_trace``, copied by value.
+
+    Public attributes:
+
+    * width: Image width in pixels.
+    * height: Image height in pixels.
+    * ambient_intensity: Strength of the ambient light.
+    * background_color1: First background colour.
+    * background_color2: Second background colour, used by the gradient.
+    * enable_gradient: Blend the background between the two colours.
+    * enable_environment_map: Use an environment map.
+    * generate_environment_map: Generate the sky instead of loading an image.
+    * environment_map_path: Image to load as the environment map.
+    * enable_reflections: Trace reflections.
+    * enable_shadows: Trace shadows.
+    * shadow_softness: Passed to the kernel.
+    * enable_ambient_occlusion: Trace ambient occlusion.
+    * ambient_occlusion_samples: Ambient occlusion rays.
+    * ambient_occlusion_radius: Ambient occlusion reach.
+    * enable_depth_of_field: Passed to the kernel.
+    * camera_light: Add a light at the camera.
+    * samples: Passes per pixel (multisampling).
+    * floor_enabled: Draw the floor.
+    * floor_params: The floor as the kernel's ``floor_params`` floats.
+    * floor_stipple_pattern: 32-bit dash pattern of the minor grid lines.
+    * floor_stipple_phase: 1 when the dash pattern is shifted, else 0.
+    * lights: List of ``(position, intensity, color)`` tuples.
+    """
 
     width: int = _FALLBACK_RESOLUTION[0]
     height: int = _FALLBACK_RESOLUTION[1]
@@ -59,11 +88,17 @@ class RenderSettings:
     @classmethod
     @_check_types.do
     def from_config(cls) -> "RenderSettings":
-        """Copy the current ``Config.ray_trace`` values.
+        """
+        Copy the current ``Config.ray_trace`` values.
+
+        The resolution is the entry of ``Config.resolutions`` that matches the default
+        label, or 1920x1080 when none does. With ``match_viewport`` set, the
+        background and floor are then taken from the 3D editor.
 
         :returns: A snapshot that is safe to hand to a worker thread.
-        :rtype: RenderSettings
+        :rtype: :class:`RenderSettings`
         """
+
         width, height = _FALLBACK_RESOLUTION
 
         for res in Config.resolutions:
@@ -109,11 +144,13 @@ class RenderSettings:
 
     @_check_types.do
     def _match_viewport(self) -> None:
-        """Take the background and floor from the 3D editor, as the viewport shows them.
-
-        The background becomes the editor's flat colour (no gradient, no environment map) and the
-        floor is described for the kernel when the editor shows one.
         """
+        Take the background and floor from the 3D editor, as the viewport shows them.
+
+        The background becomes the editor's flat colour (no gradient, no environment
+        map) and the floor is described for the kernel when the editor shows one.
+        """
+
         editor = _config.Config.editor_3d
 
         background = tuple(float(item) for item in editor.background_color[:3])

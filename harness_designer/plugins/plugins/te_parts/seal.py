@@ -12,6 +12,17 @@ from . import record as _record
 
 @_check_types.do
 def _read(record: _record.Record) -> dict[str, Any]:
+    """
+    Read the ``seals`` fields from a TE record.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: Field values by name, diameters in mm; ``None`` where TE did not
+              say.
+    :rtype: dict[str, Any]
+    """
+
     insulation = record.span('Compatible Insulation Diameter Range')
 
     if insulation is not None:
@@ -37,8 +48,22 @@ def _read(record: _record.Record) -> dict[str, Any]:
 
 
 class SealReader(_scraper.PartReader):
+    """
+    Read TE records that belong in the ``seals`` table.
+    """
+
     table = 'seals'
 
     @_check_types.do
     def read(self, record: dict) -> dict[str, Any]:
+        """
+        Read one record as a ``seals`` part.
+
+        :param record: TE's raw product record.
+        :type record: dict
+
+        :returns: Field values by name.
+        :rtype: dict[str, Any]
+        """
+
         return _read(_record.Record(record))

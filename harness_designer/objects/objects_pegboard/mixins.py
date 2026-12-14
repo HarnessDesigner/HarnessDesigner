@@ -41,13 +41,29 @@ if TYPE_CHECKING:
 
 
 class WaypointDragMixin:
-    """The board's share of the waypoint drag (``objects/mixins/waypoint_handles.py``), for the wire, the cable and the bundle: the
-    ray under the mouse and the drag of a waypoint's layout."""
+    """
+    The peg board's share of the waypoint drag, for wires, cables and bundles.
+
+    Supplies the ray under the mouse and the drag of a waypoint's layout (see
+    :mod:`harness_designer.objects.mixins.waypoint_handles`). The class that mixes
+    this in supplies ``pegboard``.
+    """
 
     @_check_types.do
     def _mouse_ray(self, mouse_pos: _point.Point) -> tuple[np.ndarray, np.ndarray]:
-        """The ray under *mouse_pos* (screen coordinates): the board is seen from straight above through an orthographic camera, so
-        it is the vertical line through the world X / Z point there."""
+        """
+        Build the ray under the mouse.
+
+        The board is seen from straight above through an orthographic camera, so the
+        ray is the vertical line through the world X/Z point under the mouse.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Ray origin and unit direction.
+        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+        """
+
         world = self.pegboard.editor.camera.screen_to_world(mouse_pos)
 
         return (np.array([float(world.x), 1000000.0, float(world.z)], dtype=np.float32),
@@ -55,11 +71,19 @@ class WaypointDragMixin:
 
     @_check_types.do
     def _make_waypoint_drag(self, point: _point.Point) -> object | None:
-        """The drag of the waypoint at *point* (``objects/mixins/waypoint_handles.py``): the board's drag of the layout's data object
-        (``None`` when it cannot be dragged: a terminal's or cavity's routing point, a guard, or no layout at the waypoint).
+        """
+        Create the drag handler of the waypoint at a point.
+
+        This is the peg board drag of the layout's data object.
 
         :param point: The waypoint's Point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The drag handler, or None when the waypoint has no layout or cannot
+                  be dragged (a terminal's or cavity's routing point, a wire guard).
+        :rtype:  | None
         """
+
         from ...drag_handlers.editor_pegboard import generic as _drag_generic  # NOQA -- avoid a cycle at import time
 
         layout = _waypoint_handles.layout_for(point.db_id)
@@ -71,33 +95,49 @@ class WaypointDragMixin:
 
 
 class WireTypeMixin(WaypointDragMixin, _wire_type_base.WireTypeMixin):
-    """Peg-board chain-geometry helpers shared by ``Wire``/``Bundle`` --
-    see the module docstring for the full rationale. A concrete class
-    mixing this in must already provide ``start_position``/
-    ``stop_position`` (live ``Point`` properties), ``db_obj`` (its own
-    DB row, exposing ``waypoints_pegboard``), and ``pegboard`` (its own
-    ``EditorPegboard``, for ``_point_on_wire``'s camera access).
     """
+    Peg board version of the shared wire chain mixin, for wires and bundles.
+
+    The class that mixes this in supplies ``start_position`` and
+    ``stop_position`` (live Points), ``db_obj`` (its row, with
+    ``waypoints_pegboard``) and ``pegboard`` (its editor, for the camera).
+    """
+
     pegboard: "_editor_pegboard.EditorPegboard" = None
 
     @staticmethod
     @_check_types.do
     def _waypoints(db_obj: _Union["_pjt_wire.PJTWire", "_pjt_bundle.PJTBundle"]) -> list["_pjt_point_pegboard.PJTPointPegboard"]:
+        """
+        Return the ordered interior waypoints of a path's peg board route.
+
+        :param db_obj: Project row of the wire or bundle.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+
+        :returns: The row's ``waypoints_pegboard`` list.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointPegboard`]
+        """
+
         return db_obj.waypoints_pegboard
 
     @_check_types.do
     def _live_waypoint_points(self) -> list[_point.Point]:
-        """The chain's interior waypoint Points in route order, as they are
-        RIGHT NOW: the drag overlay (:mod:`rope_pull.offline_store`) while a
-        drag has one open, else the saved path.
-
-        A drag frame repositions the overlay and gives surplus waypoints up
-        to a store without touching the saved path (only the release-time
-        commit writes it), so the saved path is stale -- given-up points
-        frozen where they were, newly created in-memory bends missing
-        altogether -- for the whole drag. Drawing the strand from it made
-        the wire show the previous shape until the mouse was released.
         """
+        Get the interior waypoint Points in route order as they are right now.
+
+        That is the drag overlay (:mod:`harness_designer.rope_pull.offline_store`)
+        while a drag has one open, else the saved path.
+
+        A drag frame moves the overlay and gives surplus waypoints up to a store
+        without touching the saved path (only the commit on release writes it), so
+        for the whole drag the saved path is stale: given up points are frozen where
+        they were and new in-memory bends are missing. Drawing from it made the wire
+        show its previous shape until the mouse was released.
+
+        :returns: The waypoint Points.
+        :rtype: list[:class:`~harness_designer.geometry.point.Point`]
+        """
+
         overlay_points = _offline_store.overlay_points(self.db_obj.db_id)
         if overlay_points is not None:
             return overlay_points
@@ -106,9 +146,14 @@ class WireTypeMixin(WaypointDragMixin, _wire_type_base.WireTypeMixin):
 
     @_check_types.do
     def _live_waypoint_ids(self) -> list[bytes | None]:
-        """Row ids matching :meth:`_live_waypoint_points` one for one --
-        ``None`` for an in-memory bend a drag created that has no row yet.
         """
+        Get the row ids that match :meth:`_live_waypoint_points` one for one.
+
+        :returns: The point row ids, None for an in-memory bend made by a drag that
+                  has no row yet.
+        :rtype: list[bytes | None]
+        """
+
         entries = _offline_store.overlay(self.db_obj.db_id)
         if entries is not None:
             return [entry.point_id for entry in entries]
@@ -118,11 +163,17 @@ class WireTypeMixin(WaypointDragMixin, _wire_type_base.WireTypeMixin):
     @_debug.logfunc
     @_check_types.do
     def _segments(self) -> list[tuple[np.ndarray, np.ndarray]]:
-        """Every (p1, p2) sub-segment from start, through each interior
-        waypoint (:meth:`_live_waypoint_points`) in route order, to stop --
-        the base implementation, but over the live overlay instead of the
-        saved path.
         """
+        List the segments of the path as it is right now.
+
+        The base implementation, but over the live waypoints instead of the saved
+        path.
+
+        :returns: One ``(p1, p2)`` pair per segment, from the start through each
+                  waypoint to the stop.
+        :rtype: list[tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]]
+        """
+
         points = [self.start_position.as_numpy]
         for point in self._live_waypoint_points():
             points.append(point.as_numpy)
@@ -133,10 +184,28 @@ class WireTypeMixin(WaypointDragMixin, _wire_type_base.WireTypeMixin):
     @staticmethod
     @_check_types.do
     def _closest_point_on_segment_xz(seg_p1: np.ndarray, seg_p2: np.ndarray, click_x: float, click_z: float) -> tuple[float, float]:
-        """Closest point on segment (seg_p1, seg_p2) -- X/Z plane only,
-        Y ignored entirely (always 0.0 on the peg board) -- to
-        (click_x, click_z), clamped to the segment itself.
         """
+        Find the point on a segment closest to a board position.
+
+        Only the X/Z plane is used (Y is always 0.0 on the peg board), and the result
+        is clamped to the segment.
+
+        :param seg_p1: Start of the segment.
+        :type seg_p1: :class:`numpy.ndarray`
+
+        :param seg_p2: End of the segment.
+        :type seg_p2: :class:`numpy.ndarray`
+
+        :param click_x: X of the position.
+        :type click_x: float
+
+        :param click_z: Z of the position.
+        :type click_z: float
+
+        :returns: X and Z of the closest point.
+        :rtype: tuple[float, float]
+        """
+
         ax, az = float(seg_p1[0]), float(seg_p1[2])
         bx, bz = float(seg_p2[0]), float(seg_p2[2])
         dx, dz = bx - ax, bz - az
@@ -154,14 +223,22 @@ class WireTypeMixin(WaypointDragMixin, _wire_type_base.WireTypeMixin):
     def _point_on_wire(
         self, mouse_pos: _point.Point
     ) -> tuple[np.ndarray, int] | tuple[None, None]:
-        """Peg-board equivalent of the 3D mixin's own ``_point_on_wire``
-        -- no ray to cast (the locked ortho camera already resolves
-        *mouse_pos* to an unambiguous world X/Z position); whichever
-        segment that position falls closest to (plain 2D distance)
-        wins. Returns the winning segment's index, same meaning as the
-        3D version's own (segment i sits between waypoint i-1 and
-        waypoint i, see :meth:`_segments`).
         """
+        Find the point of the path closest to the mouse.
+
+        The peg board version of the 3D mixin's method. There is no ray to cast, the
+        locked orthographic camera already gives an unambiguous world X/Z position,
+        and the segment closest to it in 2D wins. The segment index means the same as
+        in 3D: segment i lies between waypoint i-1 and waypoint i.
+
+        :param mouse_pos: Mouse position in screen coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``(closest_point, segment_index)``, or ``(None, None)`` when there
+                  are no segments.
+        :rtype: tuple[:class:`numpy.ndarray`, int] | tuple[None, None]
+        """
+
         segments = self._segments()
         if not segments:
             return None, None

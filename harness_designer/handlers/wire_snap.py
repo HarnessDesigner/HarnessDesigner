@@ -1,35 +1,36 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Snap-compatibility checks and snap-hit resolution/commit -- shared,
-view-agnostic helpers used by both the two-click wire-placement flow
-(:mod:`~harness_designer.add_handlers.editor_3d.wire`/:mod:`~harness_designer.
-add_handlers.editor_pegboard.wire`) and the drag flow
-(:mod:`~harness_designer.handlers.wire_drag_base`):
+"""
+Snap compatibility checks and snap hit resolution and commit for wires.
 
-- :class:`SnapOverlay` -- floating, click-through compat-message label
-  shown near the cursor while hovering/dragging onto a snap target.
-- :func:`check_terminal_compat`/:func:`check_splice_compat`/
-  :func:`capacity_warning`/:func:`_awg_fits` -- whether a wire part may
-  connect to a given terminal/splice, and any non-blocking capacity
-  warning to show for it.
-- :func:`resolve_picked`/:func:`get_snap_info` -- unwrap a snap-probe pick
-  (see :mod:`~.snap_probe_set`) back to the real ``Terminal``/``Splice``/
-  ``(Wire, end)`` it stands in for.
-- :func:`snap_point`/:func:`commit_snap` -- the live position a resolved
-  snap target sits at, and finalizing a real connection for it once the
-  mouse releases on a snapped drag.
+Shared, view agnostic helpers used by the wire placement sessions
+(:mod:`~harness_designer.add_handlers.editor_3d.wire`,
+:mod:`~harness_designer.add_handlers.editor_pegboard.wire` and
+:mod:`~harness_designer.add_handlers.editor_schematic.wire`) and by the drag
+flow (:mod:`~harness_designer.handlers.wire_drag_base`):
 
-None of this is per-view -- every helper here operates on an already-
-resolved target object (a real ``Terminal``/``Splice``, or a resolved
-``(Wire, end)`` pair), never a raw view accessor, so it's safe to import
-directly from anywhere that needs it. The one genuinely per-view thing --
-which points a probe gets built at in the first place -- lives in
-:mod:`~.snap_probe_set`'s abstract ``SnapProbeSet`` and its two concrete
-per-editor subclasses (:class:`~harness_designer.drag_handlers.editor_3d.
-wire_snap.SnapProbeSet`/:class:`~harness_designer.drag_handlers.
-editor_pegboard.wire_snap.SnapProbeSet`) instead, kept in their own module
-specifically so nothing that only needs these helpers is forced to import
-the abstract probe-building class too (confirmed 2026-09-13).
+* :class:`SnapOverlay`: floating, click-through message label shown near the
+  cursor while hovering or dragging onto a snap target.
+* :func:`check_terminal_compat`, :func:`check_splice_compat`,
+  :func:`capacity_warning` and :func:`_awg_fits`: whether a wire part may
+  connect to a given terminal or splice, and any non-blocking capacity warning
+  to show for it.
+* :func:`resolve_picked` and :func:`get_snap_info`: turn a snap probe pick (see
+  :mod:`~harness_designer.handlers.snap_probe_set`) back into the real
+  ``Terminal``, ``Splice`` or ``(Wire, end point)`` it stands in for.
+* :func:`snap_point` and :func:`commit_snap`: the live position a resolved snap
+  target sits at, and making the real connection once the drag or placement is
+  finished on it.
+
+None of this is per view. Every helper works on an already resolved target
+object, never on a view accessor, so it is safe to import from anywhere. The
+one per-view thing, which points the probes are built at, lives in the abstract
+``SnapProbeSet`` of :mod:`~harness_designer.handlers.snap_probe_set` and its
+per-editor subclasses
+(:class:`~harness_designer.drag_handlers.editor_3d.wire_snap.SnapProbeSet`,
+:class:`~harness_designer.drag_handlers.editor_pegboard.wire_snap.SnapProbeSet`),
+kept in their own modules so that code needing only these helpers does not have
+to import the probe building class (confirmed 2026-09-13).
 """
 
 from typing import TYPE_CHECKING, Union as _Union
@@ -57,18 +58,20 @@ if TYPE_CHECKING:
 
 
 class SnapOverlay(QtWidgets.QLabel):
-    """Floating, click-through label shown near the cursor for a snap
-    target's own compatibility message -- either a hard block (red; a
-    genuine crimp-range mismatch) or a non-blocking capacity warning
-    (amber; the combined cross-section of existing wires plus the one
-    being placed/dragged exceeds the terminal's/splice's own maximum --
-    see check_terminal_compat/check_splice_compat's own docstrings for why
-    this one never blocks: only the upper bound is ever checked, and only
-    as a heads-up -- a future design-rules-checker is the real place this
-    gets enforced). Needs no user action to dismiss either way -- it
-    tracks the cursor while the message applies and simply hides once it
-    no longer does (the target changes, the mouse moves off it, or the
-    connection is made).
+    """
+    Floating, click-through message label shown near the cursor.
+
+    It carries a snap target's compatibility message, which is either a hard block
+    (red, for example a genuine crimp range mismatch) or a non-blocking capacity
+    warning (amber, the combined cross-section of the wires already there plus the
+    one being placed or dragged exceeds the terminal's or splice's maximum). See
+    :func:`check_terminal_compat` and :func:`check_splice_compat` for why the
+    capacity check never blocks: only the upper bound is checked, and only as a
+    heads-up. A future design rules checker is the place to enforce it.
+
+    It needs no user action to dismiss. The caller moves it with the cursor while
+    the message applies and hides it once it no longer does (the target changes,
+    the mouse moves off it, or the connection is made).
     """
 
     _BLOCK_STYLE = (
@@ -80,6 +83,13 @@ class SnapOverlay(QtWidgets.QLabel):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None):
+        """
+        Create the hidden overlay label, ignoring mouse events.
+
+        :param parent: Widget the label is shown on, normally the editor's canvas.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self.setStyleSheet(self._BLOCK_STYLE)
         self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents)
@@ -87,6 +97,20 @@ class SnapOverlay(QtWidgets.QLabel):
 
     @_check_types.do
     def show_message(self, mouse_pos: _point.Point, text: str, blocking: bool = True) -> None:
+        """
+        Show a message just below and to the right of the mouse.
+
+        :param mouse_pos: Mouse position in the parent widget's coordinates.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param text: Message to show.
+        :type text: str
+
+        :param blocking: ``True`` draws it red (the connection is refused), ``False``
+                         amber (a warning only).
+        :type blocking: bool
+        """
+
         self.setStyleSheet(self._BLOCK_STYLE if blocking else self._WARNING_STYLE)
         self.setText(text)
         self.adjustSize()
@@ -96,23 +120,42 @@ class SnapOverlay(QtWidgets.QLabel):
 
     @_check_types.do
     def hide_message(self) -> None:
+        """
+        Hide the overlay if it is showing.
+        """
+
         if self.isVisible():
             self.hide()
 
 
 @_check_types.do
 def _awg_fits(part: _Union["_global_terminal.Terminal", "_global_splice.Splice"], wire_part: "_global_wire.Wire") -> bool:
-    """True when *wire_part*'s own AWG falls within *part*'s (a terminal's
-    or splice's global part row) crimp range -- a genuine physical
-    mismatch otherwise (the wire literally doesn't fit the crimp barrel),
-    the one thing that still legitimately blocks a connection. AWG runs
-    inverse to physical wire size, so awg_min (derived from the smallest
-    accepted wire diameter) is numerically the LARGER of the two AWG
-    numbers and awg_max the smaller -- see
-    database.global_db.mixins.wire_size.WireSizeMixin's wire_size_dia_min/
-    _max setters, which always derive _awg_min/_awg_max from dia_min/
-    dia_max via d_mm_to_awg.
     """
+    Tell whether a wire's gauge is within a terminal's or splice's crimp range.
+
+    A wire outside the range physically does not fit the crimp barrel, which is the
+    one AWG condition that blocks a connection. AWG runs inverse to physical wire
+    size, so ``awg_min`` (derived from the smallest accepted wire diameter) is the
+    numerically LARGER of the two AWG numbers and ``awg_max`` the smaller. See the
+    ``wire_size_dia_min`` and ``wire_size_dia_max`` setters of
+    :class:`~harness_designer.database.global_db.mixins.wire_size.WireSizeMixin`,
+    which always derive the AWG limits from the diameters.
+
+    A wire with no AWG of its own (a conductor of a cable, the part of a lead) has
+    nothing to compare and so fits. A limit the part does not define is not
+    checked.
+
+    :param part: The terminal's or splice's catalog part.
+    :type part: :class:`~harness_designer.database.global_db.terminal.Terminal` |
+                :class:`~harness_designer.database.global_db.splice.Splice`
+
+    :param wire_part: The wire's catalog part.
+    :type wire_part: :class:`~harness_designer.database.global_db.wire.Wire`
+
+    :returns: ``True`` when the wire fits.
+    :rtype: bool
+    """
+
     awg_min = part.wire_size_awg_min
     awg_max = part.wire_size_awg_max
     wire_awg = wire_part.size_awg
@@ -138,19 +181,37 @@ def capacity_warning(
     label: str
 ) -> str | None:
 
-    """Return a non-blocking capacity-warning message if adding
-    *wire_part* to a terminal/splice already carrying *attached_wires*
-    would push their combined cross-section past *part*'s own
-    ``wire_size_cross_max``, or ``None`` if there's no such max or it
-    still fits.
-
-    Deliberately never blocks anything -- only the upper bound is ever
-    checked here, never the lower one, because there's no way to know
-    whether more wires are still going to be added to this same terminal/
-    splice later. A future design-rules-checker is the right place to
-    flag a terminal/splice that ends up under-filled; this is just a
-    heads-up shown via SnapOverlay at the moment of snapping.
     """
+    Build the warning for a terminal or splice filled past its cross-section.
+
+    The cross-sections of the wires already attached plus that of *wire_part* are
+    compared with the part's ``wire_size_cross_max``.
+
+    This never blocks anything, and only the upper bound is checked, never the
+    lower one, because there is no way to know whether more wires are still going
+    to be added to the same terminal or splice. A future design rules checker is
+    the right place to flag one that ends up under filled. This is only a heads-up
+    shown through :class:`SnapOverlay` at the moment of snapping.
+
+    :param attached_wires: Wires already on the terminal or splice.
+    :type attached_wires: list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :param part: The terminal's or splice's catalog part.
+    :type part: :class:`~harness_designer.database.global_db.terminal.Terminal` |
+                :class:`~harness_designer.database.global_db.splice.Splice`
+
+    :param wire_part: Catalog part of the wire being added.
+    :type wire_part: :class:`~harness_designer.database.global_db.wire.Wire`
+
+    :param label: Word naming the target in the message, ``'terminal'`` or
+                  ``'splice'``.
+    :type label: str
+
+    :returns: The warning text, or ``None`` when there is no maximum, the new wire
+              has no cross-section or the total still fits.
+    :rtype: str | None
+    """
+
     cross_max = part.wire_size_cross_max
     wire_cross = wire_part.size_mm2
 
@@ -172,15 +233,25 @@ def capacity_warning(
 @_check_types.do
 def check_terminal_compat(terminal: "_terminal.Terminal",
                            wire_part: "_global_wire.Wire") -> tuple[bool, str | None, str | None]:
-    """Return ``(is_compatible, block_message, warning_message)`` for
-    attaching *wire_part* to *terminal*.
-
-    ``is_compatible`` is only ever False for a genuine AWG crimp-range
-    mismatch (``block_message`` set then, ``warning_message`` always
-    ``None``). The combined-cross-section check never blocks -- see
-    capacity_warning -- it only ever sets ``warning_message`` (with
-    ``is_compatible`` staying True).
     """
+    Check whether a wire may be attached to a terminal.
+
+    Only a genuine AWG crimp range mismatch makes the wire incompatible. The
+    combined cross-section check of :func:`capacity_warning` never blocks, it only
+    supplies a warning message. A terminal with no catalog part accepts anything.
+
+    :param terminal: The terminal being attached to.
+    :type terminal: :class:`~harness_designer.objects.terminal.Terminal`
+
+    :param wire_part: Catalog part of the wire.
+    :type wire_part: :class:`~harness_designer.database.global_db.wire.Wire`
+
+    :returns: ``(is_compatible, block_message, warning_message)``. The block
+              message is set only when ``is_compatible`` is ``False``, in which
+              case the warning message is ``None``.
+    :rtype: tuple[bool, str | None, str | None]
+    """
+
     term_part = terminal.db_obj.part
     if term_part is None:
         return True, None, None
@@ -201,25 +272,42 @@ def check_terminal_compat(terminal: "_terminal.Terminal",
 @_check_types.do
 def check_splice_compat(splice: "_splice.Splice",
                          wire_part: "_global_wire.Wire") -> tuple[bool, str | None, str | None]:
-    """Return ``(is_compatible, block_message, warning_message)`` for
-    attaching *wire_part* to *splice* -- mirrors check_terminal_compat
-    exactly.
-
-    Only the single-crimp splice variety is handled here (the only one
-    modeled/attachable interactively today) -- see
-    handlers.splice_handler._wire_fits, the pre-existing AWG-range check
-    this reuses the same convention as.
-
-    A splice has only 2 real crimp locations -- confirmed 2026-08-06:
-    there's no third "branch" crimp; the branch point is purely a
-    software/visual convenience for attaching and rendering a wire there.
-    ``start_sibling``/``stop_sibling`` are the same physical through-wire
-    continuing on both sides of the splice, not two separate conductors,
-    so only ONE of them (never both) counts toward the combined
-    cross-section -- summing both would double-count that one wire's own
-    gauge. Every ``branch_wire`` is a genuinely separate conductor and
-    always counts.
     """
+    Check whether a wire may be attached to a splice.
+
+    Works like :func:`check_terminal_compat`. A splice with no catalog part accepts
+    anything. Two extra rules apply to a solder sleeve (the shield terminator of a
+    cable, see ``SHIELD_SLEEVE_DESIGN.md``):
+
+    * A sleeve takes one wire, its pigtail, so it is refused when it already has a
+      wire on its branch point.
+    * For a sleeve that does not come with a pigtail, the cable it is on and the
+      wire being added must fit in it together, side by side.
+
+    Only the single-crimp splice variety is handled for the AWG range (the only one
+    that can be attached interactively), using the same convention as
+    ``handlers.splice_handler._wire_fits``.
+
+    A splice has only 2 real crimp locations (confirmed 2026-08-06). There is no
+    third branch crimp: the branch point is only a software and visual convenience
+    for attaching and drawing a wire there. ``start_sibling`` and ``stop_sibling``
+    are the same physical through wire continuing on both sides of the splice, so
+    only ONE of them counts toward the combined cross-section (summing both would
+    count that wire twice). Every branch wire is a separate conductor and always
+    counts.
+
+    :param splice: The splice being attached to.
+    :type splice: :class:`~harness_designer.objects.splice.Splice`
+
+    :param wire_part: Catalog part of the wire.
+    :type wire_part: :class:`~harness_designer.database.global_db.wire.Wire`
+
+    :returns: ``(is_compatible, block_message, warning_message)``. The block
+              message is set only when ``is_compatible`` is ``False``, in which
+              case the warning message is ``None``.
+    :rtype: tuple[bool, str | None, str | None]
+    """
+
     splice_part = splice.db_obj.part
     if splice_part is None:
         return True, None, None
@@ -263,7 +351,20 @@ def check_splice_compat(splice: "_splice.Splice",
 
 @_check_types.do
 def _sleeve_cable_diameter(splice: "_splice.Splice") -> float:
-    """The outside diameter (mm) of the cable a solder sleeve is on, 0.0 when it is not on one (see ``Cable.add_shield_sleeve``)."""
+    """
+    Get the outside diameter of the cable a solder sleeve is on.
+
+    The cable is the ``pjt_cables`` row whose start or stop shield splice is this
+    sleeve (see ``Cable.add_shield_sleeve``).
+
+    :param splice: The solder sleeve.
+    :type splice: :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: The diameter in millimetres, ``0.0`` when the sleeve is not on a
+              cable.
+    :rtype: float
+    """
+
     cables = splice.mainframe.project.ptables.pjt_cables_table
     sleeve_id = splice.db_obj.db_id
 
@@ -278,16 +379,22 @@ def _sleeve_cable_diameter(splice: "_splice.Splice") -> float:
 
 @_check_types.do
 def resolve_picked(picked: _Union["_objects.ObjectBase", None]) -> _Union["_objects.ObjectBase", None]:
-    """Unwrap a snap-probe hit back to the real object it stands in for.
-
-    A terminal or splice probe unwraps to the real ``Terminal``/``Splice``
-    -- every existing ``isinstance(picked, Terminal)`` /
-    ``isinstance(picked, Splice)`` branch in wire_handler.py then handles
-    it completely unchanged. A wire-end probe needs no unwrapping: its
-    ``position3d_id`` already matches the real endpoint's, so the existing
-    ``isinstance(picked, WireLayout)`` / ``_wire_layout_end_wire`` branch
-    already treats it exactly like a hit on a real WireLayout marker.
     """
+    Unwrap a snap probe pick into the object it stands in for.
+
+    A terminal or splice probe becomes the real ``Terminal`` or ``Splice``, so the
+    placement sessions can branch on it as they would on a direct pick. A wire end
+    probe needs no unwrapping: its ``position3d_id`` already matches the real end
+    point, so it is treated like a hit on a real wire layout marker. Anything that
+    is not a probe is returned as it is.
+
+    :param picked: The object the picker hit.
+    :type picked: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+    :returns: The terminal or splice behind the probe, otherwise *picked*.
+    :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+    """
+
     if (
         isinstance(picked, _wire_layout.WireLayout) and
         isinstance(picked.db_obj, _pseudo_wire_layout.PseudoPJTWireLayout)
@@ -303,17 +410,27 @@ def resolve_picked(picked: _Union["_objects.ObjectBase", None]) -> _Union["_obje
 
 @_check_types.do
 def get_snap_info(picked: _Union["_objects.ObjectBase", None]) -> tuple[str | None, _Union["_terminal.Terminal", "_splice.Splice", tuple["_wire.Wire", _point.Point], None]]:
-    """Return ``(kind, target)`` describing a snap-probe hit, for callers
-    (dragging.EndpointDragObject) that need to know exactly what a hit
-    stands for rather than having it unwrapped/left in place the way
-    ``resolve_picked`` does for wire_handler.py's own pick branches.
-
-    ``kind`` is ``'terminal'`` (``target`` the real ``Terminal``),
-    ``'splice'`` (``target`` the real ``Splice``), ``'wire_end'``
-    (``target`` the ``(Wire, Point)`` pair -- the actual Point, not a
-    'start'/'stop' label), or ``None`` (``target`` also ``None``) when
-    *picked* isn't one of this session's own probes at all.
     """
+    Describe what a snap probe pick stands for.
+
+    For callers such as
+    :class:`~harness_designer.handlers.wire_drag_base.WireDragMixin` that need to
+    know exactly what was hit, instead of having it unwrapped or left in place the
+    way :func:`resolve_picked` does.
+
+    :param picked: The object the picker hit.
+    :type picked: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+    :returns: ``(kind, target)``:
+
+              * ``'terminal'``: target is the real ``Terminal``.
+              * ``'splice'``: target is the real ``Splice``.
+              * ``'wire_end'``: target is a ``(Wire, Point)`` pair holding the
+                actual end point, not a ``'start'`` or ``'stop'`` label.
+              * ``None``: target is ``None``, *picked* is not a snap probe.
+    :rtype: tuple
+    """
+
     if not (
         isinstance(picked, _wire_layout.WireLayout) and
         isinstance(picked.db_obj, _pseudo_wire_layout.PseudoPJTWireLayout)
@@ -340,11 +457,35 @@ def get_snap_info(picked: _Union["_objects.ObjectBase", None]) -> tuple[str | No
 
 @_check_types.do
 def snap_point(kind: str, target: _Union["_terminal.Terminal", "_splice.Splice", tuple["_wire.Wire", _point.Point]]) -> _point.Point | None:
-    """Return the live world-space ``Point`` a resolved snap target sits
-    at -- the exact position ``dragging.EndpointDragObject`` should move
-    the dragged endpoint onto (never a copy: the caller must copy before
-    mutating, since this is the same live Point the target itself uses).
     """
+    Get the live position a resolved snap target sits at.
+
+    This is where a dragged wire end is moved to. It is the same live
+    :class:`~harness_designer.geometry.point.Point` the target itself uses, not a
+    copy, so a caller must copy it before changing it.
+
+    A seated terminal is inside its housing, so the snap location is its cavity's
+    wire side surface (the cavity's wire point, the same one its snap probe sits on
+    and the one the wire gets its extra waypoint at), never the terminal's own
+    buried position (user, 2026-10-30). :func:`commit_snap` and
+    ``Terminal.add_wire`` still write the real connection geometry, whatever the
+    preview snapped to. A loose terminal gives its own wire position (its back
+    point, not its attach position, see ``SnapProbeSet``).
+
+    :param kind: ``'terminal'``, ``'splice'`` or ``'wire_end'``, from
+                 :func:`get_snap_info`.
+    :type kind: str
+
+    :param target: The matching target from :func:`get_snap_info`.
+    :type target: :class:`~harness_designer.objects.terminal.Terminal` |
+                  :class:`~harness_designer.objects.splice.Splice` |
+                  tuple[:class:`~harness_designer.objects.wire.Wire`,
+                  :class:`~harness_designer.geometry.point.Point`]
+
+    :returns: The point, or ``None`` for any other *kind*.
+    :rtype: :class:`~harness_designer.geometry.point.Point` | None
+    """
+
     if kind == 'terminal':
         # wire_position3d (the terminal's own back point), NOT
         # attach_position3d -- see SnapProbeSet's own docstring.
@@ -373,25 +514,53 @@ def snap_point(kind: str, target: _Union["_terminal.Terminal", "_splice.Splice",
 @_check_types.do
 def commit_snap(mainframe: "_ui.MainFrame", wire_obj: "_wire.Wire", end: str,
                  kind: str, target: _Union["_terminal.Terminal", "_splice.Splice", tuple["_wire.Wire", _point.Point]]) -> None:
-    """Commit a real connection for a resolved snap hit once the mouse
-    releases on a snapped drag (dragging.EndpointDragObject) -- the
-    two-click placement flow (wire_handler.py) already commits its own
-    connections inline as part of its normal click handling and never
-    needs this.
-
-    Mirrors exactly what wire_handler.py's own click-commit code already
-    does for each case (Terminal.add_wire for a terminal, repointing onto
-    the splice's own branch point + Splice.add_wire/Wire.set_sibling for a
-    splice, wire_drag_base.WireDragMixin.merge_wire_into for a wire-end --
-    collapsing both rows into one with a real interior waypoint + WireLayout
-    at the seam,
-    not just sharing a Point between two still-separate rows, confirmed
-    2026-08-05 as the correct behavior after testing showed the initial
-    share-a-Point version left two separate database entries where the
-    user expects one) -- just generalized to whichever end ('start' or
-    'stop') is actually being dragged, since the existing code only ever
-    had to handle a preview wire's fixed stop end.
     """
+    Make the real connection for a snap hit on the end of a wire.
+
+    Called when a drag is released on a snapped target, and by the 3D placement
+    session's second click. What happens depends on *kind*:
+
+    * ``'wire_end'``: the two wires are collapsed into one row with a real interior
+      waypoint and wire layout at the seam, using ``merge_wire_into`` of the 3D
+      wire drag handler. The other wire's row survives and *wire_obj*'s is deleted.
+      Sharing a point between two separate rows is not enough (confirmed
+      2026-08-05: that left two database entries where the user expects one).
+    * ``'terminal'``: ``Terminal.add_wire`` is used.
+    * ``'splice'``: the dragged end is moved onto the splice's branch point, the
+      wire is added to the splice and set as a sibling, the schematic route is
+      refreshed, and a wire layout is added at the branch point if it has none. That
+      layout is only a visual cap showing the wire seated in the splice, not a
+      routing bend, so its point is never tagged with a wire id or index. Every
+      branch wire on a splice shares the same branch point, so a second or third
+      wire must not create a second layout there.
+
+    For a terminal or splice the wire's old end point is then deleted if no wire
+    uses it any more (it can be a junction shared with another wire's end, which a
+    blind delete would corrupt), except for the lead of a cable conductor: the free
+    end of a lead is also the end point of its conductor row, which the cable reads
+    when it is built. Last, the circuit and operating temperature are reconciled
+    (:func:`~harness_designer.handlers.wire_circuit.reconcile_wire_circuit`).
+
+    :param mainframe: The application main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param wire_obj: The wire whose end is being connected.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+    :param end: Which end is being connected, ``'start'`` or ``'stop'``.
+    :type end: str
+
+    :param kind: ``'terminal'``, ``'splice'`` or ``'wire_end'``. Anything else does
+                 nothing.
+    :type kind: str
+
+    :param target: The matching target from :func:`get_snap_info`.
+    :type target: :class:`~harness_designer.objects.terminal.Terminal` |
+                  :class:`~harness_designer.objects.splice.Splice` |
+                  tuple[:class:`~harness_designer.objects.wire.Wire`,
+                  :class:`~harness_designer.geometry.point.Point`]
+    """
+
     if kind == 'wire_end':
         # merge_wire_into absorbs wire_obj into other_wire (other_wire's row
         # survives, wire_obj's row is deleted) and drops wire_obj's own seam

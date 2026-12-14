@@ -1460,18 +1460,18 @@ class _GestureContext:
         return self
 
     @_check_types.do
-    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         """
         Close the gesture whether or not the block raised.
 
         :param exc_type: Exception type, if the block raised. Unused.
-        :type exc_type: object
+        :type exc_type: 
 
         :param exc_val: Exception value, if the block raised. Unused.
-        :type exc_val: object
+        :type exc_val: 
 
         :param exc_tb: Traceback, if the block raised. Unused.
-        :type exc_tb: object
+        :type exc_tb: 
         """
 
         self._tables.end_gesture()

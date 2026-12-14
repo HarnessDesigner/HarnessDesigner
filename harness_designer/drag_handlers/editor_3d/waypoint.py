@@ -21,11 +21,30 @@ if TYPE_CHECKING:
 
 
 class Waypoint(_editor_3d.DragHandler3D):
-    """Drag one waypoint Point of *target* (a cable), the move-arrows gizmo sized by *arrow_object* (the cable's 3D view)."""
+    """
+    Drag of one waypoint of a cable, which has no layout object.
+    """
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase", point: _point.Point,
-                 arrow_object: object):
+                 arrow_object):
+        """
+        Hold the waypoint's database row and open a write gesture.
+
+        :param canvas: The 3D canvas.
+        :type canvas: :class:`~harness_designer.gl.canvas_3d.canvas_window.CanvasWindow`
+
+        :param target: The cable the waypoint belongs to.
+        :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param point: The waypoint's live point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :param arrow_object: View object whose bounding box sizes the move arrows (the
+                             cable's 3D view).
+        :type arrow_object: 
+        """
+
         super().__init__(canvas, target)
 
         self._point = point
@@ -42,6 +61,10 @@ class Waypoint(_editor_3d.DragHandler3D):
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Remove the move arrows and close the write gesture.
+        """
+
         try:
             super().delete()
         finally:
@@ -50,6 +73,16 @@ class Waypoint(_editor_3d.DragHandler3D):
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- mouse_pos unused, part of the shared contract
+        """
+        Move the waypoint along the locked axis.
+
+        :param delta: Mouse movement since the last event, in screen pixels.
+        :type delta: :class:`~harness_designer.geometry.point.Point`
+
+        :param mouse_pos: Not used; part of the shared drag contract.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         delta3d = self._axis_locked_delta3d(self._point, self.last_pos, delta, self._arrow_object.aabb)
 
         if delta3d is None:

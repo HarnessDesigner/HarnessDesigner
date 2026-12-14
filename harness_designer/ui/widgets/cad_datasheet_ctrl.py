@@ -1,57 +1,27 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-document_viewer.py
-══════════════════
-Two embeddable widgets for displaying PDF, raster image, SVG, and DXF content.
+Two widgets that display PDF, raster image, SVG and DXF content.
 
-    DocumentViewer   – full-featured viewer with an integrated toolbar
-    DocumentPreview  – fixed-size, read-only thumbnail (no controls, no mouse)
+* :class:`CADDatasheetCtrl`: Viewer with an integrated toolbar.
+* :class:`CADDatasheetPreviewCtrl`: Read-only thumbnail (no controls, no
+                                    mouse).
 
-Requires : PySide6 >= 6.4
-Optional : ezdxf >= 1.0   pip install ezdxf   (needed only for DXF content)
+Neither opens files: the caller passes an already loaded object to one of the
+``set_*`` methods (``set_pixmap``, ``set_pdf``, ``set_svg``, ``set_dxf``) and
+resets with ``clear``. DXF content needs ezdxf 1.0 or newer
+(``pip install ezdxf``); only its model space is rendered. ``_DXF_BG`` sets the
+canvas colour behind a DXF drawing so that CAD colour index 7 (white/black)
+renders correctly; set it to ``None`` to use the default background.
 
-Usage
-─────
-    from document_viewer import DocumentViewer, DocumentPreview
+Zoom controls of the viewer:
 
-    # ── Viewer ────────────────────────────────────────────────────────────────
-    viewer = DocumentViewer(parent=self)
-    layout.addWidget(viewer)
-
-    viewer.set_pdf(my_qpdf_document)        # QPdfDocument (already loaded)
-    viewer.set_pixmap(my_qpixmap)           # QPixmap
-    viewer.set_svg(my_qsvg_renderer)        # QSvgRenderer
-    err = viewer.set_dxf(my_ezdxf_drawing)  # ezdxf Drawing; returns None or error str
-    viewer.clear()                           # reset to blank state
-
-    viewer.page_changed.connect(lambda cur, tot: ...)   # 1-based
-    viewer.zoom_changed.connect(lambda factor: ...)
-
-    # ── Preview ───────────────────────────────────────────────────────────────
-    preview = DocumentPreview(parent=self)
-    preview.setFixedSize(200, 280)          # caller sets the size
-    layout.addWidget(preview)
-
-    preview.set_pdf(my_qpdf_document)       # renders page 0 as thumbnail
-    preview.set_pixmap(my_qpixmap)
-    preview.set_svg(my_qsvg_renderer)
-    err = preview.set_dxf(my_ezdxf_drawing)
-    preview.clear()
-
-Zoom controls (DocumentViewer)
-──────────────────────────────
-    Toolbar +/− buttons    25 % coarse step
-    Ctrl + scroll          ~10 % fine step, proportional (smooth on trackpads)
-    Ctrl + =  /  Ctrl + +  zoom in  25 %  (caught by dedicated mouse zoom buttons)
-    Ctrl + −               zoom out 25 %
-    Ctrl + 0               reset to 100 %
-
-DXF notes
-─────────
-    Only the Model Space layout is rendered.
-    _DXF_BG sets the scene canvas colour so that CAD colour-index 7
-    (white/black) renders correctly.  Change or set to None as needed.
+* Toolbar +/- buttons: 25 % coarse step.
+* Ctrl + scroll: About 10 % fine step, proportional (smooth on trackpads).
+* Ctrl + = or Ctrl + +: Zoom in 25 % (dedicated mouse zoom buttons send
+                        these).
+* Ctrl + -: Zoom out 25 %.
+* Ctrl + 0: Reset to 100 %.
 """
 
 from typing import Any
@@ -96,6 +66,19 @@ _PANE_IMAGE = 1   # raster, SVG and DXF all share this pane
 
 @_check_types.do
 def _small_btn(text: str, tooltip: str = "") -> QtWidgets.QPushButton:
+    """
+    Create a narrow toolbar button.
+
+    :param text: Label of the button.
+    :type text: str
+
+    :param tooltip: Tooltip; none is set when empty.
+    :type tooltip: str
+
+    :returns: The 28 pixel wide button.
+    :rtype: :class:`~PySide6.QtWidgets.QPushButton`
+    """
+
     btn = QtWidgets.QPushButton(text)
     btn.setFixedWidth(28)
 
@@ -107,6 +90,13 @@ def _small_btn(text: str, tooltip: str = "") -> QtWidgets.QPushButton:
 
 @_check_types.do
 def _vline() -> QtWidgets.QFrame:
+    """
+    Create a vertical separator line for the toolbar.
+
+    :returns: The separator.
+    :rtype: :class:`~PySide6.QtWidgets.QFrame`
+    """
+
     sep = QtWidgets.QFrame()
     sep.setFrameShape(QtWidgets.QFrame.Shape.VLine)
     sep.setFrameShadow(QtWidgets.QFrame.Shadow.Sunken)
@@ -119,17 +109,27 @@ def _vline() -> QtWidgets.QFrame:
 # ══════════════════════════════════════════════════════════════════════════════
 class _ImageView(QtWidgets.QGraphicsView):
     """
-    Internal QGraphicsView that renders raster images, SVG, and DXF.
+    Graphics view that renders raster images, SVG and DXF.
 
-    • Left-drag    → pan  (ScrollHandDrag)
-    • Ctrl+scroll  → zoom (proportional, fine-grained)
-    • Plain scroll → scroll
+    Left drag pans, Ctrl + scroll zooms (proportionally, fine grained) and a plain
+    scroll scrolls.
+
+    Public attributes:
+
+    * zoom_changed: Signal carrying the new zoom factor.
     """
 
     zoom_changed: QtCore.SignalInstance = QtCore.Signal(float)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Create the empty view and its scene.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self._scene = QtWidgets.QGraphicsScene(self)
         self._renderer: QtSvg.QSvgRenderer | None = None   # keeps SVG renderer alive
@@ -149,6 +149,13 @@ class _ImageView(QtWidgets.QGraphicsView):
 
     @_check_types.do
     def set_pixmap(self, pixmap: QtGui.QPixmap) -> None:
+        """
+        Show a raster image at 100 %.
+
+        :param pixmap: The image.
+        :type pixmap: :class:`~PySide6.QtGui.QPixmap`
+        """
+
         self._clear(reset_bg=True)
         item = self._scene.addPixmap(pixmap)
         self._scene.setSceneRect(item.boundingRect())
@@ -156,7 +163,18 @@ class _ImageView(QtWidgets.QGraphicsView):
 
     @_check_types.do
     def set_svg(self, renderer: QtSvg.QSvgRenderer) -> str | None:
-        """Returns None on success or an error string."""
+        """
+        Show an SVG at 100 %.
+
+        The renderer is kept referenced for as long as it is shown.
+
+        :param renderer: Renderer loaded with the SVG.
+        :type renderer: :class:`~PySide6.QtSvg.QSvgRenderer`
+
+        :returns: ``None`` on success, otherwise an error message.
+        :rtype: str | None
+        """
+
         if not renderer.isValid():
             return "Invalid SVG renderer"
 
@@ -172,9 +190,16 @@ class _ImageView(QtWidgets.QGraphicsView):
     @_check_types.do
     def set_dxf(self, drawing: Any) -> str | None:
         """
-        Render an ezdxf Drawing (modelspace) into the scene.
-        Returns None on success or an error string on failure.
+        Render the model space of an ezdxf drawing into the scene.
+
+        :param drawing: The ezdxf ``Drawing``.
+        :type drawing: Any
+
+        :returns: ``None`` on success, otherwise an error message (ezdxf missing,
+                  rendering failed or nothing to draw).
+        :rtype: str | None
         """
+
         try:
             from ezdxf.addons.drawing import RenderContext, Frontend
             from ezdxf.addons.drawing.pyqt import PyQtBackend
@@ -210,6 +235,13 @@ class _ImageView(QtWidgets.QGraphicsView):
 
     @_check_types.do
     def set_zoom(self, factor: float) -> None:
+        """
+        Set the zoom to an absolute factor and announce it.
+
+        :param factor: Scale factor, 1.0 being 100 %; limited to the allowed range.
+        :type factor: float
+        """
+
         factor = max(_ZOOM_MIN, min(factor, _ZOOM_MAX))
         self.resetTransform()
         self.scale(factor, factor)
@@ -218,10 +250,23 @@ class _ImageView(QtWidgets.QGraphicsView):
 
     @_check_types.do
     def zoom_by(self, multiplier: float) -> None:
+        """
+        Multiply the current zoom.
+
+        :param multiplier: Factor applied to the current zoom.
+        :type multiplier: float
+        """
+
         self.set_zoom(self._zoom * multiplier)
 
     @_check_types.do
     def fit_page(self) -> None:
+        """
+        Scale the view so the whole content is visible.
+
+        Does nothing when the scene is empty.
+        """
+
         if not self._scene.items():
             return
         self.fitInView(self._scene.sceneRect(), QtCore.Qt.AspectRatioMode.KeepAspectRatio)
@@ -230,6 +275,12 @@ class _ImageView(QtWidgets.QGraphicsView):
 
     @_check_types.do
     def fit_width(self) -> None:
+        """
+        Scale the view so the content is as wide as the viewport.
+
+        Does nothing when the scene is empty.
+        """
+
         if not self._scene.items():
             return
 
@@ -241,12 +292,26 @@ class _ImageView(QtWidgets.QGraphicsView):
     @property
     @_check_types.do
     def zoom_factor(self) -> float:
+        """
+        The current zoom factor.
+
+        :returns: The factor, 1.0 being 100 %.
+        :rtype: float
+        """
+
         return self._zoom
 
     # ── private ───────────────────────────────────────────────────────────────
 
     @_check_types.do
     def _clear(self, *, reset_bg: bool) -> None:
+        """
+        Remove the content of the scene.
+
+        :param reset_bg: ``True`` to also restore the default background.
+        :type reset_bg: bool
+        """
+
         self._scene.clear()
         self._renderer = None
 
@@ -255,11 +320,22 @@ class _ImageView(QtWidgets.QGraphicsView):
 
     @_check_types.do
     def _reset_zoom(self) -> None:
+        """
+        Return the view to 100 % without emitting ``zoom_changed``.
+        """
+
         self.resetTransform()
         self._zoom = 1.0
 
     @_check_types.do
     def wheelEvent(self, event: QtGui.QWheelEvent) -> None:
+        """
+        Zoom on Ctrl + scroll, otherwise scroll as usual.
+
+        :param event: The wheel event.
+        :type event: :class:`~PySide6.QtGui.QWheelEvent`
+        """
+
         if event.modifiers() & QtCore.Qt.KeyboardModifier.ControlModifier:
             delta = event.angleDelta().y()
             if delta:
@@ -275,15 +351,24 @@ class _ImageView(QtWidgets.QGraphicsView):
 # ══════════════════════════════════════════════════════════════════════════════
 class _PDFPanFilter(QtCore.QObject):
     """
-    Installed on QPdfView.viewport().
-    Left-drag → pan.  Ctrl+scroll → zoom (emits zoom_changed).
-    Plain scroll passes through to QPdfView unchanged.
+    Event filter that adds drag panning and Ctrl + scroll zoom to a PDF view.
+
+    It is installed on the viewport of a
+    :class:`~PySide6.QtPdfWidgets.QPdfView`. A left drag pans, Ctrl + scroll zooms
+    and emits ``zoom_changed``, and a plain scroll passes through unchanged.
     """
 
     zoom_changed: QtCore.SignalInstance = QtCore.Signal(float)
 
     @_check_types.do
     def __init__(self, pdf_view: QtPdfWidgets.QPdfView):
+        """
+        Install the filter on the view's viewport and set the hand cursor.
+
+        :param pdf_view: The PDF view; also the filter's parent.
+        :type pdf_view: :class:`~PySide6.QtPdfWidgets.QPdfView`
+        """
+
         super().__init__(pdf_view)
         self._view = pdf_view
         self._dragging = False
@@ -294,6 +379,19 @@ class _PDFPanFilter(QtCore.QObject):
 
     @_check_types.do
     def eventFilter(self, obj: QtCore.QObject, event: QtGui.QMouseEvent | QtGui.QWheelEvent) -> bool:
+        """
+        Turn left drags into panning and Ctrl + scroll into zooming.
+
+        :param obj: The watched viewport.
+        :type obj: :class:`~PySide6.QtCore.QObject`
+
+        :param event: The event sent to the viewport.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent` | :class:`~PySide6.QtGui.QWheelEvent`
+
+        :returns: ``True`` when the event was consumed here.
+        :rtype: bool
+        """
+
         t = event.type()
 
         if t == QtCore.QEvent.Type.MouseButtonPress:
@@ -348,22 +446,20 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     """
     Full-featured document viewer with an integrated toolbar.
 
-    The toolbar is part of the widget, not the parent dialog, so it can be
-    placed freely in any layout alongside other controls.
+    The toolbar (page navigation, zoom and the continuous / single page toggle) is
+    part of the widget, not of the parent dialog, so the widget can be placed
+    freely in any layout alongside other controls.
 
-    Load content by calling one of the set_* methods with a pre-constructed
-    data container (no file-open UI is included):
+    Content is loaded by calling one of the ``set_*`` methods with an already
+    constructed object; there is no file-open UI. PDFs go to a
+    :class:`~PySide6.QtPdfWidgets.QPdfView`, everything else to an
+    :class:`_ImageView`.
 
-        set_pixmap(QPixmap)
-        set_pdf(QPdfDocument)          # must already be in Status.Ready
-        set_svg(QSvgRenderer)
-        set_dxf(drawing) → str|None    # ezdxf Drawing; None = success
-        clear()
+    Public attributes:
 
-    Signals
-    -------
-    page_changed(current: int, total: int)   1-based; single-page sources emit (1, 1)
-    zoom_changed(factor: float)
+    * page_changed: Signal (current page, total pages), 1-based, emitted when the
+                    shown PDF page changes.
+    * zoom_changed: Signal carrying the new zoom factor.
     """
 
     page_changed: QtCore.SignalInstance = QtCore.Signal(int, int)
@@ -373,6 +469,15 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Build the toolbar, the two content panes and the zoom shortcuts.
+
+        Everything in the toolbar starts disabled.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self._pdf_doc: QtPdf.QPdfDocument | None = None
         self._mode = _PANE_IMAGE   # start on blank image pane
@@ -495,16 +600,26 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def set_pixmap(self, pixmap: QtGui.QPixmap) -> None:
-        """Display a raster image (QPixmap)."""
+        """
+        Display a raster image, fitted to the pane.
+
+        :param pixmap: The image.
+        :type pixmap: :class:`~PySide6.QtGui.QPixmap`
+        """
+
         self._img_view.set_pixmap(pixmap)
         self._activate_image_pane()
 
     @_check_types.do
     def set_pdf(self, document: QtPdf.QPdfDocument) -> None:
         """
-        Display an already-loaded QPdfDocument.
-        The document must be in QPdfDocument.Status.Ready before calling this.
+        Display an already loaded PDF document.
+
+        :param document: The document; it must be in the
+                         ``QPdfDocument.Status.Ready`` state.
+        :type document: :class:`~PySide6.QtPdf.QPdfDocument`
         """
+
         self._pdf_doc = document
         self._mode = _PANE_PDF
         self._pdf_view.setDocument(document)
@@ -522,9 +637,15 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @_check_types.do
     def set_svg(self, renderer: QtSvg.QSvgRenderer) -> str | None:
         """
-        Display an SVG via a QSvgRenderer.
-        Returns None on success or an error string on failure.
+        Display an SVG, fitted to the pane.
+
+        :param renderer: Renderer loaded with the SVG.
+        :type renderer: :class:`~PySide6.QtSvg.QSvgRenderer`
+
+        :returns: ``None`` on success, otherwise an error message.
+        :rtype: str | None
         """
+
         err = self._img_view.set_svg(renderer)
         if err:
             return err
@@ -536,10 +657,15 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @_check_types.do
     def set_dxf(self, drawing: Any) -> str | None:
         """
-        Display an ezdxf Drawing (model space).
-        Returns None on success or an error string on failure.
-        Requires ezdxf: pip install ezdxf
+        Display the model space of an ezdxf drawing, fitted to the pane.
+
+        :param drawing: The ezdxf ``Drawing``.
+        :type drawing: Any
+
+        :returns: ``None`` on success, otherwise an error message.
+        :rtype: str | None
         """
+
         err = self._img_view.set_dxf(drawing)
         if err:
             return err
@@ -550,7 +676,10 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def clear(self) -> None:
-        """Reset the viewer to an empty state."""
+        """
+        Reset the viewer to an empty state with the toolbar disabled.
+        """
+
         self._pdf_doc = None
         self._pdf_view.setDocument(None)
         self._img_view._clear(reset_bg=True)  # NOQA
@@ -566,11 +695,25 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _set_nav_enabled(self, enabled: bool) -> None:
+        """
+        Enable or disable the previous, next and page number controls.
+
+        :param enabled: ``True`` to enable them.
+        :type enabled: bool
+        """
+
         for w in (self._btn_prev, self._btn_next, self._page_input):
             w.setEnabled(enabled)
 
     @_check_types.do
     def _set_zoom_enabled(self, enabled: bool) -> None:
+        """
+        Enable or disable the zoom controls.
+
+        :param enabled: ``True`` to enable them.
+        :type enabled: bool
+        """
+
         for w in (self._btn_zoom_in, self._btn_zoom_out, self._zoom_combo):
             w.setEnabled(enabled)
 
@@ -578,6 +721,13 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _activate_image_pane(self) -> None:
+        """
+        Show the image pane and set the toolbar up for single-page content.
+
+        Fitting the content to the pane and updating the zoom box are deferred with
+        zero-length timers.
+        """
+
         self._mode = _PANE_IMAGE
         self._stack.setCurrentIndex(_PANE_IMAGE)
         self._page_input.setValidator(QtGui.QIntValidator(1, 1, self))
@@ -594,6 +744,15 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot(int)
     @_check_types.do
     def _on_pdf_page_changed(self, page: int) -> None:   # 0-based
+        """
+        Update the page box and buttons and emit ``page_changed``.
+
+        Ignored while the image pane is shown.
+
+        :param page: New page number, 0-based.
+        :type page: int
+        """
+
         if self._mode != _PANE_PDF:
             return
 
@@ -604,6 +763,10 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _refresh_pdf_nav(self) -> None:
+        """
+        Enable the previous and next buttons according to the current page.
+        """
+
         page = self._pdf_view.pageNavigator().currentPage()
         total = self._pdf_doc.pageCount() if self._pdf_doc else 0
         self._btn_prev.setEnabled(page > 0)
@@ -612,6 +775,10 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot()
     @_check_types.do
     def _go_prev(self) -> None:
+        """
+        Jump to the previous PDF page.
+        """
+
         if self._mode != _PANE_PDF:
             return
 
@@ -624,6 +791,10 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot()
     @_check_types.do
     def _go_next(self) -> None:
+        """
+        Jump to the next PDF page.
+        """
+
         if self._mode != _PANE_PDF:
             return
 
@@ -641,6 +812,12 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot()
     @_check_types.do
     def _jump_to_input_page(self) -> None:
+        """
+        Jump to the page number typed into the page box.
+
+        The number is limited to the pages of the document.
+        """
+
         if self._mode != _PANE_PDF or not self._pdf_doc:
             return
 
@@ -657,6 +834,13 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot(bool)
     @_check_types.do
     def _toggle_page_mode(self, checked: bool) -> None:
+        """
+        Switch the PDF view between continuous and single page mode.
+
+        :param checked: ``True`` for continuous scrolling.
+        :type checked: bool
+        """
+
         if checked:
             self._pdf_view.setPageMode(QtPdfWidgets.QPdfView.PageMode.MultiPage)
             self._btn_mode.setText("Continuous")
@@ -669,6 +853,10 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot()
     @_check_types.do
     def _zoom_in(self) -> None:
+        """
+        Zoom in by one toolbar step.
+        """
+
         if self._mode == _PANE_PDF:
             self._pdf_view.setZoomMode(QtPdfWidgets.QPdfView.ZoomMode.Custom)
             new_f = min(self._pdf_view.zoomFactor() * _ZOOM_STEP, _ZOOM_MAX)
@@ -680,6 +868,10 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot()
     @_check_types.do
     def _zoom_out(self) -> None:
+        """
+        Zoom out by one toolbar step.
+        """
+
         if self._mode == _PANE_PDF:
             self._pdf_view.setZoomMode(QtPdfWidgets.QPdfView.ZoomMode.Custom)
             new_f = max(self._pdf_view.zoomFactor() / _ZOOM_STEP, _ZOOM_MIN)
@@ -691,6 +883,10 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot()
     @_check_types.do
     def _zoom_reset(self) -> None:
+        """
+        Return to 100 %.
+        """
+
         if self._mode == _PANE_PDF:
             self._pdf_view.setZoomMode(QtPdfWidgets.QPdfView.ZoomMode.Custom)
             self._pdf_view.setZoomFactor(1.0)
@@ -701,16 +897,37 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot(int)
     @_check_types.do
     def _on_zoom_index_changed(self, idx: int) -> None:
+        """
+        Apply the zoom entry picked from the zoom box.
+
+        :param idx: Index of the picked entry.
+        :type idx: int
+        """
+
         self._apply_zoom_text(self._zoom_combo.itemText(idx))
 
     @QtCore.Slot()
     @_check_types.do
     def _on_zoom_typed(self) -> None:
+        """
+        Apply the zoom text typed into the zoom box.
+        """
+
         if le := self._zoom_combo.lineEdit():
             self._apply_zoom_text(le.text())
 
     @_check_types.do
     def _apply_zoom_text(self, text: str) -> None:
+        """
+        Apply a zoom box text to the pane that is shown.
+
+        It may be "Fit Width", "Fit Page", a preset or a typed percentage. Text that is
+        none of these is ignored.
+
+        :param text: The text.
+        :type text: str
+        """
+
         text = text.strip()
         if text == _FIT_WIDTH:
             if self._mode == _PANE_PDF:
@@ -742,6 +959,13 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def _set_zoom_factor(self, factor: float) -> None:
+        """
+        Set the zoom of the pane that is shown.
+
+        :param factor: Scale factor, 1.0 being 100 %.
+        :type factor: float
+        """
+
         if self._mode == _PANE_PDF:
             self._pdf_view.setZoomMode(QtPdfWidgets.QPdfView.ZoomMode.Custom)
             self._pdf_view.setZoomFactor(factor)
@@ -751,12 +975,27 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
     @QtCore.Slot(float)
     @_check_types.do
     def _on_zoom_changed_external(self, factor: float) -> None:
-        """Receives zoom_changed from _PDFPanFilter or _ImageView."""
+        """
+        Follow a zoom made by scrolling or fitting.
+
+        Receives ``zoom_changed`` from :class:`_PDFPanFilter` or :class:`_ImageView`.
+
+        :param factor: The new zoom factor.
+        :type factor: float
+        """
+
         self._sync_zoom_combo(factor)
         self.zoom_changed.emit(factor)
 
     @_check_types.do
     def _sync_zoom_combo(self, factor: float) -> None:
+        """
+        Show a zoom factor in the zoom box and emit ``zoom_changed``.
+
+        :param factor: The zoom factor.
+        :type factor: float
+        """
+
         pct = f"{round(factor * 100)}%"
         self._zoom_combo.blockSignals(True)
 
@@ -777,19 +1016,10 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
     """
     Read-only thumbnail of a document's first page (or only content).
 
-    • No toolbar, no controls, no mouse or keyboard interaction.
-    • Content is scaled to fit the widget while preserving aspect ratio.
-    • Set the widget size externally (e.g. setFixedSize) before calling set_*.
-    • Internally renders at _RENDER_LONG_EDGE pixels on the longest axis
-      for HiDPI-quality output at typical preview sizes.
-
-    API mirrors DocumentViewer:
-
-        set_pixmap(QPixmap)
-        set_pdf(QPdfDocument, page=0)
-        set_svg(QSvgRenderer)
-        set_dxf(drawing)  → str | None
-        clear()
+    It has no toolbar and ignores mouse and keyboard input. Content is scaled to
+    fit the widget while keeping its aspect ratio, so the caller sets the widget's
+    size. PDF, SVG and DXF content is rendered once with ``_RENDER_LONG_EDGE``
+    pixels on its longer axis, for sharp output on high DPI screens.
     """
 
     # px for internal render (change for quality/memory trade-off)
@@ -797,6 +1027,13 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Create the empty preview; it never takes keyboard focus.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
         self.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self._pixmap: QtGui.QPixmap | None = None
@@ -805,13 +1042,31 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def set_pixmap(self, pixmap: QtGui.QPixmap) -> None:
-        """Display a raster image."""
+        """
+        Display a raster image.
+
+        :param pixmap: The image.
+        :type pixmap: :class:`~PySide6.QtGui.QPixmap`
+        """
+
         self._pixmap = pixmap
         self.update()
 
     @_check_types.do
     def set_pdf(self, document: QtPdf.QPdfDocument, page: int = 0) -> None:
-        """Render *page* (0-based) of an already-loaded QPdfDocument."""
+        """
+        Render one page of an already loaded PDF document.
+
+        The preview is left blank when the document is not ready, has no such page or
+        the page cannot be rendered.
+
+        :param document: The document.
+        :type document: :class:`~PySide6.QtPdf.QPdfDocument`
+
+        :param page: Page to show, 0-based.
+        :type page: int
+        """
+
         if (
             document.status() != QtPdf.QPdfDocument.Status.Ready or
             document.pageCount() == 0 or
@@ -841,8 +1096,14 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
     def set_svg(self, renderer: QtSvg.QSvgRenderer) -> str | None:
         """
         Render an SVG thumbnail.
-        Returns None on success or an error string on failure.
+
+        :param renderer: Renderer loaded with the SVG.
+        :type renderer: :class:`~PySide6.QtSvg.QSvgRenderer`
+
+        :returns: ``None`` on success, otherwise an error message.
+        :rtype: str | None
         """
+
         if not renderer.isValid():
             self._pixmap = None
             self.update()
@@ -871,10 +1132,15 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
     @_check_types.do
     def set_dxf(self, drawing: Any) -> str | None:
         """
-        Render DXF model space as a thumbnail.
-        Returns None on success or an error string on failure.
-        Requires ezdxf: pip install ezdxf
+        Render the model space of an ezdxf drawing as a thumbnail.
+
+        :param drawing: The ezdxf ``Drawing``.
+        :type drawing: Any
+
+        :returns: ``None`` on success, otherwise an error message.
+        :rtype: str | None
         """
+
         try:
             from ezdxf.addons.drawing import RenderContext, Frontend
             from ezdxf.addons.drawing.pyqt import PyQtBackend
@@ -921,7 +1187,10 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def clear(self) -> None:
-        """Reset to blank state."""
+        """
+        Blank the preview.
+        """
+
         self._pixmap = None
         self.update()
 
@@ -929,6 +1198,13 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        """
+        Draw the thumbnail centred and scaled to the widget.
+
+        :param event: The paint event.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         if not self._pixmap or self._pixmap.isNull():
             return
 
@@ -947,37 +1223,101 @@ class CADDatasheetPreviewCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def mousePressEvent(self, e: QtGui.QMouseEvent) -> None:
+        """
+        Swallow mouse presses; the preview is not interactive.
+
+        :param e: The mouse event.
+        :type e: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         e.accept()
 
     @_check_types.do
     def mouseMoveEvent(self, e: QtGui.QMouseEvent) -> None:
+        """
+        Swallow mouse movement.
+
+        :param e: The mouse event.
+        :type e: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         e.accept()
 
     @_check_types.do
     def mouseReleaseEvent(self, e: QtGui.QMouseEvent) -> None:
+        """
+        Swallow mouse releases.
+
+        :param e: The mouse event.
+        :type e: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         e.accept()
 
     @_check_types.do
     def mouseDoubleClickEvent(self, e: QtGui.QMouseEvent) -> None:
+        """
+        Swallow double clicks.
+
+        :param e: The mouse event.
+        :type e: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         e.accept()
 
     @_check_types.do
     def wheelEvent(self, e: QtGui.QWheelEvent) -> None:
+        """
+        Swallow wheel events.
+
+        :param e: The wheel event.
+        :type e: :class:`~PySide6.QtGui.QWheelEvent`
+        """
+
         e.accept()
 
     @_check_types.do
     def contextMenuEvent(self, e: QtGui.QContextMenuEvent) -> None:
+        """
+        Swallow context menu requests.
+
+        :param e: The context menu event.
+        :type e: :class:`~PySide6.QtGui.QContextMenuEvent`
+        """
+
         e.accept()
 
     @_check_types.do
     def keyPressEvent(self, e: QtGui.QKeyEvent) -> None:
+        """
+        Swallow key presses.
+
+        :param e: The key event.
+        :type e: :class:`~PySide6.QtGui.QKeyEvent`
+        """
+
         e.accept()
 
     # ── private ───────────────────────────────────────────────────────────────
 
     @_check_types.do
     def _aspect_size(self, w: float, h: float) -> QtCore.QSize:
-        """Return a QSize with _RENDER_LONG_EDGE on the longer axis, preserving aspect."""
+        """
+        Work out the render size for content of a given shape.
+
+        The longer axis is ``_RENDER_LONG_EDGE`` pixels and the aspect ratio is kept.
+        Content without a positive width and height gives a square.
+
+        :param w: Content width.
+        :type w: float
+
+        :param h: Content height.
+        :type h: float
+
+        :returns: The size to render at.
+        :rtype: :class:`~PySide6.QtCore.QSize`
+        """
+
         if w <= 0 or h <= 0:
             return QtCore.QSize(self._RENDER_LONG_EDGE, self._RENDER_LONG_EDGE)
 

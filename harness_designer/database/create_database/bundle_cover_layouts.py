@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schema of ``pjt_bundle_layouts``, the waypoints placed on a bundle.
+"""
+
 from . import projects as _projects
 from . import points3d as _points3d
 from . import points_pegboard as _points_pegboard

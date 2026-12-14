@@ -40,25 +40,56 @@ _targets: "weakref.WeakSet[_section.Section]" = weakref.WeakSet()
 
 @_check_types.do
 def register(target: "_section.Section") -> None:
-    """Make *target* a place a wire can be dropped. Held weakly."""
+    """
+    Make a widget a place a wire can be dropped.
+
+    The registry holds it weakly.
+
+    :param target: Widget to register.
+    :type target: :class:`~harness_designer.objects.objects_pegboard.section.Section`
+    """
+
     _targets.add(target)
 
 
 @_check_types.do
 def unregister(target: "_section.Section") -> None:
-    """*target* can no longer take a drop."""
+    """
+    Stop a widget from taking wire drops.
+
+    :param target: Widget to remove; one that is not registered is ignored.
+    :type target: :class:`~harness_designer.objects.objects_pegboard.section.Section`
+    """
+
     _targets.discard(target)
 
 
 @_check_types.do
 def targets() -> list["_section.Section"]:
-    """Every registered target, as a snapshot."""
+    """
+    Get every registered drop target.
+
+    :returns: A snapshot list of the targets.
+    :rtype: list[~harness_designer.objects.objects_pegboard.section.Section]
+    """
+
     return list(_targets)
 
 
 @_check_types.do
 def target_at(screen_pos: "_point.Point") -> _Union["_section.Section", None]:
-    """The topmost target under *screen_pos* (logical canvas pixels), or ``None``."""
+    """
+    Find the topmost drop target under a screen position.
+
+    :param screen_pos: Position in logical canvas pixels.
+    :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: The target with the highest ``render_id`` that contains the position,
+              or None.
+    :rtype: :class:`~harness_designer.objects.objects_pegboard.section.Section` |
+            None
+    """
+
     best = None
 
     for target in _targets:

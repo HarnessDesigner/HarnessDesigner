@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Schematic view of a wire layout, the round drag handle on a wire's bend.
+"""
+
 from typing import TYPE_CHECKING
 
 
@@ -28,20 +32,16 @@ Config = _config.Config.editor_schematic
 
 class WireLayout(_base_schematic.BaseSchematic):
     """
-    2D representation of a wire layout (drag handle) for schematic view
+    Schematic view of a wire layout (drag handle).
 
-    Renders as the same shared ``shapes/sphere.py`` mesh
-    ``objects_3d/wire_layout.py``'s ``WireLayout`` uses -- the
-    ``schematic2d`` shader already does the full 3D lighting/transform
-    before projecting to 2D, so there's no need for a flat-only mesh
-    here -- on the VBO/shader pipeline (see ``objects_schematic/base_schematic.py``'s
-    ``BaseSchematic``). Colored to match its attached wire (falls back to
-    a fixed gray in the shouldn't-normally-happen case of no attached
-    wires), sized at the SAME fixed ``Config.editor_schematic.wire.diameter``
-    ``objects_schematic/wire.py``'s ``Wire`` itself renders at (not the
-    wire's real ``od_mm``) -- deliberately never a different size from
-    the wire it sits on.
+    It is the shared ``shapes/sphere.py`` mesh, colored like its attached wire (a
+    fixed gray in the case, which should not happen, of no attached wire) and sized
+    at the same fixed wire diameter the schematic wire is drawn at, not the wire's
+    ``od_mm``, so it is never a different size from the wire it sits on.
+
+    ``_pick_priority`` is 1 because it sits on the wire's own centerline.
     """
+
     _parent: "_wire_layout.WireLayout" = None
     db_obj: "_pjt_wire_layout.PJTWireLayout"
 
@@ -52,13 +52,22 @@ class WireLayout(_base_schematic.BaseSchematic):
     @_check_types.do
     def __init__(self, parent: "_wire_layout.WireLayout",
                  db_obj: "_pjt_wire_layout.PJTWireLayout"):
-        """Initialise the :class:`WireLayout` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_wire_layout.WireLayout`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire_layout.PJTWireLayout`
         """
+        Build the handle, or an inert placeholder for another view's layout.
+
+        A layout row belongs to exactly one view, but the facade builds all three view
+        wrappers for every row, so a row without ``position2d_id`` (placed in 3D or the
+        peg board) is the normal case and gets no mesh or transform. A static identity
+        angle is used otherwise: there is no angle column, and without an angle the box
+        code would leave the handle impossible to pick.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire_layout.WireLayout`
+
+        :param db_obj: Project database row of the layout.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayout`
+        """
+
         # A PJTWireLayout row is exclusive to exactly one view (see the
         # class docstring on PJTWireLayout itself) -- the facade always
         # builds all three view wrappers unconditionally for every row
@@ -99,8 +108,17 @@ class WireLayout(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """The round handle on a bend (or end) of a SHIELD wire is drawn as thin as that wire (user, 2026-11-12): at the wire's own size it
-        would be a dot on the thin wire, appearing and disappearing as the route changes."""
+        """
+        Draw the handle, thinned on a shield wire.
+
+        On a bend or end of a shield wire, which is thin, a handle of the full wire size
+        would show as a dot that appears and disappears as the route changes, so it is
+        drawn as thin as the wire.
+
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         from . import wire as _wire_view
 
         if self._position is None or self._scale is None or id(self._position) not in _wire_view.THIN_POINTS:
@@ -118,44 +136,46 @@ class WireLayout(_base_schematic.BaseSchematic):
 
     @_check_types.do
     def can_rotate(self) -> bool:
-        """See the fixed, unbound ``angle`` built in ``__init__`` above --
-        it exists only to satisfy ``BaseVar``'s OBB/AABB math, not because
-        this waypoint has any independent orientation -- reject the
-        rotation gizmo outright rather than relying on the base class's
-        default ``self._angle is not None`` check, which would otherwise
-        arm it.
         """
+        A wire layout cannot be rotated.
+
+        Its angle exists only for the bounding box math; without this override the base
+        class would offer the rotation gizmo.
+
+        :returns: Always False.
+        :rtype: bool
+        """
+
         return False
 
     @_check_types.do
     def _delete(self) -> None:
-        """Clean up this layout's own schematic bend before deleting --
-        see ``objects_3d.wire_layout.WireLayout._delete``/
-        ``objects_pegboard.wire_layout.WireLayout._delete`` (same
-        pattern, one more view) -- ``objects.object_base.ObjectBase
-        .delete`` calls every view's own ``_delete`` unconditionally
-        regardless of which one this particular row actually belongs to.
         """
+        Remove this layout's bend from its wire, then tear the view down.
+
+        ``ObjectBase.delete`` calls every view's ``_delete`` whichever view the row
+        belongs to.
+        """
+
         self._reconnect_wires()
         super()._delete()
 
     @_check_types.do
     def _reconnect_wires(self) -> None:
-        """Remove this layout's own bend from whatever wire it sits on,
-        schematic side -- see
-        ``objects_3d.wire_layout.WireLayout._reconnect_wires``'s own
-        docstring for the full two-vs-one-wire reasoning; only the
-        table/column names differ (``position2d_id``/``waypoints2d``/
-        ``pjt_points2d_table``).
-
-        No-op when this layout isn't a schematic waypoint at all
-        (``position2d_id`` is ``None``), and (same caveat as the
-        peg-board version) when it's a genuine two-wire seam -- merging
-        two wires back into one here is
-        ``handlers.wire_topology.merge_wires``'s job, called directly by
-        whatever UI action actually removes a splice/service-loop, not
-        this generic per-view cleanup path.
         """
+        Remove this layout's waypoint from the schematic route of its wire.
+
+        The route row is removed before the point, because a point that is still
+        referenced refuses to be deleted and would stay in the database for good.
+        The wire's view, if it has one of this kind, then refreshes its segment
+        registration.
+
+        Nothing happens when the layout is not a schematic waypoint, when it is not on
+        the wire's route (it sits on the wire's own start or stop), or when it joins two
+        wires: merging those is ``handlers.wire_topology.merge_wires``'s job, called by
+        whatever removes a splice or service loop.
+        """
+
         point_id = self.db_obj.position2d_id
         if point_id is None:
             return
@@ -195,6 +215,14 @@ class WireLayout(_base_schematic.BaseSchematic):
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the handle is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for wires when it has
+                  none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -204,6 +232,13 @@ class WireLayout(_base_schematic.BaseSchematic):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -213,22 +248,25 @@ class WireLayout(_base_schematic.BaseSchematic):
 
 
 class WireLayoutMenu(QtWidgets.QMenu):
-    """Represent a wire layout menu in :mod:`harness_designer.objects.objects_schematic.wire_layout`.
+    """
+    Right click menu of a wire layout in the schematic.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Its entries do nothing yet, and nothing creates it at present: the schematic
+    ``WireLayout`` does not override ``get_context_menu``.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_schematic.EditorSchematicPanel", selected: "WireLayout"):
-        """Initialise the :class:`WireLayoutMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu actions.
+
+        :param canvas: The schematic editor panel.
+        :type canvas: :class:`~harness_designer.ui.editor_schematic.editor_schematic.EditorSchematicPanel`
+
+        :param selected: The layout's schematic view.
+        :type selected: :class:`WireLayout`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -249,32 +287,32 @@ class WireLayoutMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_splice(self) -> None:
-        """Handle the add splice event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Add Splice" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Handle the trace circuit event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Trace Circuit" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_select(self) -> None:
-        """Handle the select event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Select" entry. Not implemented; does nothing.
+        """
+
         pass
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Handle the delete event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        The "Delete" entry. Not implemented; does nothing.
+        """
+
         pass

@@ -118,6 +118,7 @@ class PJTCableConductorsTable(PJTWiresTable):
         :rtype: :class:`PJTCableConductor`
 
         :raises IndexError: There is no row with that id.
+
         :raises KeyError: ``item`` is a string.
         """
 
@@ -357,11 +358,11 @@ class PJTCableConductor(PJTWire):
 
         For a conductor it is the catalog conductor it is (a ``WireConductor``, which
         answers what a ``Wire`` does, and is edited in the catalog, so the change is
-        global). For the shield, which has no catalog row, it is a
-        ``ShieldConductor``.
+        global). For the shield, which has no catalog row, it is a ``ShieldConductor``.
 
         :returns: The part.
-        :rtype: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor` | :class:`~harness_designer.database.global_db.wire_conductor.ShieldConductor`
+        :rtype: :class:`~harness_designer.database.global_db.wire_conductor.WireConductor` |
+                :class:`~harness_designer.database.global_db.wire_conductor.ShieldConductor`
         """
 
         conductor = self.conductor

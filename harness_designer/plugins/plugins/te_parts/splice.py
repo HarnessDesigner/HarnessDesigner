@@ -19,6 +19,20 @@ _TYPES = {
 
 @_check_types.do
 def _read(record: _record.Record) -> dict[str, Any]:
+    """
+    Read the ``splices`` fields from a TE record.
+
+    A solder sleeve slides over the cable at its expanded inside diameter and
+    shrinks to the recovered one, so those two give its diameter range.
+
+    :param record: The TE product record.
+    :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
+
+    :returns: Field values by name, lengths in mm and weight in g; ``None``
+              where TE did not say.
+    :rtype: dict[str, Any]
+    """
+
     kind = record.first('Splice Type', 'Interconnect Device Splice Type', 'Joints & Splice Product Type',
                         'Compression Connector Product Type')
     name = _TYPES.get(kind or '')
@@ -62,8 +76,22 @@ def _read(record: _record.Record) -> dict[str, Any]:
 
 
 class SpliceReader(_scraper.PartReader):
+    """
+    Read TE records that belong in the ``splices`` table.
+    """
+
     table = 'splices'
 
     @_check_types.do
     def read(self, record: dict) -> dict[str, Any]:
+        """
+        Read one record as a ``splices`` part.
+
+        :param record: TE's raw product record.
+        :type record: dict
+
+        :returns: Field values by name.
+        :rtype: dict[str, Any]
+        """
+
         return _read(_record.Record(record))

@@ -1,20 +1,23 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Pooled storage for a housing's 3D points and angles, and the vector move / rotate.
+Pooled storage for a housing's 3D points and angles, and its move and rotate.
 
-``SlotPools3D`` is the project's point pool and angle pool, every housing's slots, and the
-registry that says which slot a ``pjt_points3d`` row is bound to (``build_point`` and
-``build_angle`` give a ``Point`` or an ``Angle`` its view). ``HousingSlots3D`` is one housing: its
-fixed block and cavity block, what is bound to each slot (``bind_point`` / ``bind_angle``), the plan
-of a gesture, and ``move`` / ``rotate``. The constants below (``FIXED_*``, ``POINT_*``,
-``ANGLE_*``) are the layout of section 4 of the documentation.
+:class:`SlotPools3D` is the project's point pool and angle pool, every
+housing's slots, and the registry that says which slot a ``pjt_points3d`` row
+is bound to (``build_point`` and ``build_angle`` give a ``Point`` or an
+``Angle`` its view). :class:`HousingSlots3D` is one housing: its fixed block and
+cavity block, what is bound to each slot (``bind_point`` / ``bind_angle``), the
+plan of a gesture, and the vector ``move`` / ``rotate``. The constants below
+(``FIXED_*``, ``POINT_*``, ``ANGLE_*``) are the layout of section 4 of the
+documentation.
 
-THE WHOLE DESIGN -- why it exists, the layout, when slots are allocated and released, how rows are
-bound, the rules that keep it correct, the step-by-step move and rotate, what differs from the old
-per-object cascade, how to change it, the errors you can get, what was checked and the open
-work -- is documented in the module docstring of ``database/project_db/pjt_housing.py`` ("POOLED
-3D STORAGE"). Change that text in the same edit as any change here.
+THE WHOLE DESIGN -- why it exists, the layout, when slots are allocated and
+released, how rows are bound, the rules that keep it correct, the step-by-step
+move and rotate, what differs from the old per-object cascade, how to change it,
+the errors you can get, what was checked and the open work -- is documented in
+the module docstring of ``database/project_db/pjt_housing.py`` ("POOLED 3D
+STORAGE"). Change that text in the same edit as any change here.
 """
 
 from typing import TYPE_CHECKING
@@ -114,17 +117,21 @@ _IDENTITY_QUAT = np.array([1.0, 0.0, 0.0, 0.0])
 @_check_types.do
 def _is_row_of(array: np.ndarray, view: np.ndarray) -> bool:
     """
-    Whether *array* is the same pool row as *view*: the same memory, not the same
-    Python object. ``SlotPool.row`` indexes the pool's array, which hands out a NEW
-    view object on every call, so ``array is view`` is False for a ``Point`` that was
-    legitimately built over this very row earlier; only a ``Point`` over a private
-    array (or over another row) has a different address.
+    Tell whether ``array`` is the same pool row as ``view``.
+
+    That means the same memory, not the same Python object. ``SlotPool.row`` indexes
+    the pool's array, which hands out a NEW view object on every call, so
+    ``array is view`` is False for a ``Point`` that was legitimately built over this
+    very row earlier; only a ``Point`` over a private array (or over another row)
+    has a different address.
 
     :param array: A ``Point``'s data array.
-    :type array: :class:`numpy.ndarray`
+    :type array: numpy.ndarray
+
     :param view: A row from ``SlotPool.row``.
-    :type view: :class:`numpy.ndarray`
-    :returns: True if both start at the same address.
+    :type view: numpy.ndarray
+
+    :returns: ``True`` if both start at the same address.
     :rtype: bool
     """
 
@@ -135,20 +142,26 @@ def _is_row_of(array: np.ndarray, view: np.ndarray) -> bool:
 def _seat_point(point: _point.Point, view: np.ndarray, block: _slot_pool.SlotBlock, offset: int,
                 points: _slot_pool.SlotPool) -> None:
     """
-    Make a ``Point`` that already exists live in a pool row: its own array is the live
-    value, so it is copied into the row and the row becomes its storage
-    (``Point._join_pool``), then the pool remembers it. A point that is already over this
-    very row is only registered again; a point that delegates to a root point (an attached
-    preview) has no storage of its own and is left alone.
+    Make a ``Point`` that already exists live in a pool row.
+
+    Its own array is the live value, so it is copied into the row and the row
+    becomes its storage (``Point._join_pool``), then the pool remembers it. A point
+    that is already over this very row is only registered again; a point that
+    delegates to a root point (an attached preview) has no storage of its own and is
+    left alone.
 
     :param point: The existing point.
     :type point: :class:`~harness_designer.geometry.point.Point`
+
     :param view: The slot's row.
-    :type view: :class:`numpy.ndarray`
+    :type view: numpy.ndarray
+
     :param block: The slot's block.
     :type block: :class:`~harness_designer.geometry.slot_pool.SlotBlock`
+
     :param offset: The slot's number inside the block.
     :type offset: int
+
     :param points: The point pool.
     :type points: :class:`~harness_designer.geometry.slot_pool.SlotPool`
     """
@@ -165,16 +178,19 @@ def _seat_point(point: _point.Point, view: np.ndarray, block: _slot_pool.SlotBlo
 @_check_types.do
 def _face_corners(local_obb: np.ndarray, face_idx: int) -> np.ndarray:
     """
-    The four corner indices of an OBB face, the same ones
-    ``pjt_housing._obb_face_direction`` reads (axis ``face_idx // 2``, the low
-    or high four corners by ``face_idx % 2``).
+    Return the four corner indices of an OBB face.
+
+    They are the same ones ``pjt_housing._obb_face_direction`` reads (axis
+    ``face_idx // 2``, the low or high four corners by ``face_idx % 2``).
 
     :param local_obb: The box corners, ``(8, 3)``.
-    :type local_obb: :class:`numpy.ndarray`
-    :param face_idx: Face number 0-5.
+    :type local_obb: numpy.ndarray
+
+    :param face_idx: Face number, 0 to 5.
     :type face_idx: int
+
     :returns: Four corner indices.
-    :rtype: :class:`numpy.ndarray`
+    :rtype: numpy.ndarray
     """
 
     axis = face_idx // 2
@@ -187,9 +203,33 @@ def _face_corners(local_obb: np.ndarray, face_idx: int) -> np.ndarray:
 
 
 class _Plan:
-    """Everything a gesture works out once: part geometry per cavity and accessory, and the clone points."""
+    """
+    Everything a gesture works out once for a 3D housing.
+
+    That is the part geometry of each cavity and accessory, and the clone points.
+    The accessory arrays are in ``_ACCESSORY_ORDER``.
+
+    * cavity_local, cavity_model: OBB corners and model quaternion of each cavity's
+                                  part.
+    * cavity_fwd, cavity_up: Corner indices of each cavity's forward and up faces.
+    * cavity_known: Which cavities had their geometry read.
+    * accessory_mode: ``_MODE_*`` of each accessory.
+    * accessory_local, accessory_model: OBB corners and model quaternion of each
+                                        accessory.
+    * accessory_fwd, accessory_up: Corner indices of each accessory's forward and up
+                                   faces.
+    * child_ids: Row ids of the clone points.
+    * children: Their ``Point`` objects, filled in when first needed.
+    """
 
     def __init__(self, cavity_count: int):
+        """
+        Create a plan with no geometry read yet.
+
+        :param cavity_count: Number of cavities the housing has.
+        :type cavity_count: int
+        """
+
         self.cavity_local = np.zeros((cavity_count, 8, 3), dtype=np.float64)
         self.cavity_model = np.tile(_IDENTITY_QUAT, (cavity_count, 1))
         self.cavity_fwd = np.zeros((cavity_count, 4), dtype=np.int64)
@@ -207,16 +247,24 @@ class _Plan:
 
 
 class HousingSlots3D:
-    """The slots of one housing: its blocks, which row is bound to which slot, and the vector move / rotate."""
+    """
+    The 3D slots of one housing.
+
+    It holds the housing's point and angle blocks and which row is bound to which
+    slot, and does the vector move and rotate.
+    """
 
     @_check_types.do
     def __init__(self, housing_id: bytes, pools: "SlotPools3D"):
         """
-        Allocate the fixed block, and the cavity block when the housing already
-        has cavities, then bind every row that already exists.
+        Allocate the housing's blocks and bind every row that already exists.
+
+        The fixed block is always allocated, the cavity block when the housing already
+        has cavities.
 
         :param housing_id: The housing's row id.
         :type housing_id: bytes
+
         :param pools: The project's pools.
         :type pools: :class:`SlotPools3D`
         """
@@ -257,9 +305,11 @@ class HousingSlots3D:
     @_check_types.do
     def cavities_created(self) -> None:
         """
-        Allocate the cavity block for the cavities the housing has now, and bind
-        their rows. Called when the housing's cavity rows exist: at allocation
-        for a loaded housing, and by ``insert`` / ``update_cavities`` for a new one.
+        Allocate the cavity block and bind the cavities' rows.
+
+        It is sized for the cavities the housing has now. It is called when the
+        housing's cavity rows exist: at allocation for a loaded housing, and by
+        ``insert`` / ``update_cavities`` for a new one.
 
         :raises RuntimeError: The cavity block already exists.
         """
@@ -282,7 +332,12 @@ class HousingSlots3D:
 
     @_check_types.do
     def release(self) -> None:
-        """Give every block back and forget every row. Called when the housing is deleted."""
+        """
+        Give every block back and forget every row.
+
+        Called when the housing is deleted. A row that a slot elsewhere also asked for
+        passes to that slot. Calling it again does nothing.
+        """
 
         if self._released:
             return
@@ -311,7 +366,16 @@ class HousingSlots3D:
 
     @_check_types.do
     def _point_location(self, slot: int) -> tuple[_slot_pool.SlotBlock, int]:
-        """The block and the offset inside it of a point slot (global numbering)."""
+        """
+        Return the block and the offset inside it of a point slot.
+
+        :param slot: Point slot number in the housing's global numbering: the fixed
+                     block first, then the cavity block.
+        :type slot: int
+
+        :returns: ``(block, offset)``.
+        :rtype: tuple[:class:`~harness_designer.geometry.slot_pool.SlotBlock`, int]
+        """
 
         if slot < FIXED_COUNT:
             return self._fixed_points, slot
@@ -320,7 +384,16 @@ class HousingSlots3D:
 
     @_check_types.do
     def _angle_location(self, slot: int) -> tuple[_slot_pool.SlotBlock, int]:
-        """The block and the offset inside it of an angle slot (global numbering)."""
+        """
+        Return the block and the offset inside it of an angle slot.
+
+        :param slot: Angle slot number in the housing's global numbering: the fixed
+                     block first, then the cavity block.
+        :type slot: int
+
+        :returns: ``(block, offset)``.
+        :rtype: tuple[:class:`~harness_designer.geometry.slot_pool.SlotBlock`, int]
+        """
 
         if slot < FIXED_COUNT:
             return self._fixed_angles, slot
@@ -330,14 +403,18 @@ class HousingSlots3D:
     @_check_types.do
     def cavity_slot(self, cavity_id: bytes, per_cavity: int, role: int) -> int:
         """
-        The global slot number of one role of one cavity.
+        Return the global slot number of one role of one cavity.
 
         :param cavity_id: The cavity's row id.
         :type cavity_id: bytes
-        :param per_cavity: ``POINTS_PER_CAVITY`` or ``ANGLES_PER_CAVITY``.
+
+        :param per_cavity: ``POINTS_PER_CAVITY`` for a point slot,
+                           ``ANGLES_PER_CAVITY`` for an angle slot.
         :type per_cavity: int
-        :param role: ``POINT_*`` or ``ANGLE_*``.
+
+        :param role: One of the ``POINT_*`` or ``ANGLE_*`` constants, to match.
         :type role: int
+
         :returns: The slot number.
         :rtype: int
         """
@@ -349,23 +426,26 @@ class HousingSlots3D:
     @_check_types.do
     def bind_point(self, slot: int, row_id: bytes | None) -> None:
         """
-        Bind a ``pjt_points3d`` row to a point slot (or clear the slot with
-        ``None``). The object built over the slot's previous row, if any, leaves the pool.
+        Bind a ``pjt_points3d`` row to a point slot, or clear the slot with ``None``.
 
-        A point row is allocated ONCE. Two parts that share a point id (a housing's accessory
-        column and the accessory's own ``point3d_id``, a cavity's ``terminal_point3d_id`` and its
-        terminal's ``point3d_id``, a terminal's ``seal_point3d_id`` and its seal's ``point3d_id``)
-        ask for the same row; the first to ask owns the slot and the others are remembered as
-        aliases and left empty (a move or a rotate of the whole block needs the row once), until
-        the owner lets go of the row, when the first alias takes it over.
+        The object built over the slot's previous row, if any, leaves the pool.
 
-        A ``Point`` that already exists for the row (a wire dropped on a cavity or a terminal had
-        one before the row had a slot) is NOT rebuilt: its own array is copied into the slot and
-        the slot becomes its array (:func:`_seat_point`). Only a row with no ``Point`` yet is
-        seeded from the cached coordinates.
+        A point row is allocated ONCE. Two parts that share a point id (a housing's
+        accessory column and the accessory's own ``point3d_id``, a cavity's
+        ``terminal_point3d_id`` and its terminal's ``point3d_id``, a terminal's
+        ``seal_point3d_id`` and its seal's ``point3d_id``) ask for the same row; the
+        first to ask owns the slot and the others are remembered as aliases and left
+        empty (a move or a rotate of the whole block needs the row once), until the
+        owner lets go of the row, when the first alias takes it over.
+
+        A ``Point`` that already exists for the row (a wire dropped on a cavity or a
+        terminal had one before the row had a slot) is NOT rebuilt: its own array is
+        copied into the slot and the slot becomes its array (:func:`_seat_point`). Only
+        a row with no ``Point`` yet is seeded from the cached coordinates.
 
         :param slot: Global point slot number.
         :type slot: int
+
         :param row_id: The row id, or ``None``.
         :type row_id: bytes | None
         """
@@ -420,15 +500,18 @@ class HousingSlots3D:
     @_check_types.do
     def bind_angle(self, slot: int, table_name: str | None, row_id: bytes | None) -> None:
         """
-        Bind the row of an object (a cavity, terminal, seal, accessory or the
-        housing) to an angle slot, or clear it with ``None``. When the owner
+        Bind an object's row to an angle slot, or clear the slot with ``None``.
+
+        The object is a cavity, terminal, seal, accessory or the housing. When the owner
         changed, the slot is seeded from the row and the old angle leaves the pool.
 
         :param slot: Global angle slot number.
         :type slot: int
+
         :param table_name: The owner's table name, or ``None``.
         :type table_name: str | None
-        :param row_id: The owner's row id, or ``None``.
+
+        :param row_id: The owner's row id, or ``None`` to clear the slot.
         :type row_id: bytes | None
         """
 
@@ -464,7 +547,9 @@ class HousingSlots3D:
 
     @_check_types.do
     def _bind_fixed(self) -> None:
-        """Bind the housing's own rows and its accessories."""
+        """
+        Bind the housing's own points, and its angle and its accessories' angles.
+        """
 
         db = self._db
         columns = [name for name, _ in _HOUSING_POINT_COLUMNS]
@@ -493,7 +578,12 @@ class HousingSlots3D:
 
     @_check_types.do
     def _bind_cavities(self) -> None:
-        """Bind every cavity row, its terminal and its seal."""
+        """
+        Bind the points and angles of every cavity, its terminal and its seal.
+
+        The seal is the one on the terminal or, when there is none, the one on the
+        cavity itself.
+        """
 
         db = self._db
         rows = db.pjt_cavities_table.select(
@@ -534,14 +624,15 @@ class HousingSlots3D:
     @_check_types.do
     def column_changed(self, table_name: str, row_id: bytes, columns: dict[str, bytes | None]) -> None:
         """
-        A point-id column of the housing, a cavity or a terminal was written:
-        rebind the slot that column belongs to.
+        Rebind the slots of point id columns that were written.
 
         :param table_name: ``pjt_housings``, ``pjt_cavities`` or ``pjt_terminals``.
         :type table_name: str
+
         :param row_id: The row that was written.
         :type row_id: bytes
-        :param columns: The point-id columns that were written and their new values.
+
+        :param columns: The point id columns that were written and their new values.
         :type columns: dict[str, bytes | None]
         """
 
@@ -566,12 +657,14 @@ class HousingSlots3D:
     @_check_types.do
     def bind_seal_point(self, cavity_id: bytes, point_id: bytes | None) -> None:
         """
-        Bind the point of a cavity's seal (on its terminal, or a plug / dummy
-        pin on the cavity). A housing's own seal point is the housing's column
-        and is bound with it.
+        Bind the point of a cavity's seal.
+
+        The seal sits on the cavity's terminal, or is a plug / dummy pin on the cavity.
+        A housing's own seal point is the housing's column and is bound with it.
 
         :param cavity_id: The cavity the seal belongs to.
         :type cavity_id: bytes
+
         :param point_id: The seal's point row, or ``None``.
         :type point_id: bytes | None
         """
@@ -581,12 +674,16 @@ class HousingSlots3D:
     @_check_types.do
     def terminal_left(self, terminal_id: bytes, cavity_id: bytes) -> None:
         """
-        A terminal is no longer in this cavity (it moved to another cavity or was taken out of the
-        housing): the slots that hold its points let go of them, so a move of this housing no longer
-        carries them. A slot that holds something else (another terminal took the place) is left alone.
+        Let go of the points of a terminal that is no longer in a cavity.
+
+        The terminal was moved to another cavity or taken out of the housing: the slots
+        that hold its points are cleared, so a move of this housing no longer carries
+        them. A slot that holds something else (another terminal took the place) is left
+        alone.
 
         :param terminal_id: The terminal's row id.
         :type terminal_id: bytes
+
         :param cavity_id: The cavity it left.
         :type cavity_id: bytes
         """
@@ -603,11 +700,14 @@ class HousingSlots3D:
     @_check_types.do
     def terminal_arrived(self, terminal_id: bytes, cavity_id: bytes) -> None:
         """
-        A terminal is now in this cavity (a free terminal was seated, or it was moved here): its point
-        rows are bound to the cavity's slots, so a move of this housing carries them.
+        Bind the points of a terminal that is now in a cavity.
+
+        A free terminal was seated, or it was moved here: its point rows are bound to
+        the cavity's slots, so a move of this housing carries them.
 
         :param terminal_id: The terminal's row id.
         :type terminal_id: bytes
+
         :param cavity_id: The cavity it is in now.
         :type cavity_id: bytes
         """
@@ -622,11 +722,14 @@ class HousingSlots3D:
     @_check_types.do
     def _get_plan(self, housing: "_pjt_housing.PJTHousing") -> _Plan:
         """
-        The plan for this gesture: built on the first frame, reused until the
-        gesture ends. Outside a gesture a plan is built for the one call.
+        Return the plan of the current gesture.
+
+        It is built on the first frame and reused until the gesture ends. Outside a
+        gesture a plan is built for the one call.
 
         :param housing: The housing's row object.
-        :type housing: :class:`_pjt_housing.PJTHousing`
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
         :returns: The plan.
         :rtype: :class:`_Plan`
         """
@@ -648,7 +751,19 @@ class HousingSlots3D:
 
     @_check_types.do
     def _build_plan(self, housing: "_pjt_housing.PJTHousing") -> _Plan:
-        """Walk the structure once: re-check who owns each angle slot and gather the part geometry."""
+        """
+        Walk the housing once and make the plan of a gesture.
+
+        The owners of the terminal, seal and accessory angle slots are checked again
+        (and rebound where they changed), the part geometry is gathered and the clone
+        points of the wire side points are found.
+
+        :param housing: The housing's row object.
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :returns: The new plan.
+        :rtype: :class:`_Plan`
+        """
 
         count = len(self._cavity_ids)
         plan = _Plan(count)
@@ -732,7 +847,15 @@ class HousingSlots3D:
 
     @_check_types.do
     def _children(self, plan: _Plan) -> list[_point.Point]:
-        """The clone points of this housing's wire-side points (built once per plan)."""
+        """
+        Return the clones of this housing's wire side points, built once per plan.
+
+        :param plan: The plan of the gesture.
+        :type plan: :class:`_Plan`
+
+        :returns: The clone points.
+        :rtype: list[:class:`~harness_designer.geometry.point.Point`]
+        """
 
         if len(plan.children) != len(plan.child_ids):
             table = self._db.pjt_points3d_table
@@ -745,13 +868,15 @@ class HousingSlots3D:
     @_check_types.do
     def move(self, housing: "_pjt_housing.PJTHousing", delta: np.ndarray) -> None:
         """
-        Move every point of the housing except its own by ``delta``, bring the
-        database cache up to date and fire the callbacks.
+        Move every point of the housing except its own by ``delta``.
+
+        The database cache is brought up to date and the callbacks are fired.
 
         :param housing: The housing's row object.
-        :type housing: :class:`_pjt_housing.PJTHousing`
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
         :param delta: The move, ``(3,)``.
-        :type delta: :class:`numpy.ndarray`
+        :type delta: numpy.ndarray
         """
 
         plan = self._get_plan(housing)
@@ -770,16 +895,18 @@ class HousingSlots3D:
     @_check_types.do
     def rotate(self, housing: "_pjt_housing.PJTHousing", delta: np.ndarray, center: np.ndarray) -> None:
         """
-        Rotate every point of the housing about ``center`` and every angle by
-        ``delta`` (a unit quaternion ``(w, x, y, z)``), bring the database cache
-        up to date and fire the point callbacks.
+        Rotate the housing's points about ``center`` and its angles by ``delta``.
+
+        The database cache is brought up to date and the point callbacks are fired.
 
         :param housing: The housing's row object.
-        :type housing: :class:`_pjt_housing.PJTHousing`
-        :param delta: The rotation, ``(4,)``.
-        :type delta: :class:`numpy.ndarray`
+        :type housing: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
+
+        :param delta: The rotation as a unit quaternion ``(w, x, y, z)``.
+        :type delta: numpy.ndarray
+
         :param center: The housing's position, ``(3,)``.
-        :type center: :class:`numpy.ndarray`
+        :type center: numpy.ndarray
         """
 
         plan = self._get_plan(housing)
@@ -798,7 +925,9 @@ class HousingSlots3D:
 
     @_check_types.do
     def _write_points(self) -> None:
-        """Write the coordinates of every bound point slot into the database cache."""
+        """
+        Write the coordinates of every bound point slot into the database cache.
+        """
 
         rows = []
 
@@ -814,7 +943,15 @@ class HousingSlots3D:
 
     @_check_types.do
     def _move_children(self, plan: _Plan, delta: np.ndarray) -> None:
-        """Move the clone points (they are ordinary points, not in the pool)."""
+        """
+        Move the clone points, which are ordinary points and not in the pool.
+
+        :param plan: The plan of the gesture.
+        :type plan: :class:`_Plan`
+
+        :param delta: The move, ``(3,)``.
+        :type delta: numpy.ndarray
+        """
 
         for point in self._children(plan):
             with point:
@@ -827,7 +964,18 @@ class HousingSlots3D:
 
     @_check_types.do
     def _rotate_children(self, plan: _Plan, delta: np.ndarray, center: np.ndarray) -> None:
-        """Rotate the clone points about ``center``."""
+        """
+        Rotate the clone points about ``center``.
+
+        :param plan: The plan of the gesture.
+        :type plan: :class:`_Plan`
+
+        :param delta: The rotation as a unit quaternion ``(w, x, y, z)``.
+        :type delta: numpy.ndarray
+
+        :param center: The centre of rotation, ``(3,)``.
+        :type center: numpy.ndarray
+        """
 
         children = self._children(plan)
         if not children:
@@ -846,7 +994,16 @@ class HousingSlots3D:
 
     @_check_types.do
     def _fire_point_callbacks(self, plan: _Plan) -> None:
-        """Fire the callbacks of every pooled point that has an object, in the order the old cascade did."""
+        """
+        Fire the callbacks of every pooled point that has an object.
+
+        The order is that of the old cascade: the cavity points, the accessories, the
+        terminal points, then the terminal wire, attach, cavity wire, seal and terminal
+        seal points.
+
+        :param plan: The plan of the gesture (not used here).
+        :type plan: :class:`_Plan`
+        """
 
         fixed_members = self._pools.points.members(self._fixed_points)
         cavity_members = []
@@ -854,6 +1011,13 @@ class HousingSlots3D:
             cavity_members = self._pools.points.members(self._cavity_points)
 
         def fire(member: _slot_pool.PoolMember | None) -> None:
+            """
+            Fire the callbacks of one slot's object, if it has one.
+
+            :param member: The object of the slot, or ``None``.
+            :type member: :class:`~harness_designer.geometry.slot_pool.PoolMember` | None
+            """
+
             if member is not None:
                 member._process_callbacks()  # NOQA
 
@@ -873,7 +1037,17 @@ class HousingSlots3D:
 
     @_check_types.do
     def _rotate_angles(self, plan: _Plan, delta: np.ndarray) -> None:
-        """Rotate every angle of the cavities, terminals, seals and accessories and write the cache."""
+        """
+        Rotate the cavity, terminal, seal and accessory angles and write the cache.
+
+        A terminal and a seal in a cavity take their cavity's orientation.
+
+        :param plan: The plan of the gesture, which has the part geometry.
+        :type plan: :class:`_Plan`
+
+        :param delta: The rotation as a unit quaternion ``(w, x, y, z)``.
+        :type delta: numpy.ndarray
+        """
 
         rows: dict[str, list[tuple[str, str, bytes]]] = {}
 
@@ -944,27 +1118,35 @@ class HousingSlots3D:
     def _angles_from_obb(q_acc: np.ndarray, model: np.ndarray, local: np.ndarray, forward: np.ndarray,
                          up: np.ndarray, previous: np.ndarray, modes: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
-        The new Euler angles of each row, the way ``PJTHousing._update_angle3d``
-        found them: the orientation of a part's OBB faces under the new
-        rotation, or the plain matrix when the row has no OBB or the faces are
-        degenerate; rows whose faces cannot be read are left alone.
+        Work out the new Euler angles of each row.
+
+        This is the way ``PJTHousing._update_angle3d`` found them: the orientation of a
+        part's OBB faces under the new rotation, or the plain matrix when the row has no
+        OBB or the faces are degenerate; rows whose faces cannot be read are left alone.
 
         :param q_acc: The new quaternion of each row, ``(n, 4)``.
-        :type q_acc: :class:`numpy.ndarray`
+        :type q_acc: numpy.ndarray
+
         :param model: The part model's own quaternion, ``(n, 4)``.
-        :type model: :class:`numpy.ndarray`
+        :type model: numpy.ndarray
+
         :param local: The part's OBB corners, ``(n, 8, 3)``.
-        :type local: :class:`numpy.ndarray`
+        :type local: numpy.ndarray
+
         :param forward: Corner indices of the forward face, ``(n, 4)``.
-        :type forward: :class:`numpy.ndarray`
+        :type forward: numpy.ndarray
+
         :param up: Corner indices of the up face, ``(n, 4)``.
-        :type up: :class:`numpy.ndarray`
-        :param previous: The Euler angles before, degrees, ``(n, 3)``.
-        :type previous: :class:`numpy.ndarray`
+        :type up: numpy.ndarray
+
+        :param previous: The Euler angles before, in degrees, ``(n, 3)``.
+        :type previous: numpy.ndarray
+
         :param modes: ``_MODE_*`` of each row, ``(n,)``.
-        :type modes: :class:`numpy.ndarray`
+        :type modes: numpy.ndarray
+
         :returns: The Euler angles ``(n, 3)`` and which rows were updated ``(n,)``.
-        :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
+        :rtype: tuple[numpy.ndarray, numpy.ndarray]
         """
 
         count = q_acc.shape[0]
@@ -1001,13 +1183,21 @@ class HousingSlots3D:
 
 
 class SlotPools3D:
-    """The 3D point and angle pools of one project, and every housing's slots."""
+    """
+    The 3D point and angle pools of one project, and every housing's slots.
+
+    * db: The project's tables.
+    * points: The point pool.
+    * angles: The angle pool (quaternion, Euler angles and matrix per slot).
+    """
 
     @_check_types.do
     def __init__(self, db: "_pjt_bases.PJTTables"):
         """
+        Create the empty pools and registry.
+
         :param db: The project's tables.
-        :type db: :class:`_pjt_bases.PJTTables`
+        :type db: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
         """
 
         self.db = db
@@ -1030,7 +1220,9 @@ class SlotPools3D:
 
     @_check_types.do
     def reset(self) -> None:
-        """Forget everything: a different project is being loaded."""
+        """
+        Forget everything, because a different project is being loaded.
+        """
 
         self.points.reset()
         self.angles.reset()
@@ -1040,7 +1232,11 @@ class SlotPools3D:
 
     @_check_types.do
     def allocate_all(self) -> None:
-        """Allocate the slots of every housing of the loaded project (rows are read from the cache)."""
+        """
+        Allocate the slots of every housing of the loaded project.
+
+        The rows are read from the table cache.
+        """
 
         for row in self.db.pjt_housings_table.select('id'):
             self.housing(row[0])
@@ -1048,10 +1244,11 @@ class SlotPools3D:
     @_check_types.do
     def housing(self, housing_id: bytes) -> HousingSlots3D:
         """
-        The slots of a housing, allocated the first time they are asked for.
+        Return the slots of a housing, allocated the first time they are asked for.
 
         :param housing_id: The housing's row id.
         :type housing_id: bytes
+
         :returns: The housing's slots.
         :rtype: :class:`HousingSlots3D`
         """
@@ -1080,7 +1277,19 @@ class SlotPools3D:
 
     @_check_types.do
     def table(self, table_name: str) -> "_pjt_bases.PJTTableBase":
-        """The project table with this name (the pooled owners' tables)."""
+        """
+        Return the project table of a pooled owner.
+
+        :param table_name: ``pjt_housings``, ``pjt_cavities``, ``pjt_terminals``,
+                           ``pjt_seals``, ``pjt_covers``, ``pjt_boots``,
+                           ``pjt_cpa_locks`` or ``pjt_tpa_locks``.
+        :type table_name: str
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+
+        :raises KeyError: The name is none of those.
+        """
 
         db = self.db
 
@@ -1099,14 +1308,18 @@ class SlotPools3D:
     @_check_types.do
     def column_changed(self, table_name: str, row_id: bytes, columns: dict[str, bytes | None]) -> None:
         """
-        A point-id column of a housing, cavity or terminal row was written:
-        find the housing the row belongs to and rebind the slot.
+        Rebind the slots for point id columns of a row that were written.
+
+        The housing the row belongs to is found and told to rebind. A terminal that is
+        in no cavity has no slots, so nothing happens for it.
 
         :param table_name: ``pjt_housings``, ``pjt_cavities`` or ``pjt_terminals``.
         :type table_name: str
+
         :param row_id: The row that was written.
         :type row_id: bytes
-        :param columns: The point-id columns that were written, with their new values.
+
+        :param columns: The point id columns that were written, with their new values.
         :type columns: dict[str, bytes | None]
         """
 
@@ -1130,13 +1343,17 @@ class SlotPools3D:
     @_check_types.do
     def terminal_moved(self, terminal_id: bytes, old_cavity_id: bytes | None, new_cavity_id: bytes | None) -> None:
         """
-        A terminal's ``cavity_id`` was written (a free terminal was seated, or it moved to another
-        cavity, or was taken out): its points leave the old cavity's slots and take the new cavity's.
+        Follow a write of a terminal's ``cavity_id``.
+
+        A free terminal was seated, it moved to another cavity, or it was taken out: its
+        points leave the old cavity's slots and take the new cavity's.
 
         :param terminal_id: The terminal's row id.
         :type terminal_id: bytes
+
         :param old_cavity_id: The cavity it was in, or ``None``.
         :type old_cavity_id: bytes | None
+
         :param new_cavity_id: The cavity it is in now, or ``None``.
         :type new_cavity_id: bytes | None
         """
@@ -1154,9 +1371,11 @@ class SlotPools3D:
     @_check_types.do
     def seal_changed(self, seal_id: bytes) -> None:
         """
-        A seal row was inserted or its point or owner was set. A seal that sits
-        on a terminal or plugs a cavity has a point of its own in its cavity's
-        slots; a housing's seal uses the housing's own column (already bound).
+        Bind a seal's point after the seal row was inserted or changed.
+
+        A seal that sits on a terminal or plugs a cavity has a point of its own in its
+        cavity's slots; a housing's seal uses the housing's own column, which is already
+        bound.
 
         :param seal_id: The seal's row id.
         :type seal_id: bytes
@@ -1179,8 +1398,10 @@ class SlotPools3D:
     @_check_types.do
     def point_deleted(self, row_id: bytes) -> None:
         """
-        A ``pjt_points3d`` row is being deleted: if it is bound to a slot, clear
-        the slot, so nothing writes to the deleted row.
+        Clear the slot of a ``pjt_points3d`` row that is being deleted.
+
+        If the row is bound to a slot, the slot is cleared so nothing writes to the
+        deleted row. Slots that only asked for the row stop asking.
 
         :param row_id: The ``pjt_points3d`` row id.
         :type row_id: bytes
@@ -1203,14 +1424,19 @@ class SlotPools3D:
 
         :param row_id: The ``pjt_points3d`` row id.
         :type row_id: bytes
+
         :param slots: The housing's slots that own the slot.
         :type slots: :class:`HousingSlots3D`
+
         :param slot: The global slot number inside the housing.
         :type slot: int
+
         :param block: The block holding the slot.
         :type block: :class:`~harness_designer.geometry.slot_pool.SlotBlock`
+
         :param offset: Slot number inside the block.
         :type offset: int
+
         :raises RuntimeError: The row is already bound to a different slot.
         """
 
@@ -1224,12 +1450,14 @@ class SlotPools3D:
     @_check_types.do
     def point_slot(self, row_id: bytes) -> tuple[HousingSlots3D, int, _slot_pool.SlotBlock, int] | None:
         """
-        The slot a point row lives in, or ``None``.
+        Return the slot a point row lives in.
 
         :param row_id: The ``pjt_points3d`` row id.
         :type row_id: bytes
-        :returns: ``(housing slots, slot, block, offset)`` or ``None``.
-        :rtype: tuple | None
+
+        :returns: ``(housing slots, slot, block, offset)``, or ``None`` when the row is
+                  not bound.
+        :rtype: tuple[:class:`HousingSlots3D`, int, :class:`~harness_designer.geometry.slot_pool.SlotBlock`, int] | None
         """
 
         return self._point_slots.get(row_id)
@@ -1241,8 +1469,10 @@ class SlotPools3D:
 
         :param row_id: The ``pjt_points3d`` row id.
         :type row_id: bytes
+
         :param slots: The housing's slots that own the asking slot.
         :type slots: :class:`HousingSlots3D`
+
         :param slot: The asking slot (global number inside the housing).
         :type slot: int
         """
@@ -1255,12 +1485,16 @@ class SlotPools3D:
     @_check_types.do
     def drop_alias(self, row_id: bytes, slots: HousingSlots3D, slot: int) -> None:
         """
-        Forget that a slot asked for a row (it now asks for something else, or its housing is gone).
+        Forget that a slot asked for a row.
+
+        The slot now asks for something else, or its housing is gone.
 
         :param row_id: The ``pjt_points3d`` row id.
         :type row_id: bytes
+
         :param slots: The housing's slots that own the slot.
         :type slots: :class:`HousingSlots3D`
+
         :param slot: The slot (global number inside the housing).
         :type slot: int
         """
@@ -1279,8 +1513,10 @@ class SlotPools3D:
     @_check_types.do
     def promote_alias(self, row_id: bytes) -> None:
         """
-        The slot that owned a row let go of it: the first slot that asked for it while it lived
-        elsewhere takes it over (its existing ``Point`` joins that slot's row).
+        Give a row its owner let go of to the first slot that also asked for it.
+
+        The existing ``Point`` of the row joins that slot's row. Nothing happens when
+        the row is still bound or no other slot asked for it.
 
         :param row_id: The ``pjt_points3d`` row id.
         :type row_id: bytes
@@ -1311,14 +1547,19 @@ class SlotPools3D:
     @_check_types.do
     def build_point(self, row_id: bytes, db_id: bytes) -> _point.Point | None:
         """
-        The ``Point`` of a point row over its slot's view, or ``None`` when the
-        row is not in a housing's group.
+        Build the ``Point`` of a point row over its slot's view.
+
+        A ``Point`` that exists already for the row (asked for a second time, or made
+        before the row had its slot, such as a wire end dropped on a terminal) is moved
+        into the slot, never refused.
 
         :param row_id: The ``pjt_points3d`` row id.
         :type row_id: bytes
+
         :param db_id: The ``Point``'s ``db_id`` (the row id with its 3D suffix).
         :type db_id: bytes
-        :returns: The point, or ``None``.
+
+        :returns: The point, or ``None`` when the row is not in a housing's group.
         :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
 
@@ -1339,17 +1580,21 @@ class SlotPools3D:
     @_check_types.do
     def build_angle(self, table_name: str, row_id: bytes, db_id: bytes) -> _angle.Angle | None:
         """
-        The ``Angle`` of a group member (the housing, a cavity, terminal, seal
-        or accessory) over its slot's views, or ``None`` when the table is not
-        part of a housing's group.
+        Build the ``Angle`` of a group member over its slot's views.
+
+        A group member is the housing, a cavity, a terminal, a seal or an accessory.
 
         :param table_name: The owner's table name.
         :type table_name: str
+
         :param row_id: The owner's row id.
         :type row_id: bytes
+
         :param db_id: The ``Angle``'s ``db_id``.
         :type db_id: bytes
-        :returns: The angle, or ``None``.
+
+        :returns: The angle, or ``None`` when the table is not part of a housing's
+                  group.
         :rtype: :class:`~harness_designer.geometry.angle.angle.Angle` | None
         """
 
@@ -1371,7 +1616,19 @@ class SlotPools3D:
 
     @_check_types.do
     def _resolve_angle(self, table_name: str, row_id: bytes) -> tuple[HousingSlots3D, int] | None:
-        """Find the housing and the global angle slot an owner row belongs to."""
+        """
+        Find the housing and the global angle slot an owner row belongs to.
+
+        :param table_name: The owner's table name.
+        :type table_name: str
+
+        :param row_id: The owner's row id.
+        :type row_id: bytes
+
+        :returns: ``(housing slots, angle slot)``, or ``None`` when the table is not
+                  pooled.
+        :rtype: tuple[:class:`HousingSlots3D`, int] | None
+        """
 
         db = self.db
 

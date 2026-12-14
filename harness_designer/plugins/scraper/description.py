@@ -39,7 +39,17 @@ _PIN_FIELDS = {'housings': 'num_pins', 'covers': 'pins', 'tpa_locks': 'pins', 'c
 
 @_check_types.do
 def guess_table(text: str) -> str | None:
-    """The catalog table the description suggests, ``None`` when it says nothing."""
+    """
+    Return the catalog table a part's description suggests.
+
+    :param text: The description.
+    :type text: str
+
+    :returns: The table of the first matching pattern, or ``None`` when none
+              does.
+    :rtype: str | None
+    """
+
     upper = text.upper()
 
     for pattern, table in _TABLES:
@@ -51,7 +61,22 @@ def guess_table(text: str) -> str | None:
 
 @_check_types.do
 def guess_values(text: str, table: str) -> dict[str, Any]:
-    """Field values the description suggests for a part of ``table``."""
+    """
+    Return the field values a part's description suggests.
+
+    A position count, the first color word and, for housings and terminals, the
+    gender and sealing are looked for.
+
+    :param text: The description.
+    :type text: str
+
+    :param table: Catalog table of the part.
+    :type table: str
+
+    :returns: Values by field name; all of them are guesses.
+    :rtype: dict[str, Any]
+    """
+
     upper = text.upper()
     values: dict[str, Any] = {}
 

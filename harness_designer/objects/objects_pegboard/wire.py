@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Peg board view of a wire: its drawing, hit testing, dragging and menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from collections.abc import Iterator
@@ -49,9 +53,15 @@ _TIGHT_TOLERANCE_MM = 0.001
 
 @capturable()
 class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.WaypointOwnerMixin):
-    """Represent a wire in :mod:`harness_designer.objects.objects_pegboard.wire`.
+    """
+    Peg board view of a wire, drawn as a tube along its route.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The route runs from the start point through the interior peg board waypoints to
+    the stop point. The wire is drawn by :class:`~harness_designer.objects.mixins.tube.TubeMixin`
+    in the same way as in the 3D editor, including its stripe, and each sub-segment
+    is hit tested on its own. Stretches that run inside a bundle or transition are
+    not drawn. A cable's view overrides :meth:`_trunk_size`, :meth:`_jacket_color`
+    and ``_uses_stripe``.
     """
 
     __dump_schema__ = (
@@ -75,39 +85,65 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @staticmethod
     @_check_types.do
-    def _trunk_size(part: object) -> tuple[float, float]:
-        """How wide and how thick the wire is drawn: round, at the part's ``od_mm``. A cable's view says otherwise.
+    def _trunk_size(part) -> tuple[float, float]:
+        """
+        Get how wide and how thick the wire is drawn.
+
+        A wire is round, at the part's ``od_mm``; a cable's view overrides this.
 
         :param part: The catalog wire.
+        :type part: 
+
+        :returns: The width and the thickness in mm.
+        :rtype: tuple[float, float]
         """
+
         return part.od_mm, part.od_mm
 
     @_check_types.do
-    def _jacket_color(self, part: object) -> object:
-        """The colour the wire is drawn in (a ``QColor``): the part's own. A cable's view says otherwise.
+    def _jacket_color(self, part) -> object:
+        """
+        Get the color the wire is drawn in.
+
+        It is the part's own color; a cable's view overrides this.
 
         :param part: The catalog wire.
+        :type part: 
+
+        :returns: The color, as a Qt color.
+        :rtype: 
         """
+
         return part.color.ui
 
     @_check_types.do
     def reload_conductor_colors(self) -> None:
-        """Draw a cable's lead in its conductor's colour again, after the colour was edited in the catalog (an edit of the
-        part is global). Mirrors the 3D view's method of the same name."""
+        """
+        Rebuild the material after the part's color was edited in the catalog.
+
+        An edit of a part is global, so a cable's lead has to be drawn in its
+        conductor's new color. It mirrors the 3D view's method of the same name.
+        """
+
         self._material = _materials.Plastic(self._jacket_color(self._part))
         self.pegboard.Refresh()
 
     @_check_types.do
     def __init__(self, parent: "_wire.Wire", db_obj: "_pjt_wire.PJTWire"):
-        """Initialise the :class:`Wire` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_wire.Wire`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire.PJTWire`
         """
+        Build the peg board view of a wire.
+
+        The end points and waypoints are bound so that moving any of them rebuilds the
+        geometry. The waypoints can only be read once the base class has set
+        ``db_obj``, so they are bound and the real geometry computed last.
+
+        :param parent: Facade object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire.Wire`
+
+        :param db_obj: Project database row of the wire.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
         with parent.mainframe.editor_pegboard.context:
             self._stripe_material = None
             self._stripe_plain = None
@@ -195,6 +231,14 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the wire is drawn with smooth shading.
+
+        :returns: The row's setting, or the configured default for wires when it has
+                  none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -204,6 +248,13 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Set the smooth shading flag and save it to the database row if it can be.
+
+        :param value: True for smooth shading, None for the configured default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -214,18 +265,28 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @property
     @_check_types.do
     def length(self) -> float:
+        """
+        Total length of the wire's drawn route.
+
+        :returns: Length of the path through all waypoints in mm.
+        :rtype: float
+        """
+
         return self._length
 
     @_check_types.do
     def _calc_length(self) -> float:
-        """Straight-line seed length used only to size this wire's
-        initial scale before Base3D.__init__ runs (self.db_obj isn't
-        valid yet, so this can't query waypoints3d) -- a brand new wire
-        row never has any waypoints yet anyway. _recalculate_geometry
-        (called at the end of __init__, and on every subsequent endpoint/
-        waypoint move) replaces this with the true, possibly multi-segment
-        polyline length via WireTypeMixin._segments().
         """
+        Get the straight line distance between the end points.
+
+        It only seeds the wire's initial scale before the base class is set up, when the
+        waypoints cannot be queried yet; a new wire row has none anyway.
+        :meth:`_recalculate_geometry` replaces it with the true length of the route.
+
+        :returns: Distance in mm.
+        :rtype: float
+        """
+
         x1, y1, z1 = self._p1.as_numpy.tolist()
         x2, y2, z2 = self._p2.as_numpy.tolist()
 
@@ -238,29 +299,21 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @_debug.logfunc
     @_check_types.do
     def _bind_waypoints(self) -> None:
-        """(Re-)bind this wire's own _update_position callback to every
-        current interior waypoint's live Point, unbinding it from whatever
-        set was bound before.
-
-        Called once at construction and again (as refresh_waypoints) by
-        any handler that adds/removes/reorders this wire's own waypoints,
-        so live position-change callbacks always match the current set.
-
-        Binds only ONE point per rigidly-coupled structural-stub group
-        at each end, not every stub individually -- mirrors
-        ``handlers.wire_slack_handler.WireSlackHandler.register_pegboard``'s
-        identical fix exactly (confirmed live, 2026-10-16: this binding
-        was the OTHER half of the same redundancy that fix addressed --
-        ``WireSlackHandler``'s own reconcile dropped to once per housing
-        move, but this wire's own ``_update_position``/geometry rebuild,
-        bound here, kept firing once per structural-stub point moved
-        regardless, since this method was untouched by that fix). See
-        that method's own docstring for why binding to the innermost
-        stub present at each end (the cavity's own stub if seated, else
-        the terminal's own stub) is equivalent to binding every stub --
-        ``PJTHousing._update_position_pegboard`` always moves all of
-        them by the exact same delta, never independently.
         """
+        Bind the position callback to this wire's current interior waypoints.
+
+        The previous set is unbound first. It runs at construction and again through
+        :meth:`refresh_waypoints` whenever waypoints are added, removed or reordered.
+        While a drag overlay is open for the wire its points are used instead of the
+        saved rows. The ids of waypoints hidden inside bundles and transitions are
+        cached here too.
+
+        Only one point of each rigidly coupled group of housing stubs is bound at each
+        end, not every stub. A housing move shifts all of them by the same amount, so
+        binding each one rebuilt the geometry once per stub for one move (2026-10-16).
+        This matches ``WireSlackHandler.register_pegboard``.
+        """
+
         for point in self._waypoint_points:
             point.unbind(self._update_position)
 
@@ -291,41 +344,29 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @_debug.logfunc
     @_check_types.do
     def suspend_updates(self) -> None:
-        """Defer this wire's own :meth:`_recalculate_geometry` rebuild
-        (OBB/AABB, GL-stripe capacity, length) across a batch of several
-        of its own points moving one at a time, instead of paying for a
-        full rebuild after every individual move.
-
-        A simple bool, set here and cleared by :meth:`resume_updates` --
-        :meth:`_recalculate_geometry` checks :attr:`_update_suspended`
-        and, while it's set, only marks :attr:`_update_pending` instead
-        of actually recalculating. The caller iterating over this
-        wire's own points for one batch sets this before that loop and
-        calls :meth:`resume_updates` right after it -- so the LAST
-        point of the batch to move is the one whose deferred update
-        :meth:`resume_updates` turns into the one real rebuild,
-        regardless of how many moved before it.
-
-        Confirmed live, 2026-10-17: before this existed, one housing
-        drag's cascade -- the housing's own direct point moves, the
-        slack-handler safety net, and the rope-pull solver's own
-        commit -- rebuilt this wire's geometry several times over for
-        what was logically one move.
         """
+        Defer geometry rebuilds while several of this wire's points are moved.
+
+        While suspended, :meth:`_recalculate_geometry` only records that an update is
+        pending. The caller moves its points and then calls :meth:`resume_updates`,
+        which makes the one real rebuild however many points moved. Without this a
+        single housing drag rebuilt the geometry several times over (2026-10-17).
+        """
+
         self._update_suspended = True
 
     @_debug.logfunc
     @_check_types.do
     def resume_updates(self, recalculate: bool = True) -> None:
-        """Undo :meth:`suspend_updates` -- see its own docstring.
-
-        :param recalculate: ``False`` just clears :attr:`_update_pending`
-            without acting on it -- for a caller that already knows
-            it's about to run :meth:`refresh_waypoints` right after
-            regardless (the waypoint SET itself changed, not just
-            positions), so running the deferred recalculation here
-            first would only be immediately redone there.
         """
+        Stop deferring geometry rebuilds started by :meth:`suspend_updates`.
+
+        :param recalculate: True to run the deferred rebuild if one is pending. Pass
+                            False when :meth:`refresh_waypoints` is about to be called
+                            anyway, which would only redo it.
+        :type recalculate: bool
+        """
+
         self._update_suspended = False
 
         was_pending = self._update_pending
@@ -336,17 +377,16 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @_debug.logfunc
     @_check_types.do
     def refresh_waypoints(self) -> None:
-        """Public entry point for handlers: call after this wire's own
-        waypoint rows change (added, removed, or reordered) so live
-        callbacks, cached length, and geometry all catch up.
-
-        Always re-derives the waypoint set and recalculates
-        unconditionally -- for a caller moving several of this wire's
-        own EXISTING points without changing the set itself, bracket
-        the moves with :meth:`suspend_updates`/:meth:`resume_updates`
-        instead, which defers to one recalculation (or none, if nothing
-        actually moved) rather than paying for this full re-derivation.
         """
+        Catch up after this wire's waypoint rows changed.
+
+        Handlers call it after waypoints are added, removed or reordered. The waypoint
+        set is read again, the geometry rebuilt, the canvas refreshed and the wire's
+        slack handler registered again for the new route. To move existing waypoints
+        without changing the set, use :meth:`suspend_updates` and
+        :meth:`resume_updates` instead.
+        """
+
         self._bind_waypoints()
         self._recalculate_geometry()
         self.pegboard.Refresh()
@@ -360,29 +400,42 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @property
     @_check_types.do
     def start_position(self) -> _point.Point:
-        """Wire start position (Point instance)"""
+        """
+        Start point of the wire.
+
+        :returns: The start point on the peg board.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @property
     @_check_types.do
     def stop_position(self) -> _point.Point:
-        """Wire stop position (Point instance)"""
+        """
+        Stop point of the wire.
+
+        :returns: The stop point on the peg board.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
     @_check_types.do
     def is_housing_attached(self) -> bool:
-        """True if either endpoint shares a db_id with any cavity's or
-        terminal's housing-derived wire-routing point (cavity.
-        wire_position_pegboard, terminal.wire_position_pegboard,
-        terminal.attach_position_pegboard) anywhere in the project.
-        Such a wire's position is derived from its housing --
-        it must not be independently draggable; the user has to move the
-        housing or drag the wire's own layout instead.
-
-        Checks the *_raw properties (no lazy point creation) so this never
-        forces a wire-routing point into existence for a cavity/terminal
-        that has never had one, just by asking.
         """
+        Whether either end of the wire sits on a housing's wire routing point.
+
+        Those are the wire points of the project's cavities and terminals and the
+        attach points of its terminals. Such an end gets its position from the housing,
+        so it must not be dragged on its own; the user moves the housing or drags one
+        of the wire's layouts instead. Only the raw id columns are read, so asking does
+        not create a routing point that never existed.
+
+        :returns: True when either end is on such a point.
+        :rtype: bool
+        """
+
         start_id = self._p1.db_id[:-2]
         stop_id = self._p2.db_id[:-2]
         ids = {start_id, stop_id}
@@ -404,12 +457,16 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @property
     @_check_types.do
     def is_tight(self) -> bool:
-        """Whether this wire's peg-board start-to-stop straight line
-        already spans its full 3D length, leaving no slack to pull into.
-
-        Cached -- recomputed only after :meth:`_invalidate_is_tight` runs,
-        which happens whenever the start or stop point moves or is repointed.
         """
+        Whether the wire has no slack left on the peg board.
+
+        It is tight when the straight line from start to stop already spans the wire's
+        whole length. The result is cached until an end point moves or is replaced.
+
+        :returns: True when there is no slack to pull into.
+        :rtype: bool
+        """
+
         if self._is_tight is None:
             straight = math.hypot(
                 float(self._p2.x) - float(self._p1.x),
@@ -421,19 +478,28 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def _invalidate_is_tight(self, _: _point.Point | None) -> None:
+        """
+        Forget the cached :attr:`is_tight` result.
+
+        :param _: The point that moved, or None. Not used.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         self._is_tight = None
 
     @_check_types.do
     def set_start_position(self, point: _point.Point) -> None:
-        """Repoint this wire's own start end to *point* entirely.
-
-        Not a merge/delegation (see Point.attach for that) -- the old
-        start point is left alone as an independent point (e.g. becoming
-        a permanent interior waypoint the instant before this is called;
-        see handlers.wire_handler.AddWireHandler._commit_waypoint, the
-        only caller today), and *point* must already be exactly where
-        this wire's start should be -- nothing here moves it.
         """
+        Make a different point the start of this wire.
+
+        Nothing is merged or moved: the old start point stays as an independent point,
+        typically becoming an interior waypoint, and *point* must already be where the
+        wire is to start.
+
+        :param point: The new start point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p1.unbind(self._update_position)
         self._p1.unbind(self._invalidate_is_tight)
         self._p1 = point
@@ -444,7 +510,15 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def set_stop_position(self, point: _point.Point) -> None:
-        """See set_start_position."""
+        """
+        Make a different point the stop of this wire.
+
+        See :meth:`set_start_position`; nothing is merged or moved.
+
+        :param point: The new stop point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p2.unbind(self._update_position)
         self._p2.unbind(self._invalidate_is_tight)
         self._p2 = point
@@ -455,38 +529,42 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Update the angle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Rebuild the geometry when the angle changes.
+
+        :param angle: The angle. Not used.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         self._update_position(None)
 
     @_check_types.do
     def _endpoint_diameter(self) -> float:
+        """
+        Get the drawn diameter at the ends of the wire.
+
+        :returns: The drawn width in mm.
+        :rtype: float
+        """
+
         return self._trunk_size(self.db_obj.part)[0]
 
     @_debug.logfunc
     @_check_types.do
     def _recalculate_geometry(self) -> None:
-        """Compute total length, an aggregate angle, and OBB/AABB from
-        the wire's current start/interior-waypoints/stop path.
-
-        Per-segment position/angle/scale for actual drawing and hit-
-        testing are computed fresh in render()/hit_test_step3 from
-        WireTypeMixin._segments() -- this only maintains the aggregate
-        values anything outside this class still reads (.length, .scale,
-        .angle, .obb, .aabb).
-
-        No-ops (just marking :attr:`_update_pending`) while
-        :meth:`suspend_updates` has this wire's own recalculation
-        suspended -- see that method's own docstring. The gate lives
-        here, not in :meth:`_update_position`, so EVERY path that
-        reaches this method honors it, not only the one that happens to
-        go through that callback.
         """
+        Update the length, the overall angle and the boxes from the current route.
+
+        Drawing and hit testing work out each sub-segment themselves, so this only
+        keeps the values that other code reads: ``length``, the scale, the angle and
+        the OBB and AABB. Setting the scale's Z already recomputes the boxes through
+        its callback, so they must not be computed again here.
+
+        While :meth:`suspend_updates` is in effect it only records that an update is
+        pending; the gate is here so that every caller honors it. A route shorter than
+        0.001 mm is ignored.
+        """
+
         self._twist_plan = None
 
         if self._update_suspended:
@@ -537,18 +615,17 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @_debug.logfunc
     @_check_types.do
     def _update_position(self, _: _point.Point) -> None:
-        """Recompute geometry immediately, not deferred to the next
-        render pass -- bound to the start/stop endpoints and every
-        interior waypoint (see _bind_waypoints), so any of them moving
-        keeps the wire's aggregate length/OBB/AABB and the stripe's
-        mesh capacity current before the next repaint.
-
-        See :meth:`_recalculate_geometry`'s own docstring for the
-        suspend/resume gate -- it lives there, not here.
-
-        During a drag step (``step_batch.one_pass``) the rebuild is made
-        once, when the step ends, however many of the points moved.
         """
+        Rebuild the geometry after an end point or waypoint moved.
+
+        It is done right away rather than at the next render, except during a drag step
+        (``step_batch.one_pass``), where one rebuild is made when the step ends however
+        many points moved.
+
+        :param _: The point that moved. Not used.
+        :type _: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if _step_batch.later(self._recalculate_geometry):
             return
 
@@ -556,20 +633,20 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
-        """Yield (position, angle, scale, length) for every sub-segment
-        of this wire's current path -- the values render()/hit_test_step3
-        both draw/test against, computed fresh each call since a wire's
-        waypoints can change at any time.
-
-        Skips any sub-segment that lies entirely between two skeleton
-        points (both its own endpoints in ``self._hidden_waypoint_ids``,
-        cached by ``_bind_waypoints``) -- that stretch runs through a
-        bundle's or transition's own rendered geometry, so drawing it
-        again here would double it up (BUNDLE_PLACEMENT.md section 12).
-        The guard waypoints bracketing that stretch are never themselves
-        hidden, so the open-air stub segment on their outward side still
-        renders normally.
         """
+        Get the placement of every drawn sub-segment of the wire.
+
+        The values are computed fresh each time because the waypoints can change at any
+        time. A sub-segment whose two ends are both hidden waypoints runs through a
+        bundle's or transition's own geometry and is skipped, so it is not drawn twice
+        (``BUNDLE_PLACEMENT.md`` section 12). The guard waypoints around such a stretch
+        are never hidden, so the open air stub beside them is still drawn. Zero length
+        sub-segments are skipped as well.
+
+        :returns: Yields ``(position, angle, scale, length)`` for each sub-segment.
+        :rtype: collections.abc.Iterator[tuple[~harness_designer.geometry.point.Point, ~harness_designer.geometry.angle.angle.Angle, ~harness_designer.geometry.point.Point, float]]
+        """
+
         width = self._scale.x
         thickness = self._scale.y
         hidden_ids = self._hidden_waypoint_ids
@@ -600,14 +677,14 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @_debug.logfunc
     @_check_types.do
     def _compute_obb(self) -> None:
-        """Union AABB across every sub-segment, expressed as an 8-corner
-        box (same shape find_object/_ray_intersect_obb expects) -- a
-        single rigid OBB has no meaningful orientation for a wire with
-        more than one bend, so this degenerates to the same envelope as
-        _compute_aabb rather than a tight rotated box. Conservative (a
-        click near an elbow but off the actual tube can still register a
-        hit) but always correct; see hit_test_step3 for the precise,
-        per-segment mesh test."""
+        """
+        Set the oriented bounding box to the envelope of all sub-segments.
+
+        A rotated box has no meaningful orientation for a bent wire, so this is the
+        same axis aligned envelope as :meth:`_compute_aabb`, written as eight corners.
+        It is conservative; :meth:`hit_test_step3` does the precise test.
+        """
+
         if self._vbo is None:
             return
 
@@ -637,7 +714,10 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @_debug.logfunc
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """See _compute_obb -- same union-of-segments envelope."""
+        """
+        Set the axis aligned bounding box to the envelope of all sub-segments.
+        """
+
         if self._vbo is None:
             return
 
@@ -650,9 +730,16 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def _segment_world_corners(self) -> np.ndarray:
-        """World-space AABB corners (8 per segment) for every sub-segment,
-        stacked into one array -- the shared building block for both
-        _compute_obb and _compute_aabb's union-of-segments envelope."""
+        """
+        Get the world space box corners of every drawn sub-segment.
+
+        When no sub-segment is drawable, such as for a wire whose points all coincide,
+        the wire's start point is used so that the boxes are never left unset.
+
+        :returns: Array of shape ``(8 * n, 3)``.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         local_min = self._vbo.local_aabb[0]
         local_max = self._vbo.local_aabb[1]
         x1, y1, z1 = local_min
@@ -688,9 +775,22 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """Precise per-segment mesh hit test (see BaseVar.hit_test_step3):
-        tests every sub-segment's own transformed triangles individually
-        instead of assuming one rigid transform for the whole wire."""
+        """
+        Test a ray against the mesh of every sub-segment.
+
+        Each sub-segment is transformed on its own, since the wire has no single rigid
+        transform.
+
+        :param ray_origin: Start of the pick ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Direction of the pick ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True when the ray hits the wire.
+        :rtype: bool
+        """
+
         if self._vbo is None:
             return False
 
@@ -710,20 +810,31 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         return self._handle_hit(ray_origin, ray_dir)
 
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the wire: hand it to the frame's batch (``objects/mixins/tube.py``), drawn with every other wire of the frame in
-        one call when the canvas has drawn its objects.
-
-        Called once per wire per frame, so not wrapped in ``check_types.do``.
         """
+        Add the wire to the frame's tube batch.
+
+        The batch (``objects/mixins/tube.py``) draws all wires of a frame in one call
+        once the canvas has drawn its objects. This runs once per wire per frame, so it
+        is not type checked.
+
+        :param shaders: The canvas's compiled shader programs. Not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         self._render_tubes()
 
     @_check_types.do
     def identify(self, material: _materials.GLMaterial | None) -> None:
-        """Override the display material of the wire AND its stripe --
-        the stripe is drawn over the wire (unlike :meth:`set_selected`'s
-        case, where the stripe is skipped entirely), so a striped wire
-        would otherwise keep its own stripe color under a highlight.
         """
+        Override the display material of the wire and of its stripe.
+
+        The stripe is drawn over the wire, so without this a striped wire would keep its
+        stripe color under a highlight.
+
+        :param material: Highlight material, or None to restore the normal ones.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial` | None
+        """
+
         super().identify(material)
 
         if self._stripe_material is not None:
@@ -734,19 +845,30 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Set the selected.
+        """
+        Select or deselect the wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: True to select.
         :type flag: bool
         """
+
         super().set_selected(flag)
 
     @staticmethod
     @_check_types.do
     def _rotation_from_direction(direction: np.ndarray) -> _angle.Angle:
-        """Create quaternion to rotate +Z axis to align with direction"""
+        """
+        Get the rotation that turns the +Z axis to a direction.
+
+        The unit cylinder points along +Z.
+
+        :param direction: Unit vector to align with.
+        :type direction: :class:`numpy.ndarray`
+
+        :returns: The rotation.
+        :rtype: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
         # Unit cylinder points along +Z, rotate it to point along 'direction'
         z_axis = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 
@@ -772,40 +894,51 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @property
     @_check_types.do
     def bundle(self) -> "_bundle_3d.Bundle":
-        """Return the bundle this wire belongs to, if any."""
+        """
+        Bundle this wire belongs to.
+
+        :returns: The bundle, or None.
+        :rtype: :class:`~harness_designer.objects.objects_3d.bundle.Bundle`
+        """
+
         return self._bundle
 
     @bundle.setter
     @_check_types.do
     def bundle(self, value: "_bundle_3d.Bundle") -> None:
-        """Set the bundle this wire belongs to.
+        """
+        Set the bundle this wire belongs to.
 
         Wires hold strong references to bundles as a sanity check.
+
+        :param value: The bundle.
+        :type value: :class:`~harness_designer.objects.objects_3d.bundle.Bundle`
         """
+
         self._bundle = value
 
     @property
     @_check_types.do
     def is_visible(self) -> bool:
-        """Return the is visible.
+        """
+        Whether the wire is drawn.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: True when visible.
         :rtype: bool
         """
+
         return self._is_visible
 
     @is_visible.setter
     @_check_types.do
     def is_visible(self, value: bool) -> None:
-        """Set the is visible.
+        """
+        Show or hide the wire.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: True to show the wire.
         :type value: bool
         """
+
         self._is_visible = value
         self.db_obj.is_visible = value
 
@@ -816,24 +949,46 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         extend_wire: tuple | None = None, add_to_wire: tuple | None = None, preset_part_id: bytes | None = None,
         mouse_pos: _point.Point | None = None
     ) -> _Union["_wire.Wire", None]:
-        """Entry point for every way a peg-board wire-placement session
-        can start -- toolbar mode-select (all args None: free-space) or a
-        context-menu action (exactly one of the others). Resolves the
-        part (and, for a terminal/splice start, checks compatibility) up
-        front, builds the real facade object (or grabs the existing wire
-        being extended/continued -- see add_handlers.editor_pegboard.
-        wire.Wire's own module docstring for why those two never create a
-        fresh preview), arms its add-session, and arms the canvas's own
-        active_handler_obj pointer -- so callers just need this return
-        value to know whether anything actually started (None means the
-        part-search dialog was cancelled, or an incompatible-part
-        confirmation was declined).
-
-        :param preset_part_id: Skip GetSelection()/the part-search dialog
-            entirely and start a free-space placement with this part --
-            "Add Wire" from an existing wire's own context menu (same
-            part, no re-pick).
         """
+        Start a peg board wire placement session.
+
+        This is the entry point for every way a session starts: the toolbar (all
+        targets None, free space) or one context menu action (exactly one of
+        *terminal*, *splice*, *extend_wire* or *add_to_wire*). The part is resolved
+        first, asking through the part search dialog when needed and checking
+        compatibility for a terminal or splice start. The new or existing wire then has
+        its add session armed (see ``add_handlers.editor_pegboard.wire``).
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param terminal: Terminal to start the wire on.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal` | None
+
+        :param splice: Splice to start the wire on.
+        :type splice: :class:`~harness_designer.objects.splice.Splice` | None
+
+        :param extend_wire: ``(wire, end_point)`` to drag an existing wire's free end
+                            further.
+        :type extend_wire: tuple | None
+
+        :param add_to_wire: ``(wire, end_point)`` to continue an existing wire from its
+                            free end.
+        :type add_to_wire: tuple | None
+
+        :param preset_part_id: Part id to place in free space without asking, used by
+                               "Add Wire" on an existing wire's menu.
+        :type preset_part_id: bytes | None
+
+        :param mouse_pos: Click position of the empty space menu; the wire's first point
+                          is dropped there.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: The wire, or None when nothing was started, such as after a cancelled
+                  dialog or a declined compatibility question.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         canvas = mainframe.editor_pegboard.editor
 
         if preset_part_id is not None:
@@ -917,10 +1072,29 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @classmethod
     @_check_types.do
     def _start_from_terminal(cls, mainframe: "_ui.MainFrame", canvas: "_editor_pegboard.EditorPegboardPanel", terminal: "_terminal_facade.Terminal", part_id: bytes) -> _Union["_wire.Wire", None]:
-        """Pin the preview wire's start to *terminal* and enter phase 1
-        directly -- see handlers.wire_handler.AddWireHandler.
-        _start_from_terminal, the original of this method.
         """
+        Make a wire starting on a terminal and arm placement of its other end.
+
+        It is the peg board counterpart of
+        ``handlers.wire_handler.AddWireHandler._start_from_terminal``. An incompatible
+        part is only used when the user confirms it.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param canvas: Peg board canvas the session runs on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param terminal: Terminal the wire starts on.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal`
+
+        :param part_id: Catalog wire part id.
+        :type part_id: bytes
+
+        :returns: The new wire, or None when the user declined it.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         from ...handlers import wire_snap as _wire_snap
         from .. import wire as _wire_facade
 
@@ -962,6 +1136,27 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @classmethod
     @_check_types.do
     def _start_from_splice(cls, mainframe: "_ui.MainFrame", canvas: "_editor_pegboard.EditorPegboardPanel", splice: "_splice_facade.Splice", part_id: bytes) -> _Union["_wire.Wire", None]:
+        """
+        Make a wire starting on a splice and arm placement of its other end.
+
+        An incompatible part is only used when the user confirms it.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param canvas: Peg board canvas the session runs on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param splice: Splice the wire starts on.
+        :type splice: :class:`~harness_designer.objects.splice.Splice`
+
+        :param part_id: Catalog wire part id.
+        :type part_id: bytes
+
+        :returns: The new wire, or None when the user declined it.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         from ...handlers import wire_snap as _wire_snap
         from .. import wire as _wire_facade
 
@@ -1001,10 +1196,25 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @classmethod
     @_check_types.do
     def _start_extend_from_wire(cls, mainframe: "_ui.MainFrame", canvas: "_editor_pegboard.EditorPegboardPanel", wire_obj: "_wire.Wire", end_point: _point.Point) -> _Union["_wire.Wire", None]:
-        """Extension mode: live-move *wire_obj*'s own dangling end
-        (identified by *end_point*, not a 'start'/'stop' label) directly,
-        never creating a fresh preview -- see add_handlers.editor_3d.wire.
-        Wire's own module docstring.
+        """
+        Arm a session that drags an existing wire's free end further out.
+
+        No preview wire is made; the end moves along the direction of the wire.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param canvas: Peg board canvas the session runs on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param wire_obj: Wire being extended.
+        :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end_point: The free end point, one of the wire's own end points.
+        :type end_point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The wire, or None when it has no length to take a direction from.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
         """
 
         objpegboard = wire_obj.objpegboard
@@ -1042,14 +1252,28 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @classmethod
     @_check_types.do
     def _start_add_to_wire(cls, mainframe: "_ui.MainFrame", canvas: "_editor_pegboard.EditorPegboardPanel", wire_obj: "_wire.Wire", end_point: _point.Point) -> _Union["_wire.Wire", None]:
-        """Continue *wire_obj* from its own free end (identified by
-        *end_point*, not a 'start'/'stop' label) -- tags that end as a
-        permanent interior waypoint, then continues the live preview
-        from a fresh point there. Unlike every other entry point,
-        *wire_obj* is a real, already-placed, already-registered wire
-        the whole time (see add_handlers.editor_3d.wire.Wire's own
-        ``_preexisting_wire``/``_growing_point`` handling).
         """
+        Arm a session that continues an existing wire from its free end.
+
+        That end becomes a permanent interior waypoint and the live preview goes on from
+        a new point there. The wire is real and registered the whole time.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param canvas: Peg board canvas the session runs on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param wire_obj: Wire being continued.
+        :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end_point: The free end point, one of the wire's own end points.
+        :type end_point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The wire.
+        :rtype: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         from ...add_handlers.editor_pegboard import wire as _add_wire
 
         handler = _add_wire.Wire(
@@ -1066,12 +1290,26 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @classmethod
     @_check_types.do
     def _start_free_space(cls, mainframe: "_ui.MainFrame", canvas: "_editor_pegboard.EditorPegboardPanel", part_id: bytes) -> _Union["_wire.Wire", None]:
-        """Build the preview wire eagerly, at a placeholder start point
-        the very first hover call immediately relocates to the cursor --
-        see the module-level docstring on add_handlers.editor_3d.wire.Wire
-        for why this differs from the old deferred-until-first-click
-        behavior.
         """
+        Make a preview wire in free space and arm placement of its start.
+
+        The rows are made right away at placeholder points; the wire stays hidden until
+        the first click sets the start, or it would be drawn from the origin to the
+        pointer.
+
+        :param mainframe: The application main window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param canvas: Peg board canvas the session runs on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param part_id: Catalog wire part id.
+        :type part_id: bytes
+
+        :returns: The new wire.
+        :rtype: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         from .. import wire as _wire_facade
 
         ptables = mainframe.project.ptables
@@ -1102,6 +1340,30 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
     @_check_types.do
     def _arm(cls, canvas: "_editor_pegboard.EditorPegboardPanel", facade: "_wire.Wire", part_id: bytes, phase: int,
              growing_point: _point.Point, start_circuit_id) -> "_wire.Wire":
+        """
+        Create an add session for a wire and make it the canvas's active one.
+
+        :param canvas: Peg board canvas the session runs on.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param facade: Wire being placed.
+        :type facade: :class:`~harness_designer.objects.wire.Wire`
+
+        :param part_id: Catalog wire part id.
+        :type part_id: bytes
+
+        :param phase: Session phase: 0 places the start, 1 places the far end.
+        :type phase: int
+
+        :param growing_point: End point that follows the pointer.
+        :type growing_point: :class:`~harness_designer.geometry.point.Point`
+
+        :param start_circuit_id: Circuit of the wire's start, or None.
+
+        :returns: The wire.
+        :rtype: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         from ...add_handlers.editor_pegboard import wire as _add_wire
 
         handler = _add_wire.Wire(
@@ -1115,13 +1377,13 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
     @_check_types.do
     def get_context_menu(self) -> "WireMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu of this wire.
+
+        :returns: The menu.
+        :rtype: :class:`WireMenu`
+        """
+
         return WireMenu(self.pegboard.editor, self)
 
     @_check_types.do
@@ -1129,32 +1391,40 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Segment-local wire drag -- overrides BasePegboard's generic
-        single-position drag outright: what a click on the wire's body
-        actually moves (a free end, a waypoint pair, or nothing
-        draggable at all) is computed by
-        handlers.wire_drag_base.WireDragBase.plan_wire_drag (shared with
-        the 3D editor); see that module's own docstring for the full
-        rule. A snap committed mid-drag (WireDragBase.snapped_kind/
-        snapped_target) is only made real here, on release -- mirroring
-        exactly what the two-click placement flow's own inline commits do
-        (see handlers.wire_snap.commit_snap's own docstring -- though see
-        handlers.wire_drag_base's own "known gap" note: that commit path
-        is still 3D-only).
-
-        Also forwards to an active add-session (see
-        add_handlers.editor_pegboard.wire.Wire) OR an active wire-routing
-        click-continuation (handlers.wire_routing_drag.RouteSession,
-        BUNDLE_PLACEMENT.md section 12 -- the click-driven "pick which
-        branch to exit a transition from" step once a routing drag has
-        landed mid-skeleton) -- all three of this object's own
-        interaction modes (bend/route drag, wire-placement session,
-        routing click-continuation) share the one self._active_handler
-        slot (never simultaneously), told apart by which kind is
-        actually armed since their call shapes differ (an add/
-        continuation session takes the full event tuple this method
-        itself received; a drag takes just a screen delta + position).
         """
+        Handle a mouse event while dragging, placing or routing this wire.
+
+        It replaces the generic single position drag. A drag on a waypoint handle moves
+        that waypoint. A press on the body of the selected wire plans a segment local
+        drag (see ``drag_handlers.editor_pegboard.wire_route``), which moves a free end,
+        a waypoint pair or nothing. A drop on an eligible bundle end or transition
+        branch starts a routing session, and a snap made during the drag is committed on
+        release (the commit still writes the 3D columns only).
+
+        The add session, the routing session and the drag share the one
+        ``_active_handler`` slot and are told apart by its type, since they are called
+        differently.
+
+        :param last_pos: Mouse position of the previous event, in canvas pixels.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event, in canvas pixels.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: True when the mouse moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: Which button action happened.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the pointer, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` |
+                              None
+
+        :returns: True when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_pegboard import wire as _add_wire  # NOQA -- avoid a cycle at import time
         from ...handlers import wire_routing_drag as _wire_routing_drag  # NOQA -- avoid a cycle at import time
 
@@ -1260,22 +1530,30 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
 
 class WireMenu(QtWidgets.QMenu):
-    """Represent a wire menu in :mod:`harness_designer.objects.objects_pegboard.wire`.
+    """
+    Right click menu of a wire on the peg board.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It offers adding and deleting layouts, adding a marker or another wire,
+    extending or continuing a free end, adding a terminal, bundling, circuit
+    tracing, selection, deletion and properties. Splices and service loops are left
+    out because their peg board views have no placement flow yet.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_pegboard.EditorPegboardPanel", selected: "Wire"):
-        """Initialise the :class:`WireMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries for a wire.
+
+        The entries that act on a free end are only enabled when the right click was
+        near one.
+
+        :param canvas: Peg board canvas the menu belongs to.
+        :type canvas: :class:`~harness_designer.ui.editor_pegboard.editor_pegboard.EditorPegboardPanel`
+
+        :param selected: Wire view that was right clicked.
+        :type selected: :class:`Wire`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -1348,7 +1626,13 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def _midpoint(self) -> _point.Point:
-        """Return the world space midpoint of the wire."""
+        """
+        Get the middle of the straight line between the wire's end points.
+
+        :returns: The midpoint.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         line = _line.Line(self.selected.start_position,
                           self.selected.stop_position)
 
@@ -1356,14 +1640,14 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_handle(self) -> None:
-        """Start the interactive waypoint-placement flow (see
-        add_handlers.editor_3d.wire_layout), seeded at the point on the
-        wire that was right-clicked to open this menu (falls back to the
-        wire's own midpoint if no click point was captured -- e.g. the
-        menu was opened some other way). A live preview follows the
-        cursor from there (snapping onto the wire's own true start/stop
-        when close enough) until the next click commits it.
         """
+        Start placing a new waypoint on this wire.
+
+        The preview starts at the point of the wire that was right clicked, or at the
+        midpoint when no click was recorded, and follows the pointer until the next
+        click.
+        """
+
         from . import wire_layout as _wire_layout_3d
 
         mainframe = self.selected.parent.mainframe
@@ -1380,23 +1664,37 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the layout placement once the menu has closed.
+            """
+
             _wire_layout_3d.WireLayout.start_add(mainframe, wire, initial_pos)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_delete_layout(self) -> None:
-        """Remove the waypoint nearest the right click that opened this menu."""
+        """
+        Remove the waypoint nearest the right click that opened this menu.
+        """
+
         self.selected.delete_closest_waypoint(self.selected._context_menu_click_pos)  # NOQA
 
     @_check_types.do
     def on_add_marker(self) -> None:
-        """Add a wire marker at the point on the wire that was
-        right-clicked to open this menu (falls back to the wire's
-        midpoint if no click point was captured -- e.g. the menu was
-        opened some other way)."""
+        """
+        Add a wire marker to this wire.
+
+        It goes at the point that was right clicked, or at the midpoint when no click
+        was recorded.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Ask for the marker part and create the marker once the menu has closed.
+            """
+
             from .. import wire_marker as _wire_marker_obj
 
             mainframe = self.selected.parent.mainframe
@@ -1429,22 +1727,31 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Start placing another wire of the same part type."""
+        """
+        Start placing another wire of the same part.
+        """
+
         mainframe = self.selected.parent.mainframe
         part_id = self.selected.db_obj.part_id
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the placement once the menu has closed.
+            """
+
             Wire.start_add(mainframe, preset_part_id=part_id)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_extend_wire(self) -> None:
-        """Grow this wire's free end in its current direction, with no
-        waypoint/layout added -- see Wire.start_add's own
-        extend_wire branch / add_handlers.editor_3d.wire's module
-        docstring."""
+        """
+        Drag this wire's free end further in its own direction.
+
+        No waypoint or layout is added.
+        """
+
         from ...drag_handlers.editor_pegboard import wire as _wire_pegboard  # NOQA -- avoid a cycle at import time
 
         mainframe = self.selected.parent.mainframe
@@ -1457,14 +1764,20 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the extension once the menu has closed.
+            """
+
             Wire.start_add(mainframe, extend_wire=(wire, end_point))
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_terminal(self) -> None:
-        """Crimp a new terminal (not in a cavity) onto this wire's free
-        end -- see objects_3d.terminal.Terminal.add_at_wire_end."""
+        """
+        Put a new terminal, not in a cavity, on this wire's free end.
+        """
+
         from ...drag_handlers.editor_pegboard import wire as _wire_pegboard  # NOQA -- avoid a cycle at import time
         from ..objects_3d import terminal as _terminal_3d
 
@@ -1478,15 +1791,20 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Add the terminal once the menu has closed.
+            """
+
             _terminal_3d.Terminal.add_at_wire_end(mainframe, wire, end_point)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_to_wire(self) -> None:
-        """Drop a waypoint + layout at this wire's free end and continue
-        it from there, freely -- see Wire.start_add's own add_to_wire
-        branch / add_handlers.editor_3d.wire's module docstring."""
+        """
+        Continue this wire from its free end, leaving a waypoint there.
+        """
+
         from ...drag_handlers.editor_pegboard import wire as _wire_pegboard  # NOQA -- avoid a cycle at import time
 
         mainframe = self.selected.parent.mainframe
@@ -1499,22 +1817,23 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Start the continuation once the menu has closed.
+            """
+
             Wire.start_add(mainframe, add_to_wire=(wire, end_point))
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_to_bundle(self) -> None:
-        """Add this wire to the closest bundle in the project.
-
-        Bundle membership only exists on a wire's 3D wrapper --
-        ``objects_pegboard.bundle.Bundle`` has no ``add_wire`` of its
-        own (bundling is a 3D-mesh-space concept the peg-board view has
-        no equivalent of yet), so this reaches through to
-        ``self.selected.parent.obj3d`` (the same wire's 3D wrapper)
-        rather than assigning onto this peg-board wrapper's own
-        (copied-but-unused) ``_bundle`` attribute.
         """
+        Add this wire to the closest bundle in the project.
+
+        Membership only exists on a wire's 3D view, since the peg board bundle has no
+        way to add wires, so the 3D views of the wire and the bundle are used.
+        """
+
         mainframe = self.selected.parent.mainframe
         midpoint = self._midpoint()
         wire_obj3d = self.selected.parent.obj3d
@@ -1543,20 +1862,32 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Highlight every object on this wire's circuit."""
+        """
+        Highlight every object on this wire's circuit.
+        """
+
         _menu_ops.trace_circuit(self.selected)
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this wire the active selection."""
+        """
+        Make this wire the active selection.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this wire from the project."""
+        """
+        Delete this wire from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this wire's properties in the object editor."""
+        """
+        Show this wire's properties in the object editor.
+        """
+
         _menu_ops.show_properties(self.selected)

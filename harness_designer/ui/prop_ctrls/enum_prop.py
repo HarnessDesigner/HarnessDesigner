@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control choosing one of several integer values by radio button.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 
@@ -9,8 +13,13 @@ from ... import check_types as _check_types
 
 class EnumProperty(QtWidgets.QWidget):
     """
-    Represent an enum property in
-    :mod:`harness_designer.ui.prop_ctrls.enum_prop`.
+    Titled group of radio buttons mapped to integer values.
+
+    The values come from :meth:`SetItems` and their captions from
+    :meth:`SetLabels`, matched by position. The buttons only exist after
+    :meth:`SetLabels`. ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the user picks a different value.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
@@ -18,14 +27,13 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
         """
-        Initialise the :class:`EnumProperty` instance.
+        Create the control with no buttons yet.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: UNKNOWN
+        :param label: Title of the radio button group.
+        :type label: str
         """
 
         super().__init__(parent)
@@ -46,12 +54,10 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_change(self, button_id: int) -> None:
         """
-        Handle the change event.
+        Report the value of the clicked radio button.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param button_id: Identifier for the button.
-        :type button_id: `int`
+        :param button_id: Index of the button in the value list.
+        :type button_id: int
         """
 
         value = self._choices[button_id]
@@ -69,12 +75,12 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: int) -> None:
         """
-        Execute the set value operation.
+        Check the button for a value without emitting ``propertyChanged``.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        A value that is not among the items is ignored.
 
-        :param value: Value to store or process.
-        :type value: `int`
+        :param value: One of the values given to :meth:`SetItems`.
+        :type value: int
         """
 
         if value not in self._choices:
@@ -95,12 +101,10 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> int:
         """
-        Execute the get value operation.
+        Return the selected value.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: `int`
+        :returns: The value.
+        :rtype: int
         """
 
         return self._value
@@ -108,12 +112,10 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def Enable(self, flag: bool = True) -> None:
         """
-        Execute the enable operation.
+        Enable or disable the radio button group.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
-        :type flag: `bool`
+        :param flag: ``True`` to enable.
+        :type flag: bool
         """
 
         if self._radio_box is not None:
@@ -122,12 +124,13 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetLabels(self, labels: list[str]) -> None:
         """
-        Execute the set labels operation.
+        Rebuild the radio buttons from a list of captions.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The buttons are laid out in rows of three in a new group box that replaces
+        the old one, and the current selection is applied again.
 
-        :param labels: Value for ``labels``.
-        :type labels: `list[str]`
+        :param labels: Button captions, in the order of the values.
+        :type labels: list[str]
         """
 
         self._labels = labels
@@ -174,12 +177,10 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetLabels(self) -> list[str]:
         """
-        Execute the get labels operation.
+        Return the button captions.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: `list[str]`
+        :returns: The captions.
+        :rtype: list[str]
         """
 
         return self._labels
@@ -187,12 +188,10 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetItems(self) -> list[int]:
         """
-        Execute the get items operation.
+        Return the selectable values.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: `list[int]`
+        :returns: The values.
+        :rtype: list[int]
         """
 
         return self._choices
@@ -200,22 +199,34 @@ class EnumProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetItems(self, items: list[int]) -> None:
         """
-        Execute the set items operation.
+        Set the values the buttons stand for.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: `list[int]`
+        :param items: Values, in the order of the captions.
+        :type items: list[int]
         """
 
         self._choices = items
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the title of the radio button group.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         if self._radio_box is not None:
             self._radio_box.setTitle(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

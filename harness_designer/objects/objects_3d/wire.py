@@ -1,5 +1,16 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a wire, its placement entry points and its context menu.
+
+A wire is drawn as one tube per section of its path (start, interior waypoints,
+stop). This module holds:
+
+* :class:`Wire`: The view, including drawing bounds, hit testing, dragging and
+                 every way a 3D wire placement session can start.
+* :class:`WireMenu`: The wire's right click menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -48,10 +59,22 @@ _CABLE_NOT_ATTACHED = ('A cable is not attached to a terminal or a splice itself
 
 @capturable()
 class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.WaypointOwnerMixin):
-    """Represent a wire in :mod:`harness_designer.objects.objects_3d.wire`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a wire.
+
+    The path runs from the start point through the waypoints to the stop point, and
+    each section is drawn as its own tube. Sections that run through a bundle or a
+    transition are left out. Drawing, stripes and twisted conductors come from
+    :class:`~harness_designer.objects.mixins.tube.TubeMixin`, waypoint handles from
+    :class:`~harness_designer.objects.mixins.waypoint_handles.WaypointOwnerMixin`.
+
+    ``_has_bare_ends`` is set so an end that crimps into a terminal is drawn as the
+    bare conductor. ``_floor_projection_enabled`` is off because a wire casts the
+    outline of its drawn path on the floor, not a rectangle per section.
+
+    ``bundle`` is the bundle view holding the wire, if any.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_p1', severity=2),
@@ -72,15 +95,19 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def __init__(self, parent: "_wire.Wire", db_obj: "_pjt_wire.PJTWire"):
-        """Initialise the :class:`Wire` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_wire.Wire`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_wire.PJTWire`
         """
+        Read the wire's part and path and build its view.
+
+        The waypoints are bound and the real geometry computed last, since ``db_obj``
+        is only usable once the base initialiser has run.
+
+        :param parent: The wire wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.wire.Wire`
+
+        :param db_obj: The wire's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
         with parent.mainframe.editor3d.context:
             self._stripe_material = None
             # the sections' corners while _update_scale makes both boxes from them
@@ -172,6 +199,14 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the wire is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_wires`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_wires
@@ -181,6 +216,14 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -191,18 +234,28 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     @property
     @_check_types.do
     def length(self) -> float:
+        """
+        The length of the wire along its whole path.
+
+        :returns: Length in mm.
+        :rtype: float
+        """
+
         return self._length
 
     @_check_types.do
     def _calc_length(self) -> float:
-        """Straight-line seed length used only to size this wire's
-        initial scale before Base3D.__init__ runs (self.db_obj isn't
-        valid yet, so this can't query waypoints3d) -- a brand new wire
-        row never has any waypoints yet anyway. _recalculate_geometry
-        (called at the end of __init__, and on every subsequent endpoint/
-        waypoint move) replaces this with the true, possibly multi-segment
-        polyline length via WireTypeMixin._segments().
         """
+        The straight line distance from start to stop.
+
+        This only sizes the wire's initial scale before the base initialiser runs
+        (``db_obj`` is not usable yet, so the waypoints can't be read).
+        :meth:`_recalculate_geometry` replaces it with the true length of the path.
+
+        :returns: Distance in mm.
+        :rtype: float
+        """
+
         x1, y1, z1 = self._p1.as_numpy.tolist()
         x2, y2, z2 = self._p2.as_numpy.tolist()
 
@@ -214,14 +267,16 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _bind_waypoints(self) -> None:
-        """(Re-)bind this wire's own _update_position callback to every
-        current interior waypoint's live Point, unbinding it from whatever
-        set was bound before.
-
-        Called once at construction and again (as refresh_waypoints) by
-        any handler that adds/removes/reorders this wire's own waypoints,
-        so live position-change callbacks always match the current set.
         """
+        Bind the position callback to the current waypoints.
+
+        The callback is removed from the previously bound points first. The waypoint
+        rows are kept referenced, since a point writes its moves back to its row through
+        a weak callback: a move is only saved while something holds the row, and a
+        cable's waypoints have no layout to hold them. The ids of the waypoints hidden
+        inside a bundle or transition are refreshed here too, so never per frame.
+        """
+
         for point in self._waypoint_points:
             point.unbind(self._update_position)
 
@@ -240,9 +295,14 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def refresh_waypoints(self) -> None:
-        """Public entry point for handlers: call after this wire's own
-        waypoint rows change (added, removed, or reordered) so live
-        callbacks, cached length, and geometry all catch up."""
+        """
+        Catch up after the wire's waypoint rows changed.
+
+        Handlers call this after adding, removing or reordering waypoints. It rebinds
+        the callbacks, recomputes the geometry, repaints and registers the wire's slack
+        handler again.
+        """
+
         self._bind_waypoints()
         self._recalculate_geometry()
         self.editor3d.Refresh()
@@ -256,28 +316,41 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     @property
     @_check_types.do
     def start_position(self) -> _point.Point:
-        """Wire start position (Point instance)"""
+        """
+        The wire's start point.
+
+        :returns: The live point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p1
 
     @property
     @_check_types.do
     def stop_position(self) -> _point.Point:
-        """Wire stop position (Point instance)"""
+        """
+        The wire's stop point.
+
+        :returns: The live point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self._p2
 
     @_check_types.do
     def is_housing_attached(self) -> bool:
-        """True if either endpoint shares a db_id with any cavity's or
-        terminal's housing-derived wire-routing point (cavity.wire_position3d,
-        terminal.wire_position3d, terminal.attach_position3d) anywhere in
-        the project. Such a wire's position is derived from its housing --
-        it must not be independently draggable; the user has to move the
-        housing or drag the wire's own layout instead.
-
-        Checks the *_raw properties (no lazy point creation) so this never
-        forces a wire-routing point into existence for a cavity/terminal
-        that has never had one, just by asking.
         """
+        Test whether either end sits on a cavity's or terminal's wire point.
+
+        The points compared are every cavity's wire position and every terminal's wire
+        and attach positions in the project. Such a wire's position comes from its
+        housing, so it must not be dragged on its own. The ``*_raw`` ids are used so
+        that asking never creates a point that does not exist yet.
+
+        :returns: ``True`` when an end is one of those points.
+        :rtype: bool
+        """
+
         start_id = self._p1.db_id[:-2]
         stop_id = self._p2.db_id[:-2]
         ids = {start_id, stop_id}
@@ -298,15 +371,17 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def set_start_position(self, point: _point.Point) -> None:
-        """Repoint this wire's own start end to *point* entirely.
-
-        Not a merge/delegation (see Point.attach for that) -- the old
-        start point is left alone as an independent point (e.g. becoming
-        a permanent interior waypoint the instant before this is called;
-        see handlers.wire_handler.AddWireHandler._commit_waypoint, the
-        only caller today), and *point* must already be exactly where
-        this wire's start should be -- nothing here moves it.
         """
+        Repoint the wire's start to another point.
+
+        This is not a merge (see ``Point.attach`` for that): the old point is left on
+        its own, for example about to become a permanent interior waypoint, and
+        ``point`` must already be where the start should be, since nothing moves it.
+
+        :param point: The new start point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p1.unbind(self._update_position)
         self._p1 = point
         self._p1.bind(self._update_position)
@@ -314,7 +389,15 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def set_stop_position(self, point: _point.Point) -> None:
-        """See set_start_position."""
+        """
+        Repoint the wire's stop to another point.
+
+        See :meth:`set_start_position`.
+
+        :param point: The new stop point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._p2.unbind(self._update_position)
         self._p2 = point
         self._p2.bind(self._update_position)
@@ -322,29 +405,42 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
-        """Update the angle.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param angle: Value for ``angle``.
-        :type angle: :class:`_angle.Angle`
         """
+        Recompute the geometry as for a moved point.
+
+        :param angle: The angle that changed; not used.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         self._update_position(None)
 
     @staticmethod
     @_check_types.do
-    def _trunk_size(part: object) -> tuple[float, float]:
-        """How wide and how thick the tube is drawn, mm: round, at the part's ``od_mm``. A cable view overrides it (a ribbon is
-        flat).
+    def _trunk_size(part) -> tuple[float, float]:
+        """
+        How wide and how thick the tube is drawn.
+
+        A wire is round at its part's ``od_mm``. A cable view overrides this, since a
+        ribbon is flat.
 
         :param part: The wire's catalog part.
+        :type part: 
+
+        :returns: ``(width, thickness)`` in mm.
+        :rtype: tuple[float, float]
         """
+
         return part.od_mm, part.od_mm
 
     @_check_types.do
     def reload_conductor_colors(self) -> None:
-        """Draw a lead again in its conductor's colour and stripe colour after they were edited (a lead takes both from its
-        conductor row through ``PJTWire.part``). A stripe that was added or removed needs the wire made again."""
+        """
+        Draw a cable lead again after its conductor's colours were edited.
+
+        A lead takes its colour and stripe colour from its conductor row through
+        ``PJTWire.part``. A stripe that was added or removed needs the wire made again.
+        """
+
         part = self.db_obj.part
         self._part = part
         self._material = _materials.Plastic(part.color.ui)
@@ -360,19 +456,27 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _endpoint_diameter(self) -> float:
+        """
+        The diameter used at the wire's ends.
+
+        :returns: The part's outside diameter in mm.
+        :rtype: float
+        """
+
         return self.db_obj.part.od_mm
 
     @_check_types.do
     def _recalculate_geometry(self) -> None:
-        """Compute total length, an aggregate angle, and OBB/AABB from
-        the wire's current start/interior-waypoints/stop path.
-
-        Per-segment position/angle/scale for actual drawing and hit-
-        testing are computed fresh in render()/hit_test_step3 from
-        WireTypeMixin._segments() -- this only maintains the aggregate
-        values anything outside this class still reads (.length, .scale,
-        .angle, .obb, .aabb).
         """
+        Recompute the total length, overall angle, OBB and AABB from the path.
+
+        Each section's own position, angle and scale are computed when drawing and hit
+        testing; this only maintains the aggregate values other code reads (``length``,
+        ``scale``, ``angle``, ``obb``, ``aabb``). The angle is that of the straight
+        line from start to stop. Nothing is changed when the path is shorter than
+        0.001 mm.
+        """
+
         self._twist_plan = None
 
         segments = self._segments()
@@ -402,7 +506,15 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _update_scale(self, scale: _point.Point) -> None:
-        """As the base's, with the sections' corners worked out once for both boxes."""
+        """
+        Do the base scale update, computing the section corners only once.
+
+        Both bounding boxes are made from the same corners.
+
+        :param scale: The scale point that changed.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._vbo is not None:
             self._corners = self._segment_world_corners()
 
@@ -413,7 +525,15 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _box_corners(self) -> np.ndarray:
-        """The corners of every sub-segment's box: those :meth:`_update_scale` has just worked out, else new ones."""
+        """
+        The corners of every section's box.
+
+        Those :meth:`_update_scale` has just worked out are reused when present.
+
+        :returns: ``(N, 3)`` corner array.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         if self._corners is not None:
             return self._corners
 
@@ -421,15 +541,18 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _update_position(self, _: _point.Point | None) -> None:
-        """Recompute geometry immediately, not deferred to the next
-        render pass -- bound to the start/stop endpoints and every
-        interior waypoint (see _bind_waypoints), so any of them moving
-        keeps the wire's aggregate length/OBB/AABB and the stripe's
-        mesh capacity current before the next repaint.
-
-        During a drag step (``step_batch.one_pass``) the rebuild is made once, when the step ends, however many of the
-        points moved.
         """
+        Recompute the geometry after an end or waypoint moved.
+
+        This is immediate, not deferred to the next render, so the length, boxes and
+        stripe capacity are right before the repaint. During a drag step
+        (``step_batch.one_pass``) the rebuild is made once, when the step ends, however
+        many of the points moved.
+
+        :param _: The point that moved; not used.
+        :type _: :class:`~harness_designer.geometry.point.Point` | None
+        """
+
         if _step_batch.later(self._recalculate_geometry):
             return
 
@@ -437,20 +560,21 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
-        """Yield (position, angle, scale, length) for every sub-segment
-        of this wire's current path -- the values render()/hit_test_step3
-        both draw/test against, computed fresh each call since a wire's
-        waypoints can change at any time.
-
-        Skips any sub-segment that lies entirely between two skeleton
-        points (both its own endpoints in ``self._hidden_waypoint_ids``,
-        cached by ``_bind_waypoints``) -- that stretch runs through a
-        bundle's or transition's own rendered geometry, so drawing it
-        again here would double it up (BUNDLE_PLACEMENT.md section 12).
-        The guard waypoints bracketing that stretch are never themselves
-        hidden, so the open-air stub segment on their outward side still
-        renders normally.
         """
+        Yield the placement of every section of the path that is drawn.
+
+        Computed on each call, since the waypoints can change at any time. A section
+        whose two ends are both waypoints hidden inside a bundle or transition is
+        skipped, as that geometry already shows it (BUNDLE_PLACEMENT.md section 12).
+        The guard waypoints around such a stretch are never hidden, so the open air
+        stubs outside it are drawn. Sections of no length are skipped.
+
+        :returns: ``(position, angle, scale, length)`` tuples.
+        :rtype: Iterator[tuple[:class:`~harness_designer.geometry.point.Point`,
+                :class:`~harness_designer.geometry.angle.Angle`,
+                :class:`~harness_designer.geometry.point.Point`, float]]
+        """
+
         width = self._scale.x
         thickness = self._scale.y
         hidden_ids = self._hidden_waypoint_ids
@@ -478,14 +602,15 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _compute_obb(self) -> None:
-        """Union AABB across every sub-segment, expressed as an 8-corner
-        box (same shape find_object/_ray_intersect_obb expects) -- a
-        single rigid OBB has no meaningful orientation for a wire with
-        more than one bend, so this degenerates to the same envelope as
-        _compute_aabb rather than a tight rotated box. Conservative (a
-        click near an elbow but off the actual tube can still register a
-        hit) but always correct; see hit_test_step3 for the precise,
-        per-segment mesh test."""
+        """
+        Set the OBB to the envelope of every section.
+
+        A single oriented box has no meaningful orientation for a wire with more than
+        one bend, so this is the same envelope as the AABB, written in the bounds
+        pool's corner order. It is generous (a click near an elbow but off the tube can
+        pass) but never misses; :meth:`hit_test_step3` does the exact test.
+        """
+
         if self._vbo is None:
             return
 
@@ -514,7 +639,12 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _compute_aabb(self) -> None:
-        """See _compute_obb -- same union-of-segments envelope."""
+        """
+        Set the AABB to the envelope of every section.
+
+        See :meth:`_compute_obb`.
+        """
+
         if self._vbo is None:
             return
 
@@ -527,17 +657,19 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def segment_obbs(self) -> np.ndarray:
-        """(S, 8, 3) world-space oriented box of every sub-segment -- one per
-        wire section, S being 0 when every section is degenerate.
-
-        Corners are in the bounds pool's own OBB order (0 = min corner, 1
-        toggles x, 3 toggles y, 4 toggles z, see _compute_obb), so anything
-        built for a pool row works on one of these boxes unchanged. Unlike
-        self.obb -- the union envelope of every section, which has no useful
-        orientation once the wire bends -- each box is tight to its own
-        section's cylinder; this is what a collision test against a wire
-        needs (see objects_3d.wire_service_loop.WireServiceLoop).
         """
+        The world space oriented box of every section.
+
+        Corners are in the bounds pool's OBB order (0 is the minimum corner, 1 toggles
+        x, 3 toggles y, 4 toggles z), so code written for a pool row works on one of
+        these boxes. Unlike ``obb``, the envelope of the whole wire, each box is tight
+        to its own section, which is what a collision test against a wire needs (see
+        ``objects_3d.wire_service_loop.WireServiceLoop``).
+
+        :returns: ``(S, 8, 3)`` array, with S of 0 when every section is degenerate.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         local_min = self._vbo.local_aabb[0]
         local_max = self._vbo.local_aabb[1]
         x1, y1, z1 = local_min
@@ -562,9 +694,17 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _segment_world_corners(self) -> np.ndarray:
-        """World-space AABB corners (8 per segment) for every sub-segment,
-        stacked into one array -- the shared building block for both
-        _compute_obb and _compute_aabb's union-of-segments envelope."""
+        """
+        The corners of every section's box as one list of points.
+
+        When every section is degenerate (a state a wire can pass through, such as a
+        service loop's short lived placeholder wire) eight copies of the start point
+        are returned, so the wire still has a (point sized) bound.
+
+        :returns: ``(N, 3)`` corner array.
+        :rtype: :class:`numpy.ndarray`
+        """
+
         boxes = self.segment_obbs()
 
         if not len(boxes):
@@ -583,9 +723,22 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
-        """Precise per-segment mesh hit test (see BaseVar.hit_test_step3):
-        tests every sub-segment's own transformed triangles individually
-        instead of assuming one rigid transform for the whole wire."""
+        """
+        Test a ray against the triangles of every section's tube.
+
+        Each section is tested with its own transform; when none is hit the waypoint
+        handles are tested.
+
+        :param ray_origin: Ray origin in world space.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Ray direction.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: ``True`` when the ray hits the wire or one of its handles.
+        :rtype: bool
+        """
+
         if self._vbo is None:
             return False
 
@@ -605,33 +758,31 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         return self._handle_hit(ray_origin, ray_dir)
 
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the wire: hand it to the frame's batch (:meth:`_render_tubes`).
-
-        Called once per wire per frame, so not wrapped in ``check_types.do``.
         """
+        Draw the wire by handing it to the frame's batch.
+
+        Called once per wire per frame, so it is not wrapped in ``check_types.do``.
+
+        :param shaders: The canvas's shader programs; not used.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         self._render_tubes()
 
     @_check_types.do
     def render_selected_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the wire's AABB/OBB/floor-projection overlays for every
-        sub-segment of its current path, plus each waypoint layout
-        marker's own overlays for completeness at a sharp bend (see
-        ``_render_waypoint_layouts`` below) -- called directly by
-        ``canvas_base.py::_render_selected_overlay`` once per frame, same
-        as ``Base3D.render_selected_overlay`` itself (see that method's
-        own docstring), just repeated per segment the same way ``render()``
-        draws the wire's actual tube geometry once per segment. This is a
-        separate loop over ``self._segment_transforms()`` from ``render()``'s
-        own -- it runs later in the frame (after the floor, not as part
-        of the normal per-object draw), so it can't just piggyback on
-        that one.
-
-        Temporarily points this object's position/angle/scale at each
-        segment before delegating to ``Base3D.render_selected_overlay``
-        -- the same swap-call-restore idiom ``render()``'s own per-segment
-        loop already uses (``self._vbo`` doesn't need swapping here since
-        every segment shares the wire's own single cylinder mesh).
         """
+        Draw the selection overlays of the wire when it is selected.
+
+        The canvas calls this once per frame, after the floor, so it walks the sections
+        itself. The wire's position, angle and scale are swapped to each section's in
+        turn around the base implementation and restored afterwards. The waypoint
+        markers' overlays and the floor outline are drawn too.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if not self.is_selected:
             return
 
@@ -650,27 +801,17 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def _render_waypoint_layouts(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw each waypoint layout marker's own AABB/OBB/floor-projection
-        overlays for completeness -- a bent wire's per-segment overlays
-        (drawn once per segment by ``render_selected_overlay`` above)
-        don't cover the joint at a sharp bend by themselves; the small
-        sphere ``WireLayout`` marker sitting at each waypoint fills that
-        gap. These draw because the WIRE is selected, not because any
-        individual ``WireLayout`` is -- called once here, not once per
-        segment, and never through ``Base3D.render_selected_overlay``
-        (which is tied to this object's own ``is_visible``/selected
-        state, not a waypoint's).
-
-        Temporarily swaps ``self._vbo``/``self._position``/``self._angle``/
-        ``self._scale`` to each waypoint's own sphere/position/identity/
-        diameter and calls ``_render_overlay_group`` -- the same
-        AABB/OBB/floor-projection group draw ``render_selected_overlay``
-        itself uses per segment (see that method's own docstring for why
-        the group is drawn together rather than as 3 separate calls), and
-        the identical swap-call-restore idiom this method's own caller
-        already uses per segment, just with a sphere instead of a
-        cylinder segment.
         """
+        Draw the overlays of a sphere at every waypoint.
+
+        The section overlays don't cover the joint at a sharp bend. These are drawn
+        because the wire is selected, not any one layout. The vbo, position, angle and
+        scale are swapped to each sphere in turn and restored afterwards.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if not self._waypoint_points:
             return
 
@@ -692,19 +833,30 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Set the selected.
+        """
+        Set the selection state using the base behaviour.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to select.
         :type flag: bool
         """
+
         super().set_selected(flag)
 
     @staticmethod
     @_check_types.do
     def _rotation_from_direction(direction: np.ndarray) -> _angle.Angle:
-        """Create quaternion to rotate +Z axis to align with direction"""
+        """
+        The rotation that turns the +Z axis onto a direction.
+
+        The unit cylinder points along +Z.
+
+        :param direction: Unit direction vector.
+        :type direction: :class:`numpy.ndarray`
+
+        :returns: The rotation.
+        :rtype: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         # Unit cylinder points along +Z, rotate it to point along 'direction'
         z_axis = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 
@@ -730,40 +882,51 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     @property
     @_check_types.do
     def bundle(self) -> _Union["_bundle_3d.Bundle", None]:
-        """Return the bundle this wire belongs to, if any."""
+        """
+        The bundle view this wire belongs to.
+
+        :returns: The bundle view, or ``None``.
+        :rtype: :class:`~harness_designer.objects.objects_3d.bundle.Bundle` | None
+        """
+
         return self._bundle
 
     @bundle.setter
     @_check_types.do
     def bundle(self, value: _Union["_bundle_3d.Bundle", None]) -> None:
-        """Set the bundle this wire belongs to.
-
-        Wires hold strong references to bundles as a sanity check.
         """
+        Set the bundle this wire belongs to.
+
+        The wire holds a strong reference to it as a sanity check.
+
+        :param value: The bundle view, or ``None``.
+        :type value: :class:`~harness_designer.objects.objects_3d.bundle.Bundle` | None
+        """
+
         self._bundle = value
 
     @property
     @_check_types.do
     def is_visible(self) -> bool:
-        """Return the is visible.
+        """
+        Whether the wire is shown in the 3D view.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
+        :returns: The visibility flag.
         :rtype: bool
         """
+
         return self._is_visible
 
     @is_visible.setter
     @_check_types.do
     def is_visible(self, value: bool) -> None:
-        """Set the is visible.
+        """
+        Show or hide the wire and store that in its row.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: ``True`` to show the wire.
         :type value: bool
         """
+
         self._is_visible = value
         self.db_obj.is_visible = value
 
@@ -775,24 +938,45 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         extend_wire: tuple | None = None, add_to_wire: tuple | None = None,
         preset_part_id: bytes | None = None, mouse_pos: _point.Point | None = None
     ) -> _Union["_wire.Wire", None]:
-        """Entry point for every way a 3D wire-placement session can
-        start -- toolbar mode-select (all args None: free-space) or a
-        context-menu action (exactly one of the others). Resolves the
-        part (and, for a terminal/splice start, checks compatibility) up
-        front, builds the real facade object (or grabs the existing wire
-        being extended/continued -- see add_handlers.editor_3d.wire.Wire's
-        own module docstring for why those two never create a fresh
-        preview), arms its add-session, and arms the canvas's own
-        active_handler_obj pointer -- so callers just need this return
-        value to know whether anything actually started (None means the
-        part-search dialog was cancelled, or an incompatible-part
-        confirmation was declined).
-
-        :param preset_part_id: Skip GetSelection()/the part-search dialog
-            entirely and start a free-space placement with this part --
-            "Add Wire" from an existing wire's own context menu (same
-            part, no re-pick).
         """
+        Start a 3D wire placement session, however it was asked for.
+
+        With no starting object (the toolbar mode) the wire starts in free space;
+        otherwise exactly one of ``terminal``, ``splice``, ``extend_wire`` and
+        ``add_to_wire`` is given. The part is resolved first (and checked for a
+        terminal or splice start), the wire object is built or, to extend or continue,
+        taken as it is, and the session is armed on it and on the canvas.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param terminal: Terminal the wire starts on.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal` | None
+
+        :param splice: Splice the wire starts on.
+        :type splice: :class:`~harness_designer.objects.splice.Splice` | None
+
+        :param extend_wire: ``(wire, end_point)`` to move a free end of a wire.
+        :type extend_wire: tuple | None
+
+        :param add_to_wire: ``(wire, end_point)`` to continue a wire from a free end.
+        :type add_to_wire: tuple | None
+
+        :param preset_part_id: Part to use for a free space placement, skipping the
+                               selection and the search dialog ("Add Wire" on an
+                               existing wire).
+        :type preset_part_id: bytes | None
+
+        :param mouse_pos: Canvas position of the empty space click, used as the first
+                          point of a free space placement.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point` | None
+
+        :returns: The wire being placed, or ``None`` when nothing was started (a
+                  dialog cancelled, an incompatible part declined or a part that can't
+                  be used).
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         canvas = mainframe.editor3d.editor
 
         if preset_part_id is not None:
@@ -878,10 +1062,28 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     def _start_from_terminal(
             cls, mainframe: "_ui.MainFrame", canvas: "_editor_3d.Editor3DPanel", terminal: "_terminal_facade.Terminal",
             part_id: bytes) -> _Union["_wire.Wire", None]:
-        """Pin the preview wire's start to *terminal* and enter phase 1
-        directly -- see handlers.wire_handler.AddWireHandler.
-        _start_from_terminal, the original of this method.
         """
+        Build a wire pinned to a terminal and arm the session at its stop end.
+
+        A cable part is refused. An incompatible wire is offered to the user to use
+        anyway.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param terminal: Terminal the wire starts on.
+        :type terminal: :class:`~harness_designer.objects.terminal.Terminal`
+
+        :param part_id: Database id of the catalog wire.
+        :type part_id: bytes
+
+        :returns: The new wire, or ``None``.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         from ...handlers import wire_snap as _wire_snap
         from .. import wire as _wire_facade
 
@@ -927,6 +1129,28 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     def _start_from_splice(
             cls, mainframe: "_ui.MainFrame", canvas: "_editor_3d.Editor3DPanel", splice: "_splice_facade.Splice",
             part_id: bytes) -> _Union["_wire.Wire", None]:
+        """
+        Build a wire starting on a splice's branch point and arm the session.
+
+        A cable part is refused. An incompatible wire is offered to the user to use
+        anyway.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param splice: Splice the wire starts on.
+        :type splice: :class:`~harness_designer.objects.splice.Splice`
+
+        :param part_id: Database id of the catalog wire.
+        :type part_id: bytes
+
+        :returns: The new wire, or ``None``.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         from ...handlers import wire_snap as _wire_snap
         from .. import wire as _wire_facade
 
@@ -971,12 +1195,27 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     def _start_extend_from_wire(
             cls, mainframe: "_ui.MainFrame", canvas: "_editor_3d.Editor3DPanel", wire_obj: "_wire.Wire",
             end_point: _point.Point) -> _Union["_wire.Wire", None]:
-        """Extension mode: live-move *wire_obj*'s own dangling end
-        (identified by *end_point*, the actual ``Point`` the caller
-        picked -- not a 'start'/'stop' label) directly, never creating a
-        fresh preview -- see add_handlers.editor_3d.wire.Wire's own
-        module docstring.
         """
+        Arm a session that moves a wire's free end along its current direction.
+
+        No preview wire is made: the wire's own end is moved.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param wire_obj: Wire to extend.
+        :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end_point: The actual point of the end that was picked.
+        :type end_point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The wire, or ``None`` when its two ends coincide.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         obj3d = wire_obj.obj3d
         start_np = obj3d.start_position.as_numpy
         stop_np = obj3d.stop_position.as_numpy
@@ -1014,14 +1253,28 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     def _start_add_to_wire(
             cls, mainframe: "_ui.MainFrame", canvas: "_editor_3d.Editor3DPanel", wire_obj: "_wire.Wire",
             end_point: _point.Point) -> _Union["_wire.Wire", None]:
-        """Continue *wire_obj* from its own free end (identified by
-        *end_point*, not a 'start'/'stop' label) -- tags that end as a
-        permanent interior waypoint, then continues the live preview
-        from a fresh point there. Unlike every other entry point,
-        *wire_obj* is a real, already-placed, already-registered wire
-        the whole time (see add_handlers.editor_3d.wire.Wire's own
-        ``_preexisting_wire``/``_growing_point`` handling).
         """
+        Arm a session that continues a placed wire from one of its free ends.
+
+        The end becomes a permanent interior waypoint and the preview continues from a
+        new point there.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param wire_obj: Wire to continue.
+        :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end_point: The actual point of the end that was picked.
+        :type end_point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The wire.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         from ...add_handlers.editor_3d import wire as _add_wire
 
         handler = _add_wire.Wire(
@@ -1038,14 +1291,27 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     @classmethod
     @_check_types.do
     def _start_free_space(cls, mainframe: "_ui.MainFrame", canvas: "_editor_3d.Editor3DPanel", part_id: bytes) -> _Union["_wire.Wire", None]:
-        """Build the preview wire eagerly, at a placeholder start point
-        the hover calls relocate to the cursor -- see the module-level
-        docstring on add_handlers.editor_3d.wire.Wire. The wire is HIDDEN
-        until the first click has set its start (the placeholder stop
-        point still sits at the origin through all of phase 0, so showing
-        it would draw a wire from the origin to the cursor); the session
-        shows it once the end being placed follows the cursor.
         """
+        Build a hidden preview wire and arm a free space placement.
+
+        Both ends start at placeholder points that the hover moves to the cursor. The
+        wire stays hidden until the first click has set its start, since the stop point
+        sits at the origin until then. A part that is a cable is placed by the cable
+        view instead (TWISTED_WIRE_DESIGN.md section 8a).
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param part_id: Database id of the catalog wire.
+        :type part_id: bytes
+
+        :returns: The wire being placed, or ``None``.
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | None
+        """
+
         from .. import wire as _wire_facade
 
         ptables = mainframe.project.ptables
@@ -1078,6 +1344,31 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     @_check_types.do
     def _arm(cls, canvas: "_editor_3d.Editor3DPanel", facade: "_wire.Wire", part_id: bytes, phase: int,
              growing_point: _point.Point, start_circuit_id: bytes | None) -> "_wire.Wire":
+        """
+        Create the placement session and make it the active one.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param facade: The wire being placed.
+        :type facade: :class:`~harness_designer.objects.wire.Wire`
+
+        :param part_id: Database id of the catalog wire.
+        :type part_id: bytes
+
+        :param phase: Session phase: 0 places the start, 1 places the growing end.
+        :type phase: int
+
+        :param growing_point: The point that follows the cursor.
+        :type growing_point: :class:`~harness_designer.geometry.point.Point`
+
+        :param start_circuit_id: Circuit of the object the wire starts on, if any.
+        :type start_circuit_id: bytes | None
+
+        :returns: ``facade``.
+        :rtype: :class:`~harness_designer.objects.wire.Wire`
+        """
+
         from ...add_handlers.editor_3d import wire as _add_wire
 
         handler = _add_wire.Wire(
@@ -1091,13 +1382,13 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
     @_check_types.do
     def get_context_menu(self) -> "WireMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this wire.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`WireMenu`
+        """
+
         return WireMenu(self.mainframe.editor3d.editor, self)
 
     @_check_types.do
@@ -1105,29 +1396,45 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Segment-local wire drag -- overrides Base3D's generic single-
-        position drag outright: what a click on the wire's body actually
-        moves (a free end, a waypoint pair, or nothing draggable at all)
-        is computed by drag_handlers.editor_3d.wire.plan_wire_drag; see
-        that module's own docstring for the full rule. A snap committed
-        mid-drag (drag_handlers.editor_3d.wire.Wire.snapped_kind/
-        snapped_target) is only made real here, on release -- mirroring
-        exactly what the two-click placement flow's own inline commits do
-        (see handlers.wire_snap.commit_snap's own docstring).
-
-        Also forwards to an active add-session (see
-        add_handlers.editor_3d.wire.Wire) OR an active wire-routing
-        click-continuation (handlers.wire_routing_drag.RouteSession,
-        BUNDLE_PLACEMENT.md section 12 -- the click-driven "pick which
-        branch to exit a transition from" step once a routing drag has
-        landed mid-skeleton) -- all three of this object's own
-        interaction modes (bend/route drag, wire-placement session,
-        routing click-continuation) share the one self._active_handler
-        slot (never simultaneously), told apart by which kind is
-        actually armed since their call shapes differ (an add/
-        continuation session takes the full event tuple this method
-        itself received; a drag takes just a screen delta + position).
         """
+        Route a mouse event to a waypoint drag, a session or a wire drag.
+
+        This replaces the generic single position drag of ``Base3D``. In order:
+
+        * waypoint drag: A dragged waypoint handle gets the event.
+        * placement or routing session: A wire placement session or a routing
+                                        continuation
+                                        (``handlers.wire_routing_drag.RouteSession``,
+                                        BUNDLE_PLACEMENT.md section 12) gets the whole
+                                        event and is dropped once finished.
+        * armed wire drag: Moves follow the mouse. On release a drop on a bundle end
+                           or transition branch starts a routing session, and a snap
+                           made during the drag is committed.
+        * left press on the selected wire: A waypoint handle drag, else the drag that
+                                           ``WireRoute.plan_wire_drag`` allows.
+
+        The three uses of ``_active_handler`` are told apart by its type, since their
+        call shapes differ.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import wire as _add_wire  # NOQA -- avoid a cycle at import time
         from ...handlers import wire_routing_drag as _wire_routing_drag  # NOQA -- avoid a cycle at import time
 
@@ -1228,22 +1535,28 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
 
 class WireMenu(QtWidgets.QMenu):
-    """Represent a wire menu in :mod:`harness_designer.objects.objects_3d.wire`.
+    """
+    The right click menu of a wire in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Add Layout, Delete Layout, Add Marker, Add Splice, Add Wire, Add Wire
+    Service Loop, Extend Wire, Add to Wire, Add Terminal, Add to Bundle, Trace
+    Circuit, Select, Delete and Properties. Entries that need a free end are
+    disabled without one. On the lead of a cable conductor only the entries in
+    ``_NOT_ON_A_LEAD`` are disabled.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: Wire):
-        """Initialise the :class:`WireMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The wire view the menu was opened on.
+        :type selected: :class:`Wire`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -1327,7 +1640,13 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def _midpoint(self) -> _point.Point:
-        """Return the world space midpoint of the wire."""
+        """
+        The middle of the straight line from the wire's start to its stop.
+
+        :returns: World space point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         line = _line.Line(self.selected.start_position,
                           self.selected.stop_position)
 
@@ -1335,14 +1654,13 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_handle(self) -> None:
-        """Start the interactive waypoint-placement flow (see
-        add_handlers.editor_3d.wire_layout), seeded at the point on the
-        wire that was right-clicked to open this menu (falls back to the
-        wire's own midpoint if no click point was captured -- e.g. the
-        menu was opened some other way). A live preview follows the
-        cursor from there (snapping onto the wire's own true start/stop
-        when close enough) until the next click commits it.
         """
+        Start placing a waypoint layout on this wire.
+
+        It starts at the point that was right clicked (the wire's midpoint when none
+        was captured) and follows the cursor until the next click commits it.
+        """
+
         from . import wire_layout as _wire_layout_3d
 
         mainframe = self.selected.mainframe
@@ -1359,23 +1677,37 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the layout's placement start for this wire.
+            """
+
             _wire_layout_3d.WireLayout.start_add(mainframe, wire, initial_pos)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_delete_layout(self) -> None:
-        """Remove the waypoint nearest the right click that opened this menu."""
+        """
+        Remove the waypoint nearest the right click that opened this menu.
+        """
+
         self.selected.delete_closest_waypoint(self.selected._context_menu_click_pos)  # NOQA
 
     @_check_types.do
     def on_add_marker(self) -> None:
-        """Add a wire marker at the point on the wire that was
-        right-clicked to open this menu (falls back to the wire's
-        midpoint if no click point was captured -- e.g. the menu was
-        opened some other way)."""
+        """
+        Add a wire marker at the right clicked point of the wire.
+
+        The wire's midpoint is used when no click point was captured. It is deferred
+        until the menu has closed.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Choose the marker part and create the marker.
+            """
+
             from .. import wire_marker as _wire_marker_obj
 
             mainframe = self.selected.mainframe
@@ -1408,7 +1740,10 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_splice(self) -> None:
-        """Start the interactive splice placement flow on this wire."""
+        """
+        Start the interactive placement of a splice on this wire.
+        """
+
         from . import splice as _splice_3d
 
         mainframe = self.selected.mainframe
@@ -1419,28 +1754,42 @@ class WireMenu(QtWidgets.QMenu):
         # for.
         @_check_types.do
         def _do() -> None:
+            """
+            Run the splice's placement start on this wire.
+            """
+
             _splice_3d.Splice.start_add(mainframe, wire=wire)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Start placing another wire of the same part type."""
+        """
+        Start placing another wire of the same part.
+        """
+
         mainframe = self.selected.mainframe
         part_id = self.selected.db_obj.part_id
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the wire placement start with this wire's part.
+            """
+
             Wire.start_add(mainframe, preset_part_id=part_id)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_extend_wire(self) -> None:
-        """Grow this wire's free end in its current direction, with no
-        waypoint/layout added -- see Wire.start_add's own
-        extend_wire branch / add_handlers.editor_3d.wire's module
-        docstring."""
+        """
+        Lengthen this wire's free end in its current direction.
+
+        No waypoint or layout is added. The end is the free one picked by the right
+        click.
+        """
+
         from ...drag_handlers.editor_3d import wire as _wire_3d  # NOQA -- avoid a cycle at import time
 
         mainframe = self.selected.mainframe
@@ -1453,14 +1802,23 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the wire placement start in extension mode.
+            """
+
             Wire.start_add(mainframe, extend_wire=(wire, end_point))
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_terminal(self) -> None:
-        """Crimp a new terminal (not in a cavity) onto this wire's free
-        end -- see objects_3d.terminal.Terminal.add_at_wire_end."""
+        """
+        Crimp a new terminal, not in a cavity, onto this wire's free end.
+
+        See
+        :meth:`~harness_designer.objects.objects_3d.terminal.Terminal.add_at_wire_end`.
+        """
+
         from ...drag_handlers.editor_3d import wire as _wire_3d  # NOQA -- avoid a cycle at import time
         from . import terminal as _terminal_3d
 
@@ -1474,15 +1832,20 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Add the terminal on the picked end.
+            """
+
             _terminal_3d.Terminal.add_at_wire_end(mainframe, wire, end_point)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_to_wire(self) -> None:
-        """Drop a waypoint + layout at this wire's free end and continue
-        it from there, freely -- see Wire.start_add's own add_to_wire
-        branch / add_handlers.editor_3d.wire's module docstring."""
+        """
+        Put a waypoint at this wire's free end and continue the wire from it.
+        """
+
         from ...drag_handlers.editor_3d import wire as _wire_3d  # NOQA -- avoid a cycle at import time
 
         mainframe = self.selected.mainframe
@@ -1495,14 +1858,20 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the wire placement start in continue mode.
+            """
+
             Wire.start_add(mainframe, add_to_wire=(wire, end_point))
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_wire_service_loop(self) -> None:
-        """Start placing a service loop on this wire, anchored at the point
-        that was right-clicked to open this menu."""
+        """
+        Start placing a service loop on this wire at the right clicked point.
+        """
+
         from . import wire_service_loop as _wire_service_loop_3d
 
         mainframe = self.selected.mainframe
@@ -1511,13 +1880,23 @@ class WireMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the service loop's placement start.
+            """
+
             _wire_service_loop_3d.WireServiceLoop.start_add(mainframe, wire, click_pos)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_to_bundle(self) -> None:
-        """Add this wire to the closest bundle in the project."""
+        """
+        Add this wire to the nearest bundle in the project.
+
+        Nearest is by the distance between the midpoints of the straight lines of the
+        wire and of each bundle. Nothing happens when there is no bundle.
+        """
+
         mainframe = self.selected.mainframe
         midpoint = self._midpoint()
 
@@ -1545,20 +1924,32 @@ class WireMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Highlight every object on this wire's circuit."""
+        """
+        Highlight every object on this wire's circuit.
+        """
+
         _menu_ops.trace_circuit(self.selected)
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this wire the active selection."""
+        """
+        Make this wire the active selection.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this wire from the project."""
+        """
+        Delete this wire from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this wire's properties in the object editor."""
+        """
+        Open the properties dialog for this wire.
+        """
+
         _menu_ops.show_properties(self.selected)

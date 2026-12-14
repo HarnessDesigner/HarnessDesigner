@@ -1,30 +1,32 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Peg-board concentric section widget -- Peg Board Editor view object.
+"""
+Peg board view of a concentric section widget.
 
-Owns a hidden :class:`~ui.concentric_section.section_host.
-ConcentricSectionHost` (the cross-section + wire information widget inside an
-off-screen ``QMdiArea`` / ``QMdiSubWindow``), captures it to a GL texture, and
-draws that texture on this object's own world-space quad through
-``shaders.texture`` (``gl.shaders.program.TextureProgram``) -- the same
-technique, and the same shared unit-quad VBO / position / scale, as
-:class:`~.table.Table` (the floating wire table), which this is modelled on.
-Read that module's docstring for the long story; what differs here:
+:class:`Section` owns a hidden
+:class:`~harness_designer.ui.concentric_section.section_host.ConcentricSectionHost`
+(the cross section and wire information widget inside an off screen
+``QMdiArea`` / ``QMdiSubWindow``), captures it to a GL texture and draws that
+texture on its own world space quad through ``shaders.texture``. It is
+modelled on :class:`~harness_designer.objects.objects_pegboard.table.Table`
+(the floating wire table) and shares its technique, unit quad VBO, position
+and scale handling; read that module's docstring for the long story. What
+differs here:
 
-- there is no single owning anchor -- the widget belongs to a CONCENTRIC
-  (``pjt_pegboard_sections.concentric_id``), which a bundle, a transition
-  branch, or a connected pair of them shares -- so it draws one connecting
-  line (the table's black cylinder, see :class:`_Connector`) to each of them:
-  the bundle, and the transition of the branch;
-- the synthetic mouse / wheel dispatch lives in the host (it needs no GL and
-  can be tested without one); this object only turns a canvas pixel into a
-  point in the host's frame and calls it;
-- the quad is anchored like the table's: its position is the LEFT edge in X
-  and the vertical MIDDLE in Z (``shapes.rectangle.create_vbo_based``).
+* There is no single owning anchor. The widget belongs to a concentric
+  (``pjt_pegboard_sections.concentric_id``) that a bundle, a transition
+  branch or a connected pair of them shares, so it draws one connecting line
+  (see :class:`_Connector`) to each: the bundle, and the transition of the
+  branch.
+* The synthetic mouse and wheel dispatch lives in the host, which needs no GL
+  and can be tested without it. This object only turns a canvas pixel into a
+  point in the host's frame.
+* The quad's position is its left edge in X and its vertical middle in Z
+  (``shapes.rectangle.create_vbo_based``), as for the table.
 
-As with the table, mouse interaction reaches the hidden widget only while this
-object is the SELECTED one: an unselected section behaves like any other
-peg-board object under the mouse.
+As with the table, mouse input reaches the hidden widget only while this object
+is selected; an unselected section behaves like any other peg board object
+under the mouse.
 """
 
 from typing import TYPE_CHECKING, Union as _Union, Any
@@ -87,8 +89,20 @@ _MIN_SECTION_SIZE_MM = 40.0
 
 @_check_types.do
 def _solid_texture(rgba: bytes) -> int:
-    """A 1x1 opaque colour as a GL texture -- what a ring is drawn with through ``shaders.texture`` (its rounded-rect
-    clip is what rounds the ring; see :meth:`Table._render_selection_border`). Needs the GL context current."""
+    """
+    Create a 1x1 GL texture of one color, which a ring is drawn with.
+
+    The ring is drawn through ``shaders.texture``, whose rounded rectangle clip is
+    what rounds it (see ``Table._render_selection_border``). The GL context must
+    be current.
+
+    :param rgba: Four bytes, the red, green, blue and alpha of the color.
+    :type rgba: bytes
+
+    :returns: The texture name.
+    :rtype: int
+    """
+
     texture_id = GL.glGenTextures(1)
     GL.glBindTexture(GL.GL_TEXTURE_2D, texture_id)
     GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_NEAREST)
@@ -103,12 +117,29 @@ def _solid_texture(rgba: bytes) -> int:
 
 
 class _Connector:
-    """One line from an owner of the section's concentric (its bundle, or the
-    transition of its branch) to the section: the owner, the live point the
-    line starts at, whether the owner is drawn, and the cached cylinder the
-    line is drawn with. The :class:`Section` binds, recomputes and draws these."""
+    """
+    One line from an owner of the section's concentric to the section.
+
+    The owner is its bundle, or the transition of its branch.
+    :class:`Section` binds, recomputes and draws these.
+
+    * anchor: The owner's database row.
+    * position: Live point the line starts at, or None.
+    * is_visible: Whether the owner is drawn.
+    * callbacks: Row bindings to release on delete.
+    * line_position: Position of the cylinder the line is drawn with.
+    * line_angle: Angle of that cylinder.
+    * line_scale: Scale of that cylinder, None until first computed.
+    """
 
     def __init__(self, anchor: _Union["_pjt_bundle.PJTBundle", "_pjt_transition.PJTTransition"]):
+        """
+        Record the anchor and its current point and visibility.
+
+        :param anchor: Bundle or transition that owns the section's concentric.
+        :type anchor: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`
+        """
+
         self.anchor = anchor
         self.position: _Union[_point.Point, None] = anchor.position_pegboard
         self.is_visible: bool = anchor.is_visible_pegboard
@@ -120,9 +151,17 @@ class _Connector:
 
 @capturable()
 class Section(_base_pegboard.BasePegboard):
-    """Peg Board Editor representation of a concentric section widget -- not
-    view-specific in the data (the 3D and schematic views hold inert
-    placeholders); this module holds the peg-board view's implementation.
+    """
+    Peg board view of a concentric section widget.
+
+    Only the peg board draws it (the 3D and schematic views hold inert
+    placeholders). It can be dragged by its title bar, resized through its
+    selection ring, and accepts a wire dragged out of a wire table.
+
+    Public attributes:
+
+    * render_id: Draw order stamp shared with the wire tables, used to settle
+                 picking between stacked panels; 0 until first drawn.
     """
 
     __dump_schema__ = (
@@ -152,13 +191,16 @@ class Section(_base_pegboard.BasePegboard):
     @_check_types.do
     def __init__(self, parent: "_pegboard_section.PegboardSection",
                  db_obj: "_pjt_pegboard_section.PJTPegboardSection"):
-        """Initialise the :class:`Section` instance.
-
-        :param parent: Parent object.
-        :type parent: :class:`_pegboard_section.PegboardSection`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_pegboard_section.PJTPegboardSection`
         """
+        Build the quad, the hidden host and textures, and show the concentric.
+
+        :param parent: Wrapper object that owns this view.
+        :type parent: :class:`~harness_designer.objects.pegboard_section.PegboardSection`
+
+        :param db_obj: Project database row of the section.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_pegboard_section.PJTPegboardSection`
+        """
+
         width, height = db_obj.size
 
         with parent.mainframe.editor_pegboard.context:
@@ -224,8 +266,13 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _section_title(self) -> str:
-        """Title bar text: the bundle and / or the transition the shared
-        concentric belongs to."""
+        """
+        Build the title bar text from what the concentric belongs to.
+
+        :returns: Title naming the bundle and / or the transition.
+        :rtype: str
+        """
+
         concentric = self.db_obj.concentric
         bundle = concentric.bundle
         branch = concentric.transition_branch
@@ -248,35 +295,60 @@ class Section(_base_pegboard.BasePegboard):
     @property
     @_check_types.do
     def widget(self) -> "_section_widget.ConcentricSectionWidget":
-        """The hosted widget -- connect to its ``cable_moved`` /
-        ``cable_move_finished`` / ``cable_selected`` signals to save a cable's
-        new place."""
+        """
+        The hosted section widget.
+
+        Connect to its ``cable_moved``, ``cable_move_finished`` and ``cable_selected``
+        signals to save a cable's new place.
+
+        :returns: The widget inside the hidden host.
+        :rtype: :class:`~harness_designer.ui.concentric_section.section_widget.ConcentricSectionWidget`
+        """
+
         return self._host.section
 
     @_check_types.do
     def set_section(self, spec: "_section_model.SectionSpec") -> None:
-        """Show a cross-section and refresh the texture."""
+        """
+        Show a cross section and refresh the texture.
+
+        :param spec: Cross section to show.
+        :type spec: :class:`~harness_designer.ui.concentric_section.section_model.SectionSpec`
+        """
+
         self._host.section.set_section(spec)
         self._regrab_texture()
 
     @_check_types.do
     def set_wire_details(self, details: dict) -> None:
-        """Set what the information pane shows for each wire (by cable key)
-        and refresh the texture."""
+        """
+        Set what the information pane shows for each wire and refresh the texture.
+
+        :param details: Wire details keyed by cable key.
+        :type details: dict
+        """
+
         self._host.section.set_wire_details(details)
         self._regrab_texture()
 
     @_check_types.do
     def refresh(self) -> None:
-        """Re-capture the texture (after anything changed the widget from the
-        outside)."""
+        """
+        Capture the texture again after the widget was changed from outside.
+        """
+
         self._regrab_texture()
 
     @_check_types.do
     def reload(self) -> None:
-        """Show what this section's concentric holds now: its cables and each
-        wire's details (``handlers.concentric_handler.build_section``), planning
-        the layout first if two wires are still on the same spot."""
+        """
+        Show what the section's concentric holds now.
+
+        The cables and each wire's details come from
+        ``handlers.concentric_handler.build_section``. The layout is planned first if
+        two wires are still on the same spot.
+        """
+
         db = self.db_obj.table.db
         concentric = self.db_obj.concentric
 
@@ -294,21 +366,42 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def wire_drop_contains(self, screen_pos: _point.Point) -> bool:
-        """Whether the pointer (logical canvas pixels) is over this section."""
+        """
+        Test whether the pointer is over this section, for a wire being dragged.
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: True if the section is visible and under the pointer.
+        :rtype: bool
+        """
+
         return self.is_visible and self._point_in_rect(screen_pos)
 
     @_check_types.do
     def set_wire_drop_hover(self, flag: bool) -> None:
-        """Show or hide the ring that says a wire can be dropped here."""
+        """
+        Show or hide the ring that says a wire can be dropped here.
+
+        :param flag: True to show the ring.
+        :type flag: bool
+        """
+
         self._wire_drop_hover = flag
         self.pegboard.Refresh()
 
     @_check_types.do
     def accept_wire_drop(self, wire_id: bytes) -> bool:
-        """Add the wire to this section's concentric and show it.
-
-        :returns: ``False`` if the wire was already in the concentric.
         """
+        Add a dropped wire to the section's concentric and show it.
+
+        :param wire_id: Id of the wire row.
+        :type wire_id: bytes
+
+        :returns: False if the wire was already in the concentric.
+        :rtype: bool
+        """
+
         db = self.db_obj.table.db
         added = _concentric_handler.add_wire(db, self.db_obj.concentric, db.pjt_wires_table[wire_id])
 
@@ -319,9 +412,16 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def select_wire(self, wire_id: _Union[bytes, None]) -> None:
-        """Select the cable of *wire_id* in the widget (a wire selected in a
-        wire table), or nothing for ``None`` / a wire this section does not
-        hold. A cable's key is its wire's row id."""
+        """
+        Select a wire's cable in the widget, as when picked in a wire table.
+
+        A cable's key is its wire's row id.
+
+        :param wire_id: Id of the wire row. None, or a wire this section does not
+                        hold, clears the selection.
+        :type wire_id: bytes | None
+        """
+
         key = None
 
         if wire_id is not None:
@@ -339,11 +439,19 @@ class Section(_base_pegboard.BasePegboard):
         self._regrab_texture()
 
     @_check_types.do
-    def _on_cable_selected(self, key: object) -> None:
-        """A cable was picked in (or clicked off) the widget: select that wire
-        in every wire table and light it, its bundle / branches / end parts and
-        its whole circuit (``WireHighlight``, in all three editors). Ignored
-        while the selection is being set from a wire table (:meth:`select_wire`)."""
+    def _on_cable_selected(self, key) -> None:
+        """
+        Mirror a selection made in the widget to the rest of the application.
+
+        The wire is selected in every wire table and highlighted, with its bundle,
+        branches, end parts and whole circuit, in all three editors. Ignored while the
+        selection is being set from a wire table (:meth:`select_wire`).
+
+        :param key: Id of the selected wire row, or None when the selection was
+                    cleared.
+        :type key: 
+        """
+
         if self._syncing_cable:
             return
 
@@ -362,8 +470,13 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _connector_anchors(self) -> list:
-        """What the section's concentric belongs to: its bundle, and / or the
-        transition of its branch."""
+        """
+        List what the section's concentric belongs to.
+
+        :returns: The bundle row and / or the transition row of its branch.
+        :rtype: list
+        """
+
         concentric = self.db_obj.concentric
         anchors = []
 
@@ -379,9 +492,16 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _bind_connector(self, connector: _Connector) -> None:
-        """Follow the anchor's point, its waypoints (which change WHICH point
-        its ``position_pegboard`` is -- see ``Table.__init__``) and whether it
-        is drawn."""
+        """
+        Follow an anchor's point, waypoints and visibility.
+
+        The waypoints matter because they change which point the anchor's
+        ``position_pegboard`` is (see ``Table.__init__``).
+
+        :param connector: Connector to bind.
+        :type connector: :class:`_Connector`
+        """
+
         if connector.position is not None:
             connector.position.bind(self._on_anchor_moved)
 
@@ -392,6 +512,10 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _release_connectors(self) -> None:
+        """
+        Unbind every connector and drop them.
+        """
+
         for connector in self._connectors:
             if connector.position is not None:
                 connector.position.unbind(self._on_anchor_moved)
@@ -405,10 +529,14 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _recompute_connectors(self) -> None:
-        """(Re)compute each line's cylinder from its anchor's and this
-        section's X / Z, both pinned to ``_LINE_DEPTH_Y`` for this only (the
-        real points are never touched). Called when either end moves or the
-        section is resized (see :meth:`Table._recompute_connector`)."""
+        """
+        Recompute each line's cylinder from its anchor and this section.
+
+        Only the X and Z of the two ends are used, both placed at ``_LINE_DEPTH_Y``;
+        the real points are not touched. Needed when either end moves or the section
+        is resized.
+        """
+
         if not self._connectors:
             return
 
@@ -430,13 +558,31 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_anchor_moved(self, _position: _point.Point) -> None:
+        """
+        Recompute the lines and redraw after an anchor point moved.
+
+        :param _position: The point that moved, not used.
+        :type _position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._recompute_connectors()
         self.pegboard.Refresh()
 
     @_check_types.do
     def _on_anchor_changed(self, *_args: tuple[Any], **_kwargs: dict[str, Any]) -> None:
-        """An anchor's waypoints or visibility changed: re-read both, rebinding
-        a line whose ``position_pegboard`` now resolves to another point."""
+        """
+        Re-read each anchor after its waypoints or visibility changed.
+
+        A line whose ``position_pegboard`` now resolves to another point is rebound to
+        it.
+
+        :param _args: Positional callback arguments, not used.
+        :type _args: tuple
+
+        :param _kwargs: Keyword callback arguments, not used.
+        :type _kwargs: dict
+        """
+
         for connector in self._connectors:
             position = connector.anchor.position_pegboard
 
@@ -456,18 +602,30 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Keep the lines current whenever this section moves (dragged, or
-        nudged by :meth:`_regrab_texture` after a title-bar drag)."""
+        """
+        Keep the connecting lines current whenever the section moves.
+
+        :param position: The section's position Point.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
         self._recompute_connectors()
 
     @_check_types.do
     def _render_connectors(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw each line whose anchor is shown -- the same "point this
-        object's position / angle / scale / material / vbo at the line, delegate
-        to the inherited render, put them back" technique as
-        :meth:`Table._render_connector`, including clearing ``is_selected`` for
-        the nested call so the line keeps its own material."""
+        """
+        Draw each line whose anchor is shown.
+
+        This object's VBO, position, angle, scale and material are pointed at the line,
+        the inherited render is called, and they are put back. ``is_selected`` is
+        cleared for those calls so a line keeps the material chosen here: black, or
+        glowing green while the section is selected.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not self._connectors:
             return
 
@@ -499,11 +657,15 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _regrab_texture(self) -> None:
-        """Capture the hidden widget and upload it as this object's live GL
-        texture, folding a title-bar drag or an edge resize of the hosted
-        sub-window into the world position and size first (see
-        :meth:`Table._regrab_texture`, whose reasoning for each step this
-        follows, including why the upload runs inside ``pegboard.context``)."""
+        """
+        Capture the hidden widget and upload it as this object's texture.
+
+        A title bar drag of the hosted sub window is first folded into the world
+        position, and the widget's own pixel size is then copied into the scale and
+        saved, since a native resize changes the widget and not the scale. See
+        ``Table._regrab_texture``.
+        """
+
         delta = self._host.sub_window_moved()
         if delta.x() or delta.y():
             # the delta is in the HOST's logical pixels; world units are mm
@@ -552,15 +714,18 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def set_print_quality(self, factor: int) -> None:
-        """Capture this section at *factor* times the pixels, for printing.
-
-        The finer capture replaces the texture until this is called again with
-        ``1``; every later re-capture (a hover, a refresh) keeps the factor, so
-        the quad and its texture never disagree. The footprint is unchanged.
-
-        :param factor: Pixel multiple wanted; lowered to what fits in a texture
-            and in memory (see ``mdi_host.print_factor``).
         """
+        Capture the section at a multiple of its pixels, for printing.
+
+        The finer capture stays until this is called again with 1, and every later
+        capture keeps the factor, so the quad and its texture never disagree. The
+        footprint does not change.
+
+        :param factor: Pixel multiple wanted; lowered to what fits in a texture and in
+                       memory (see ``mdi_host.print_factor``).
+        :type factor: int
+        """
+
         self._print_factor = _mdi_host.print_factor(self._host.sub_window.size(), factor)
         self._regrab_texture()
 
@@ -570,13 +735,17 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw the captured widget texture on this object's own quad.
-
-        Reuses :meth:`_render_geometry` exactly as ``BaseVar.render`` does for
-        ``shaders.faces`` -- it reads ``self._vbo`` / ``_position`` /
-        ``_angle`` / ``_scale`` and sets the program's uniforms -- so the only
-        thing specific to a textured quad is binding the GL texture around it.
         """
+        Draw the captured widget on the section's quad, on top of the scene.
+
+        The selection ring (or the drop ring) is drawn first and the connecting lines
+        last. The quad goes through :meth:`_render_geometry` with ``shaders.texture``,
+        so the only thing particular to it is binding the texture.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         if not self.is_visible:
             return
 
@@ -618,11 +787,19 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _render_selection_border(self, shaders: "_shaders.ShaderProgram", texture_id: int) -> None:
-        """A fully opaque rounded RING just outside this section's quad, in
-        world mm (so it scales with the zoom), drawn through
-        ``shaders.texture`` against the 1x1 colour texture *texture_id*
-        (green for selected, orange for a wire dragged over it) -- see
-        :meth:`Table._render_selection_border`."""
+        """
+        Draw an opaque rounded ring just outside the section's quad.
+
+        It is sized in world millimetres, so it scales with the zoom.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+
+        :param texture_id: 1x1 color texture of the ring (green for selected, orange
+                           for a wire dragged over).
+        :type texture_id: int
+        """
+
         thickness = _BORDER_THICKNESS_MM
 
         position = _point.Point(
@@ -655,14 +832,15 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _section_screen_rect(self) -> tuple[float, float, float, float]:
-        """This section's on-screen rect, in LOGICAL canvas pixels, from its
-        live world position and scale. The quad is anchored on its LEFT edge
-        in X (``[position.x, position.x + scale.x]``) but centred in Z -- see
-        :meth:`Table._table_screen_rect` for the axis and device-pixel
-        details.
-
-        :returns: ``(left, top, right, bottom)``.
         """
+        Get the section's rectangle on screen from its live position and scale.
+
+        The quad is anchored on its left edge in X and centred in Z.
+
+        :returns: ``(left, top, right, bottom)`` in logical canvas pixels.
+        :rtype: tuple[float, float, float, float]
+        """
+
         half_h = self._scale.z / 2.0
 
         camera = self.pegboard.camera
@@ -680,12 +858,31 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _point_in_rect(self, screen_pos: _point.Point) -> bool:
+        """
+        Test whether a screen position is inside the section's rectangle.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: True if inside, edges included.
+        :rtype: bool
+        """
+
         left, top, right, bottom = self._section_screen_rect()
         return left <= screen_pos.x <= right and top <= screen_pos.y <= bottom
 
     @_check_types.do
     def _screen_to_world(self, screen_pos: _point.Point) -> _point.Point:
-        """Logical canvas pixels -> world."""
+        """
+        Convert logical canvas pixels to a world position.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: World position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         camera = self.pegboard.camera
         dpr = camera.canvas.devicePixelRatio()
         device_screen_pos = _point.Point(screen_pos.x * dpr, screen_pos.y * dpr)
@@ -693,11 +890,20 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _screen_to_panel_local(self, screen_pos: _point.Point) -> QtCore.QPointF:
-        """Logical canvas pixels -> a point in the HOST's own coordinate
-        frame: world offset from the quad's top-left, times
-        ``PIXELS_PER_MM``, shifted by ``SUB_WINDOW_ANCHOR`` (the sub-window
-        rests mid-way into the oversized hidden area, not at its origin) --
-        see :meth:`Table._screen_to_panel_local`."""
+        """
+        Convert logical canvas pixels to a point in the host's own frame.
+
+        The world offset from the quad's top left corner is scaled by
+        ``PIXELS_PER_MM`` and shifted by ``SUB_WINDOW_ANCHOR``, since the sub window
+        rests part way into the oversized hidden area and not at its origin.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: Position in the host's frame.
+        :rtype: :class:`~PySide6.QtCore.QPointF`
+        """
+
         world_pos = self._screen_to_world(screen_pos)
 
         top_left_x = self._position.x
@@ -715,14 +921,20 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _resize_zone_at(self, screen_pos: _point.Point) -> tuple[str | None, str | None] | None:
-        """Classify *screen_pos* against the resize-grab zone around the
-        section (its footprint grown by ``_RESIZE_HIT_MARGIN_MM`` on every
-        side), in WORLD space -- see :meth:`Table._resize_zone_at`.
-
-        :returns: ``None`` inside the footprint or beyond the margin;
-            otherwise ``(x_edge, z_edge)``, each ``'min'`` / ``'max'`` /
-            ``None``; both set is a corner.
         """
+        Find which part of the resize grab margin a position is in.
+
+        The margin of ``_RESIZE_HIT_MARGIN_MM`` surrounds the footprint and is tested
+        in world space.
+
+        :param screen_pos: Position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: ``(x_edge, z_edge)``, each ``'min'``, ``'max'`` or None, both set at
+                  a corner. None inside the footprint or beyond the margin.
+        :rtype: tuple[str | None, str | None] | None
+        """
+
         world_pos = self._screen_to_world(screen_pos)
 
         margin = _RESIZE_HIT_MARGIN_MM
@@ -757,8 +969,14 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _set_resize_cursor(self, zone: tuple[str | None, str | None] | None) -> None:
-        """Show the resize cursor for *zone*, or release this object's cursor
-        override when it is ``None``."""
+        """
+        Show the resize cursor of a zone, or release it.
+
+        :param zone: Zone from :meth:`_resize_zone_at`, or None to release the cursor
+                     override of this object.
+        :type zone: tuple[str | None, str | None] | None
+        """
+
         canvas = self.pegboard.camera.canvas
 
         if zone is None:
@@ -776,7 +994,13 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _start_resize(self, zone: tuple[str | None, str | None]) -> None:
-        """Begin a resize drag in *zone*, freezing the OPPOSITE edge(s)."""
+        """
+        Begin a resize drag, freezing the edges opposite the grabbed ones.
+
+        :param zone: Zone from :meth:`_resize_zone_at`.
+        :type zone: tuple[str | None, str | None]
+        """
+
         x_edge, z_edge = zone
         self._resize_zone = zone
 
@@ -796,12 +1020,18 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _apply_resize(self, screen_pos: _point.Point) -> None:
-        """Resize to track *screen_pos* during a drag started by
-        :meth:`_start_resize`: new footprint from the frozen edges (clamped to
-        ``_MIN_SECTION_SIZE_MM``), applied to the live position, the REAL
-        sub-window resized to match, then re-grabbed -- whose size sync
-        reconciles the scale against whatever the widget actually came out at
-        (it has a minimum size of its own)."""
+        """
+        Resize to follow the pointer during a resize drag.
+
+        The new footprint is measured from the frozen edges and kept at least
+        ``_MIN_SECTION_SIZE_MM``. The position is updated, the real sub window is
+        resized to match and the texture is captured again, which also settles the
+        scale on the size the widget actually took (it has a minimum of its own).
+
+        :param screen_pos: Pointer position in logical canvas pixels.
+        :type screen_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
         world_pos = self._screen_to_world(screen_pos)
         x_edge, z_edge = self._resize_zone
 
@@ -838,6 +1068,10 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _end_resize(self) -> None:
+        """
+        Forget the state of a resize drag.
+        """
+
         self._resize_zone = None
         self._resize_fixed_x = None
         self._resize_fixed_z = None
@@ -848,14 +1082,25 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_cursor_changed(self, cursor: QtGui.QCursor) -> None:
+        """
+        Put a cursor announced by the hosted widget on the canvas.
+
+        :param cursor: Cursor of the widget.
+        :type cursor: :class:`~PySide6.QtGui.QCursor`
+        """
+
         self.pegboard.camera.canvas.setCursor(cursor)
         self._hover_cursor_active = True
 
     @_check_types.do
     def _mirror_cursor(self) -> None:
-        """Make the canvas's cursor match the widget under the pointer (the
-        hosted widgets only announce a CHANGE, never a pointer that merely
-        left one that kept its cursor -- see :meth:`Table._mirror_cursor`)."""
+        """
+        Make the canvas cursor match the widget under the pointer.
+
+        The hosted widgets only announce a change of cursor, never that the pointer
+        left one that kept its cursor, so the cursor is read after each hover.
+        """
+
         cursor = self._host.hover_cursor()
 
         if cursor.shape() == QtCore.Qt.CursorShape.ArrowCursor:
@@ -867,8 +1112,12 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _reset_hover_cursor(self) -> None:
-        """Release whatever cursor a hosted widget put on the canvas -- only
-        if this object set one."""
+        """
+        Release a cursor that a hosted widget put on the canvas.
+
+        Does nothing unless this object set it.
+        """
+
         if not self._hover_cursor_active:
             return
 
@@ -878,8 +1127,12 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _on_close_requested(self) -> None:
-        """The title bar's close button: hide the widget (the row and its
-        position / size stay)."""
+        """
+        Hide the section when its close button is pressed.
+
+        The row and its position and size stay.
+        """
+
         self.is_visible = False
 
     # ------------------------------------------------------------------
@@ -888,11 +1141,18 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Arm / disarm this section as the canvas's active handler for the
-        WHOLE selected duration (a hover-only MOVE is routed only through
-        ``active_handler_obj``) -- see :meth:`Table.set_selected`, including
-        why ``_is_opaque`` is forced back to 1 (the translucent selection tint
-        would push this through the deferred pass with depth writes off)."""
+        """
+        Select or deselect the section and take or give up mouse input.
+
+        While selected it is the editor's active handler for the whole time, because a
+        hover without a button is only sent to the active handler. ``_is_opaque`` is
+        forced back to 1, since the translucent selection tint would push the quad into
+        the pass that writes no depth.
+
+        :param flag: True to select.
+        :type flag: bool
+        """
+
         super().set_selected(flag)
 
         self._is_opaque[0] = 1
@@ -913,12 +1173,23 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _dispatch_hover(self, panel_local: QtCore.QPointF) -> None:
+        """
+        Send a hover to the hidden widget and show the result.
+
+        :param panel_local: Position in the host's frame.
+        :type panel_local: :class:`~PySide6.QtCore.QPointF`
+        """
+
         self._host.dispatch_hover(panel_local)
         self._mirror_cursor()
         self._regrab_texture()
 
     @_check_types.do
     def _clear_hover(self) -> None:
+        """
+        Drop any hover state in the hidden widget and refresh the texture.
+        """
+
         self._host.clear_hover()
         self._regrab_texture()
 
@@ -927,8 +1198,31 @@ class Section(_base_pegboard.BasePegboard):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None],
     ) -> bool:
-        """Forward mouse interaction into the hidden widget, only while this
-        section is selected (see :meth:`set_selected`)."""
+        """
+        Forward mouse input to the hidden widget while the section is selected.
+
+        A press or move in the grab margin resizes the section instead. Events outside
+        the section that belong to no drag are not consumed.
+
+        :param last_pos: Previous mouse position.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Current mouse position.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Kind of mouse event.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the event was consumed.
+        :rtype: bool
+        """
+
         if not self.is_selected:
             return False
 
@@ -1017,9 +1311,25 @@ class Section(_base_pegboard.BasePegboard):
     @_check_types.do
     def handle_wheel(self, mouse_pos: _point.Point, qt_wheel_event: "_event_records.WheelEvent",
                      clicked_object: _Union["_ObjectBase", None]) -> bool:
-        """Scroll the information pane when the wheel is over it, only while
-        selected. Over the rest of the widget the wheel is NOT consumed, so
-        the camera still zooms."""
+        """
+        Scroll the information pane with the wheel while the section is selected.
+
+        The wheel is not consumed over the rest of the widget, so the camera still
+        zooms there.
+
+        :param mouse_pos: Mouse position in logical canvas pixels.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param qt_wheel_event: Record of the wheel event.
+        :type qt_wheel_event: :class:`~harness_designer.event_records.WheelEvent`
+
+        :param clicked_object: Object under the mouse, or None.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: True if the pane took the wheel.
+        :rtype: bool
+        """
+
         if not self.is_selected:
             return False
 
@@ -1041,6 +1351,10 @@ class Section(_base_pegboard.BasePegboard):
 
     @_check_types.do
     def _delete(self) -> None:
+        """
+        Release cursors, bindings, textures and the hidden host, then delete.
+        """
+
         self._reset_hover_cursor()
         self._set_resize_cursor(None)
 

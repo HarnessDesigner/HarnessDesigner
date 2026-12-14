@@ -1,9 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""BOM aggregation/traversal for the BOM Builder dialog.
+"""
+Bill of materials rows and the functions that build them from a project.
 
-Pure data-computation module -- no Qt widgets here, only the row
-dataclasses the dialog's view widgets render and the functions that walk
+Pure data computation for the BOM Builder dialog: there are no Qt widgets
+here, only the row dataclasses the dialog's view widgets render and the
+functions that walk a
 :class:`~harness_designer.objects.project.Project` to build them.
 """
 
@@ -24,7 +26,19 @@ if TYPE_CHECKING:
 
 @dataclass
 class BomLineItem:
-    """One row of the flat parts-list view (view 1)."""
+    """
+    One row of the flat parts list view (view 1).
+
+    Attributes:
+
+    * manufacturer: Name of the part's manufacturer.
+    * part_number: Catalog part number.
+    * description: Catalog description of the part.
+    * quantity: Instance count, or the total length in millimetres (excess
+                included) when *is_length* is true.
+    * is_length: Whether *quantity* is a length rather than a count.
+    """
+
     manufacturer: str
     part_number: str
     description: str
@@ -34,12 +48,22 @@ class BomLineItem:
 
 @dataclass
 class HousingTreeNode:
-    """One node of the housing tree view (view 2).
-
-    :attr:`kind` is one of ``'housing'``, ``'cpa_lock'``, ``'cover'``,
-    ``'boot'``, ``'seal'``, ``'tpa_lock_1'``, ``'tpa_lock_2'``,
-    ``'terminal'`` -- the dialog maps these to display labels.
     """
+    One node of the housing tree view (view 2).
+
+    Attributes:
+
+    * kind: What the node is: ``'housing'``, ``'cpa_lock'``, ``'cover'``,
+            ``'boot'``, ``'seal'``, ``'tpa_lock_1'``, ``'tpa_lock_2'`` or
+            ``'terminal'``. The dialog maps these to display labels.
+    * manufacturer: Name of the part's manufacturer.
+    * part_number: Catalog part number.
+    * description: Catalog description of the part.
+    * awg_min: Smallest wire size the part lists. Only set for terminals.
+    * awg_max: Largest wire size the part lists. Only set for terminals.
+    * children: The nodes nested under this one.
+    """
+
     kind: str
     manufacturer: str
     part_number: str
@@ -51,7 +75,23 @@ class HousingTreeNode:
 
 @dataclass
 class WireCutRow:
-    """One row of the wire cut-sheet view (view 3), one per wire instance."""
+    """
+    One row of the wire cut sheet view (view 3), one per wire instance.
+
+    Attributes:
+
+    * manufacturer: Name of the wire's manufacturer.
+    * part_number: Catalog part number.
+    * description: Catalog description of the wire.
+    * awg: Wire size in AWG.
+    * mm2: Wire size in square millimetres.
+    * num_conductors: Number of conductors in the wire.
+    * shielded: Whether the wire is shielded.
+    * exact_length_mm: Length of the wire as placed, in millimetres.
+    * length_with_excess_mm: *exact_length_mm* plus the fabrication excess.
+    * icon: Picture of the catalog wire.
+    """
+
     manufacturer: str
     part_number: str
     description: str
@@ -66,11 +106,31 @@ class WireCutRow:
 
 @dataclass
 class CableCutRow:
-    """One row of the cable cut-sheet view (view 4), one per placed cable.
-
-    A cable is bought and cut as one piece: its trunk, plus the stretch at each split end that the jacket is stripped off
-    (the conductors of a split end continue as leads, so they are part of the same piece, not stock of their own).
     """
+    One row of the cable cut sheet view (view 4), one per placed cable.
+
+    A cable is bought and cut as one piece: its trunk, plus the stretch at
+    each split end that the jacket is stripped off. The conductors of a split
+    end continue as leads, so they are part of the same piece, not stock of
+    their own.
+
+    Attributes:
+
+    * manufacturer: Name of the cable's manufacturer.
+    * part_number: Catalog part number.
+    * description: Catalog description of the cable.
+    * awg: Conductor size in AWG.
+    * mm2: Conductor size in square millimetres.
+    * num_conductors: Number of conductors in the cable.
+    * shielded: Whether the cable is shielded.
+    * trunk_length_mm: Length of the trunk, in millimetres.
+    * start_split_mm: Stripped stretch at the start end, in millimetres.
+    * stop_split_mm: Stripped stretch at the stop end, in millimetres.
+    * exact_length_mm: Trunk plus both split stretches, in millimetres.
+    * length_with_excess_mm: *exact_length_mm* plus the fabrication excess.
+    * icon: Picture of the catalog cable.
+    """
+
     manufacturer: str
     part_number: str
     description: str
@@ -88,7 +148,20 @@ class CableCutRow:
 
 @dataclass
 class BundleCutRow:
-    """One row of the bundle cut-sheet view (view 4), one per bundle instance."""
+    """
+    One row of the bundle cut sheet view (view 4), one per bundle instance.
+
+    Attributes:
+
+    * manufacturer: Name of the covering's manufacturer.
+    * part_number: Catalog part number.
+    * description: Catalog description of the covering.
+    * dia_min_mm: Smallest diameter the catalog part takes, in millimetres.
+    * dia_max_mm: Largest diameter the catalog part takes, in millimetres.
+    * exact_length_mm: Length of the bundle as placed, in millimetres.
+    * length_with_excess_mm: *exact_length_mm* plus the fabrication excess.
+    """
+
     manufacturer: str
     part_number: str
     description: str
@@ -103,15 +176,20 @@ _MM_PER_INCH = 25.4
 
 @_check_types.do
 def format_length(length_mm: float) -> str:
-    """Format a length as inches, feet and inches, and millimetres, e.g.
-    ``70.0in (5'10")(1778mm)``. Cutable stock is bought by the foot, so the
-    feet-and-inches part is rounded to the nearest whole inch.
+    """
+    Format a length as inches, feet and inches, and millimetres.
+
+    The result looks like ``70.0in (5'10")(1778mm)``. Cutable stock is bought
+    by the foot, so the feet and inches part is rounded to the nearest whole
+    inch.
 
     :param length_mm: The length in millimetres.
     :type length_mm: float
+
     :returns: The formatted length.
     :rtype: str
     """
+
     inches = length_mm / _MM_PER_INCH
     whole_inches = int(round(inches))
     feet, rem_inches = divmod(whole_inches, 12)
@@ -121,31 +199,42 @@ def format_length(length_mm: float) -> str:
 
 @_check_types.do
 def cable_cut_length_mm(db_cable: "_pjt_cable.PJTCable") -> float:
-    """The length of cable that has to be cut for *db_cable*: its trunk (``length_mm``, which stops at the split plane of
-    a split end) plus the distance each split end was moved in (``start_split_mm`` / ``stop_split_mm``, the stretch whose
-    jacket is stripped so the conductors can lead off).
+    """
+    Work out the length of cable that has to be cut for a placed cable.
+
+    That is its trunk (``length_mm``, which stops at the split plane of a
+    split end) plus the distance each split end was moved in
+    (``start_split_mm`` / ``stop_split_mm``, the stretch whose jacket is
+    stripped so the conductors can lead off).
 
     :param db_cable: The placed cable.
     :type db_cable: :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
     :returns: The length in millimetres.
     :rtype: float
     """
+
     return db_cable.length_mm + db_cable.start_split_mm + db_cable.stop_split_mm
 
 
 @_check_types.do
 def resolve_wire_icon(pjt_wire: "_pjt_wire.PJTWire | _wire.Wire") -> _image.Image:
-    """Return a 100x25 picture of *pjt_wire*'s catalog wire (single wire,
-    twisted pair / triple, cable or coax, see
-    ``images.build_wire``),
-    falling back to ``images.no_image`` for a wire that cannot be drawn or
-    when resolution fails.
+    """
+    Get a 100x25 picture of a wire's catalog part.
 
-    :param pjt_wire: The wire instance to render a swatch for, or a catalog wire (a placed cable is drawn from its part).
+    The picture is a single wire, a twisted pair or triple, a cable or coax,
+    see ``images.build_wire``. ``images.no_image`` is used for a wire that
+    cannot be drawn or when drawing it raises.
+
+    :param pjt_wire: The wire instance to draw a swatch for, or a catalog
+                     wire (a placed cable is drawn from its part).
     :type pjt_wire: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
-    :returns: A 100x25 :class:`~harness_designer.image.Image`.
+                    | :class:`~harness_designer.database.global_db.wire.Wire`
+
+    :returns: The picture, resized to 100x25.
     :rtype: :class:`~harness_designer.image.Image`
     """
+
     try:
         img = _image.images.build_wire(pjt_wire)
     except Exception:
@@ -162,27 +251,36 @@ def build_flat_list(
         project: "_project.Project",
         wire_excess_pct: float,
         bundle_excess_pct: float) -> list[BomLineItem]:
-    """Aggregate every distinct catalog part used anywhere in *project*
-    into one row per part number.
+    """
+    Total every catalog part used in a project, one row per part number.
 
-    Wire, cable and bundle rows show a summed length (in mm, with their
-    respective excess percentage applied; a cable takes the wire's) instead of an instance count --
-    every other part type is a plain count. A lead of a split cable's conductor is not a wire to buy (it is the
-    cable's own conductor, already in the cable's length), so it is left out. ``project.housings``,
-    ``.terminals``, etc. are already flat, all-instance lists (loaded
-    straight from their full project-db table), so housing-seated and
-    loose/unattached instances of the same part type are both counted
-    here without any special-casing.
+    Wire, cable and bundle rows show a summed length in millimetres, with
+    their excess percentage applied (a cable takes the wire percentage),
+    instead of an instance count. Every other part type is a plain count. A
+    lead of a split cable's conductor is not a wire to buy (it is the cable's
+    own conductor, already in the cable's length), so it is left out.
+    Instances with no catalog part are skipped.
+
+    ``project.housings``, ``.terminals`` and so on are already flat lists of
+    every instance (loaded straight from their project database table), so
+    housing-seated and loose instances of the same part are both counted
+    without any special casing.
 
     :param project: The project to aggregate.
     :type project: :class:`~harness_designer.objects.project.Project`
-    :param wire_excess_pct: Fabrication excess percentage applied to wire lengths.
+
+    :param wire_excess_pct: Fabrication excess percentage applied to wire and
+                            cable lengths.
     :type wire_excess_pct: float
-    :param bundle_excess_pct: Fabrication excess percentage applied to bundle lengths.
+
+    :param bundle_excess_pct: Fabrication excess percentage applied to bundle
+                              lengths.
     :type bundle_excess_pct: float
+
     :returns: One :class:`BomLineItem` per distinct part number.
     :rtype: list[BomLineItem]
     """
+
     counts: dict[str, list] = {}  # part_number -> [manufacturer, description, count]
     lengths: dict[str, list] = {}  # part_number -> [manufacturer, description, total_mm]
 
@@ -249,20 +347,22 @@ def build_flat_list(
 @_check_types.do
 def build_housing_tree(project: "_project.Project") -> list[HousingTreeNode]:
     """
-    Build one tree node per housing, with its directly-attached
-    accessories and seated terminals nested underneath.
+    Build one tree node per housing, with its parts nested underneath.
 
-    Mirrors the traversal order in :meth:`~harness_designer.objects.housing.Housing.delete`
-    (cpa lock, cover, boot, seal, tpa locks, then each seated cavity's terminal
-    and that terminal's own seal), reading instead of deleting. Loose/unattached
-    parts never appear here -- only in :func:`build_flat_list`.
+    The directly attached accessories and the seated terminals (each with its
+    own seal) become children of the housing node. The order follows
+    :meth:`~harness_designer.objects.housing.Housing.delete`: CPA lock, cover,
+    boot, seal, TPA locks, then each cavity's terminal. Loose parts never
+    appear here, only in :func:`build_flat_list`.
 
     :param project: The project to walk.
     :type project: :class:`~harness_designer.objects.project.Project`
 
-    :returns: One :class:`HousingTreeNode` per housing.
+    :returns: One :class:`HousingTreeNode` per housing that has a catalog
+              part.
     :rtype: list[HousingTreeNode]
     """
+
     nodes = []
 
     for housing in project.housings:
@@ -347,16 +447,23 @@ def build_housing_tree(project: "_project.Project") -> list[HousingTreeNode]:
 @_check_types.do
 def build_wire_cut_sheet(
         project: "_project.Project", wire_excess_pct: float) -> list[WireCutRow]:
-    """Build one row per physical wire instance in *project* -- a literal
-    cut list, not an aggregation by part number.
+    """
+    Build one row per physical wire in a project.
+
+    This is a literal cut list, not a total by part number. Leads of a split
+    cable's conductors and wires with no catalog part are left out.
 
     :param project: The project to walk.
     :type project: :class:`~harness_designer.objects.project.Project`
-    :param wire_excess_pct: Fabrication excess percentage applied to each length.
+
+    :param wire_excess_pct: Fabrication excess percentage applied to each
+                            length.
     :type wire_excess_pct: float
-    :returns: One :class:`WireCutRow` per wire instance (not the leads of a split cable's conductors).
+
+    :returns: One :class:`WireCutRow` per wire instance.
     :rtype: list[WireCutRow]
     """
+
     rows = []
 
     for wire in project.wires:
@@ -389,16 +496,24 @@ def build_wire_cut_sheet(
 @_check_types.do
 def build_cable_cut_sheet(
         project: "_project.Project", wire_excess_pct: float) -> list[CableCutRow]:
-    """Build one row per placed cable in *project*: the length of cable to cut (:func:`cable_cut_length_mm`) with the
-    fabrication excess applied, and how it divides into the trunk and the two split ends.
+    """
+    Build one row per placed cable in a project.
+
+    Each row gives the length of cable to cut (:func:`cable_cut_length_mm`)
+    with the fabrication excess applied, and how it divides into the trunk and
+    the two split ends.
 
     :param project: The project to walk.
     :type project: :class:`~harness_designer.objects.project.Project`
-    :param wire_excess_pct: Fabrication excess percentage applied to each length (a cable is wire stock).
+
+    :param wire_excess_pct: Fabrication excess percentage applied to each
+                            length (a cable is wire stock).
     :type wire_excess_pct: float
-    :returns: One :class:`CableCutRow` per cable.
+
+    :returns: One :class:`CableCutRow` per cable that has a catalog part.
     :rtype: list[CableCutRow]
     """
+
     rows = []
 
     for cable in project.cables:
@@ -429,21 +544,25 @@ def build_cable_cut_sheet(
 @_check_types.do
 def build_bundle_cut_sheet(
         project: "_project.Project", bundle_excess_pct: float) -> list[BundleCutRow]:
-    """Build one row per bundle-covering instance in *project*.
+    """
+    Build one row per bundle covering in a project.
 
-    Diameter shows the catalog part's own ``min_dia``/``max_dia`` range,
-    a cut sheet's usual shape for a cover part -- not
-    ``PJTBundle.diameter`` (fixed 2026-10-01 to compute this bundle's
-    own single effective diameter on demand; still the wrong shape for
-    this particular row, a spec range rather than one number).
+    The diameter columns show the catalog part's own ``min_dia`` / ``max_dia``
+    range, which is a cut sheet's usual shape for a cover part. They are not
+    ``PJTBundle.diameter``, which is this one bundle's effective diameter and
+    the wrong shape for a spec range.
 
     :param project: The project to walk.
     :type project: :class:`~harness_designer.objects.project.Project`
-    :param bundle_excess_pct: Fabrication excess percentage applied to each length.
+
+    :param bundle_excess_pct: Fabrication excess percentage applied to each
+                              length.
     :type bundle_excess_pct: float
-    :returns: One :class:`BundleCutRow` per bundle instance.
+
+    :returns: One :class:`BundleCutRow` per bundle that has a catalog part.
     :rtype: list[BundleCutRow]
     """
+
     rows = []
 
     for bundle in project.bundles:

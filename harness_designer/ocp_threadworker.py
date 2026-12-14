@@ -132,7 +132,7 @@ class OCPThreadTask:
         The value the function returned.
 
         :returns: Return value, ``None`` if it raised.
-        :rtype: object
+        :rtype: 
         """
 
         return self._result
@@ -186,7 +186,7 @@ class _OCPThreadWorker(threading.Thread):
         :type kwargs: Any
 
         :returns: What ``func`` returned.
-        :rtype: object
+        :rtype: 
 
         :raises Exception: Whatever ``func`` raised.
         """
@@ -260,7 +260,7 @@ def ocp_thread(func: Callable) -> Callable:
         :type kwargs: Any
 
         :returns: What the function returned.
-        :rtype: object
+        :rtype: 
         """
 
         res = OCPThreadWorker.add(func, *args, **kwargs)

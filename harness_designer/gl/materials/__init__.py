@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Phong shading materials used by the GL renderers.
+
+Exposes the material classes under short names: ``GLMaterial``, ``Generic``,
+``Metallic``, ``Plastic``, ``Polished``, ``Rubber``, ``Glowing`` and
+``Circuit``.
+"""
+
 from . import generic as _generic
 from . import material as _material
 from . import metallic as _metallic

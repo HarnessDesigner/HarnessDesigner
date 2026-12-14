@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a terminal, its placement methods and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
@@ -47,25 +51,52 @@ _GENERIC_MODEL_PATH = os.path.join(_BASE_PATH, 'models')
 
 
 def _generic_blade_size(blade_size: float) -> float:
-    """*blade_size* rounded to its first decimal place (``2.79`` -> ``2.8``, ``0.64`` -> ``0.6``, ``1.57`` -> ``1.6``, ``6.35`` -> ``6.4``).
-
-    The size half of a ``generic terminal <gender> <size>[ round].stp`` file name. Catalog sizes that differ only in the second
-    decimal (``0.63`` / ``0.635`` / ``0.64``, ``2.79`` / ``2.8``) look for the same generic file; a size lands where it rounds
-    (user, 2026-11-19), so ``6.3`` and ``6.35`` are two files (``6.3`` and ``6.4``). Half rounds up, done in
-    :class:`~decimal.Decimal` from the number's own text: ``round()`` would round half to even on a float that is not exactly
-    the written value (``round(4.75, 1)`` -> ``4.8`` but ``round(6.35, 1)`` -> ``6.3``).
     """
+    Round a blade size to its first decimal place for a generic model name.
+
+    The result is the size half of a ``generic terminal <gender> <size>[
+    round].stp`` file name, for example ``2.79`` -> ``2.8``, ``0.64`` -> ``0.6``,
+    ``1.57`` -> ``1.6`` and ``6.35`` -> ``6.4``.
+
+    Catalog sizes that differ only in the second decimal (``0.63`` / ``0.635`` /
+    ``0.64``, ``2.79`` / ``2.8``) look for the same generic file; a size lands
+    where it rounds (user, 2026-11-19), so ``6.3`` and ``6.35`` are two files
+    (``6.3`` and ``6.4``). Half rounds up, done in :class:`~decimal.Decimal` from
+    the number's own text: ``round()`` would round half to even on a float that is
+    not exactly the written value (``round(4.75, 1)`` -> ``4.8`` but
+    ``round(6.35, 1)`` -> ``6.3``).
+
+    :param blade_size: Catalog blade size in mm.
+    :type blade_size: float
+
+    :returns: The rounded size.
+    :rtype: float
+    """
+
     return float(_Decimal(str(blade_size)).quantize(_Decimal('0.1'), rounding=_ROUND_HALF_UP))
 
 
 def _generic_gender(part: '_global_terminal.Terminal', pjt_cavity: '_pjt_cavity_db.PJTCavity | None') -> str | None:
-    """``'male'`` / ``'female'`` for the generic model of *part*, None when neither is known.
-
-    The terminal's own gender when it has one. A terminal without one (catalog gender Unknown) is the gender of the housing it sits
-    in (user, 2026-11-19: a female housing holds female terminals, a male housing male ones), the same order
-    ``handlers.terminal_handler._resolve_is_male`` uses. No guess when the housing's gender is unknown too, or the terminal is not
-    in a cavity yet.
     """
+    Decide which gender of generic model a terminal part gets.
+
+    That is the terminal's own gender when it has one. A terminal without one
+    (catalog gender Unknown) takes the gender of the housing it sits in (user,
+    2026-11-19: a female housing holds female terminals, a male housing male
+    ones), the same order ``handlers.terminal_handler._resolve_is_male`` uses.
+    There is no guess when the housing's gender is unknown too, or the terminal is
+    not in a cavity yet.
+
+    :param part: The catalog terminal.
+    :type part: :class:`~harness_designer.database.global_db.terminal.Terminal`
+
+    :param pjt_cavity: Project cavity the terminal sits in, or ``None``.
+    :type pjt_cavity: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` | None
+
+    :returns: ``'male'``, ``'female'``, or ``None`` when neither is known.
+    :rtype: str | None
+    """
+
     genders = [part.gender]
 
     if pjt_cavity is not None:
@@ -85,10 +116,20 @@ def _generic_gender(part: '_global_terminal.Terminal', pjt_cavity: '_pjt_cavity_
 
 @capturable()
 class Terminal(_base_3d.Base3D):
-    """Represent a terminal in :mod:`harness_designer.objects.objects_3d.terminal`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of a terminal.
+
+    The terminal is a box, or a cylinder for a round one, in its plating colour
+    with a polished material, replaced by the part's 3D model once that loads. A
+    terminal is either seated in a cavity or free (on a wire end or on its own).
+    A seated terminal also marks its cavity's wire side and pin side faces on the
+    housing mesh (see :meth:`render_cavity_overlay`).
+
+    ``_floor_lock_exempt`` is set because the position of a seated terminal is
+    always computed from its cavity and never placed freely by the user, so floor
+    locking would silently overwrite the computed height and save that.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('_overlay_cavity_id', severity=2),
@@ -109,14 +150,21 @@ class Terminal(_base_3d.Base3D):
     @_check_types.do
     def __init__(self, parent: "_terminal.Terminal",
                  db_obj: "_pjt_terminal.PJTTerminal"):
-        """Initialise the :class:`Terminal` instance.
+        """
+        Build the placeholder shape, pick a generic model if needed and load it.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The placeholder is scaled by the part's effective size, falling back to the
+        cavity's dimensions for any measurement the part is missing.
 
-        :param parent: Parent object.
-        :type parent: :class:`_terminal.Terminal`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_terminal.PJTTerminal`
+        A part with no model is given a generic one where there is a fit: the solid
+        Deutsch male or female model for listed Deutsch part numbers, otherwise a
+        ``generic terminal`` file matching the gender, blade size and shape.
+
+        :param parent: The terminal wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.terminal.Terminal`
+
+        :param db_obj: The terminal's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_terminal.PJTTerminal`
         """
 
         with parent.mainframe.editor3d.context:
@@ -237,6 +285,16 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
+        """
+        Follow a moved position and carry a free terminal's wire points along.
+
+        The wire points of a seated terminal are carried by its housing, so for one
+        this adds nothing to the base update.
+
+        :param position: The position point that changed.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         super()._update_position(position)
 
         # A free-standing terminal's wire points ride along with it (no-op
@@ -245,12 +303,27 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
+        """
+        Follow a changed angle and carry a free terminal's wire points along.
+
+        :param angle: The angle that changed.
+        :type angle: :class:`~harness_designer.geometry.angle.Angle`
+        """
+
         super()._update_angle(angle)
         self.db_obj.sync_free_wire_points('3d')
 
     @property
     @_check_types.do
     def smooth(self) -> bool:
+        """
+        Whether the terminal is drawn with smooth shading.
+
+        :returns: The row's own setting, or the editor's ``smooth_terminals`` default when
+                  the row has none.
+        :rtype: bool
+        """
+
         smooth = self.db_obj.smooth
         if smooth is None:
             smooth = Config.renderer.smooth_terminals
@@ -260,6 +333,14 @@ class Terminal(_base_3d.Base3D):
     @smooth.setter
     @_check_types.do
     def smooth(self, value: bool | None) -> None:
+        """
+        Store the smoothing setting on the view and on the database row.
+
+        :param value: ``True`` or ``False``, or ``None`` to follow the editor's
+                      default.
+        :type value: bool | None
+        """
+
         self._smooth = value
 
         try:
@@ -269,6 +350,18 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def _set_model(self, model: "_model3d.Model3D") -> None:
+        """
+        Take over a loaded model and correct what depended on the placeholder.
+
+        Listed Deutsch part numbers are rescaled to the part's own size. When this is
+        the first download of the model, the terminal is repositioned from the real
+        model, and a seated terminal is given its cavity's angle again, so it is right
+        whatever happened to it between being added and the model being ready.
+
+        :param model: The loaded catalog 3D model.
+        :type model: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
         super()._set_model(model)
 
         family = self._part.family.name.lower()
@@ -310,22 +403,19 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def _refresh_overlay_state(self) -> None:
-        """(Re)resolve which of the housing's mesh surfaces this terminal
-        should overlay, and which wrapper object's selection state drives
-        the overlay color.
-
-        The cavity/housing object lookup (walking .get_object() chains) is
-        cached by cavity_id -- cheap no-op once the owning cavity stops
-        changing between calls. But cavity_3d.surf_idx/wire_surf_idx/
-        _wire_marker are re-read every call, uncached: match_cavity_
-        surfaces() runs asynchronously (once the housing's model finishes
-        loading) and can still be pending the first few times this terminal
-        renders (e.g. on project load, where every object gets constructed
-        before any housing's async model callback has had a chance to run)
-        -- caching a still -1/None value against cavity_id would otherwise
-        permanently freeze the overlay off even after match_cavity_surfaces
-        later resolves it.
         """
+        Work out which housing mesh surfaces this terminal overlays.
+
+        The lookup of the cavity and housing objects (walking ``get_object()`` chains)
+        is cached by cavity id, so it is cheap while the owning cavity doesn't change.
+        The cavity's ``surf_idx``, ``wire_surf_idx`` and ``_wire_marker`` are read on
+        every call, uncached: ``match_cavity_surfaces`` runs asynchronously (once the
+        housing's model has loaded) and can still be pending the first few times the
+        terminal is drawn (for example on project load, where every object is built
+        before any housing's model callback has run), and caching a still unset value
+        would freeze the overlay off for good.
+        """
+
         pjt_cavity = self.db_obj.cavity
         cavity_id = pjt_cavity.db_id if pjt_cavity is not None else None
 
@@ -362,10 +452,20 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def _pin_overlay_needed(self, pjt_cavity: "_pjt_cavity_db.PJTCavity") -> bool:
-        """Male terminals never show a pin-side overlay; female terminals
-        always do; an undetermined gender defaults to showing it (terminal
-        part gender checked first, then the housing's gender).
         """
+        Decide whether this terminal shows a pin side overlay.
+
+        A male terminal never does and a female one always does. For an undetermined
+        gender the housing's gender decides, and it is shown unless the housing is
+        male.
+
+        :param pjt_cavity: Project cavity the terminal sits in.
+        :type pjt_cavity: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
+
+        :returns: ``True`` when the pin side overlay is drawn.
+        :rtype: bool
+        """
+
         term_gender = (self._part.gender.name or '').strip().lower()
         if term_gender == 'male':
             return False
@@ -380,20 +480,19 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def set_snap_highlight(self, material: _materials.GLMaterial | None) -> None:
-        """Override this terminal's own snap-feedback color for an
-        add-wire/drag session (``None`` clears it back to normal).
-
-        Free-floating (``cavity is None``): the whole terminal mesh is
-        visible on its own, so this is exactly ``identify()`` -- a plain
-        whole-object material swap.
-
-        Cavity-seated: the terminal itself never renders in this view (see
-        ``Cavity.identify``'s own docstring) -- only its cavity's wire-side
-        surface overlay (``render_cavity_overlay``) is ever visible, so
-        that's what this stores for ``render_cavity_overlay`` to read
-        instead, leaving the pin-side overlay (unrelated to where a wire
-        attaches) untouched.
         """
+        Set or clear the snap feedback colour for an add-wire or drag session.
+
+        A free terminal (no cavity) has its whole mesh visible, so this is the same as
+        ``identify()``. A seated terminal never shows in this view (see
+        ``Cavity.identify``), only its cavity's wire side overlay does, so the material
+        is stored for :meth:`render_cavity_overlay` to read; the pin side overlay, which
+        has nothing to do with where a wire attaches, is left alone.
+
+        :param material: Highlight material, or ``None`` to go back to normal.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial` | None
+        """
+
         self._snap_highlight_material = material
 
         if self.db_obj.cavity is None:
@@ -401,25 +500,27 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def render_cavity_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw this terminal's cavity wire-side/pin-side overlay onto the
-        owning housing's mesh.
-
-        Called from ``Housing3D.render()`` immediately after the housing's
-        own base mesh -- NOT from this terminal's own ``render()`` -- because
-        the per-frame object draw order (``gl.canvas3d.culling``) sorts
-        opaque objects by camera distance, not by any housing/terminal
-        relationship. Drawing the overlay from this terminal's own render()
-        call left it just as likely to land BEFORE the housing's own opaque
-        mesh renders in a given frame as after, and ``_draw_overlay_triangles``
-        draws with depth writes off (so it never protects itself once drawn)
-        -- whenever the housing rendered second it silently painted over the
-        overlay, producing exactly the hit-or-miss visibility this fixes.
-        Confirmed by the housing always showing every cavity's overlay
-        correctly once selected -- a selected translucent object is deferred
-        to render after every opaque object in the scene (see
-        gl.canvas3d.canvas._on_draw), which incidentally forced the housing
-        to always draw last too.
         """
+        Draw the terminal's wire side and pin side overlays on its housing's mesh.
+
+        Called from the housing view's ``render()`` right after the housing's own
+        mesh, NOT from this terminal's ``render()``: the per frame draw order sorts
+        opaque objects by camera distance, not by any housing and terminal relation.
+        Drawn from the terminal's own render the overlay was just as likely to land
+        before the housing's opaque mesh as after it, and since it is drawn with depth
+        writes off the housing then painted over it, which made it visible only some
+        of the time. (A selected, translucent housing is drawn after every opaque
+        object, which is why its overlays always showed.)
+
+        The colour is the selection colour while the cavity is selected, else the
+        terminal's plating colour; the polished material's own diffuse colour is
+        nearly the same for every terminal and can't tell them apart. A snap highlight
+        overrides the wire side only.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         self._refresh_overlay_state()
 
         housing_3d = self._overlay_housing_3d
@@ -460,25 +561,25 @@ class Terminal(_base_3d.Base3D):
     @property
     @_check_types.do
     def seal_position(self) -> _point.Point:
-        """Return the seal position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The position a seal on this terminal goes to, which is the wire position.
+
+        :returns: The row's 3D wire position point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.wire_position
 
     @property
     @_check_types.do
     def wire_position(self) -> _point.Point:
-        """Return the wire position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The point a wire attaches to.
+
+        :returns: The row's 3D wire position point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.db_obj.wire_position3d
 
     @classmethod
@@ -486,22 +587,32 @@ class Terminal(_base_3d.Base3D):
     def _search_params_for_cavity(
         cls, mainframe: "_ui.MainFrame", housing: "_housing.Housing", cavity: "_cavity.Cavity"
     ) -> "_part_search.SearchParameters":
-        """Search-box seed for Mode 1 (housing AND cavity both given).
-
-        The cavity's own manually-curated ``compat_terminals`` list, if
-        the catalog has one -- rendered as real ``part number: "PN1",
-        "PN2"`` search text, literally visible (and further editable)
-        in the search box. Otherwise the housing's actual gender plus
-        this cavity's actual expected blade size(s), same as if the
-        user had typed/clicked those filters themselves -- a LIVE
-        filter against current catalog data every time the dialog
-        opens, not a precomputed, staleness-prone part-number list.
-        This is what fixes the original bug (a part silently dropping
-        out of the default view after its own dimensions got filled in
-        the first time it was used) -- see
-        ``ui.dialogs.part_search``'s "Compat-seed integration"
-        design notes for the full reasoning.
         """
+        Seed the part search for adding a terminal into one given cavity.
+
+        The cavity's own curated ``compat_terminals`` list is used when the catalog
+        has one, as real ``part number: "PN1", "PN2"`` search text, visible and further
+        editable in the search box. Otherwise the housing's gender plus this cavity's
+        expected blade sizes (or, without those, a largest size from its dimensions)
+        are used, as if the user had typed those filters: a live filter against the
+        current catalog each time the dialog opens, not a precomputed part number list
+        that goes stale. This fixed a part silently dropping out of the default view
+        after its own dimensions were filled in the first time it was used (see the
+        "Compat-seed integration" notes in ``ui.dialogs.part_search``).
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param housing: Housing that owns the cavity.
+        :type housing: :class:`~harness_designer.objects.housing.Housing`
+
+        :param cavity: Cavity the terminal goes into.
+        :type cavity: :class:`~harness_designer.objects.cavity.Cavity`
+
+        :returns: The search parameters.
+        :rtype: :class:`~harness_designer.ui.dialogs.part_search.SearchParameters`
+        """
+
         from ...ui.dialogs import part_search as _part_search
 
         g_cavity = cavity.db_obj.part
@@ -536,10 +647,22 @@ class Terminal(_base_3d.Base3D):
     def _search_params_for_housing(
         cls, mainframe: "_ui.MainFrame", housing: "_housing.Housing"
     ) -> "_part_search.SearchParameters":
-        """Search-box seed for Mode 2 (housing only) -- see
-        :meth:`_search_params_for_cavity`, aggregated across every
-        cavity in the housing instead of just one.
         """
+        Seed the part search for adding terminals to a housing.
+
+        The same rules as :meth:`_search_params_for_cavity`, taken across every cavity
+        in the housing instead of just one.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param housing: Housing the terminals are added to.
+        :type housing: :class:`~harness_designer.objects.housing.Housing`
+
+        :returns: The search parameters.
+        :rtype: :class:`~harness_designer.ui.dialogs.part_search.SearchParameters`
+        """
+
         from ...ui.dialogs import part_search as _part_search
 
         g_housing = housing.db_obj.part
@@ -578,9 +701,19 @@ class Terminal(_base_3d.Base3D):
     @staticmethod
     @_check_types.do
     def _pick_free_part(mainframe: "_ui.MainFrame") -> _Union["_global_terminal.Terminal", None]:
-        """Part-search dialog + dimension check for a terminal that is not
-        going into a cavity (so no cavity-derived search filters). None if
-        cancelled."""
+        """
+        Choose the part for a terminal that does not go into a cavity.
+
+        Opens the part search dialog (with no cavity derived filters) and then asks
+        for any missing dimensions.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :returns: The catalog terminal, or ``None`` when a dialog was cancelled.
+        :rtype: :class:`~harness_designer.database.global_db.terminal.Terminal` | None
+        """
+
         from ...handlers import terminal_handler as _terminal_handler
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
@@ -614,17 +747,42 @@ class Terminal(_base_3d.Base3D):
         place: Callable[[], tuple[tuple[float, float, float], tuple[float, float, float]]],
         position2d: tuple[float, float, float] = (0.0, 0.0, 0.0)
     ) -> "_terminal.Terminal":
-        """Build a terminal that is not seated in any cavity, facing
-        *direction3d*/*direction_pegboard* (its +Z), at whatever *place*
-        returns -- ``((x, y, z), (px, py, pz))``, the 3D and peg-board
-        positions -- and at *position2d* in the schematic, where it is drawn
-        as a ring (see ``objects_schematic.terminal.Terminal``'s *free*).
-        *place* runs twice: once before the facade exists (so
-        the terminal is never created at the origin) and again after it
-        does, since Terminal.__init__ may only then assign a generic model
-        to a part that had none (see start_add's Mode 1) and *place* may
-        depend on the part's measured extent.
         """
+        Build a terminal that is not seated in any cavity.
+
+        The terminal faces its +Z along the given directions and sits where ``place``
+        says in 3D and on the peg board. In the schematic it sits at ``position2d`` and
+        is drawn as a ring (see ``objects_schematic.terminal.Terminal``). It is added
+        to the project and takes up any wires ending on it.
+
+        ``place`` runs twice: once before the wrapper exists, so the terminal is never
+        created at the origin, and again after it does, since ``Terminal.__init__``
+        may only then assign a generic model to a part that had none and ``place`` may
+        depend on the part's measured extent.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param part: Catalog terminal.
+        :type part: :class:`~harness_designer.database.global_db.terminal.Terminal`
+
+        :param direction3d: Direction the terminal faces in 3D.
+        :type direction3d: tuple[float, float, float]
+
+        :param direction_pegboard: Direction the terminal faces on the peg board.
+        :type direction_pegboard: tuple[float, float, float]
+
+        :param place: Returns ``((x, y, z), (px, py, pz))``, the 3D and peg board
+                      positions.
+        :type place: Callable[[], tuple[tuple[float, float, float], tuple[float, float, float]]]
+
+        :param position2d: Schematic position.
+        :type position2d: tuple[float, float, float]
+
+        :returns: The new wrapper object.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal`
+        """
+
         from .. import terminal as _terminal_facade
 
         ptables = mainframe.project.ptables
@@ -662,24 +820,36 @@ class Terminal(_base_3d.Base3D):
     def add_at_wire_end(
         cls, mainframe: "_ui.MainFrame", wire: "_wire.Wire", end_point: _point.Point
     ) -> _Union["_terminal.Terminal", None]:
-        """Crimp a new terminal, not seated in any cavity, onto the free
-        (dangling) end of *wire* identified by *end_point* -- the actual
-        ``Point`` the caller picked (``pick_free_end``'s own result, in
-        whichever view the user interacted with), not a 'start'/'stop'
-        label. Since this method itself has to act across all three of
-        the wire's views at once (unlike a single-view caller), which
-        logical end that is gets resolved once, by comparing *end_point*
-        against the wire's own 3D/peg-board start points directly --
-        exactly one can ever match, regardless of which view the caller's
-        point came from.
-
-        The terminal's back (wire-side) face center lands on the wire's end
-        in both the 3D and peg-board views, its front facing away along the
-        wire's last segment, and :meth:`objects.terminal.Terminal.
-        reconnect_free_wires` then attaches the wire (its end is at that
-        terminal's own wire-side point, the same match a replacement terminal
-        in a cavity gets). Synchronous once a part has been picked.
         """
+        Crimp a new terminal, not in any cavity, onto a free wire end.
+
+        ``end_point`` is the actual point the caller picked (``pick_free_end``'s
+        result, in whichever view the user used), not a ``'start'`` / ``'stop'``
+        label. This method acts on all the wire's views at once, so which end that is
+        gets resolved once, by comparing ``end_point`` with the wire's own 3D and peg
+        board start points; only one can match.
+
+        The terminal's back face centre lands on the wire's end in both the 3D and peg
+        board views with its front facing away along the wire's last segment, and
+        :meth:`~harness_designer.objects.terminal.Terminal.reconnect_free_wires` then
+        attaches the wire (its end is at the terminal's wire side point, the same
+        match a replacement terminal in a cavity gets). It finishes at once after a
+        part is picked.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param wire: Wire to terminate.
+        :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+        :param end_point: The free end that was picked.
+        :type end_point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The new wrapper object, or ``None`` when that end is not free or a
+                  dialog was cancelled.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal` | None
+        """
+
         from ...handlers import terminal_handler as _terminal_handler
 
         wire_db = wire.db_obj
@@ -698,6 +868,23 @@ class Terminal(_base_3d.Base3D):
         def _end_and_direction(
             waypoints: list, start_point: _point.Point, stop_point: _point.Point
         ) -> tuple[_point.Point, tuple[float, float, float]]:
+            """
+            Find the wire's end in one view and the direction leaving it.
+
+            :param waypoints: The wire's waypoint rows in that view.
+            :type waypoints: list
+
+            :param start_point: The wire's start point in that view.
+            :type start_point: :class:`~harness_designer.geometry.point.Point`
+
+            :param stop_point: The wire's stop point in that view.
+            :type stop_point: :class:`~harness_designer.geometry.point.Point`
+
+            :returns: The end point and the unit direction pointing off the wire there.
+            :rtype: tuple[:class:`~harness_designer.geometry.point.Point`,
+                    tuple[float, float, float]]
+            """
+
             if is_start:
                 this_end = start_point
 
@@ -723,6 +910,13 @@ class Terminal(_base_3d.Base3D):
 
         @_check_types.do
         def _place() -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+            """
+            Work out the terminal's 3D and peg board positions on the wire end.
+
+            :returns: ``((x, y, z), (px, py, pz))``.
+            :rtype: tuple[tuple[float, float, float], tuple[float, float, float]]
+            """
+
             return (_terminal_handler.free_end_position(part, end3d, direction3d),
                     _terminal_handler.free_end_position(part, end_pegboard, direction_pegboard))
 
@@ -738,13 +932,28 @@ class Terminal(_base_3d.Base3D):
     def add_free(
         cls, mainframe: "_ui.MainFrame", view: str, mouse_pos: _point.Point
     ) -> _Union["_terminal.Terminal", None]:
-        """Place a terminal, not in any cavity and not on any wire, at the
-        empty-space right click *mouse_pos* made in *view* ('3d', 'pegboard'
-        or 'schematic'), unrotated. A 3D/peg-board click puts it at the same
-        spot on the floor plane (y = 0) in the other of those two, the way a
-        placed housing does; the views it was not placed in start at their
-        origin.
         """
+        Place a terminal on its own at an empty space right click.
+
+        The terminal is not in a cavity or on a wire, and is not rotated. A 3D or peg
+        board click puts it at the same spot on the floor plane (y = 0) in the other
+        of those two, the way a placed housing does; views it was not placed in start
+        at their origin.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param view: Which view was clicked: ``'3d'``, ``'pegboard'`` or
+                     ``'schematic'``.
+        :type view: str
+
+        :param mouse_pos: Canvas position of the click.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The new wrapper object, or ``None`` when a dialog was cancelled.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal` | None
+        """
+
         part = cls._pick_free_part(mainframe)
         if part is None:
             return None
@@ -765,6 +974,13 @@ class Terminal(_base_3d.Base3D):
 
         @_check_types.do
         def _place() -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+            """
+            Give the positions worked out from the click.
+
+            :returns: ``((x, y, z), (px, py, pz))``.
+            :rtype: tuple[tuple[float, float, float], tuple[float, float, float]]
+            """
+
             return placement
 
         forward = (0.0, 0.0, 1.0)
@@ -776,16 +992,35 @@ class Terminal(_base_3d.Base3D):
         cls, mainframe: "_ui.MainFrame", housing: _Union["_housing.Housing", None] = None,
         cavity: _Union["_cavity.Cavity", None] = None
     ) -> _Union["_terminal.Terminal", None]:
-        """Three placement modes, exactly matching
-        handlers.terminal_handler.AddTerminalHandler's own docstring:
-
-        - *housing* and *cavity* both given: place immediately into that
-          cavity -- synchronous, no interactive session armed at all.
-        - *housing* only: interactive, snaps only to that housing's own
-          empty cavities.
-        - Neither given: interactive, snaps to any compatible cavity in
-          the whole project.
         """
+        Add a terminal into a cavity, at once or with a placement session.
+
+        There are three modes, matching
+        ``handlers.terminal_handler.AddTerminalHandler``:
+
+        * housing and cavity: The terminal is placed into that cavity at once; no
+                              interactive session is armed.
+        * housing only: Interactive, snapping only to that housing's empty cavities.
+        * neither: Interactive, snapping to any empty cavity in the project.
+                   Compatibility only decides the highlight colour, since many real
+                   parts lack the catalog data to ever match.
+
+        With a housing the part search dialog is always opened, seeded from the
+        cavity or housing; without one the database editor's selection is used first.
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param housing: Housing to add into, or ``None``.
+        :type housing: :class:`~harness_designer.objects.housing.Housing` | None
+
+        :param cavity: Cavity to add into, or ``None``.
+        :type cavity: :class:`~harness_designer.objects.cavity.Cavity` | None
+
+        :returns: The new wrapper object, or ``None`` when a dialog was cancelled.
+        :rtype: :class:`~harness_designer.objects.terminal.Terminal` | None
+        """
+
         from ...handlers import terminal_handler as _terminal_handler
         from ...ui.dialogs import part_search as _part_search
         from ...ui import editor_db as _editor_db
@@ -962,9 +1197,33 @@ class Terminal(_base_3d.Base3D):
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
     ) -> bool:
-        """Forwards to an active add-session (see start_add); falls back
-        to Base3D's own generic drag/rotation handling otherwise.
         """
+        Route a mouse event to the placement session or to the base handling.
+
+        While a session armed by :meth:`start_add` is active the event goes to it, and
+        the session is dropped once it has finished. Otherwise the generic drag and
+        rotation handling of
+        :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` applies.
+
+        :param last_pos: Mouse position at the previous event.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Mouse position of this event.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the mouse moved since the button went down.
+        :type had_motion: bool
+
+        :param interaction_type: Which mouse event this is.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: Wrapper object under the mouse, or ``None``.
+        :type clicked_object: :class:`~harness_designer.objects.ObjectBase` | None
+
+        :returns: ``True`` when the event was consumed.
+        :rtype: bool
+        """
+
         from ...add_handlers.editor_3d import terminal as _add_terminal  # NOQA -- avoid a cycle at import time
 
         if isinstance(self._active_handler, _add_terminal.Terminal):
@@ -987,33 +1246,36 @@ class Terminal(_base_3d.Base3D):
 
     @_check_types.do
     def get_context_menu(self) -> "TerminalMenu":
-        """Return the context menu.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Build the right click menu for this terminal.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`TerminalMenu`
+        """
+
         return TerminalMenu(self.mainframe.editor3d.editor, self)
 
 
 class TerminalMenu(QtWidgets.QMenu):
-    """Represent a terminal menu in :mod:`harness_designer.objects.objects_3d.terminal`.
+    """
+    The right click menu of a terminal in the 3D editor.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Offers Add Wire, Add Seal, the rotate and mirror submenus, Trace Circuit,
+    Select, Clone, Delete and Properties.
     """
 
     @_check_types.do
     def __init__(self, canvas: "_editor_3d.Editor3DPanel", selected: "Terminal"):
-        """Initialise the :class:`TerminalMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param canvas: Canvas instance.
-        :type canvas: UNKNOWN
-        :param selected: Value for ``selected``.
-        :type selected: UNKNOWN
         """
+        Build the menu entries.
+
+        :param canvas: The 3D editor's canvas panel.
+        :type canvas: :class:`~harness_designer.ui.editor_3d.editor_3d.Editor3DPanel`
+
+        :param selected: The terminal view the menu was opened on.
+        :type selected: :class:`Terminal`
+        """
+
         QtWidgets.QMenu.__init__(self)
         self.canvas = canvas
         self.selected = selected
@@ -1052,10 +1314,14 @@ class TerminalMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Start the interactive wire placement flow, pinned to this
-        terminal's own attach point -- the part-search dialog (pre-filtered
-        to wires whose diameter fits) opens immediately, straight into
-        phase 1, same as a cavity's/splice's own pinned Add Wire."""
+        """
+        Start placing a wire pinned to this terminal's attach point.
+
+        The part search dialog (pre-filtered to wires whose diameter fits) opens
+        straight away, the same as the pinned Add Wire of a cavity or splice. It is
+        deferred until the menu has closed.
+        """
+
         from . import wire as _wire_3d
 
         mainframe = self.selected.mainframe
@@ -1063,13 +1329,20 @@ class TerminalMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the wire's placement start for this terminal.
+            """
+
             _wire_3d.Wire.start_add(mainframe, terminal=terminal_obj)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_add_seal(self) -> None:
-        """Attach a seal to this terminal."""
+        """
+        Attach a seal to this terminal.
+        """
+
         from . import seal as _seal_3d
 
         mainframe = self.selected.mainframe
@@ -1077,31 +1350,50 @@ class TerminalMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the seal's placement start for this terminal.
+            """
+
             _seal_3d.Seal.start_add(mainframe, terminal=terminal)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_trace_circuit(self) -> None:
-        """Highlight every object on this terminal's circuit."""
+        """
+        Highlight every object on this terminal's circuit.
+        """
+
         _menu_ops.trace_circuit(self.selected)
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this terminal the active selection."""
+        """
+        Make this terminal the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
-        """Arm clone mode using this terminal as the template."""
+        """
+        Arm clone mode using this terminal as the template.
+        """
+
         _menu_ops.clone_object(self.selected)
 
     @_check_types.do
     def on_delete(self) -> None:
-        """Delete this terminal from the project."""
+        """
+        Delete this terminal from the project.
+        """
+
         _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this terminal's properties in the object editor."""
+        """
+        Open the properties dialog for this terminal.
+        """
+
         _menu_ops.show_properties(self.selected)

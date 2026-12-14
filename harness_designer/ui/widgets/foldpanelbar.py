@@ -1,17 +1,21 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-FoldPanelBar — PySide6 port of the wxPython AGW FoldPanelBar widget.
+FoldPanelBar, a PySide6 port of the wxPython AGW FoldPanelBar widget.
 
-Public API is fully preserved so all call sites work without modification:
+A fold panel bar is a column (or row) of sections, each with a clickable
+caption bar that collapses or expands its content. The method names of the
+original are kept::
+
     bar = FoldPanelBar(parent, agwStyle=FPB_VERTICAL)
-    fp  = bar.AddFoldPanel("Title", collapsed=False, cbstyle=style)
+    fp = bar.AddFoldPanel("Title", collapsed=False)
     bar.AddFoldPanelWindow(fp, some_widget)
     bar.AddFoldPanelSeparator(fp)
-    bar.Collapse(fp) / bar.Expand(fp)
+    bar.Collapse(fp)
+    bar.Expand(fp)
     bar.ApplyCaptionStyleAll(style)
 
-CaptionBarStyle keeps all its setter/getter methods unchanged.
+:class:`CaptionBarStyle` keeps all of its setter and getter methods.
 """
 
 import base64
@@ -38,15 +42,16 @@ _COLLAPSED_PNG_B64 = (
 
 @_check_types.do
 def _load_icon_pixmap(b64: str) -> QtGui.QPixmap:
-    """Load the icon pixmap.
-
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :param b64: Value for ``b64``.
-    :type b64: str
-    :returns: Return value. UNKNOWN details.
-    :rtype: :class:`QPixmap`
     """
+    Decode a base64 encoded image into a pixmap.
+
+    :param b64: The image data.
+    :type b64: str
+
+    :returns: The pixmap.
+    :rtype: :class:`~PySide6.QtGui.QPixmap`
+    """
+
     data = base64.b64decode(b64)
     img = QtGui.QImage.fromData(data)
     return QtGui.QPixmap.fromImage(img)
@@ -58,13 +63,13 @@ _COLLAPSED_PIXMAP: QtGui.QPixmap | None = None
 
 @_check_types.do
 def _get_icons() -> tuple[QtGui.QPixmap, QtGui.QPixmap]:
-    """Return the icons.
+    """
+    The expanded and collapsed arrow icons, decoded on the first call.
 
-    UNKNOWN details are inferred from the callable name and signature.
-
-    :returns: Return value. UNKNOWN details.
+    :returns: ``(expanded, collapsed)``.
     :rtype: tuple[QPixmap, QPixmap]
     """
+
     global _EXPANDED_PIXMAP, _COLLAPSED_PIXMAP
 
     if _EXPANDED_PIXMAP is None:
@@ -109,17 +114,18 @@ FPB_DEFAULT_RIGHTLINESPACING = 2
 # ---------------------------------------------------------------------------
 class CaptionBarStyle:
     """
-    Encapsulates visual styles for a CaptionBar.
+    The look of a :class:`CaptionBar`: font, colours and background style.
 
-    API identical to original.
+    Each setting remembers whether it was set, so that defaults can be filled in
+    for the others.
     """
 
     @_check_types.do
     def __init__(self):
-        """Initialise the :class:`CaptionBarStyle` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Create a style with nothing set and a vertical gradient.
+        """
+
         self._captionFont: QtGui.QFont | None = None
         self._textColour:  QtGui.QColor | None = None
         self._firstColour: QtGui.QColor | None = None
@@ -134,10 +140,10 @@ class CaptionBarStyle:
 
     @_check_types.do
     def ResetDefaults(self) -> None:
-        """Execute the reset defaults operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Mark every setting as not set and restore the vertical gradient.
+        """
+
         self._firstColourUsed = False
         self._secondColourUsed = False
         self._textColourUsed = False
@@ -148,176 +154,176 @@ class CaptionBarStyle:
     # Font
     @_check_types.do
     def SetCaptionFont(self, font: QtGui.QFont) -> None:
-        """Execute the set caption font operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param font: Value for ``font``.
-        :type font: :class:`QFont`
         """
+        Set the caption font.
+
+        :param font: The font.
+        :type font: :class:`~PySide6.QtGui.QFont`
+        """
+
         self._captionFont = font
         self._captionFontUsed = True
 
     @_check_types.do
     def CaptionFontUsed(self) -> bool:
-        """Execute the caption font used operation.
+        """
+        Whether a caption font has been set.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when set.
         :rtype: bool
         """
+
         return self._captionFontUsed
 
     @_check_types.do
     def GetCaptionFont(self) -> QtGui.QFont:
-        """Execute the get caption font operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`QFont`
         """
+        The caption font.
+
+        :returns: The font; ``None`` if it was never set.
+        :rtype: :class:`~PySide6.QtGui.QFont`
+        """
+
         return self._captionFont
 
     # First colour
     @_check_types.do
     def SetFirstColour(self, colour: QtGui.QColor) -> None:
-        """Execute the set first colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param colour: Value for ``colour``.
-        :type colour: :class:`QColor`
         """
+        Set the first background colour.
+
+        :param colour: The colour.
+        :type colour: :class:`~PySide6.QtGui.QColor`
+        """
+
         self._firstColour = colour
         self._firstColourUsed = True
 
     @_check_types.do
     def FirstColourUsed(self) -> bool:
-        """Execute the first colour used operation.
+        """
+        Whether the first colour has been set.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when set.
         :rtype: bool
         """
+
         return self._firstColourUsed
 
     @_check_types.do
     def GetFirstColour(self) -> QtGui.QColor:
-        """Execute the get first colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`QColor`
         """
+        The first background colour.
+
+        :returns: The colour; ``None`` if it was never set.
+        :rtype: :class:`~PySide6.QtGui.QColor`
+        """
+
         return self._firstColour
 
     # Second colour
     @_check_types.do
     def SetSecondColour(self, colour: QtGui.QColor) -> None:
-        """Execute the set second colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param colour: Value for ``colour``.
-        :type colour: :class:`QColor`
         """
+        Set the second background colour.
+
+        :param colour: The colour.
+        :type colour: :class:`~PySide6.QtGui.QColor`
+        """
+
         self._secondColour = colour
         self._secondColourUsed = True
 
     @_check_types.do
     def SecondColourUsed(self) -> bool:
-        """Execute the second colour used operation.
+        """
+        Whether the second colour has been set.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when set.
         :rtype: bool
         """
+
         return self._secondColourUsed
 
     @_check_types.do
     def GetSecondColour(self) -> QtGui.QColor:
-        """Execute the get second colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`QColor`
         """
+        The second background colour.
+
+        :returns: The colour; ``None`` if it was never set.
+        :rtype: :class:`~PySide6.QtGui.QColor`
+        """
+
         return self._secondColour
 
     # Caption (text) colour
     @_check_types.do
     def SetCaptionColour(self, colour: QtGui.QColor) -> None:
-        """Execute the set caption colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param colour: Value for ``colour``.
-        :type colour: :class:`QColor`
         """
+        Set the colour of the caption text.
+
+        :param colour: The colour.
+        :type colour: :class:`~PySide6.QtGui.QColor`
+        """
+
         self._textColour = colour
         self._textColourUsed = True
 
     @_check_types.do
     def CaptionColourUsed(self) -> bool:
-        """Execute the caption colour used operation.
+        """
+        Whether the text colour has been set.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when set.
         :rtype: bool
         """
+
         return self._textColourUsed
 
     @_check_types.do
     def GetCaptionColour(self) -> QtGui.QColor:
-        """Execute the get caption colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`QColor`
         """
+        The colour of the caption text.
+
+        :returns: The colour; ``None`` if it was never set.
+        :rtype: :class:`~PySide6.QtGui.QColor`
+        """
+
         return self._textColour
 
     # Caption style
     @_check_types.do
     def SetCaptionStyle(self, style: int) -> None:
-        """Execute the set caption style operation.
+        """
+        Set how the caption background is drawn.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param style: Value for ``style``.
+        :param style: One of the ``CAPTIONBAR_*`` constants.
         :type style: int
         """
+
         self._captionStyle = style
         self._captionStyleUsed = True
 
     @_check_types.do
     def CaptionStyleUsed(self) -> bool:
-        """Execute the caption style used operation.
+        """
+        Whether the background style has been set.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when set.
         :rtype: bool
         """
+
         return self._captionStyleUsed
 
     @_check_types.do
     def GetCaptionStyle(self) -> int:
-        """Execute the get caption style operation.
+        """
+        How the caption background is drawn.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: One of the ``CAPTIONBAR_*`` constants.
         :rtype: int
         """
+
         return self._captionStyle
 
 
@@ -328,7 +334,14 @@ EmptyCaptionBarStyle = CaptionBarStyle()
 # CaptionBar
 # ---------------------------------------------------------------------------
 class CaptionBar(QtWidgets.QWidget):
-    """Clickable gradient caption strip with a collapse/expand arrow."""
+    """
+    Clickable caption strip with a collapse / expand arrow.
+
+    Public attributes:
+
+    * caption_toggled: Signal carrying the bar itself, emitted when the user asks
+                       to collapse or expand.
+    """
 
     # Emitted when the user clicks to collapse or expand
     caption_toggled: QtCore.SignalInstance = QtCore.Signal(object)   # passes self (the CaptionBar)
@@ -341,19 +354,22 @@ class CaptionBar(QtWidgets.QWidget):
                  cbstyle: CaptionBarStyle | None = None,
                  rightIndent: int = FPB_BMP_RIGHTSPACE,
                  collapsed: bool = False):
-        """Initialise the :class:`CaptionBar` instance.
+        """
+        Create the caption strip.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: :class:`QWidget`
-        :param caption: Value for ``caption``.
+        :param caption: Caption text.
         :type caption: str
-        :param cbstyle: Value for ``cbstyle``.
-        :type cbstyle: CaptionBarStyle | None
-        :param rightIndent: Value for ``rightIndent``.
+
+        :param cbstyle: Style to use; ``None`` for the shared empty style.
+        :type cbstyle: :class:`CaptionBarStyle` | None
+
+        :param rightIndent: Gap in pixels between the arrow and the edge.
         :type rightIndent: int
-        :param collapsed: Value for ``collapsed``.
+
+        :param collapsed: ``True`` to start with the collapsed arrow.
         :type collapsed: bool
         """
 
@@ -376,15 +392,17 @@ class CaptionBar(QtWidgets.QWidget):
     @_check_types.do
     def ApplyCaptionStyle(self, cbstyle: CaptionBarStyle | None = None,
                           applyDefault: bool = True) -> None:
-        """Execute the apply caption style operation.
+        """
+        Use a style and repaint.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param cbstyle: The style; ``None`` for the shared empty style.
+        :type cbstyle: :class:`CaptionBarStyle` | None
 
-        :param cbstyle: Value for ``cbstyle``.
-        :type cbstyle: CaptionBarStyle | None
-        :param applyDefault: Value for ``applyDefault``.
+        :param applyDefault: ``True`` to fill every unset setting of the style with a
+                             default. This changes the style object that was passed.
         :type applyDefault: bool
         """
+
         if cbstyle is None:
             cbstyle = EmptyCaptionBarStyle
 
@@ -419,13 +437,13 @@ class CaptionBar(QtWidgets.QWidget):
     @_check_types.do
     def SetCaptionStyle(self, cbstyle: CaptionBarStyle | None = None,
                         applyDefault: bool = True) -> None:
-        """Execute the set caption style operation.
+        """
+        Use a style and repaint (same as :meth:`ApplyCaptionStyle`).
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param cbstyle: The style; ``None`` for the shared empty style.
+        :type cbstyle: :class:`CaptionBarStyle` | None
 
-        :param cbstyle: Value for ``cbstyle``.
-        :type cbstyle: CaptionBarStyle | None
-        :param applyDefault: Value for ``applyDefault``.
+        :param applyDefault: ``True`` to fill unset settings with defaults.
         :type applyDefault: bool
         """
 
@@ -433,13 +451,13 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def GetCaptionStyle(self) -> CaptionBarStyle:
-        """Execute the get caption style operation.
+        """
+        The style in use.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The style.
         :rtype: :class:`CaptionBarStyle`
         """
+
         return self._style
 
     # ------------------------------------------------------------------
@@ -447,75 +465,77 @@ class CaptionBar(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def IsCollapsed(self) -> bool:
-        """Execute the is collapsed operation.
+        """
+        Whether the bar shows the collapsed state.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when collapsed.
         :rtype: bool
         """
+
         return self._collapsed
 
     @_check_types.do
     def Collapse(self) -> None:
-        """Execute the collapse operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Switch to the collapsed state and repaint.
+        """
+
         self._collapsed = True
         self.update()
 
     @_check_types.do
     def Expand(self) -> None:
-        """Execute the expand operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Switch to the expanded state and repaint.
+        """
+
         self._collapsed = False
         self.update()
 
     @_check_types.do
     def SetRightIndent(self, pixels: int) -> None:
-        """Execute the set right indent operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pixels: Value for ``pixels``.
-        :type pixels: int
         """
+        Set the gap between the arrow and the edge.
+
+        :param pixels: The gap; must not be negative.
+        :type pixels: int
+
+        :raises AssertionError: *pixels* is negative.
+        """
+
         assert pixels >= 0
         self._rightIndent = pixels
         self.update()
 
     @_check_types.do
     def SetBoldFont(self) -> None:
-        """Execute the set bold font operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Make the widget's font bold.
+        """
+
         f = self.font()
         f.setBold(True)
         self.setFont(f)
 
     @_check_types.do
     def SetNormalFont(self) -> None:
-        """Execute the set normal font operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Make the widget's font not bold.
+        """
+
         f = self.font()
         f.setBold(False)
         self.setFont(f)
 
     @_check_types.do
     def IsVertical(self) -> bool:
-        """Execute the is vertical operation.
+        """
+        Whether the enclosing bar stacks its panels vertically.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The bar's orientation; ``True`` when there is no enclosing bar.
         :rtype: bool
         """
+
         bar = self._fold_panel_bar()
         if bar is not None:
             return bar.IsVertical()
@@ -524,13 +544,13 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def _fold_panel_bar(self) -> "FoldPanelBar":
-        """Execute the fold panel bar operation.
+        """
+        Find the fold panel bar that contains this caption.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The first ancestor that is a :class:`FoldPanelBar`, else ``None``.
         :rtype: :class:`FoldPanelBar`
         """
+
         # CaptionBar -> FoldPanelItem -> (inner panel of) FoldPanelBar
         p = self.parent()
         while p is not None:
@@ -544,13 +564,13 @@ class CaptionBar(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def sizeHint(self) -> QtCore.QSize:
-        """Execute the size hint operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`QSize`
         """
+        The size needed for the caption text and the arrow.
+
+        :returns: The size; width and height of the text swap when horizontal.
+        :rtype: :class:`~PySide6.QtCore.QSize`
+        """
+
         fm = QtGui.QFontMetrics(self._style.GetCaptionFont() or self.font())
         if self.IsVertical():
             tw = fm.horizontalAdvance(self._caption)
@@ -564,13 +584,15 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        """Execute the paint event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: :class:`QPaintEvent`
         """
+        Draw the background, the caption text and the arrow.
+
+        In a horizontal bar the text is drawn rotated by 90 degrees.
+
+        :param event: The paint event.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         painter = QtGui.QPainter(self)
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, False)
         rect = self.rect()
@@ -615,15 +637,16 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def _fill_background(self, painter: QtGui.QPainter, rect: QtCore.QRect) -> None:
-        """Execute the fill background operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param painter: Value for ``painter``.
-        :type painter: :class:`QPainter`
-        :param rect: Value for ``rect``.
-        :type rect: :class:`QRect`
         """
+        Paint the background in the style's caption style.
+
+        :param painter: Painter to draw with.
+        :type painter: :class:`~PySide6.QtGui.QPainter`
+
+        :param rect: Area to fill.
+        :type rect: :class:`~PySide6.QtCore.QRect`
+        """
+
         style = self._style.GetCaptionStyle()
         c1 = self._style.GetFirstColour() or QtGui.QColor(QtCore.Qt.GlobalColor.white)
         c2 = self._style.GetSecondColour() or QtGui.QColor(180, 180, 180)
@@ -668,15 +691,16 @@ class CaptionBar(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _icon_hit(self, pos: QtCore.QPoint) -> bool:
-        """Execute the icon hit operation.
+        """
+        Whether a position is in the arrow's end of the bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param pos: Position within the bar.
+        :type pos: :class:`~PySide6.QtCore.QPoint`
 
-        :param pos: Value for ``pos``.
-        :type pos: :class:`QPoint`
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when it is.
         :rtype: bool
         """
+
         rect = self.rect()
         iw = self._ICON_W
         vertical = self.IsVertical()
@@ -688,13 +712,13 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
-        """Execute the mouse press event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: :class:`QMouseEvent`
         """
+        Ask for a toggle when the arrow is left clicked.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if (
             event.button() == QtCore.Qt.MouseButton.LeftButton and
             self._icon_hit(event.position().toPoint())
@@ -705,13 +729,13 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
-        """Execute the mouse double click event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: :class:`QMouseEvent`
         """
+        Ask for a toggle on a left double click anywhere on the bar.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() == QtCore.Qt.MouseButton.LeftButton:
             self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.ArrowCursor))
             self.caption_toggled.emit(self)
@@ -719,13 +743,13 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
-        """Execute the mouse move event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: :class:`QMouseEvent`
         """
+        Show a pointing hand cursor over the arrow.
+
+        :param event: The mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if self._icon_hit(event.position().toPoint()):
             self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.PointingHandCursor))
         else:
@@ -734,13 +758,13 @@ class CaptionBar(QtWidgets.QWidget):
 
     @_check_types.do
     def leaveEvent(self, event: QtCore.QEvent) -> None:
-        """Execute the leave event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: UNKNOWN
         """
+        Restore the arrow cursor when the pointer leaves.
+
+        :param event: The leave event.
+        :type event: :class:`~PySide6.QtCore.QEvent`
+        """
+
         self.setCursor(QtGui.QCursor(QtCore.Qt.CursorShape.ArrowCursor))
         super().leaveEvent(event)
 
@@ -749,22 +773,36 @@ class CaptionBar(QtWidgets.QWidget):
 # FoldWindowItem  (pure data / geometry helper — no wx base class)
 # ---------------------------------------------------------------------------
 class FoldWindowItem:
-    """Tracks a single child (window or separator) inside a FoldPanelItem."""
+    """
+    Track a single child (window or separator) inside a :class:`FoldPanelItem`.
+    """
 
     @_check_types.do
     def __init__(self, parent: "FoldPanelItem", window: QtWidgets.QWidget | None, **kw):
-        """Initialise the :class:`FoldWindowItem` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`FoldPanelItem`
-        :param window: Value for ``window``.
-        :type window: QWidget | None
-        :param kw: Value for ``kw``.
-        :type kw: UNKNOWN
-        :raises ValueError: Raised when the operation cannot be completed.
         """
+        Store the child and its layout settings.
+
+        The keyword arguments are:
+
+        * Type: ``'WINDOW'`` or ``'SEPARATOR'`` (required).
+        * flags: ``FPB_ALIGN_*`` flags; default ``FPB_ALIGN_WIDTH``.
+        * spacing: Gap before the child.
+        * leftSpacing: Gap on the left.
+        * rightSpacing: Gap on the right.
+        * y: Position of a separator line; default 0.
+        * colour: Colour of a separator line; default black.
+
+        :param parent: The panel item holding the child.
+        :type parent: :class:`FoldPanelItem`
+
+        :param window: The child widget, ``None`` for a separator.
+        :type window: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param kw: The settings listed above.
+
+        :raises ValueError: ``Type`` is missing or not one of the two values.
+        """
+
         typ = kw.get('Type')
 
         if typ not in ('WINDOW', 'SEPARATOR'):
@@ -784,92 +822,93 @@ class FoldWindowItem:
 
     @_check_types.do
     def GetType(self) -> str:
-        """Execute the get type operation.
+        """
+        The kind of child.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``'WINDOW'`` or ``'SEPARATOR'``.
         :rtype: str
         """
+
         return self._type
 
     @_check_types.do
     def GetLineY(self) -> int:
-        """Execute the get line y operation.
+        """
+        The stored position of a separator line.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Position along the panel.
         :rtype: int
         """
+
         return self._lineY
 
     @_check_types.do
     def GetLineLength(self) -> int:
-        """Execute the get line length operation.
+        """
+        The length of a separator line.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Length in pixels, set by :meth:`ResizeItem`.
         :rtype: int
         """
+
         return self._lineLength
 
     @_check_types.do
     def GetLineColour(self) -> QtGui.QColor:
-        """Execute the get line colour operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`QColor`
         """
+        The colour of a separator line.
+
+        :returns: The colour.
+        :rtype: :class:`~PySide6.QtGui.QColor`
+        """
+
         return self._sepLineColour
 
     @_check_types.do
     def GetLeftSpacing(self) -> int:
-        """Execute the get left spacing operation.
+        """
+        The gap on the left of the child.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Pixels.
         :rtype: int
         """
+
         return self._leftSpacing
 
     @_check_types.do
     def GetRightSpacing(self) -> int:
-        """Execute the get right spacing operation.
+        """
+        The gap on the right of the child.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Pixels.
         :rtype: int
         """
+
         return self._rightSpacing
 
     @_check_types.do
     def GetSpacing(self) -> int:
-        """Execute the get spacing operation.
+        """
+        The gap before the child.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Pixels.
         :rtype: int
         """
+
         return self._spacing
 
     @_check_types.do
     def GetWindowLength(self, vertical: bool = True) -> int:
-        """Execute the get window length operation.
+        """
+        The room the child takes along the panel, its gap included.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param vertical: Value for ``vertical``.
+        :param vertical: ``True`` for a vertical bar (height), else width.
         :type vertical: bool
-        :returns: Return value. UNKNOWN details.
+
+        :returns: Length in pixels; 0 for a window item without a window.
         :rtype: int
         """
+
         if self._type == 'WINDOW' and self._wnd:
             sz = self._wnd.size()
 
@@ -885,15 +924,16 @@ class FoldWindowItem:
 
     @_check_types.do
     def ResizeItem(self, size: int, vertical: bool = True) -> None:
-        """Execute the resize item operation.
+        """
+        Fit the child across the panel when it is aligned to the panel's width.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param size: Value for ``size``.
+        :param size: Available width of a vertical bar, or height of a horizontal one.
         :type size: int
-        :param vertical: Value for ``vertical``.
+
+        :param vertical: ``True`` for a vertical bar.
         :type vertical: bool
         """
+
         if self._flags & FPB_ALIGN_WIDTH:
             my_size = max(10, size - self._leftSpacing - self._rightSpacing)
 
@@ -910,23 +950,27 @@ class FoldWindowItem:
 # FoldPanelItem
 # ---------------------------------------------------------------------------
 class FoldPanelItem(QtWidgets.QWidget):
-    """One collapsible section (caption bar + content area)."""
+    """
+    One collapsible section: a caption bar and a content area.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, caption: str = '',
                  cbstyle: CaptionBarStyle | None = None,
                  collapsed: bool = False):
-        """Initialise the :class:`FoldPanelItem` instance.
+        """
+        Create the section and its caption bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget, the fold panel bar.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: :class:`QWidget`
-        :param caption: Value for ``caption``.
+        :param caption: Caption text.
         :type caption: str
-        :param cbstyle: Value for ``cbstyle``.
-        :type cbstyle: CaptionBarStyle | None
-        :param collapsed: Value for ``collapsed``.
+
+        :param cbstyle: Caption style; ``None`` for the shared empty style.
+        :type cbstyle: :class:`CaptionBarStyle` | None
+
+        :param collapsed: Initial state of the caption bar.
         :type collapsed: bool
         """
 
@@ -957,13 +1001,13 @@ class FoldPanelItem(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def _on_caption_toggle(self, bar: CaptionBar) -> None:
-        """Handle the caption toggle event.
+        """
+        Ask the fold panel bar to collapse or expand this section.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param bar: Value for ``bar``.
+        :param bar: The caption bar that was clicked.
         :type bar: :class:`CaptionBar`
         """
+
         # Bubble up to FoldPanelBar
         fpb = self._fold_panel_bar()
         if fpb is None:
@@ -976,13 +1020,13 @@ class FoldPanelItem(QtWidgets.QWidget):
 
     @_check_types.do
     def _fold_panel_bar(self) -> "FoldPanelBar":
-        """Execute the fold panel bar operation.
+        """
+        Find the fold panel bar that contains this section.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The first ancestor that is a :class:`FoldPanelBar`, else ``None``.
         :rtype: :class:`FoldPanelBar`
         """
+
         p = self.parent()
         while p is not None:
             if isinstance(p, FoldPanelBar):
@@ -995,13 +1039,13 @@ class FoldPanelItem(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def IsVertical(self) -> bool:
-        """Execute the is vertical operation.
+        """
+        Whether the enclosing bar stacks its panels vertically.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The bar's orientation; ``True`` when there is no enclosing bar.
         :rtype: bool
         """
+
         fpb = self._fold_panel_bar()
         if fpb:
             return fpb.IsVertical()
@@ -1010,35 +1054,35 @@ class FoldPanelItem(QtWidgets.QWidget):
 
     @_check_types.do
     def IsExpanded(self) -> bool:
-        """Execute the is expanded operation.
+        """
+        Whether the section is expanded.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when expanded.
         :rtype: bool
         """
+
         return not self._captionBar.IsCollapsed()
 
     @_check_types.do
     def GetItemPos(self) -> int:
-        """Execute the get item pos operation.
+        """
+        The position of the section along the bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The position last given to :meth:`Reposition`.
         :rtype: int
         """
+
         return self._itemPos
 
     @_check_types.do
     def GetPanelLength(self) -> int:
-        """Execute the get panel length operation.
+        """
+        The length the section takes along the bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The caption length when collapsed, otherwise the full length.
         :rtype: int
         """
+
         if self._captionBar.IsCollapsed():
             return self.GetCaptionLength()
 
@@ -1049,13 +1093,13 @@ class FoldPanelItem(QtWidgets.QWidget):
 
     @_check_types.do
     def GetCaptionLength(self) -> int:
-        """Execute the get caption length operation.
+        """
+        The length of the caption bar along the fold panel bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Its height when vertical, its width when horizontal.
         :rtype: int
         """
+
         sz = self._captionBar.sizeHint()
 
         if self.IsVertical():
@@ -1065,15 +1109,16 @@ class FoldPanelItem(QtWidgets.QWidget):
 
     @_check_types.do
     def Reposition(self, pos: int) -> int:
-        """Execute the reposition operation.
+        """
+        Move the section along the bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param pos: Value for ``pos``.
+        :param pos: The new position.
         :type pos: int
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The length of the section.
         :rtype: int
         """
+
         vertical = self.IsVertical()
         if vertical:
             self.move(0, pos)
@@ -1086,10 +1131,10 @@ class FoldPanelItem(QtWidgets.QWidget):
 
     @_check_types.do
     def ResizePanel(self) -> None:
-        """Execute the resize panel operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Size the section, its caption and its children to the current state.
+        """
+
         vertical = self.IsVertical()
         parent_size = self.parent().size()
 
@@ -1144,19 +1189,22 @@ class FoldPanelItem(QtWidgets.QWidget):
                   spacing: int = FPB_DEFAULT_SPACING,
                   leftSpacing: int = FPB_DEFAULT_LEFTLINESPACING,
                   rightSpacing: int = FPB_DEFAULT_RIGHTLINESPACING) -> None:
-        """Execute the add window operation.
+        """
+        Add a widget to the content area below what is already there.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param window: The widget; it is reparented to the section.
+        :type window: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param window: Value for ``window``.
-        :type window: :class:`QWidget`
-        :param flags: Value for ``flags``.
+        :param flags: ``FPB_ALIGN_*`` flags.
         :type flags: int
-        :param spacing: Value for ``spacing``.
+
+        :param spacing: Gap before the widget.
         :type spacing: int
-        :param leftSpacing: Value for ``leftSpacing``.
+
+        :param leftSpacing: Gap on the left.
         :type leftSpacing: int
-        :param rightSpacing: Value for ``rightSpacing``.
+
+        :param rightSpacing: Gap on the right.
         :type rightSpacing: int
         """
 
@@ -1186,17 +1234,19 @@ class FoldPanelItem(QtWidgets.QWidget):
     def AddSeparator(self, colour: QtGui.QColor | None = None, spacing: int = FPB_DEFAULT_SPACING,
                      leftSpacing: int = FPB_DEFAULT_LEFTSPACING,
                      rightSpacing: int = FPB_DEFAULT_RIGHTSPACING) -> None:
-        """Execute the add separator operation.
+        """
+        Add a separator line to the content area.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param colour: Line colour; ``None`` for black.
+        :type colour: :class:`~PySide6.QtGui.QColor` | None
 
-        :param colour: Value for ``colour``.
-        :type colour: :class:`QColor`
-        :param spacing: Value for ``spacing``.
+        :param spacing: Gap before the line.
         :type spacing: int
-        :param leftSpacing: Value for ``leftSpacing``.
+
+        :param leftSpacing: Gap on the left.
         :type leftSpacing: int
-        :param rightSpacing: Value for ``rightSpacing``.
+
+        :param rightSpacing: Gap on the right.
         :type rightSpacing: int
         """
 
@@ -1217,24 +1267,24 @@ class FoldPanelItem(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def ApplyCaptionStyle(self, cbstyle: CaptionBarStyle) -> None:
-        """Execute the apply caption style operation.
+        """
+        Apply a style to the section's caption bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param cbstyle: Value for ``cbstyle``.
+        :param cbstyle: The style.
         :type cbstyle: :class:`CaptionBarStyle`
         """
+
         self._captionBar.SetCaptionStyle(cbstyle)
 
     @_check_types.do
     def GetCaptionStyle(self) -> CaptionBarStyle:
-        """Execute the get caption style operation.
+        """
+        The style of the section's caption bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The style.
         :rtype: :class:`CaptionBarStyle`
         """
+
         return self._captionBar.GetCaptionStyle()
 
     # ------------------------------------------------------------------
@@ -1242,19 +1292,19 @@ class FoldPanelItem(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def Collapse(self) -> None:
-        """Execute the collapse operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Collapse the section and resize it.
+        """
+
         self._captionBar.Collapse()
         self.ResizePanel()
 
     @_check_types.do
     def Expand(self) -> None:
-        """Execute the expand operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Expand the section and resize it.
+        """
+
         self._captionBar.Expand()
         self.ResizePanel()
 
@@ -1263,13 +1313,13 @@ class FoldPanelItem(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
-        """Execute the paint event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: :class:`QPaintEvent`
         """
+        Draw the separator lines.
+
+        :param event: The paint event.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         painter = QtGui.QPainter(self)
         vertical = self.IsVertical()
 
@@ -1295,22 +1345,24 @@ class FoldPanelItem(QtWidgets.QWidget):
 # FoldPanelBar
 # ---------------------------------------------------------------------------
 class FoldPanelBar(QtWidgets.QWidget):
-    """Container for multiple collapsible FoldPanelItem sections.
+    """
+    Container for multiple collapsible :class:`FoldPanelItem` sections.
 
-    Replacement for wx.lib.agw.foldpanelbar.FoldPanelBar.
+    Replacement for ``wx.lib.agw.foldpanelbar.FoldPanelBar``.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None, agwStyle: int = 0):
-        """Initialise the :class:`FoldPanelBar` instance.
+        """
+        Create an empty bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
 
-        :param parent: Parent object.
-        :type parent: QWidget | None
-        :param agwStyle: Value for ``agwStyle``.
+        :param agwStyle: ``FPB_*`` style flags; vertical when no orientation is given.
         :type agwStyle: int
         """
+
         super().__init__(parent)
 
         if not agwStyle & (FPB_HORIZONTAL | FPB_VERTICAL):
@@ -1329,32 +1381,35 @@ class FoldPanelBar(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def IsVertical(self) -> bool:
-        """Execute the is vertical operation.
+        """
+        Whether the sections are stacked vertically.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when vertical.
         :rtype: bool
         """
+
         return self._isVertical
 
     @_check_types.do
     def AddFoldPanel(self, caption: str = '', collapsed: bool = False,
                      foldIcons: None = None,   # NOQA IGNORED
                      cbstyle: CaptionBarStyle | None = None) -> FoldPanelItem:
-        """Execute the add fold panel operation.
+        """
+        Add a new section after the existing ones.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param caption: Value for ``caption``.
+        :param caption: Caption text.
         :type caption: str
-        :param collapsed: Value for ``collapsed``.
+
+        :param collapsed: Initial state of the caption bar.
         :type collapsed: bool
-        :param foldIcons: Value for ``foldIcons``.
-        :type foldIcons: UNKNOWN
-        :param cbstyle: Value for ``cbstyle``.
-        :type cbstyle: CaptionBarStyle | None
-        :returns: Return value. UNKNOWN details.
+
+        :param foldIcons: Ignored; kept from the original API.
+        :type foldIcons: None
+
+        :param cbstyle: Caption style.
+        :type cbstyle: :class:`CaptionBarStyle` | None
+
+        :returns: The new section.
         :rtype: :class:`FoldPanelItem`
         """
 
@@ -1383,25 +1438,31 @@ class FoldPanelBar(QtWidgets.QWidget):
                            spacing: int = FPB_DEFAULT_SPACING,
                            leftSpacing: int = FPB_DEFAULT_LEFTLINESPACING,
                            rightSpacing: int = FPB_DEFAULT_RIGHTLINESPACING) -> int:
-        """Execute the add fold panel window operation.
+        """
+        Add a widget to a section.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param panel: Value for ``panel``.
+        :param panel: The section.
         :type panel: :class:`FoldPanelItem`
-        :param window: Value for ``window``.
-        :type window: :class:`QWidget`
-        :param flags: Value for ``flags``.
+
+        :param window: The widget.
+        :type window: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param flags: ``FPB_ALIGN_*`` flags.
         :type flags: int
-        :param spacing: Value for ``spacing``.
+
+        :param spacing: Gap before the widget.
         :type spacing: int
-        :param leftSpacing: Value for ``leftSpacing``.
+
+        :param leftSpacing: Gap on the left.
         :type leftSpacing: int
-        :param rightSpacing: Value for ``rightSpacing``.
+
+        :param rightSpacing: Gap on the right.
         :type rightSpacing: int
-        :returns: Return value. UNKNOWN details.
+
+        :returns: Always 0.
         :rtype: int
-        :raises ValueError: Raised when the operation cannot be completed.
+
+        :raises ValueError: *panel* does not belong to this bar.
         """
 
         if panel not in self._panels:
@@ -1417,23 +1478,28 @@ class FoldPanelBar(QtWidgets.QWidget):
                               spacing: int = FPB_DEFAULT_SPACING,
                               leftSpacing: int = FPB_DEFAULT_LEFTLINESPACING,
                               rightSpacing: int = FPB_DEFAULT_RIGHTLINESPACING) -> int:
-        """Execute the add fold panel separator operation.
+        """
+        Add a separator line to a section.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param panel: Value for ``panel``.
+        :param panel: The section.
         :type panel: :class:`FoldPanelItem`
-        :param colour: Value for ``colour``.
-        :type colour: QColor | None
-        :param spacing: Value for ``spacing``.
+
+        :param colour: Line colour; ``None`` for black.
+        :type colour: :class:`~PySide6.QtGui.QColor` | None
+
+        :param spacing: Gap before the line.
         :type spacing: int
-        :param leftSpacing: Value for ``leftSpacing``.
+
+        :param leftSpacing: Gap on the left.
         :type leftSpacing: int
-        :param rightSpacing: Value for ``rightSpacing``.
+
+        :param rightSpacing: Gap on the right.
         :type rightSpacing: int
-        :returns: Return value. UNKNOWN details.
+
+        :returns: Always 0.
         :rtype: int
-        :raises ValueError: Raised when the operation cannot be completed.
+
+        :raises ValueError: *panel* does not belong to this bar.
         """
 
         if panel not in self._panels:
@@ -1446,14 +1512,15 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def Collapse(self, foldpanel: FoldPanelItem) -> None:
-        """Execute the collapse operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param foldpanel: Value for ``foldpanel``.
-        :type foldpanel: :class:`FoldPanelItem`
-        :raises ValueError: Raised when the operation cannot be completed.
         """
+        Collapse a section and move the others accordingly.
+
+        :param foldpanel: The section.
+        :type foldpanel: :class:`FoldPanelItem`
+
+        :raises ValueError: *foldpanel* does not belong to this bar.
+        """
+
         if foldpanel not in self._panels:
             raise ValueError(
                 f'Invalid panel passed to Collapse: {foldpanel!r}')
@@ -1463,14 +1530,18 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def Expand(self, foldpanel: FoldPanelItem) -> None:
-        """Execute the expand operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param foldpanel: Value for ``foldpanel``.
-        :type foldpanel: :class:`FoldPanelItem`
-        :raises ValueError: Raised when the operation cannot be completed.
         """
+        Expand a section and move the others accordingly.
+
+        With ``FPB_SINGLE_FOLD`` or ``FPB_EXCLUSIVE_FOLD`` every other section is
+        collapsed first.
+
+        :param foldpanel: The section.
+        :type foldpanel: :class:`FoldPanelItem`
+
+        :raises ValueError: *foldpanel* does not belong to this bar.
+        """
+
         if foldpanel not in self._panels:
             raise ValueError(f'Invalid panel passed to Expand: {foldpanel!r}')
 
@@ -1491,13 +1562,13 @@ class FoldPanelBar(QtWidgets.QWidget):
     @_check_types.do
     def ApplyCaptionStyle(self, foldpanel: FoldPanelItem,  # NOQA
                           cbstyle: CaptionBarStyle) -> None:
-        """Execute the apply caption style operation.
+        """
+        Apply a style to one section's caption bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param foldpanel: Value for ``foldpanel``.
+        :param foldpanel: The section.
         :type foldpanel: :class:`FoldPanelItem`
-        :param cbstyle: Value for ``cbstyle``.
+
+        :param cbstyle: The style.
         :type cbstyle: :class:`CaptionBarStyle`
         """
 
@@ -1505,13 +1576,13 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def ApplyCaptionStyleAll(self, cbstyle: CaptionBarStyle) -> None:
-        """Execute the apply caption style all operation.
+        """
+        Apply a style to every section and remember it for the bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param cbstyle: Value for ``cbstyle``.
+        :param cbstyle: The style.
         :type cbstyle: :class:`CaptionBarStyle`
         """
+
         for p in self._panels:
             self.ApplyCaptionStyle(p, cbstyle)
 
@@ -1519,29 +1590,32 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def GetCaptionStyle(self, foldpanel: FoldPanelItem) -> CaptionBarStyle:  # NOQA
-        """Execute the get caption style operation.
+        """
+        The style of a section's caption bar.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param foldpanel: Value for ``foldpanel``.
+        :param foldpanel: The section.
         :type foldpanel: :class:`FoldPanelItem`
-        :returns: Return value. UNKNOWN details.
+
+        :returns: The style.
         :rtype: :class:`CaptionBarStyle`
         """
+
         return foldpanel.GetCaptionStyle()
 
     @_check_types.do
     def GetFoldPanel(self, item: int) -> FoldPanelItem:
-        """Execute the get fold panel operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: int
-        :returns: Return value. UNKNOWN details.
-        :rtype: :class:`FoldPanelItem`
-        :raises ValueError: Raised when the operation cannot be completed.
         """
+        The section at an index.
+
+        :param item: Index of the section.
+        :type item: int
+
+        :returns: The section.
+        :rtype: :class:`FoldPanelItem`
+
+        :raises ValueError: The index is out of range.
+        """
+
         try:
             return self._panels[item]
         except IndexError:
@@ -1550,13 +1624,13 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def GetCount(self) -> int:
-        """Execute the get count operation.
+        """
+        The number of sections.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: Section count.
         :rtype: int
         """
+
         return len(self._panels)
 
     # ------------------------------------------------------------------
@@ -1564,14 +1638,19 @@ class FoldPanelBar(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def RefreshPanelsFrom(self, item: FoldPanelItem) -> None:
-        """Execute the refresh panels from operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: :class:`FoldPanelItem`
-        :raises ValueError: Raised when the operation cannot be completed.
         """
+        Reposition the sections after one of them changed length.
+
+        With ``FPB_COLLAPSE_TO_BOTTOM`` or ``FPB_EXCLUSIVE_FOLD`` all expanded
+        sections are placed from the start and the collapsed ones at the end;
+        otherwise the sections after *item* are moved.
+
+        :param item: The section that changed.
+        :type item: :class:`FoldPanelItem`
+
+        :raises ValueError: *item* does not belong to this bar.
+        """
+
         try:
             i = self._panels.index(item)
         except ValueError:
@@ -1594,10 +1673,12 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def RepositionCollapsedToBottom(self) -> None:
-        """Execute the reposition collapsed to bottom operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Place the collapsed sections at the far end of the bar.
+
+        If everything does not fit they follow the expanded sections instead.
+        """
+
         vertical = self._isVertical
         total = self.height() if vertical else self.width()
 
@@ -1615,17 +1696,19 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def GetPanelsLength(self, collapsed: int, expanded: int) -> tuple[int, int, int]:
-        """Execute the get panels length operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param collapsed: Value for ``collapsed``.
-        :type collapsed: int
-        :param expanded: Value for ``expanded``.
-        :type expanded: int
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Add up the lengths of the collapsed and expanded sections.
+
+        :param collapsed: Starting value of the collapsed total.
+        :type collapsed: int
+
+        :param expanded: Starting value of the expanded total.
+        :type expanded: int
+
+        :returns: ``(collapsed total, expanded total, total of all sections)``.
+        :rtype: tuple[int, int, int]
+        """
+
         value = 0
         for p in self._panels:
             length = p.GetPanelLength()
@@ -1640,10 +1723,10 @@ class FoldPanelBar(QtWidgets.QWidget):
 
     @_check_types.do
     def RedisplayFoldPanelItems(self) -> None:
-        """Execute the redisplay fold panel items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Resize and repaint every section.
+        """
+
         for p in self._panels:
             p.ResizePanel()
             p.update()
@@ -1653,13 +1736,13 @@ class FoldPanelBar(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
-        """Execute the resize event operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param event: Event object.
-        :type event: :class:`QResizeEvent`
         """
+        Lay the sections out again after the bar changes size.
+
+        :param event: The resize event.
+        :type event: :class:`~PySide6.QtGui.QResizeEvent`
+        """
+
         super().resizeEvent(event)
 
         if self._agwStyle & (FPB_COLLAPSE_TO_BOTTOM | FPB_EXCLUSIVE_FOLD):

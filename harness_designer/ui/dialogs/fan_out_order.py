@@ -19,28 +19,46 @@ _LABEL_ROLE = QtCore.Qt.ItemDataRole.UserRole + 1
 
 
 class FanOutOrderDialog(_dialog_base.BaseDialog):
-    """Put a cable end's conductors in the order they fan out in.
+    """
+    Put a cable end's conductors in the order they fan out in.
 
-    The list is the order the conductors take around the cable's end, first to last; Move Up / Move Down change it. :meth:`GetValue`
-    returns, for each place in the new order, the index the conductor had in the list the dialog was given.
+    The list is the order the conductors take around the cable's end, first to
+    last; Move Up / Move Down change it. :meth:`GetValue` returns, for each place
+    in the new order, the index the conductor had in the list the dialog was given.
+
+    Public attributes:
+
+    * up_button: Moves the selected conductor up.
+    * down_button: Moves the selected conductor down.
     """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", end_name: str, labels: list[str]):
-        """Initialise the :class:`FanOutOrderDialog` instance.
+        """
+        Build the dialog for one cable end.
 
-        :param parent: Main application frame.
-        :type parent: :class:`_ui.MainFrame`
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
         :param end_name: ``'start'`` or ``'stop'``: the cable end, for the title.
         :type end_name: str
+
         :param labels: One line per conductor, in the order they are in now.
         :type labels: list[str]
         """
+
         super().__init__(parent, f'Fan-out Order ({end_name} end)', size=(420, 360))
         self._build_ui(labels)
 
     @_check_types.do
     def _build_ui(self, labels: list[str]) -> None:
+        """
+        Build the conductor list and the Move Up and Move Down buttons.
+
+        :param labels: One line per conductor, in the order they are in now.
+        :type labels: list[str]
+        """
+
         layout = QtWidgets.QVBoxLayout(self.panel)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(6)
@@ -81,14 +99,25 @@ class FanOutOrderDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def _renumber(self) -> None:
-        """Write each item's place in the order in front of its label."""
+        """
+        Write each item's place in the order in front of its label.
+        """
+
         for row in range(self._list.count()):
             item = self._list.item(row)
             item.setText(f'{row + 1}.  {item.data(_LABEL_ROLE)}')
 
     @_check_types.do
     def _move(self, delta: int) -> None:
-        """Move the selected conductor one place up (-1) or down (1)."""
+        """
+        Move the selected conductor one place.
+
+        Nothing happens at either end of the list or with nothing selected.
+
+        :param delta: -1 to move up, 1 to move down.
+        :type delta: int
+        """
+
         row = self._list.currentRow()
         target = row + delta
 
@@ -102,8 +131,12 @@ class FanOutOrderDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self) -> list[int]:
-        """The new order: for each place, the index the conductor there had in the list the dialog was given.
+        """
+        Get the new order.
 
+        :returns: For each place, the index the conductor there had in the list the
+                  dialog was given.
         :rtype: list[int]
         """
+
         return [self._list.item(row).data(_INDEX_ROLE) for row in range(self._list.count())]

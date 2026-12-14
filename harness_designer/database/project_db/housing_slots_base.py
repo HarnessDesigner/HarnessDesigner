@@ -1,25 +1,31 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-The point plumbing the peg board and the schematic share: one housing's blocks of point slots
-(``SlotsBase``) and a project's point pool with the row -> slot registry (``PoolsBase``).
+The point plumbing the peg board and the schematic share.
 
-This is the part of ``housing_slots.py`` (3D) that does not depend on which view it is: a housing
-gets a FIXED block of point slots and, once it has cavities, a CAVITY block; a point row is bound to
-one slot (a row asked for by a second slot is an ALIAS of the first); a ``Point`` is built over its
-slot's view; a deleted row unbinds. A view's subclass (``housing_slots_pegboard.py``,
-``housing_slots_schematic.py``) adds what is its own: the layout constants (the roles of the fixed
-and cavity slots, which columns hold which role), what is bound from the database (``_bind_fixed`` /
-``_bind_cavities`` / ``column_changed``), and ``move`` / ``rotate``.
+That is one housing's blocks of point slots (:class:`SlotsBase`) and a
+project's point pool with the row -> slot registry (:class:`PoolsBase`).
 
-Why a base and not the 3D classes: 3D (``housing_slots.py``) was built and checked first and is left
-as it is. The three views differ in layout, in what rotates (the 3D view turns its angles by the
-parts' OBB faces; the peg board turns them plainly; the schematic has no angles of its own and a 180
-degree correction) and in how seals are linked, so each view has its own subclass.
+This is the part of ``housing_slots.py`` (3D) that does not depend on which view
+it is: a housing gets a FIXED block of point slots and, once it has cavities, a
+CAVITY block; a point row is bound to one slot (a row asked for by a second slot
+is an ALIAS of the first); a ``Point`` is built over its slot's view; a deleted
+row unbinds. A view's subclass (``housing_slots_pegboard.py``,
+``housing_slots_schematic.py``) adds what is its own: the layout constants (the
+roles of the fixed and cavity slots, which columns hold which role), what is
+bound from the database (``_bind_fixed`` / ``_bind_cavities`` /
+``column_changed``), and ``move`` / ``rotate``.
 
-THE WHOLE DESIGN is in the module docstring of ``database/project_db/pjt_housing.py`` ("POOLED 3D
-STORAGE", section 15 for the peg board and the schematic). Change that text in the same edit as any
-change here.
+Why a base and not the 3D classes: 3D (``housing_slots.py``) was built and
+checked first and is left as it is. The three views differ in layout, in what
+rotates (the 3D view turns its angles by the parts' OBB faces; the peg board
+turns them plainly; the schematic has no angles of its own and a 180 degree
+correction) and in how seals are linked, so each view has its own subclass.
+
+THE WHOLE DESIGN is in the module docstring of
+``database/project_db/pjt_housing.py`` ("POOLED 3D STORAGE", section 15 for the
+peg board and the schematic). Change that text in the same edit as any change
+here.
 """
 
 from typing import TYPE_CHECKING
@@ -40,7 +46,18 @@ _ZERO = np.zeros(3)
 
 
 class SlotsBase:
-    """One housing's point slots in one view: its blocks, which row is bound to which slot, and the writes."""
+    """
+    One housing's point slots in one view.
+
+    It holds the housing's blocks, which row is bound to which slot, and the writes
+    of those rows. A view's subclass sets the class attributes.
+
+    * FIXED_POINTS: Number of point slots in the fixed block.
+    * POINTS_PER_CAVITY: Number of point slots each cavity gets.
+    * POINT_SUFFIX: Suffix that makes a row id into the view's ``Point.db_id``.
+    * TERMINAL_COLUMNS: ``(column, role)`` pairs: the terminal's point id columns
+                        and the cavity slot role each one fills.
+    """
 
     # Set by the view's subclass.
     FIXED_POINTS: int = 1
@@ -53,11 +70,14 @@ class SlotsBase:
     @_check_types.do
     def __init__(self, housing_id: bytes, pools: "PoolsBase"):
         """
-        Allocate the fixed block, and the cavity block when the housing already has cavities, then
-        bind every row that already exists.
+        Allocate the housing's blocks and bind every row that already exists.
+
+        The fixed block is always allocated, the cavity block when the housing already
+        has cavities.
 
         :param housing_id: The housing's row id.
         :type housing_id: bytes
+
         :param pools: The project's pools for this view.
         :type pools: :class:`PoolsBase`
         """
@@ -80,7 +100,7 @@ class SlotsBase:
         # two parts share is allocated once; see ``bind_point``). Such a slot stays empty.
         self._alias_rows: dict[int, bytes] = {}
 
-        self._plan: object | None = None
+        self._plan | None = None
         self._plan_serial = 0
         self._released = False
 
@@ -94,25 +114,49 @@ class SlotsBase:
 
     @_check_types.do
     def _allocate_more(self) -> None:
-        """Allocate whatever else the view keeps per housing in its fixed block (the angle block)."""
+        """
+        Allocate whatever else the view keeps per housing in its fixed block.
+
+        This is the angle block of a view that has one. Does nothing here.
+        """
 
     @_check_types.do
     def _allocate_cavities_more(self, count: int) -> None:
-        """Allocate whatever else the view keeps per cavity (the cavity block of the angles)."""
+        """
+        Allocate whatever else the view keeps per cavity.
+
+        This is the cavity block of the angles in a view that has them. Does nothing
+        here.
+
+        :param count: Number of cavities the housing has.
+        :type count: int
+        """
 
     @_check_types.do
     def _release_more(self) -> None:
-        """Give back whatever ``_allocate_more`` / ``_allocate_cavities_more`` took."""
+        """
+        Give back what the two ``_allocate...more`` methods took.
+
+        Does nothing here.
+        """
 
     @_check_types.do
     def _bind_fixed(self) -> None:
-        """Bind the housing's own rows (and its accessories, in a view that has any)."""
+        """
+        Bind the housing's own rows (and its accessories, in a view that has any).
+
+        :raises NotImplementedError: Unless the view's subclass overrides it.
+        """
 
         raise NotImplementedError
 
     @_check_types.do
     def _bind_cavities(self) -> None:
-        """Bind every cavity row, its terminal and its seal."""
+        """
+        Bind every cavity row, its terminal and its seal.
+
+        :raises NotImplementedError: Unless the view's subclass overrides it.
+        """
 
         raise NotImplementedError
 
@@ -121,9 +165,11 @@ class SlotsBase:
     @_check_types.do
     def cavities_created(self) -> None:
         """
-        Allocate the cavity block for the cavities the housing has now, and bind their rows. Called
-        when the housing's cavity rows exist: at allocation for a loaded housing, and by ``insert`` /
-        ``update_cavities`` for a new one.
+        Allocate the cavity block and bind the cavities' rows.
+
+        It is sized for the cavities the housing has now. It is called when the
+        housing's cavity rows exist: at allocation for a loaded housing, and by
+        ``insert`` / ``update_cavities`` for a new one.
 
         :raises RuntimeError: The cavity block already exists.
         """
@@ -144,7 +190,12 @@ class SlotsBase:
 
     @_check_types.do
     def release(self) -> None:
-        """Give every block back and forget every row. Called when the housing is deleted."""
+        """
+        Give every block back and forget every row.
+
+        Called when the housing is deleted. A row that a slot elsewhere also asked for
+        passes to that slot. Calling it again does nothing.
+        """
 
         if self._released:
             return
@@ -173,7 +224,16 @@ class SlotsBase:
 
     @_check_types.do
     def _point_location(self, slot: int) -> tuple[_slot_pool.SlotBlock, int]:
-        """The block and the offset inside it of a point slot (global numbering)."""
+        """
+        Return the block and the offset inside it of a point slot.
+
+        :param slot: Point slot number in the housing's global numbering: the fixed
+                     block first, then the cavity block.
+        :type slot: int
+
+        :returns: ``(block, offset)``.
+        :rtype: tuple[:class:`~harness_designer.geometry.slot_pool.SlotBlock`, int]
+        """
 
         if slot < self.FIXED_POINTS:
             return self._fixed_points, slot
@@ -183,12 +243,14 @@ class SlotsBase:
     @_check_types.do
     def cavity_point_slot(self, cavity_id: bytes, role: int) -> int:
         """
-        The global point slot number of one role of one cavity.
+        Return the global point slot number of one role of one cavity.
 
         :param cavity_id: The cavity's row id.
         :type cavity_id: bytes
+
         :param role: The view's ``POINT_*`` role.
         :type role: int
+
         :returns: The slot number.
         :rtype: int
         """
@@ -200,21 +262,25 @@ class SlotsBase:
     @_check_types.do
     def bind_point(self, slot: int, row_id: bytes | None) -> None:
         """
-        Bind a point row to a point slot (or clear the slot with ``None``). The object built over the
-        slot's previous row, if any, leaves the pool.
+        Bind a point row to a point slot, or clear the slot.
 
-        A point row is allocated ONCE. Two parts that ask for the same row (the 3D view documents
-        which ones, section 4 of the pooled-storage text) ask for the same slot's row; the first to
-        ask owns the slot and the others are remembered as aliases and left empty, until the owner
-        lets go of the row, when the first alias takes it over.
+        The object built over the slot's previous row, if any, leaves the pool.
 
-        A ``Point`` that already exists for the row is NOT rebuilt: its own array is copied into the
-        slot and the slot becomes its array (``housing_slots._seat_point``). Only a row with no
-        ``Point`` yet is seeded from the cached coordinates.
+        A point row is allocated ONCE. Two parts that ask for the same row (the 3D view
+        documents which ones, section 4 of the pooled-storage text) ask for the same
+        slot's row; the first to ask owns the slot and the others are remembered as
+        aliases and left empty, until the owner lets go of the row, when the first alias
+        takes it over.
+
+        A ``Point`` that already exists for the row is NOT rebuilt: its own array is
+        copied into the slot and the slot becomes its array
+        (``housing_slots._seat_point``). Only a row with no ``Point`` yet is seeded from
+        the cached coordinates.
 
         :param slot: Global point slot number.
         :type slot: int
-        :param row_id: The row id, or ``None``.
+
+        :param row_id: The row id, or ``None`` to clear the slot.
         :type row_id: bytes | None
         """
 
@@ -270,8 +336,21 @@ class SlotsBase:
     @_check_types.do
     def column_changed(self, table_name: str, row_id: bytes, columns: dict[str, bytes | None]) -> None:
         """
-        A point-id column of the housing, a cavity or a terminal was written: rebind the slot that
-        column belongs to (the view's subclass says which).
+        Rebind the slot of a point id column that was written.
+
+        The column is one of the housing, a cavity or a terminal; the view's subclass
+        says which slot belongs to it.
+
+        :param table_name: Name of the table that was written.
+        :type table_name: str
+
+        :param row_id: Id of the row that was written.
+        :type row_id: bytes
+
+        :param columns: The written column names mapped to their new values.
+        :type columns: dict[str, bytes | None]
+
+        :raises NotImplementedError: Unless the view's subclass overrides it.
         """
 
         raise NotImplementedError
@@ -279,12 +358,16 @@ class SlotsBase:
     @_check_types.do
     def terminal_left(self, terminal_id: bytes, cavity_id: bytes) -> None:
         """
-        A terminal is no longer in this cavity (it was moved to another cavity or taken out of the
-        housing): the slots that hold its points let go of them, so a move of this housing no longer
-        carries them. A slot that holds something else (another terminal already took the place) is left alone.
+        Let go of the points of a terminal that is no longer in a cavity.
+
+        The terminal was moved to another cavity or taken out of the housing: the slots
+        that hold its points are cleared, so a move of this housing no longer carries
+        them. A slot that holds something else (another terminal already took the place)
+        is left alone.
 
         :param terminal_id: The terminal's row id.
         :type terminal_id: bytes
+
         :param cavity_id: The cavity it left.
         :type cavity_id: bytes
         """
@@ -301,11 +384,14 @@ class SlotsBase:
     @_check_types.do
     def terminal_arrived(self, terminal_id: bytes, cavity_id: bytes) -> None:
         """
-        A terminal is now in this cavity (a free terminal was seated, or it was moved here): its point
-        rows are bound to the cavity's slots, so a move of this housing carries them.
+        Bind the points of a terminal that is now in a cavity.
+
+        A free terminal was seated, or it was moved here: its point rows are bound to
+        the cavity's slots, so a move of this housing carries them.
 
         :param terminal_id: The terminal's row id.
         :type terminal_id: bytes
+
         :param cavity_id: The cavity it is in now.
         :type cavity_id: bytes
         """
@@ -317,7 +403,9 @@ class SlotsBase:
 
     @_check_types.do
     def _write_points(self) -> None:
-        """Write the coordinates of every bound point slot into the database cache."""
+        """
+        Write the coordinates of every bound point slot into the database cache.
+        """
 
         rows = []
 
@@ -333,7 +421,13 @@ class SlotsBase:
 
     @_check_types.do
     def _members(self) -> tuple[list[_slot_pool.PoolMember | None], list[_slot_pool.PoolMember | None]]:
-        """The objects built over the fixed block and over the cavity block (``None`` where a slot has none)."""
+        """
+        Return the objects built over the fixed block and over the cavity block.
+
+        :returns: ``(fixed, cavity)``, one entry per slot, ``None`` where a slot has no
+                  object. ``cavity`` is empty while there is no cavity block.
+        :rtype: tuple[list[:class:`~harness_designer.geometry.slot_pool.PoolMember` | None], list[:class:`~harness_designer.geometry.slot_pool.PoolMember` | None]]
+        """
 
         fixed = self._pools.points.members(self._fixed_points)
         cavity = []
@@ -345,7 +439,17 @@ class SlotsBase:
 
 
 class PoolsBase:
-    """The point pool of one view of one project, every housing's slots, and the row -> slot registry."""
+    """
+    One view's point pool and row -> slot registry for a project.
+
+    It holds the pool, every housing's slots, which slot each point row lives in and
+    which other slots asked for that row.
+
+    * POINT_CHUNK_SLOTS: Number of slots in one chunk of the pool, set by the view's
+                         subclass.
+    * db: The project's tables.
+    * points: The point pool.
+    """
 
     # Set by the view's subclass.
     POINT_CHUNK_SLOTS: int = 1
@@ -353,8 +457,10 @@ class PoolsBase:
     @_check_types.do
     def __init__(self, db: "_pjt_bases.PJTTables"):
         """
+        Create the empty pool and registry.
+
         :param db: The project's tables.
-        :type db: :class:`_pjt_bases.PJTTables`
+        :type db: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
         """
 
         self.db = db
@@ -372,19 +478,38 @@ class PoolsBase:
 
     @_check_types.do
     def points_table(self) -> "_pjt_bases.PJTTableBase":
-        """The view's points table."""
+        """
+        Return the view's points table.
+
+        :returns: The table of the point rows.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+
+        :raises NotImplementedError: Unless the view's subclass overrides it.
+        """
 
         raise NotImplementedError
 
     @_check_types.do
     def new_slots(self, housing_id: bytes) -> SlotsBase:
-        """Build the view's slots object for a housing."""
+        """
+        Build the view's slots object for a housing.
+
+        :param housing_id: The housing's row id.
+        :type housing_id: bytes
+
+        :returns: The new slots.
+        :rtype: :class:`SlotsBase`
+
+        :raises NotImplementedError: Unless the view's subclass overrides it.
+        """
 
         raise NotImplementedError
 
     @_check_types.do
     def reset(self) -> None:
-        """Forget everything: a different project is being loaded."""
+        """
+        Forget everything, because a different project is being loaded.
+        """
 
         self.points.reset()
         self._housings = {}
@@ -393,7 +518,11 @@ class PoolsBase:
 
     @_check_types.do
     def allocate_all(self) -> None:
-        """Allocate the slots of every housing of the loaded project (rows are read from the cache)."""
+        """
+        Allocate the slots of every housing of the loaded project.
+
+        The rows are read from the table cache.
+        """
 
         for row in self.db.pjt_housings_table.select('id'):
             self.housing(row[0])
@@ -401,10 +530,11 @@ class PoolsBase:
     @_check_types.do
     def housing(self, housing_id: bytes) -> SlotsBase:
         """
-        The slots of a housing, allocated the first time they are asked for.
+        Return the slots of a housing, allocated the first time they are asked for.
 
         :param housing_id: The housing's row id.
         :type housing_id: bytes
+
         :returns: The housing's slots.
         :rtype: :class:`SlotsBase`
         """
@@ -434,12 +564,13 @@ class PoolsBase:
     @_check_types.do
     def housing_of_terminal(self, terminal_id: bytes) -> bytes | None:
         """
-        The housing a terminal sits in, or ``None`` for a terminal that is in no cavity (a free terminal
-        has no slots).
+        Return the housing a terminal sits in.
 
         :param terminal_id: The terminal's row id.
         :type terminal_id: bytes
-        :returns: The housing's row id, or ``None``.
+
+        :returns: The housing's row id, or ``None`` for a terminal that is in no cavity
+                  (a free terminal has no slots).
         :rtype: bytes | None
         """
 
@@ -455,13 +586,17 @@ class PoolsBase:
     @_check_types.do
     def terminal_moved(self, terminal_id: bytes, old_cavity_id: bytes | None, new_cavity_id: bytes | None) -> None:
         """
-        A terminal's ``cavity_id`` was written (a free terminal was seated, or it moved to another
-        cavity, or was taken out): its points leave the old cavity's slots and take the new cavity's.
+        Follow a write of a terminal's ``cavity_id``.
+
+        A free terminal was seated, it moved to another cavity, or it was taken out: its
+        points leave the old cavity's slots and take the new cavity's.
 
         :param terminal_id: The terminal's row id.
         :type terminal_id: bytes
+
         :param old_cavity_id: The cavity it was in, or ``None``.
         :type old_cavity_id: bytes | None
+
         :param new_cavity_id: The cavity it is in now, or ``None``.
         :type new_cavity_id: bytes | None
         """
@@ -479,8 +614,11 @@ class PoolsBase:
     @_check_types.do
     def point_deleted(self, row_id: bytes) -> None:
         """
-        A point row is being deleted: if it is bound to a slot, clear the slot, so nothing writes to
-        the deleted row.
+        Clear the slot of a point row that is being deleted.
+
+        If the row is bound to a slot, the slot is cleared so nothing writes to the
+        deleted row. Slots that only asked for the row stop asking: it is gone, there is
+        nothing to take over.
 
         :param row_id: The point row id.
         :type row_id: bytes
@@ -503,14 +641,19 @@ class PoolsBase:
 
         :param row_id: The point row id.
         :type row_id: bytes
+
         :param slots: The housing's slots that own the slot.
         :type slots: :class:`SlotsBase`
+
         :param slot: The global slot number inside the housing.
         :type slot: int
+
         :param block: The block holding the slot.
         :type block: :class:`~harness_designer.geometry.slot_pool.SlotBlock`
+
         :param offset: Slot number inside the block.
         :type offset: int
+
         :raises RuntimeError: The row is already bound to a different slot.
         """
 
@@ -524,12 +667,14 @@ class PoolsBase:
     @_check_types.do
     def point_slot(self, row_id: bytes) -> tuple[SlotsBase, int, _slot_pool.SlotBlock, int] | None:
         """
-        The slot a point row lives in, or ``None``.
+        Return the slot a point row lives in.
 
         :param row_id: The point row id.
         :type row_id: bytes
-        :returns: ``(housing slots, slot, block, offset)`` or ``None``.
-        :rtype: tuple | None
+
+        :returns: ``(housing slots, slot, block, offset)``, or ``None`` when the row is
+                  not bound.
+        :rtype: tuple[:class:`SlotsBase`, int, :class:`~harness_designer.geometry.slot_pool.SlotBlock`, int] | None
         """
 
         return self._point_slots.get(row_id)
@@ -541,8 +686,10 @@ class PoolsBase:
 
         :param row_id: The point row id.
         :type row_id: bytes
+
         :param slots: The housing's slots that own the asking slot.
         :type slots: :class:`SlotsBase`
+
         :param slot: The asking slot (global number inside the housing).
         :type slot: int
         """
@@ -555,12 +702,16 @@ class PoolsBase:
     @_check_types.do
     def drop_alias(self, row_id: bytes, slots: SlotsBase, slot: int) -> None:
         """
-        Forget that a slot asked for a row (it now asks for something else, or its housing is gone).
+        Forget that a slot asked for a row.
+
+        The slot now asks for something else, or its housing is gone.
 
         :param row_id: The point row id.
         :type row_id: bytes
+
         :param slots: The housing's slots that own the slot.
         :type slots: :class:`SlotsBase`
+
         :param slot: The slot (global number inside the housing).
         :type slot: int
         """
@@ -579,8 +730,10 @@ class PoolsBase:
     @_check_types.do
     def promote_alias(self, row_id: bytes | None) -> None:
         """
-        The slot that owned a row let go of it: the first slot that asked for it while it lived
-        elsewhere takes it over (its existing ``Point`` joins that slot's row).
+        Give a row its owner let go of to the first slot that also asked for it.
+
+        The existing ``Point`` of the row joins that slot's row. Nothing happens when
+        the row is ``None``, is still bound, or no other slot asked for it.
 
         :param row_id: The point row id.
         :type row_id: bytes | None
@@ -611,14 +764,18 @@ class PoolsBase:
     @_check_types.do
     def build_point(self, row_id: bytes, db_id: bytes) -> _point.Point | None:
         """
-        The ``Point`` of a point row over its slot's view, or ``None`` when the row is not in a
-        housing's group.
+        Build the ``Point`` of a point row over its slot's view.
+
+        A ``Point`` that exists already for the row (asked for a second time, or made
+        before the row had its slot) is moved into the slot, never refused.
 
         :param row_id: The point row id.
         :type row_id: bytes
+
         :param db_id: The ``Point``'s ``db_id`` (the row id with the view's suffix).
         :type db_id: bytes
-        :returns: The point, or ``None``.
+
+        :returns: The point, or ``None`` when the row is not in a housing's group.
         :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
 

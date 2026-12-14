@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The dock of the parts database editor, with one tab per catalog part type.
+"""
+
 from typing import TYPE_CHECKING
 
 
@@ -29,21 +33,20 @@ if TYPE_CHECKING:
 
 class EditorDB(_dock_base.DockBase):
     """
-    Wrapper that creates the dock widget and owns the EditorDBPanel.
+    The parts database editor's dock, titled "Database Editor".
 
-    In the wx version this subclassed aui.AuiPaneInfo and registered
-    itself with the AuiManager directly. In Qt, dock management belongs
-    to QMainWindow (Phase 2). EditorDB now acts as a thin coordinator
-    that holds the panel and exposes the same public surface.
+    A :class:`~harness_designer.ui.dock_base.DockBase` holding an
+    :class:`EditorDBPanel`, placed in the left dock area. The panel's pages are
+    also reachable as properties of this object.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame"):
         """
-        Initialise the :class:`EditorDB` instance.
+        Build the panel and the dock around it.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         self._ui_obj = EditorDBPanel(mainframe)
@@ -53,193 +56,203 @@ class EditorDB(_dock_base.DockBase):
     @property
     @_check_types.do
     def editor(self) -> "EditorDBPanel":
+        """
+        The panel shown in the dock.
+
+        :returns: The tab panel.
+        :rtype: :class:`EditorDBPanel`
+        """
+
         return self._ui_obj
 
     @_check_types.do
     def load_db(self, g_db: "_global_db.GLBTables") -> None:
-        """Load the database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param g_db: Value for ``g_db``.
-        :type g_db: :class:`_global_db.GLBTables`
         """
+        Create the pages for a parts database.
+
+        :param g_db: The global parts database tables.
+        :type g_db: :class:`~harness_designer.database.global_db.GLBTables`
+        """
+
         self._ui_obj.load_db(g_db)
 
     @property
     @_check_types.do
     def accessories(self) -> _accessory.AccessoriesPage:
-        """Return the accessories.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The accessories page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.accessory.AccessoriesPage`
+        """
+
         return self._ui_obj.accessories
 
     @property
     @_check_types.do
     def boots(self) -> _boot.BootsPage:
-        """Return the boots.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The boots page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.boot.BootsPage`
+        """
+
         return self._ui_obj.boots
 
     @property
     @_check_types.do
     def bundle_covers(self) -> _bundle_cover.BundleCoversPage:
-        """Return the bundle covers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The bundle covers page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.bundle_cover.BundleCoversPage`
+        """
+
         return self._ui_obj.bundle_covers
 
     @property
     @_check_types.do
     def covers(self) -> _cover.CoversPage:
-        """Return the covers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The covers page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.cover.CoversPage`
+        """
+
         return self._ui_obj.covers
 
     @property
     @_check_types.do
     def cpa_locks(self) -> _cpa_lock.CPALocksPage:
-        """Return the CPA locks.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The CPA locks page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.cpa_lock.CPALocksPage`
+        """
+
         return self._ui_obj.cpa_locks
 
     @property
     @_check_types.do
     def housings(self) -> _housing.HousingsPage:
-        """Return the housings.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The housings page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.housing.HousingsPage`
+        """
+
         return self._ui_obj.housings
 
     @property
     @_check_types.do
     def seals(self) -> _seal.SealsPage:
-        """Return the seals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The seals page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.seal.SealsPage`
+        """
+
         return self._ui_obj.seals
 
     @property
     @_check_types.do
     def splices(self) -> _splice.SplicesPage:
-        """Return the splices.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The splices page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.splice.SplicesPage`
+        """
+
         return self._ui_obj.splices
 
     @property
     @_check_types.do
     def terminals(self) -> _terminal.TerminalsPage:
-        """Return the terminals.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The terminals page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.terminal.TerminalsPage`
+        """
+
         return self._ui_obj.terminals
 
     @property
     @_check_types.do
     def tpa_locks(self) -> _tpa_lock.TPALocksPage:
-        """Return the TPA locks.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The TPA locks page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.tpa_lock.TPALocksPage`
+        """
+
         return self._ui_obj.tpa_locks
 
     @property
     @_check_types.do
     def transitions(self) -> _transition.TransitionsPage:
-        """Return the transitions.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The transitions page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.transition.TransitionsPage`
+        """
+
         return self._ui_obj.transitions
 
     @property
     @_check_types.do
     def wires(self) -> _wire.WiresPage:
-        """Return the wires.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The wires page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.wire.WiresPage`
+        """
+
         return self._ui_obj.wires
 
     @property
     @_check_types.do
     def wire_markers(self) -> _wire_marker.WireMarkersPage:
-        """Return the wire markers.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The wire markers page.
+
+        :returns: The page, ``None`` before :meth:`load_db`.
+        :rtype: :class:`~harness_designer.ui.editor_db.wire_marker.WireMarkersPage`
+        """
+
         return self._ui_obj.wire_markers
 
 
 class EditorDBPanel(QtWidgets.QTabWidget):
-    """The notebook panel that contains one tab per component type.
+    """
+    The tab widget with one page per catalog part type.
 
-    Replaces aui.AuiNotebook. QTabWidget provides the same tab strip,
-    tab splitting is not reproduced (AUI_NB_TAB_SPLIT has no Qt
-    equivalent and was rarely used interactively).
+    The pages are built by :meth:`load_db` and are then available as
+    ``accessories``, ``boots``, ``bundle_covers``, ``covers``, ``cpa_locks``,
+    ``housings``, ``seals``, ``splices``, ``terminals``, ``tpa_locks``,
+    ``transitions``, ``wires`` and ``wire_markers``. The tabs can be moved and the
+    tab bar scrolls.
     """
 
     @_check_types.do
     def __init__(self, parent: "_mainframe.MainFrame"):
-        """Initialise the :class:`EditorDBPanel` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: :class:`_mainframe.MainFrame`
         """
+        Create the tab widget with no pages yet.
+
+        :param parent: Main application window.
+        :type parent: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         super().__init__(parent)
 
         self.g_db: "_global_db.GLBTables" = None
@@ -265,13 +278,13 @@ class EditorDBPanel(QtWidgets.QTabWidget):
 
     @_check_types.do
     def load_db(self, g_db: "_global_db.GLBTables") -> None:
-        """Load the database.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param g_db: Value for ``g_db``.
-        :type g_db: :class:`_global_db.GLBTables`
         """
+        Create one page per part type and add each as a tab.
+
+        :param g_db: The global parts database tables.
+        :type g_db: :class:`~harness_designer.database.global_db.GLBTables`
+        """
+
         self.g_db = g_db
 
         self.accessories = _accessory.AccessoriesPage(
@@ -328,13 +341,14 @@ class EditorDBPanel(QtWidgets.QTabWidget):
 
     @_check_types.do
     def Refresh(self, *_, **__) -> None:
-        """Execute the refresh operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param _: Value for ``_``.
-        :type _: UNKNOWN
-        :param __: Value for ``__``.
-        :type __: UNKNOWN
         """
+        Schedule a repaint of the panel.
+
+        Any arguments are accepted and ignored.
+
+        :param _: Ignored positional arguments.
+
+        :param __: Ignored keyword arguments.
+        """
+
         self.update()

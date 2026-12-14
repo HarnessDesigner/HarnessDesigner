@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "Edit" menu of the menu bar.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -12,16 +16,20 @@ if TYPE_CHECKING:
 
 class EditMenu(QtWidgets.QMenu):
     """
-    Represent an edit menu in :mod:`harness_designer.ui.system_menu.edit`.
+    The "Edit" menu; it has no entries yet.
+
+    Public attributes:
+
+    * mainframe: The main application window.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
         """
-        Initialise the :class:`EditMenu` instance.
+        Create the empty menu.
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
         """
 
         super().__init__('Edit', mainframe)

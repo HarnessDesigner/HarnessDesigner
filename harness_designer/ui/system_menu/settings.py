@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The "Settings" menu of the menu bar.
+"""
+
 from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
@@ -17,20 +21,23 @@ if TYPE_CHECKING:
 
 
 class SettingsMenu(QtWidgets.QMenu):
-    """Represent a settings menu in :mod:`harness_designer.ui.system_menu.settings`.
+    """
+    Menu opening the preferences, plugin and debug dialogs.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    Public attributes:
+
+    * mainframe: The main application window.
     """
 
     @_check_types.do
     def __init__(self, mainframe: "_ui.MainFrame"):
-        """Initialise the :class:`SettingsMenu` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
         """
+        Build the menu entries.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+        """
+
         super().__init__('Settings', mainframe)
         self.mainframe = mainframe
 
@@ -42,7 +49,12 @@ class SettingsMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_preferences(self) -> None:
-        """Open the Preferences dialog (UI, graphics, mouse and keyboard settings)."""
+        """
+        Open the Preferences dialog (UI, graphics, mouse and keyboard).
+
+        The settings are stored and the window updated when it is accepted.
+        """
+
         dlg = _preferences.PreferencesDialog(self.mainframe)
         if dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             dlg.SetValues()
@@ -50,27 +62,38 @@ class SettingsMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_plugins(self) -> None:
-        """Open the Plugins dialog; turn on the plugins that were ticked."""
+        """
+        Open the Plugins dialog and turn on the plugins that were ticked.
+        """
+
         dlg = _plugins_dialog.PluginsDialog(self.mainframe)
         if dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             self.mainframe.plugin_host.apply_selection(dlg.selected_ids())
 
     @_check_types.do
     def on_ai_plugin(self) -> None:
-        """Pick which active AI plugin the application uses (remembered)."""
+        """
+        Pick which active AI plugin the application uses (remembered).
+        """
+
         _concentric_layout_dialog.choose_ai_plugin(self.mainframe, change=True)
 
     @_check_types.do
     def on_concentric_decisions(self) -> None:
-        """Open the list of what the concentric packer has learned from the user's answers."""
+        """
+        List what the concentric packer has learned from the user's answers.
+        """
+
         _concentric_decisions_dialog.ConcentricDecisionsDialog(self.mainframe).exec()
 
     @_check_types.do
     def on_debug_settings(self) -> None:
-        """Handle the debug settings event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Open the Debug Settings dialog.
+
+        The settings are stored and the window updated when it is accepted.
+        """
+
         dlg = _debug_settings.DebugSettingsDialog(self.mainframe)
         if dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             dlg.SetValues()

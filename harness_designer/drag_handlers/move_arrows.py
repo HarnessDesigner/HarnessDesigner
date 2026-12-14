@@ -1,5 +1,13 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The move arrows gizmo shown while a 3D drag is locked to one axis.
+
+:class:`MoveArrows` is the gizmo object and :class:`Arrows3D` draws its pair of
+arrows; :class:`ArrowsSchematic` and :class:`ArrowsPegboard` are the stand ins
+for the other two views.
+"""
+
 from typing import Union as _Union
 from typing import TYPE_CHECKING
 
@@ -32,37 +40,45 @@ ARROW_OFFSET_SCALE = 2.0
 
 
 class MoveArrows(_object_base.ObjectBase):
-    """Deliberately NOT registered via ``mainframe.add_object`` -- this
-    is a drag-in-progress gizmo, owned and rendered by whichever
-    ``DragHandler3D`` built it (see ``drag_handlers/editor_3d/
-    __init__.py``'s own ``render()``), through
-    ``BaseVar.render_handler()`` called directly by ``canvas_base.py``
-    at the same point as the selected object's own special rendering --
-    not through the ordinary per-object scene pipeline. Registering it
-    there used to leave its own depth/blend state to interfere with
-    whatever else was drawn around it that same frame, same underlying
-    problem :class:`~..rotation_handlers.rotation_rings.RotationRings`
-    had.
+    """
+    The pair of arrows that mark the locked axis of a 3D drag.
+
+    It is deliberately not registered with ``mainframe.add_object``. It belongs to
+    the drag in progress and is drawn by the
+    :class:`~harness_designer.drag_handlers.editor_3d.DragHandler3D` that built it,
+    through ``BaseVar.render_handler()``, which ``canvas_base.py`` calls at the
+    same point as the selected object's own special rendering, not through the
+    ordinary scene pipeline. Registering it used to leave its depth and blend state
+    to interfere with whatever else was drawn that frame, the same problem
+    :class:`~harness_designer.rotation_handlers.rotation_rings.RotationRings` had.
+
+    Public attributes:
+
+    * obj3d: The :class:`Arrows3D` that is drawn.
+    * objschematic: Schematic stand in.
+    * objpegboard: Peg board stand in.
     """
 
     @_check_types.do
     def __init__(self, obj_position: _point.Point, axis: str,
                  mainframe: "_ui.MainFrame", aabb: np.ndarray):
         """
-        Initialise the :class:`MoveArrows` instance.
+        Build the arrows for one locked axis next to the dragged object.
 
-        :param obj_position: Value for ``obj_position``.
-        :type obj_position: :class:`_point.Point`
+        :param obj_position: Live position of the dragged point; the arrows follow it.
+        :type obj_position: :class:`~harness_designer.geometry.point.Point`
 
-        :param axis: Value for ``axis``.
+        :param axis: The locked axis, ``'x'``, ``'y'`` or ``'z'``.
         :type axis: str
 
         :param mainframe: Main application frame.
-        :type mainframe: :class:`_ui.MainFrame`
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
 
-        :param aabb: Value for ``aabb``.
-        :type aabb: :class:`np.ndarray`
+        :param aabb: Minimum and maximum corners of the dragged object's bounding box;
+                     sets the size and offset of the arrows.
+        :type aabb: :class:`numpy.ndarray`
         """
+
         _object_base.ObjectBase.__init__(self, mainframe, None)
         self.objschematic = ArrowsSchematic(self)
         self.objpegboard = ArrowsPegboard(self)
@@ -71,14 +87,32 @@ class MoveArrows(_object_base.ObjectBase):
 
     @_check_types.do
     def set_treeitem(self, treeitem: "_objectbrowser.TreeItem") -> None:
+        """
+        Remember the object browser item of this object.
+
+        :param treeitem: The tree item.
+        :type treeitem: :class:`~harness_designer.ui.object_browser.objectbrowser.TreeItem`
+        """
+
         self._treeitem = treeitem
 
     @_check_types.do
     def get_treeitem(self) -> _Union["_objectbrowser.TreeItem", None]:
+        """
+        The object browser item of this object.
+
+        :returns: The tree item, ``None`` when none was set.
+        :rtype: :class:`~harness_designer.ui.object_browser.objectbrowser.TreeItem` | None
+        """
+
         return self._treeitem
 
     @_check_types.do
     def __del__(self) -> None:
+        """
+        Call :meth:`delete`, ignoring any error raised during teardown.
+        """
+
         try:
             self.delete()
         except Exception:  # NOQA
@@ -88,71 +122,178 @@ class MoveArrows(_object_base.ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
-        """No-op -- never registered via ``add_object``, so there's
-        nothing in the mainframe/tree/render loop to unregister; the
-        owning ``DragHandler3D`` just drops its own reference.
+        """
+        Do nothing.
+
+        The gizmo was never registered with ``add_object``, so there is nothing in the
+        main frame, tree or render loop to unregister; the owning handler just drops
+        its reference.
         """
 
     @_check_types.do
     def close(self) -> None:
+        """
+        Not supported for this gizmo.
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing; a gizmo cannot be selected.
+
+        :param flag: Ignored.
+        :type flag: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether the gizmo is selected; it never is.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
         return False
 
     @is_selected.setter
     @_check_types.do
     def is_selected(self, value: bool) -> None:
+        """
+        Ignore the assignment; a gizmo cannot be selected.
+
+        :param value: Ignored.
+        :type value: bool
+        """
+
         pass
 
 
 class ArrowsSchematic(_base_schematic.BaseSchematic):
+    """
+    Empty schematic view stand in for :class:`MoveArrows`.
+
+    The arrows exist only in the 3D editor.
+    """
 
     @_check_types.do
     def __init__(self, parent: MoveArrows):
+        """
+        Create a view object with nothing to draw.
+
+        :param parent: The gizmo this belongs to.
+        :type parent: :class:`MoveArrows`
+        """
+
         super().__init__(parent, None, None, None,
                          None, None, None)
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing; a gizmo cannot be selected.
+
+        :param flag: Ignored.
+        :type flag: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether the gizmo is selected; it never is.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
         return False
 
 
 class ArrowsPegboard(_base_pegboard.BasePegboard):
+    """
+    Empty peg board view stand in for :class:`MoveArrows`.
+
+    The arrows exist only in the 3D editor.
+    """
 
     @_check_types.do
     def __init__(self, parent: MoveArrows):
+        """
+        Create a view object with nothing to draw.
+
+        :param parent: The gizmo this belongs to.
+        :type parent: :class:`MoveArrows`
+        """
+
         super().__init__(parent, None, None, None,
                          None, None, None)
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
+        """
+        Do nothing; a gizmo cannot be selected.
+
+        :param flag: Ignored.
+        :type flag: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
+        """
+        Whether the gizmo is selected; it never is.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
         return False
 
 
 class Arrows3D(_base_3d.Base3D):
+    """
+    The 3D view of :class:`MoveArrows`.
+
+    One arrow mesh drawn twice per frame, pointing both ways along the locked axis.
+    """
 
     _floor_guard: bool = False
 
     @_check_types.do
     def __init__(self, parent: MoveArrows, obj_position: _point.Point, axis: str,
                  mainframe: "_ui.MainFrame", aabb: np.ndarray):
+        """
+        Size and place the two arrows and follow the dragged point.
+
+        :param parent: The gizmo this belongs to.
+        :type parent: :class:`MoveArrows`
+
+        :param obj_position: Live position of the dragged point; bound so that the
+                             arrows follow it.
+        :type obj_position: :class:`~harness_designer.geometry.point.Point`
+
+        :param axis: The locked axis; ``'x'`` or ``'z'``, anything else is taken as
+                     ``'y'``.
+        :type axis: str
+
+        :param mainframe: Main application frame.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param aabb: Minimum and maximum corners of the dragged object's bounding box.
+        :type aabb: :class:`numpy.ndarray`
+        """
 
         # Create cyan material
         color = _color.Color(0, 170, 170, 255)
@@ -222,12 +363,17 @@ class Arrows3D(_base_3d.Base3D):
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:
-        """Track position changes WITHOUT Base3D's floor-lock logic.
-
-        The base implementation re-applies the floor lock on every position
-        write, which pushes the arrows off their anchor whenever the dragged
-        object nears the ground plane.
         """
+        Track a position change without the floor lock of the base class.
+
+        The base implementation applies the floor lock again on every position write,
+        which would push the arrows off their anchor whenever the dragged object is
+        near the ground.
+
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         self._o_position = position.copy()
         self.numpy_position[:] = position.as_numpy
 
@@ -236,6 +382,14 @@ class Arrows3D(_base_3d.Base3D):
 
     @_check_types.do
     def _compute_aabb(self) -> None:
+        """
+        Compute the bounding box, keeping it above ground during construction.
+
+        While ``_floor_guard`` is set the minimum height is clamped to the ground, so
+        the inline floor lock check of the base class constructor leaves the arrows
+        where they are.
+        """
+
         _base_3d.Base3D._compute_aabb(self)
 
         if self._floor_guard:
@@ -245,6 +399,13 @@ class Arrows3D(_base_3d.Base3D):
 
     @_check_types.do
     def _on_obj_position(self, position: _point.Point) -> None:
+        """
+        Move the arrows by as much as the dragged point moved.
+
+        :param position: The dragged point after its move.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
         delta = position - self._o_obj_position
         self._o_obj_position = position.copy()
 
@@ -252,6 +413,13 @@ class Arrows3D(_base_3d.Base3D):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw both arrows, without floor reflection or stripe clipping.
+
+        :param shaders: The shader programs of the frame being drawn.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
+        """
+
         faces_program = shaders.faces
 
         with faces_program:

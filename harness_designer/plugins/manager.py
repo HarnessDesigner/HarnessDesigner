@@ -24,14 +24,26 @@ _ON_BY_DEFAULT = ('f51bc2f2-fb84-4830-a9e9-d8f89ece0cbc',)
 
 
 class PluginManager:
-    """Lists the plugins, keeps the user's choice of enabled ones and activates them in the background.
+    """
+    List the plugins, keep the enabled choice and activate in the background.
 
-    :param post: ``post(func, *args)`` runs ``func`` on the GUI thread.
-    :param progress: Called on the GUI thread with a status line while a library is installed.
+    * failed: Containers of the plugins whose registration could not be read.
+              They are not listed, and the dialog shows them with the reason.
     """
 
     @_check_types.do
     def __init__(self, post: Callable, progress: Callable[[str], None]):
+        """
+        Create the manager and its loader.
+
+        :param post: ``post(func, *args)`` runs ``func`` on the GUI thread.
+        :type post: Callable
+
+        :param progress: Called on the GUI thread with a status line while a
+                         library is installed.
+        :type progress: Callable[[str], None]
+        """
+
         self._post = post
         self._progress = progress
         self._loader = _loader.PluginLoader(progress=self._on_worker_progress)
@@ -43,7 +55,16 @@ class PluginManager:
 
     @_check_types.do
     def discover(self) -> list[_container.PluginContainer]:
-        """Read every plugin up to its ``RegisterPlugin`` call (nothing is installed); returns the listed plugins."""
+        """
+        Read every plugin up to its ``RegisterPlugin`` call.
+
+        Nothing is installed. Settings saved under folder names are re-keyed to
+        plugin ids, and the plugins that are on by default are turned on the
+        first time.
+
+        :returns: The listed plugins.
+        :rtype: list[:class:`~harness_designer.plugins.container.PluginContainer`]
+        """
 
         results = self._loader.discover()
         self.failed = [container for container in results if not container.ok]
@@ -54,8 +75,13 @@ class PluginManager:
 
     @_check_types.do
     def _enable_defaults(self) -> None:
-        """Turn on the plugins that are on by default, each the first time it is found: one the user has turned off
-        since stays off (``Config.plugins.defaults_applied``)."""
+        """
+        Turn on the plugins that are on by default, each the first time it is
+        found.
+
+        A plugin the user has turned off since stays off; the ones already
+        handled are remembered in ``Config.plugins.defaults_applied``.
+        """
 
         applied = list(_config.Config.plugins.defaults_applied)
         listed = {container.plugin_id for container in self.containers()}
@@ -70,9 +96,14 @@ class PluginManager:
 
     @_check_types.do
     def _migrate_folder_ids(self) -> None:
-        """Plugins used to be known by their folder name. Re-key what is saved under a folder name (the list of
-        plugins turned on, and each plugin's settings) to the plugin's GUID. A folder name two listed plugins share
-        is ambiguous and left alone."""
+        """
+        Re-key saved plugin data from folder names to plugin GUIDs.
+
+        Plugins used to be known by their folder name. What is saved under a
+        folder name (the list of plugins turned on, and each plugin's settings)
+        is moved to the plugin's GUID. A folder name that two listed plugins
+        share is ambiguous and is left alone.
+        """
 
         by_folder: dict[str, list[_container.PluginContainer]] = {}
 
@@ -116,25 +147,49 @@ class PluginManager:
 
     @_check_types.do
     def containers(self, *, active: bool | None = None) -> list[_container.PluginContainer]:
-        """The listed plugins (``active``: ``True`` / ``False`` keeps only the activated / not activated ones)."""
+        """
+        Return the listed plugins.
+
+        :param active: ``True`` or ``False`` keeps only the activated or not
+                       activated ones; ``None`` keeps both.
+        :type active: bool | None
+
+        :returns: The matching containers.
+        :rtype: list[:class:`~harness_designer.plugins.container.PluginContainer`]
+        """
 
         return _container.get_containers(active=active)
 
     @_check_types.do
     def enabled(self) -> list[str]:
-        """The ``plugin_id`` of every plugin the user turned on (``Config.plugins.enabled``)."""
+        """
+        Return the plugins the user turned on.
+
+        :returns: The ``plugin_id`` of each, from ``Config.plugins.enabled``.
+        :rtype: list[str]
+        """
 
         return list(_config.Config.plugins.enabled)
 
     @_check_types.do
     def set_enabled(self, plugin_ids: list[str]) -> None:
-        """Save which plugins are turned on."""
+        """
+        Save which plugins are turned on.
+
+        :param plugin_ids: Ids of the plugins that are on.
+        :type plugin_ids: list[str]
+        """
 
         _config.Config.plugins.enabled = list(plugin_ids)
 
     @_check_types.do
     def enabled_containers(self) -> list[_container.PluginContainer]:
-        """The listed plugins that are turned on."""
+        """
+        Return the listed plugins that are turned on.
+
+        :returns: Their containers.
+        :rtype: list[:class:`~harness_designer.plugins.container.PluginContainer`]
+        """
 
         enabled = self.enabled()
 
@@ -146,10 +201,19 @@ class PluginManager:
         containers: list[_container.PluginContainer],
         on_done: Callable[[_container.PluginContainer], None]
     ) -> None:
-        """Activate the plugins that are not active yet, one after another on a worker thread.
+        """
+        Activate plugins one after another on a worker thread.
 
-        ``on_done(container)`` is called on the GUI thread for each one when it has finished; its
-        ``error`` says whether it worked. A plugin that is already being activated is skipped.
+        Plugins that are active already, or are being activated now, are
+        skipped. The call returns at once.
+
+        :param containers: The plugins to activate.
+        :type containers: list[:class:`~harness_designer.plugins.container.PluginContainer`]
+
+        :param on_done: Called on the GUI thread for each plugin when it has
+                        finished; the container's ``error`` says whether it
+                        worked.
+        :type on_done: Callable[[:class:`~harness_designer.plugins.container.PluginContainer`], None]
         """
 
         with self._lock:
@@ -175,6 +239,18 @@ class PluginManager:
         containers: list[_container.PluginContainer],
         on_done: Callable[[_container.PluginContainer], None]
     ) -> None:
+        """
+        Worker thread body that activates the plugins in turn.
+
+        No exception is allowed to end the thread.
+
+        :param containers: The plugins to activate.
+        :type containers: list[:class:`~harness_designer.plugins.container.PluginContainer`]
+
+        :param on_done: Posted to the GUI thread once per finished plugin.
+        :type on_done: Callable[[:class:`~harness_designer.plugins.container.PluginContainer`], None]
+        """
+
         for container in containers:
             try:
                 self._loader.activate(container)
@@ -190,4 +266,11 @@ class PluginManager:
 
     @_check_types.do
     def _on_worker_progress(self, message: str) -> None:
+        """
+        Forward a status line from the worker thread to the GUI thread.
+
+        :param message: The status line.
+        :type message: str
+        """
+
         self._post(self._progress, message)

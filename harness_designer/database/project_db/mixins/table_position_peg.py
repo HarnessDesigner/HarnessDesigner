@@ -1,5 +1,11 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The peg board position of a row's data table overlay.
+
+Defines :class:`TablePositionPegMixin`.
+"""
+
 from .base import BaseMixin, DefaultStoredValue, DefaultStoredValueType
 from ....geometry import point as _point
 from .. import pjt_point_pegboard as _pjt_point_pegboard
@@ -7,16 +13,18 @@ from .... import check_types as _check_types
 
 
 class TablePositionPegMixin(BaseMixin):
-    """Peg-board data-table overlay position, mirroring
-    ``PositionPegboardMixin`` exactly -- a live, bindable ``Point`` backed
-    by a shared ``pjt_points_pegboard`` row (via a ``table_point_peg_id``
-    FK column), lazily created the first time it's needed.
+    """
+    Position of a row's data table overlay on the peg board.
 
-    Distinct from ``PositionPegboardMixin.position_pegboard`` -- that mixin
-    holds where the *anchor itself* sits on the peg board; this one holds
-    where that anchor's floating Excel-like data-table overlay
-    (``gl.canvas_pegboard.tables_overlay.PegboardTableWidget``) sits,
-    independently draggable away from its anchor.
+    It mirrors ``PositionPegboardMixin``: a live, bindable point backed by a
+    shared ``pjt_points_pegboard`` row through the ``table_point_peg_id`` column,
+    created the first time it is needed.
+
+    It is distinct from ``PositionPegboardMixin.position_pegboard``. That one holds
+    where the *anchor itself* sits on the peg board; this one holds where the
+    anchor's floating data table overlay
+    (``gl.canvas_pegboard.tables_overlay.PegboardTableWidget``) sits, draggable
+    independently of its anchor.
     """
 
     _stored_table_position_peg: _pjt_point_pegboard.PJTPointPegboard | DefaultStoredValueType | None = DefaultStoredValue
@@ -24,11 +32,16 @@ class TablePositionPegMixin(BaseMixin):
     @property
     @_check_types.do
     def table_position_peg(self) -> _point.Point:
-        """Return the data-table overlay's peg-board position.
-
-        :returns: Property value.
-        :rtype: :class:`_point.Point`
         """
+        The data table overlay's peg board position, as a live shared point.
+
+        The point row is looked up once and cached; a row without one gets a new
+        point at ``(0, 0, 0)``.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         if self._stored_table_position_peg is DefaultStoredValue:
             point_id = self.table_position_peg_id
 
@@ -50,11 +63,16 @@ class TablePositionPegMixin(BaseMixin):
     @property
     @_check_types.do
     def table_position_peg_id(self) -> bytes:
-        """Return the data-table overlay's peg-board position row id.
+        """
+        Row id of the point holding the overlay's position.
 
-        :returns: Property value.
+        Reading it creates and stores the point when the column is ``NULL``; use
+        :attr:`table_position_peg_id_raw` where that must not happen.
+
+        :returns: The point row id.
         :rtype: bytes
         """
+
         rows = self._table.select('table_point_peg_id', id=self._db_id)
         point_id = rows[0][0] if rows else None
 
@@ -69,11 +87,13 @@ class TablePositionPegMixin(BaseMixin):
     @table_position_peg_id.setter
     @_check_types.do
     def table_position_peg_id(self, value: bytes) -> None:
-        """Set the data-table overlay's peg-board position row id.
+        """
+        Point the overlay position at another point row and drop the cached point.
 
-        :param value: Value to store or process.
+        :param value: Point row id.
         :type value: bytes
         """
+
         self._stored_table_position_peg = DefaultStoredValue
 
         self._table.update(self._db_id, table_point_peg_id=value)
@@ -82,16 +102,20 @@ class TablePositionPegMixin(BaseMixin):
     @property
     @_check_types.do
     def table_position_peg_id_raw(self) -> bytes | None:
-        """The raw ``table_point_peg_id`` column value, ``None`` if this
-        anchor's data-table overlay position has never been computed.
-
-        Unlike :attr:`table_position_peg_id`, this never lazily creates
-        and persists a point -- use it anywhere a NULL must stay NULL
-        (e.g. :meth:`delete_table_overlay`, called during this anchor's
-        own ``delete()`` -- creating a fresh point just to immediately
-        look up a table-overlay row keyed by it would always find
-        nothing, for no reason).
         """
+        The raw ``table_point_peg_id`` column value.
+
+        Unlike :attr:`table_position_peg_id`, this never lazily creates and persists a
+        point. Use it anywhere a ``NULL`` must stay ``NULL``, e.g. in
+        :meth:`delete_table_overlay`, called during the anchor's own ``delete()``:
+        creating a fresh point just to look up a table overlay row keyed by it would
+        always find nothing.
+
+        :returns: The point row id, ``None`` if the overlay position has never been
+                  computed (or the row cannot be found).
+        :rtype: bytes | None
+        """
+
         # Same defensive shape as every other single-row-by-id lookup in
         # this codebase that turned out to need it this session
         # (PJTTransitionBranch.concentric/.bundle): an empty result used
@@ -103,21 +127,24 @@ class TablePositionPegMixin(BaseMixin):
 
     @_check_types.do
     def delete_table_overlay(self) -> None:
-        """Delete this anchor's own peg-board data-table overlay row
-        (``pjt_pegboard_tables``), if one exists -- call from each
-        mixing-in class's own ``delete()``, before deleting itself, since
-        the overlay is meaningless without its anchor (Phase 4 of the
-        point-safety-check rollout, 2026-09-02, see TODO.md).
-
-        Never touches the underlying shared point
-        (``table_point_peg_id``) itself -- that's left for
-        ``PJTPointPegboard.is_referenced()``/``delete()`` to handle, same
-        as every other shared point in this design. Uses
-        :attr:`table_position_peg_id_raw` specifically (not the lazily-
-        creating :attr:`table_position_peg_id`) so calling this on an
-        anchor that never had an overlay doesn't create one just to
-        immediately find nothing keyed by it.
         """
+        Delete this anchor's peg board data table overlay row, if there is one.
+
+        Call it from each mixing in class's own ``delete()``, before deleting itself,
+        since the overlay (a ``pjt_pegboard_tables`` row) is meaningless without its
+        anchor (Phase 4 of the point safety check rollout, 2026-09-02, see
+        ``TODO.md``).
+
+        The underlying shared point (``table_point_peg_id``) is never touched; that is
+        left for ``PJTPointPegboard.is_referenced()`` and ``delete()``, as for every
+        other shared point. :attr:`table_position_peg_id_raw` is used, so calling this
+        on an anchor that never had an overlay does not create a point just to find
+        nothing keyed by it.
+
+        The live object is deleted when there is one, so its views and GL texture are
+        freed; the bare row is deleted only when no view was ever built for it.
+        """
+
         point_id = self.table_position_peg_id_raw
         if point_id is None:
             return

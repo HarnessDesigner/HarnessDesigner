@@ -1,24 +1,36 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""The shield ring: the dashed ellipse the schematic draws across the wires a solder sleeve shields (user, 2026-11-12).
+"""
+The dashed shield ring the schematic draws for a solder sleeve.
 
-The sleeve's schematic state is three columns of its ``pjt_splices`` row and its own ``point2d``:
+The ring is an ellipse across the wires that the sleeve shields (user,
+2026-11-12). The sleeve's schematic state is three columns of its
+``pjt_splices`` row and its own ``point2d``:
 
-* ``point2d`` is the ring's CONNECTED narrow end: where the shield wire (the pigtail, a black wire that is auto routed to its pin) ends.
-* ``ring_dir`` (0 +X, 1 +Z, 2 -X, 3 -Z) is the direction from that end to the other narrow end: the long axis of the ellipse, which runs ACROSS
-  the shielded wires.
-* ``ring_size`` is the semi-long axis ``a`` (0 = not placed yet). The semi-short axis is ``a / RING_RATIO`` (1:3, user): the longer the
-  ring, the wider it is.
-* ``ring_hard`` is set once the user placed or sized the ring by hand: the automatic placement then leaves it where it is.
+* point2d: The ring's CONNECTED narrow end, where the shield wire (the
+           pigtail, a black wire that is auto routed to its pin) ends.
+* ring_dir: The direction (0 +X, 1 +Z, 2 -X, 3 -Z) from that end to the
+            other narrow end: the long axis of the ellipse, which runs
+            ACROSS the shielded wires.
+* ring_size: The semi-long axis ``a`` (0 = not placed yet). The semi-short
+             axis is ``a / RING_RATIO`` (1:3, user): the longer the ring,
+             the wider it is.
+* ring_hard: Set once the user placed or sized the ring by hand: the
+             automatic placement then leaves it where it is.
 
-The wires of the cable (``objects.cable_conductor.ConductorRun``) are routed THROUGH the ring: each one crosses the ellipse straight, in
-the direction of the wires, at the place where it leaves its terminal (:func:`gates`); ``wire_routing.reroute.reroute_wire`` routes
-the wire in legs to the two ends of that crossing. Everything else routes around the ring: the sleeve's schematic view gives the ring's
-box as its own bounds, which the router reads as an obstacle (``routing._housing_rects``), except for the cable's own wires
+The wires of the cable
+(:class:`~harness_designer.objects.cable_conductor.ConductorRun`) are routed
+THROUGH the ring: each one crosses the ellipse straight, in the direction of
+the wires, at the place where it leaves its terminal (:func:`gates`);
+``wire_routing.reroute.reroute_wire`` routes the wire in legs to the two ends
+of that crossing. Everything else routes around the ring: the sleeve's
+schematic view gives the ring's box as its own bounds, which the router reads
+as an obstacle (``routing._housing_rects``), except for the cable's own wires
 (``routing._obstacle_excludes``).
 
-:func:`auto_place` puts the ring at the closest place beyond the terminals' wire stubs where it can circle all of the cable's wires with no
-other wire (and nothing else) in its box.
+:func:`auto_place` puts the ring at the closest place beyond the terminals'
+wire stubs where it can circle all of the cable's wires with no other wire
+(and nothing else) in its box.
 """
 
 import math
@@ -53,8 +65,17 @@ MAX_STEPS = 80
 
 
 class Ring(NamedTuple):
-    """A shield ring: ``tip`` the connected narrow end, ``far`` the other, ``center``, ``u`` the unit direction tip -> far (across the wires),
-    ``a`` / ``b`` the semi-long / semi-short axes."""
+    """
+    The geometry of one shield ring ellipse.
+
+    * tip: ``(x, z)`` of the connected narrow end.
+    * far: ``(x, z)`` of the other narrow end.
+    * center: ``(x, z)`` of the centre.
+    * u: Unit direction from *tip* to *far*, across the wires.
+    * a: Semi-long axis.
+    * b: Semi-short axis.
+    """
+
     tip: tuple[float, float]
     far: tuple[float, float]
     center: tuple[float, float]
@@ -65,14 +86,47 @@ class Ring(NamedTuple):
 
 @_check_types.do
 def wires_length(low: float, high: float, pitch: float) -> float:
-    """The length of a ring that circles wires from *low* to *high* across (their stubs' coordinates): one *pitch* for each wire, which is
-    the span between the outer wires and one pitch more (half a pitch beyond each of them). N wires side by side are N pitches."""
+    """
+    Return the length of a ring that circles a row of wires.
+
+    It is the span between the outer wires plus one pitch (half a pitch beyond
+    each of them), so N wires side by side are N pitches.
+
+    :param low: Lowest stub coordinate across the wires.
+    :type low: float
+
+    :param high: Highest stub coordinate across the wires.
+    :type high: float
+
+    :param pitch: Distance between neighbouring wires.
+    :type pitch: float
+
+    :returns: The length of the ring's long axis.
+    :rtype: float
+    """
+
     return (high - low) + pitch
 
 
 @_check_types.do
 def ring_from(tip: tuple[float, float], direction: int, size: float) -> Ring:
-    """The ring with its connected end at *tip*, long axis in direction code *direction* and semi-long axis *size*."""
+    """
+    Build a ring from its connected end, direction and size.
+
+    :param tip: ``(x, z)`` of the connected narrow end.
+    :type tip: tuple[float, float]
+
+    :param direction: Direction code of the long axis, an index into
+        ``DIRECTIONS``.
+    :type direction: int
+
+    :param size: Semi-long axis of the ellipse.
+    :type size: float
+
+    :returns: The ring, with a semi-short axis of ``size / RING_RATIO``.
+    :rtype: :class:`Ring`
+    """
+
     ux, uz = DIRECTIONS[direction]
 
     return Ring(tip=(tip[0], tip[1]), far=(tip[0] + ux * 2.0 * size, tip[1] + uz * 2.0 * size),
@@ -81,7 +135,18 @@ def ring_from(tip: tuple[float, float], direction: int, size: float) -> Ring:
 
 @_check_types.do
 def ring_of(splice_db: "_pjt_splice.PJTSplice") -> _Union[Ring, None]:
-    """The ring a sleeve's row stores, or ``None`` while it has none (not a sleeve, or not placed yet)."""
+    """
+    Return the ring stored in a sleeve's database row.
+
+    :param splice_db: The splice row of the sleeve.
+    :type splice_db:
+        :class:`~harness_designer.database.project_db.pjt_splice.PJTSplice`
+
+    :returns: The ring, or ``None`` while the row has none (not a sleeve, or not
+        placed yet).
+    :rtype: :class:`Ring` or None
+    """
+
     size = splice_db.ring_size
 
     if size <= 0.0:
@@ -94,7 +159,18 @@ def ring_of(splice_db: "_pjt_splice.PJTSplice") -> _Union[Ring, None]:
 
 @_check_types.do
 def ring_rect(ring: Ring) -> tuple[float, float, float, float]:
-    """The box of a ring, ``(min_x, min_z, max_x, max_z)``: the long axis is along X or Z, so it is axis aligned."""
+    """
+    Return the bounding box of a ring.
+
+    The long axis lies along X or Z, so the box is axis aligned and tight.
+
+    :param ring: The ring.
+    :type ring: :class:`Ring`
+
+    :returns: ``(min_x, min_z, max_x, max_z)``.
+    :rtype: tuple[float, float, float, float]
+    """
+
     half_x = ring.a if ring.u[0] != 0.0 else ring.b
     half_z = ring.a if ring.u[1] != 0.0 else ring.b
 
@@ -103,7 +179,19 @@ def ring_rect(ring: Ring) -> tuple[float, float, float, float]:
 
 @_check_types.do
 def direction_code(ux: float, uz: float) -> int:
-    """The ``ring_dir`` code of the cardinal direction nearest to ``(ux, uz)``."""
+    """
+    Return the ``ring_dir`` code of the cardinal direction nearest a vector.
+
+    :param ux: X component of the vector.
+    :type ux: float
+
+    :param uz: Z component of the vector.
+    :type uz: float
+
+    :returns: 0 (+X), 1 (+Z), 2 (-X) or 3 (-Z).
+    :rtype: int
+    """
+
     if abs(ux) >= abs(uz):
         return 0 if ux >= 0.0 else 2
 
@@ -112,7 +200,17 @@ def direction_code(ux: float, uz: float) -> int:
 
 @_check_types.do
 def runs_of(cable: "_cable.Cable") -> list["_wire_obj.Wire"]:
-    """The drawn conductors of a cable (``ConductorRun``), the shield conductor left out."""
+    """
+    Return the drawn, connected conductors of a cable, without the shield.
+
+    :param cable: The cable.
+    :type cable: :class:`~harness_designer.objects.cable.Cable`
+
+    :returns: The conductor runs
+        (:class:`~harness_designer.objects.cable_conductor.ConductorRun`).
+    :rtype: list[:class:`~harness_designer.objects.wire.Wire`]
+    """
+
     runs = []
 
     for conductor in cable.db_obj.conductors:
@@ -129,9 +227,22 @@ def runs_of(cable: "_cable.Cable") -> list["_wire_obj.Wire"]:
 
 @_check_types.do
 def beyond_sign(sleeve: "_splice.Splice") -> float:
-    """Which side of the ring is the far side from the housing the cable's wires leave: ``+1`` when the ring lies beyond the wires' stubs
-    in the direction ``v = (-uz, ux)`` of its short axis (its ``sin`` half is the far one), ``-1`` when it lies on the other side. ``+1`` when
-    that can't be told (no cable, no drawn wire)."""
+    """
+    Tell which side of a ring is the one away from the wires' housing.
+
+    The test uses the ring's short axis direction ``v = (-uz, ux)`` and the stub
+    (or pin) of the first drawn wire of the cable.
+
+    :param sleeve: The sleeve that owns the ring.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: ``+1.0`` when the ring lies beyond the wires' stubs in the
+        direction ``v`` (the ``sin`` half of the ellipse is the far one),
+        ``-1.0`` when it lies on the other side. ``+1.0`` when that cannot be
+        told (no ring, no cable, no drawn wire).
+    :rtype: float
+    """
+
     row = sleeve.db_obj
     ring = ring_of(row)
     found = row.shield_cable
@@ -158,8 +269,21 @@ def beyond_sign(sleeve: "_splice.Splice") -> float:
 
 @_check_types.do
 def end_stubs(run: "_wire_obj.Wire", at_start: bool) -> tuple[tuple[float, float], tuple[float, float] | None]:
-    """``(pin, stub)`` of a run at one end: the 2D point the wire ends on, and the end of its mandatory straight exit stub (``None`` when
-    it has none, e.g. it ends on a splice)."""
+    """
+    Return the pin point and exit stub of a run at one end.
+
+    :param run: The conductor run or wire.
+    :type run: :class:`~harness_designer.objects.wire.Wire`
+
+    :param at_start: ``True`` for the start end, ``False`` for the stop end.
+    :type at_start: bool
+
+    :returns: ``(pin, stub)``: the 2D point the wire ends on, and the end of its
+        mandatory straight exit stub (``None`` when it has none, e.g. it ends on
+        a splice).
+    :rtype: tuple[tuple[float, float], tuple[float, float] or None]
+    """
+
     from . import reroute as _reroute
 
     end = run.db_obj.start_position2d if at_start else run.db_obj.stop_position2d
@@ -170,12 +294,27 @@ def end_stubs(run: "_wire_obj.Wire", at_start: bool) -> tuple[tuple[float, float
 
 @_check_types.do
 def gates(project: "_project.Project", run: "_wire_obj.Wire") -> list[tuple[bool, tuple[float, float], tuple[float, float]]]:
-    """Where *run* crosses the shield rings of its cable, one ``(at_start, near, far)`` per end that has a ring.
-
-    The wire crosses the ring straight, along the direction of the wires (across the ring's long axis), at the place where it leaves its
-    terminal: ``near`` is the point just before the ring on the terminal's side and ``far`` the one just after it. The wire is routed up to
-    ``near``, runs straight to ``far`` (through the ellipse) and is routed on from there.
     """
+    Return where a conductor crosses the shield rings of its cable.
+
+    The wire crosses a ring straight, along the direction of the wires (across
+    the ring's long axis), at the place where it leaves its terminal. It is
+    routed up to the near point, runs straight through the ellipse to the far
+    point and is routed on from there. The crossing is kept within 0.9 of the
+    semi-long axis from the centre.
+
+    :param project: The project. Not used by this function.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param run: The conductor run.
+    :type run: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: One ``(at_start, near, far)`` per end that has a ring: ``near`` is
+        the point just before the ring on the terminal's side and ``far`` the one
+        just after it.
+    :rtype: list[tuple[bool, tuple[float, float], tuple[float, float]]]
+    """
+
     cable = run.node.cable
     pitch = _wire_routing._lane_spacing()  # NOQA
     result = []
@@ -215,8 +354,23 @@ def gates(project: "_project.Project", run: "_wire_obj.Wire") -> list[tuple[bool
 
 @_check_types.do
 def ordered_gates(project: "_project.Project", run: "_wire_obj.Wire") -> list[tuple[tuple[float, float], tuple[float, float]]]:
-    """:func:`gates` of *run* as ``(first, second)`` pairs in the order the wire runs from its start end to its stop end (at the stop end
-    the wire reaches the far side of the ring first)."""
+    """
+    Return the ring crossings of a run in the order the wire runs.
+
+    These are the :func:`gates` of *run* ordered from its start end to its stop
+    end. At the stop end the wire reaches the far side of the ring first, so
+    that pair is swapped.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param run: The conductor run.
+    :type run: :class:`~harness_designer.objects.wire.Wire`
+
+    :returns: One ``(first, second)`` point pair per ring.
+    :rtype: list[tuple[tuple[float, float], tuple[float, float]]]
+    """
+
     legs = []
 
     for at_start, near, far in gates(project, run):
@@ -227,7 +381,22 @@ def ordered_gates(project: "_project.Project", run: "_wire_obj.Wire") -> list[tu
 
 @_check_types.do
 def excluded_for(wire: "_wire_obj.Wire", splice: "_splice.Splice") -> bool:
-    """Whether the ring of *splice* is no obstacle to *wire*: *wire* is a conductor of the cable that *splice* is the sleeve of."""
+    """
+    Test whether a splice's ring is no obstacle to a particular wire.
+
+    That is so when the wire is a conductor of the cable that the splice is the
+    solder sleeve of.
+
+    :param wire: The wire being routed.
+    :type wire: :class:`~harness_designer.objects.wire.Wire`
+
+    :param splice: The splice that may be an obstacle.
+    :type splice: :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: ``True`` when the wire may run into the splice's box.
+    :rtype: bool
+    """
+
     from ..objects import cable_conductor as _cable_conductor
 
     if not isinstance(wire, _cable_conductor.ConductorRun):
@@ -251,9 +420,42 @@ def excluded_for(wire: "_wire_obj.Wire", splice: "_splice.Splice") -> bool:
 @_check_types.do
 def foreign_pins(project: "_project.Project", own: set, wire_dir: tuple[float, float], u: tuple[float, float], along: float,
                  low: float, high: float, pitch: float) -> int:
-    """How many wires that are not in *own* (the cable's wires and the sleeve's) leave the housing between *low* and *high* across
-    (``u``), on the housing's side the cable's wires leave from (*along*, in the direction of ``wire_dir``): one for each pin, in the order
-    the pins are displayed, that is on the ring's span without being the cable's."""
+    """
+    Count the other wires' pins that lie on a ring's span.
+
+    A pin is counted when a connected wire that is not in *own* ends on the
+    housing side the cable's wires leave from (within half a pitch of *along*,
+    measured in the direction *wire_dir*) and between *low* and *high* across
+    (measured along *u*). Each pin position is counted once.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param own: The cable's wires and the sleeve's wires, which are not counted.
+    :type own: set
+
+    :param wire_dir: Unit direction the cable's wires leave their pins.
+    :type wire_dir: tuple[float, float]
+
+    :param u: Unit direction across the wires.
+    :type u: tuple[float, float]
+
+    :param along: Position of the cable's pins along *wire_dir*.
+    :type along: float
+
+    :param low: Low end of the ring's span along *u*.
+    :type low: float
+
+    :param high: High end of the ring's span along *u*.
+    :type high: float
+
+    :param pitch: Distance between neighbouring wires.
+    :type pitch: float
+
+    :returns: The number of distinct pins.
+    :rtype: int
+    """
+
     seen = set()
 
     for wire in project.schematic_wires:
@@ -277,7 +479,28 @@ def foreign_pins(project: "_project.Project", own: set, wire_dir: tuple[float, f
 @_check_types.do
 def _rect_blocked(project: "_project.Project", rect: tuple[float, float, float, float],
                   own_wires: set, own_aabb: list[int]) -> bool:
-    """Whether anything but the cable's own wires is in *rect*: another wire's path, a housing, a note, another splice or ring."""
+    """
+    Test whether anything but the cable's own wires is in a box.
+
+    Another wire's path, a housing, a note, another splice or another ring all
+    block the box.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param rect: ``(min_x, min_z, max_x, max_z)``.
+    :type rect: tuple[float, float, float, float]
+
+    :param own_wires: Wires that do not count.
+    :type own_wires: set
+
+    :param own_aabb: AABB pool row indices that do not count.
+    :type own_aabb: list[int]
+
+    :returns: ``True`` when the box is not free.
+    :rtype: bool
+    """
+
     from . import reroute as _reroute
 
     for wire in project.schematic_wires:
@@ -292,13 +515,34 @@ def _rect_blocked(project: "_project.Project", rect: tuple[float, float, float, 
 
 @_check_types.do
 def auto_place(project: "_project.Project", cable: "_cable.Cable", at_start: bool, sleeve: "_splice.Splice") -> bool:
-    """Put the ring of the sleeve on one end of *cable* at the closest place where it circles all of the cable's wires and no other wire
-    passes through it (user, 2026-11-12): straight out from the wires' terminal stubs, beyond them, one lane spacing further out at a time
-    until its box is free. A hard set ring (``ring_hard``) is left alone.
-
-    :returns: ``True`` when the ring is placed (or is hard set), ``False`` when no place was found (the ring is left as it was) or there is
-        nothing to circle (no drawn wire of the cable).
     """
+    Place a sleeve's ring around the cable's wires at one end of the cable.
+
+    The ring goes to the closest place where it circles all of the cable's wires
+    and no other wire passes through it (user, 2026-11-12): straight out from
+    the wires' terminal stubs, beyond them, one lane spacing further out at a
+    time until its box is free, giving up after ``MAX_STEPS`` tries. It is
+    pushed out one more pitch for every other wire's pin on its span. A hard set
+    ring (``ring_hard``) is left alone.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param cable: The cable.
+    :type cable: :class:`~harness_designer.objects.cable.Cable`
+
+    :param at_start: ``True`` for the sleeve on the start end of the cable.
+    :type at_start: bool
+
+    :param sleeve: The sleeve whose ring is placed.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: ``True`` when the ring is placed (or is hard set), ``False`` when
+        no place was found (the ring is left as it was) or there is nothing to
+        circle (no drawn wire of the cable).
+    :rtype: bool
+    """
+
     row = sleeve.db_obj
 
     if row.ring_hard:
@@ -408,6 +652,28 @@ def auto_place(project: "_project.Project", cable: "_cable.Cable", at_start: boo
 
 @_check_types.do
 def _rect_for(cx: float, cz: float, u: tuple[float, float], a: float, b: float) -> tuple[float, float, float, float]:
+    """
+    Return the box of an ellipse given by its centre, direction and axes.
+
+    :param cx: X of the centre.
+    :type cx: float
+
+    :param cz: Z of the centre.
+    :type cz: float
+
+    :param u: Unit direction of the long axis, along X or Z.
+    :type u: tuple[float, float]
+
+    :param a: Semi-long axis.
+    :type a: float
+
+    :param b: Semi-short axis.
+    :type b: float
+
+    :returns: ``(min_x, min_z, max_x, max_z)``.
+    :rtype: tuple[float, float, float, float]
+    """
+
     half_x = a if u[0] != 0.0 else b
     half_z = a if u[1] != 0.0 else b
 
@@ -416,12 +682,35 @@ def _rect_for(cx: float, cz: float, u: tuple[float, float], a: float, b: float) 
 
 @_check_types.do
 def _padded(rect: tuple[float, float, float, float], by: float) -> tuple[float, float, float, float]:
+    """
+    Return a box grown by the same amount on every side.
+
+    :param rect: ``(min_x, min_z, max_x, max_z)``.
+    :type rect: tuple[float, float, float, float]
+
+    :param by: Distance to grow by.
+    :type by: float
+
+    :returns: The grown box.
+    :rtype: tuple[float, float, float, float]
+    """
+
     return rect[0] - by, rect[1] - by, rect[2] + by, rect[3] + by
 
 
 @_check_types.do
 def _pigtail_target(sleeve: "_splice.Splice") -> tuple[float, float] | None:
-    """Where the sleeve's shield wire goes to: the 2D point of the far end of the first connected wire on the sleeve; ``None`` if none."""
+    """
+    Return where the sleeve's shield wire goes to.
+
+    :param sleeve: The sleeve.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: The 2D point of the far end of the first connected wire on the
+        sleeve, or ``None`` if there is none.
+    :rtype: tuple[float, float] or None
+    """
+
     for wire in sleeve.branch_wires:
         if not wire.is_connected:
             continue
@@ -435,8 +724,20 @@ def _pigtail_target(sleeve: "_splice.Splice") -> tuple[float, float] | None:
 
 @_check_types.do
 def _pigtail_exit(sleeve: "_splice.Splice") -> tuple[tuple[float, float], tuple[float, float]] | None:
-    """``(pin, stub)`` at the far end of the sleeve's first connected wire (the shield wire): where it ends and the end of its straight exit
-    stub; ``None`` when there is no such wire or its end has no stub (it does not end on a terminal)."""
+    """
+    Return the pin and exit stub at the far end of the sleeve's shield wire.
+
+    The shield wire is taken to be the sleeve's first connected wire.
+
+    :param sleeve: The sleeve.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: ``(pin, stub)``: where the wire ends and the end of its straight
+        exit stub. ``None`` when there is no such wire or its end has no stub
+        (it does not end on a terminal).
+    :rtype: tuple[tuple[float, float], tuple[float, float]] or None
+    """
+
     from . import reroute as _reroute
 
     for wire in sleeve.branch_wires:
@@ -458,7 +759,32 @@ def _pigtail_exit(sleeve: "_splice.Splice") -> tuple[tuple[float, float], tuple[
 @_check_types.do
 def _write(project: "_project.Project", sleeve: "_splice.Splice", center: tuple[float, float], u: tuple[float, float], a: float,
            target: tuple[float, float] | None) -> None:
-    """Store a ring: the connected end is the narrow end nearer to *target*, its place is the sleeve's own point."""
+    """
+    Store a ring on its sleeve and reload the sleeve's view.
+
+    The connected end is the narrow end nearer to *target*, and its place is the
+    sleeve's own 2D point. Only values that changed are written.
+
+    :param project: The project. Not used by this function.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param sleeve: The sleeve that owns the ring.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+    :param center: ``(x, z)`` of the ring's centre.
+    :type center: tuple[float, float]
+
+    :param u: Unit direction of the long axis.
+    :type u: tuple[float, float]
+
+    :param a: Semi-long axis.
+    :type a: float
+
+    :param target: Point the shield wire goes to, or ``None``, in which case the
+        end at ``center - u * a`` is the connected one.
+    :type target: tuple[float, float] or None
+    """
+
     row = sleeve.db_obj
 
     first = (center[0] - u[0] * a, center[1] - u[1] * a)
@@ -488,8 +814,22 @@ def _write(project: "_project.Project", sleeve: "_splice.Splice", center: tuple[
 
 @_check_types.do
 def move_ring(project: "_project.Project", sleeve: "_splice.Splice", tip: tuple[float, float]) -> None:
-    """The user moved the connected end of the ring: it is now hard set there, the shield wire is routed to it again and the cable's wires
-    are routed through the ring."""
+    """
+    Move the connected end of a ring at the user's request.
+
+    The ring becomes hard set at the new place, then the cable is routed again:
+    its wires through the ring and the shield wire to it.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param sleeve: The sleeve that owns the ring.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+    :param tip: ``(x, z)`` the connected end was moved to.
+    :type tip: tuple[float, float]
+    """
+
     row = sleeve.db_obj
     row.ring_hard = True
 
@@ -502,8 +842,24 @@ def move_ring(project: "_project.Project", sleeve: "_splice.Splice", tip: tuple[
 
 @_check_types.do
 def resize_ring(project: "_project.Project", sleeve: "_splice.Splice", far: tuple[float, float]) -> None:
-    """The user dragged the far narrow end of the ring: the connected end stays, the ring is as long as the distance to the far end along
-    its long axis (and so as wide as that over :data:`RING_RATIO`), and it is hard set."""
+    """
+    Resize a ring from the user dragging its far narrow end.
+
+    The connected end stays put. The ring's length is the distance to the dragged
+    point measured along its long axis (so its width is that over
+    :data:`RING_RATIO`), never shorter than ``MIN_HALF_LENGTH`` allows, and the
+    ring becomes hard set. Nothing happens when the sleeve has no ring.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param sleeve: The sleeve that owns the ring.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+
+    :param far: ``(x, z)`` the far end was dragged to.
+    :type far: tuple[float, float]
+    """
+
     row = sleeve.db_obj
     ring = ring_of(row)
 
@@ -522,7 +878,19 @@ def resize_ring(project: "_project.Project", sleeve: "_splice.Splice", far: tupl
 
 @_check_types.do
 def refresh(project: "_project.Project", sleeve: "_splice.Splice") -> None:
-    """Route the sleeve's cable again after its ring changed: the wires through the ring, the shield wire to its end."""
+    """
+    Route a sleeve's cable again after its ring changed.
+
+    The cable's wires are routed through the ring and the shield wire to its
+    connected end. Nothing happens when the sleeve has no cable.
+
+    :param project: The project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param sleeve: The sleeve whose ring changed.
+    :type sleeve: :class:`~harness_designer.objects.splice.Splice`
+    """
+
     from . import reroute as _reroute
 
     found = sleeve.db_obj.shield_cable

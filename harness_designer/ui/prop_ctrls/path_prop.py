@@ -1,5 +1,8 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Property control for a file path.
+"""
 
 from PySide6 import QtWidgets
 from PySide6 import QtCore
@@ -10,23 +13,27 @@ from ... import check_types as _check_types
 
 
 class PathProperty(QtWidgets.QWidget):
-    """Represent a path property in :mod:`harness_designer.ui.prop_ctrls.path_prop`.
+    """
+    Captioned path field with a browse button.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    The browse button is disabled while the text starts with ``http``.
+    ``propertyChanged`` is emitted with a
+    :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
+    when the path changes.
     """
 
     propertyChanged: QtCore.SignalInstance = QtCore.Signal(object)
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str):
-        """Initialise the :class:`PathProperty` instance.
+        """
+        Build the caption and path field.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
-        :type label: `str`
+        :param label: Caption shown beside the control.
+        :type label: str
         """
 
         super().__init__(parent)
@@ -50,7 +57,12 @@ class PathProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_text_edited(self, _: str) -> None:
         """
-        Handle the text edited event.
+        Update the browse button after the user types.
+
+        The check is deferred to the next event loop pass.
+
+        :param _: New text; the field is read when the check runs instead.
+        :type _: str
         """
 
         QtCore.QTimer.singleShot(0, lambda: self._ctrl.path_button.setEnabled(
@@ -59,10 +71,10 @@ class PathProperty(QtWidgets.QWidget):
     @_check_types.do
     def _on_path_changed(self, path: str) -> None:
         """
-        Handle the path changed event.
+        Store a new path and report it.
 
-        :param path: Filesystem path.
-        :type path: `str`
+        :param path: File path or URL.
+        :type path: str
         """
 
         if path == self._value:
@@ -79,10 +91,10 @@ class PathProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetWildcards(self, value: str) -> None:
         """
-        Execute the set wildcards operation.
+        Set the name filter of the file dialog.
 
-        :param value: Value to store or process.
-        :type value: `str`
+        :param value: Qt file dialog filter string.
+        :type value: str
         """
 
         self._ctrl.SetWildcards(value)
@@ -90,10 +102,10 @@ class PathProperty(QtWidgets.QWidget):
     @_check_types.do
     def GetValue(self) -> str:
         """
-        Execute the get value operation.
+        Return the current path.
 
-        :returns: Return value. UNKNOWN details.
-        :rtype: `str`
+        :returns: The path.
+        :rtype: str
         """
 
         return self._value
@@ -101,10 +113,10 @@ class PathProperty(QtWidgets.QWidget):
     @_check_types.do
     def SetValue(self, value: str) -> None:
         """
-        Execute the set value operation.
+        Show a path without emitting ``propertyChanged``.
 
-        :param value: Value to store or process.
-        :type value: `str`
+        :param value: File path or URL.
+        :type value: str
         """
 
         self._value = value
@@ -113,9 +125,25 @@ class PathProperty(QtWidgets.QWidget):
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the caption shown beside the control.
+
+        The text is shown exactly as given; no colon is added.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self._st.setText(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label

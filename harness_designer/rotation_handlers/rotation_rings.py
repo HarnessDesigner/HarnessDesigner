@@ -96,13 +96,24 @@ class RotationRings(_object_base.ObjectBase):
 
     @_check_types.do
     def __init__(self, canvas: "_canvas_window_base.CanvasWindowBase", selected: "_objects.ObjectBase"):
-        """Initialise the :class:`RotationRings` instance.
-
-        :param canvas: Canvas instance.
-        :type canvas: :class:`_canvas.Canvas`
-        :param selected: The selected object the rings surround.
-        :type selected: :class:`_objects.ObjectBase`
         """
+        Build the rotation gizmo for the view whose canvas armed it.
+
+        Only that view's gizmo is built (:attr:`obj3d`, :attr:`objschematic` or
+        :attr:`objpegboard`); the other two stay ``None``. A wait cursor is shown
+        while it is built.
+
+        When the selected object's angle is not locked (only objects such as a note
+        compute their own angle) it is locked here, and :meth:`delete` unlocks it
+        again if the angle never changed.
+
+        :param canvas: The canvas that armed the gizmo.
+        :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_window_base.CanvasWindowBase`
+
+        :param selected: The object the rings surround.
+        :type selected: :class:`~harness_designer.objects.object_base.ObjectBase`
+        """
+
         mainframe = canvas.mainframe
 
         _object_base.ObjectBase.__init__(self, mainframe, None)
@@ -179,25 +190,34 @@ class RotationRings(_object_base.ObjectBase):
 
     @_check_types.do
     def set_treeitem(self, treeitem: "_objectbrowser.TreeItem") -> None:
-        """Set the treeitem.
-
-        :param treeitem: Value for ``treeitem``.
-        :type treeitem: UNKNOWN
         """
+        Store the object browser item for this gizmo.
+
+        :param treeitem: The tree item.
+        :type treeitem: :class:`~harness_designer.ui.object_browser.objectbrowser.TreeItem`
+        """
+
         self._treeitem = treeitem
 
     @_check_types.do
     def get_treeitem(self) -> "_objectbrowser.TreeItem":
-        """Return the treeitem.
-
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Return the stored object browser item.
+
+        :returns: The tree item, ``None`` when none was set.
+        :rtype: :class:`~harness_designer.ui.object_browser.objectbrowser.TreeItem` | None
+        """
+
         return self._treeitem
 
     @_check_types.do
     def __del__(self) -> None:
-        """Execute the del operation."""
+        """
+        Detach the gizmo when it is garbage collected, ignoring any error.
+
+        The application may already be closing, in which case the canvas, GL context
+        or database row the detach touches can be gone.
+        """
 
         # we need to avoid an error that can occur when the application closes
         # and the rings have not yet been removed. Deleting the rings after
@@ -217,21 +237,19 @@ class RotationRings(_object_base.ObjectBase):
 
     @_check_types.do
     def delete(self) -> None:
-        """Unbind from the tracked object and free each view's GL buffers
-        -- never registered via ``add_object`` (see this class's own
-        docstring), so there's nothing in the mainframe/tree/render loop
-        to unregister.
-
-        The sole method every close path (a plain right-click toggle-off
-        or a miss-click that dismisses the gizmo -- see
-        ``objects_3d.base_3d.Base3D._handle_rotation_interaction``'s own
-        two branches, and its schematic/pegboard siblings) actually
-        calls -- which is exactly why the angle-lock revert check
-        belongs here rather than duplicated at each of those call sites
-        (or worse, inferred indirectly from before/after state around
-        them): see :meth:`__init__`'s own docstring for the full
-        reasoning.
         """
+        Unbind from the tracked object and free the view gizmo's GL buffers.
+
+        The gizmo is never registered with ``add_object`` (see the class docstring),
+        so there is nothing in the main frame, tree or render loop to unregister.
+
+        This is the one method every close path calls (a right-click toggle-off or a
+        miss-click that dismisses the gizmo, see
+        ``objects_3d.base_3d.Base3D._handle_rotation_interaction`` and its schematic
+        and pegboard siblings), which is why the angle-lock revert is here: an angle
+        that was locked by :meth:`__init__` and did not change is unlocked again.
+        """
+
         if self._angle_lock_snapshot is not None:
             db_obj = self.selected.db_obj
             if tuple(db_obj.angle3d.as_euler_float) == self._angle_lock_snapshot:
@@ -250,68 +268,91 @@ class RotationRings(_object_base.ObjectBase):
 
     @_check_types.do
     def close(self) -> None:
-        """Execute the close operation.
-
-        :raises NotImplementedError: Raised when the operation cannot be completed.
         """
+        Not supported for a rotation gizmo.
+
+        :raises NotImplementedError: Always.
+        """
+
         raise NotImplementedError
 
     @_check_types.do
     def drag_reading(self) -> tuple | None:
-        """The angle being dragged, for the mouse pointer; see ``drag_reading`` on the view's own gizmo."""
+        """
+        Return the angle being dragged, for the mouse pointer.
+
+        See ``drag_reading`` on the view's own gizmo.
+
+        :returns: The reading, or ``None`` when no inner-band drag is running.
+        :rtype: tuple | None
+        """
+
         return self._render_target.drag_reading()
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Render this gizmo -- called via ``BaseVar.render_handler()``,
-        same uniform entry point every handler type exposes (see
-        :meth:`drag_handlers.base.DragHandlerBase.render` and
-        :meth:`add_handlers.base.AddHandlerBase.render`). Delegates to
-        whichever one of :attr:`obj3d`/:attr:`objschematic`/
-        :attr:`objpegboard` matches the view that armed this instance
-        (see :attr:`_render_target`, resolved once in :meth:`__init__`).
         """
+        Draw the gizmo.
+
+        Called through ``BaseVar.render_handler()``, the same entry point every
+        handler type has (see :meth:`drag_handlers.base.DragHandlerBase.render` and
+        :meth:`add_handlers.base.AddHandlerBase.render`). It is passed on to the view
+        gizmo that :meth:`__init__` built.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         self._render_target.render(shaders)
 
     @_check_types.do
     def set_selected(self, flag: bool) -> None:
-        """Set the selected.
-
-        :param flag: Value for ``flag``.
-        :type flag: UNKNOWN
         """
+        Do nothing; the gizmo itself cannot be selected.
+
+        :param flag: Ignored.
+        :type flag: bool
+        """
+
         pass
 
     @property
     @_check_types.do
     def is_selected(self) -> bool:
-        """Return the is selected.
+        """
+        Always ``False``; the gizmo itself cannot be selected.
 
-        :returns: Property value. UNKNOWN details.
+        :returns: ``False``.
         :rtype: bool
         """
+
         return False
 
     @is_selected.setter
     @_check_types.do
     def is_selected(self, value: bool) -> None:
-        """Set the is selected.
+        """
+        Do nothing; the gizmo itself cannot be selected.
 
-        :param value: Value to store or process.
+        :param value: Ignored.
         :type value: bool
         """
+
         pass
 
 
 
 class WireRollRings(RotationRings):
-    """The gizmo for rolling a wire service loop about the wire it sits in:
-    :class:`RotationRings` armed and driven exactly the same way (the
-    object's ``_active_handler``, the same mouse dispatch, the same render
-    entry point), but showing the single ring of
+    """
+    The gizmo for rolling a wire service loop about the wire it sits in.
+
+    It is :class:`RotationRings` armed and driven the same way (the object's
+    ``_active_handler``, the same mouse dispatch and render entry point), but it
+    shows the single ring of
     :class:`~.editor_3d.wire_roll.WireRollRings3D` instead of the three-axis
-    gizmo. Started from the loop's own context menu (``WireServiceLoop.
-    start_wire_roll``) -- never by the right-click that arms the ordinary one.
+    gizmo. It is started from the loop's context menu
+    (``WireServiceLoop.start_wire_roll``), never by the right-click that arms the
+    ordinary one.
     """
 
     _rings_3d_class = _editor_3d_wire_roll.WireRollRings3D

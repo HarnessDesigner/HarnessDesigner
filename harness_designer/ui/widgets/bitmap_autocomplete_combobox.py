@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+An editable combo box whose items carry icons, with inline autocomplete.
+"""
+
 from PySide6 import QtWidgets
 from PySide6 import QtCore
 from PySide6 import QtGui
@@ -8,29 +12,29 @@ from ... import check_types as _check_types
 
 class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
     """
-    Editable, icon-bearing combobox with inline autocomplete.
+    Editable, icon-bearing combo box with inline autocomplete.
 
-    Replaces wx.adv.BitmapComboBox + AutoCompleter.  Each item is a
-    (label: str, pixmap: QPixmap, tooltip: str) tuple, matching the original
-    wx API where the third argument was clientData used as a tooltip.
+    Each item is a ``(label, pixmap, client data)`` tuple; the client data is shown
+    as the control's tooltip when the item is selected. The control keeps its own
+    copy of the items, so change them only through the methods of this class.
 
-    Signals
-    -------
-    currentTextChanged  — fired on selection or Enter (replaces EVT_COMBOBOX +
-                         EVT_TEXT_ENTER).  Connect to this instead.
+    Text typed into the control is never added to the list. To follow the value,
+    connect to Qt's ``currentTextChanged``; it also fires on every keystroke.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None, choices: list[tuple[str, QtGui.QPixmap | None, str | None]] | None = None):
-        """Initialise the :class:`BitmapAutoCompleteComboBox` instance.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param choices: Value for ``choices``.
-        :type choices: UNKNOWN
         """
+        Create the combo box, its completer and the initial items.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param choices: Initial items as ``(label, pixmap, client data)`` tuples;
+                        ``None`` for none.
+        :type choices: list[tuple[str, QPixmap | None, str | None]] | None
+        """
+
         super().__init__(parent)
         self.setEditable(True)
         self.setInsertPolicy(QtWidgets.QComboBox.InsertPolicy.NoInsert)
@@ -58,22 +62,24 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
     # ------------------------------------------------------------------
     @_check_types.do
     def _rebuild_completer(self) -> None:
-        """Execute the rebuild completer operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Give the completer a new model made from the current labels.
+        """
+
         self._completer.setModel(
             QtCore.QStringListModel(self._ac_labels, self._completer))
 
     @_check_types.do
     def _on_index_changed(self, index: int) -> None:
-        """Handle the index changed event.
+        """
+        Show the selected item's client data as the tooltip.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        Nothing changes when the item has no client data.
 
-        :param index: Index value.
+        :param index: Index of the newly selected item, ``-1`` for none.
         :type index: int
         """
+
         if 0 <= index < len(self._choices):
             tooltip = self._choices[index][2]
             if tooltip:
@@ -81,10 +87,10 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
 
     @_check_types.do
     def _on_enter(self) -> None:
-        """Handle the enter event.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Refresh the tooltip from the current item when Enter is pressed.
+        """
+
         index = self.currentIndex()
         if 0 <= index < len(self._choices):
             tooltip = self._choices[index][2]
@@ -96,10 +102,10 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
     # ------------------------------------------------------------------
     @_check_types.do
     def Clear(self) -> None:
-        """Execute the clear operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
         """
+        Remove every item.
+        """
+
         super().clear()
         self._choices.clear()
         self._ac_labels.clear()
@@ -107,13 +113,15 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
 
     @_check_types.do
     def Delete(self, n: int) -> None:
-        """Execute the delete operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param n: Value for ``n``.
-        :type n: int
         """
+        Remove the item at a position.
+
+        :param n: Index of the item.
+        :type n: int
+
+        :raises IndexError: There is no item at *n*.
+        """
+
         self.removeItem(n)
         self._choices.pop(n)
         self._ac_labels.pop(n)
@@ -121,19 +129,22 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
 
     @_check_types.do
     def Insert(self, item: str, bitmap: QtGui.QPixmap | None = None, pos: int = 0, clientData: str | None = None) -> None:
-        """Execute the insert operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: str
-        :param bitmap: Value for ``bitmap``.
-        :type bitmap: UNKNOWN
-        :param pos: Value for ``pos``.
-        :type pos: int
-        :param clientData: Value for ``clientData``.
-        :type clientData: UNKNOWN
         """
+        Insert an item at a position.
+
+        :param item: Label of the item.
+        :type item: str
+
+        :param bitmap: Icon of the item; anything that is not a pixmap gives no icon.
+        :type bitmap: :class:`~PySide6.QtGui.QPixmap` | None
+
+        :param pos: Index to insert it at.
+        :type pos: int
+
+        :param clientData: Text shown as the tooltip while the item is selected.
+        :type clientData: str | None
+        """
+
         pixmap = bitmap if isinstance(bitmap, QtGui.QPixmap) else None
         icon = QtGui.QIcon(pixmap) if pixmap else QtGui.QIcon()
         self.insertItem(pos, icon, item)
@@ -143,43 +154,46 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
 
     @_check_types.do
     def Set(self, items: list[tuple[str, QtGui.QPixmap | None, str | None]]) -> None:
-        """Execute the set operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Replace every item.
+
+        :param items: The new items as ``(label, pixmap, client data)`` tuples.
+        :type items: list[tuple[str, QPixmap | None, str | None]]
+        """
+
         self.Clear()
         for entry in items:
             self.Append(*entry)
 
     @_check_types.do
     def SetItems(self, items: list[tuple[str, QtGui.QPixmap | None, str | None]]) -> None:
-        """Execute the set items operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param items: Collection of items to process.
-        :type items: UNKNOWN
         """
+        Replace every item (same as :meth:`Set`).
+
+        :param items: The new items as ``(label, pixmap, client data)`` tuples.
+        :type items: list[tuple[str, QPixmap | None, str | None]]
+        """
+
         self.Set(items)
 
     @_check_types.do
     def Append(self, item: str, bitmap: QtGui.QPixmap | None = None, clientData: str | None = None) -> int:
-        """Execute the append operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param item: Item identifier or value.
-        :type item: str
-        :param bitmap: Value for ``bitmap``.
-        :type bitmap: UNKNOWN
-        :param clientData: Value for ``clientData``.
-        :type clientData: UNKNOWN
-        :returns: Return value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        Add an item to the end of the list.
+
+        :param item: Label of the item.
+        :type item: str
+
+        :param bitmap: Icon of the item; anything that is not a pixmap gives no icon.
+        :type bitmap: :class:`~PySide6.QtGui.QPixmap` | None
+
+        :param clientData: Text shown as the tooltip while the item is selected.
+        :type clientData: str | None
+
+        :returns: Index of the new item.
+        :rtype: int
+        """
+
         pixmap = bitmap if isinstance(bitmap, QtGui.QPixmap) else None
         icon = QtGui.QIcon(pixmap) if pixmap else QtGui.QIcon()
         super().addItem(icon, item)
@@ -193,24 +207,27 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
     # ------------------------------------------------------------------
     @_check_types.do
     def GetValue(self) -> str:
-        """Execute the get value operation.
+        """
+        The text currently in the control.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The text, whether picked from the list or typed.
         :rtype: str
         """
+
         return self.currentText()
 
     @_check_types.do
     def SetValue(self, value: str) -> None:
-        """Execute the set value operation.
+        """
+        Set the text of the control.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        When an item matches *value* (ignoring case) it is selected; otherwise the
+        text is just put into the edit field.
 
-        :param value: Value to store or process.
+        :param value: The text.
         :type value: str
         """
+
         idx = self.findText(value, QtCore.Qt.MatchFlag.MatchFixedString)
         if idx >= 0:
             self.setCurrentIndex(idx)
@@ -219,29 +236,39 @@ class BitmapAutoCompleteComboBox(QtWidgets.QComboBox):
 
     @_check_types.do
     def GetItems(self) -> list[str]:
-        """Execute the get items operation.
+        """
+        The labels of the items.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: A copy of the label list, in order.
         :rtype: list[str]
         """
+
         return self._ac_labels[:]
 
     @_check_types.do
     def GetClientData(self, n: int) -> str | None:
-        """Return the tooltip/clientData stored with item n."""
+        """
+        The client data (tooltip text) stored with an item.
+
+        :param n: Index of the item.
+        :type n: int
+
+        :returns: The client data, or ``None`` when the item has none or *n* is out of
+                  range.
+        :rtype: str | None
+        """
+
         if 0 <= n < len(self._choices):
             return self._choices[n][2]
         return None
 
     @_check_types.do
     def GetSelection(self) -> int:
-        """Execute the get selection operation.
+        """
+        The index of the selected item.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: The index, ``-1`` when nothing is selected.
         :rtype: int
         """
+
         return self.currentIndex()

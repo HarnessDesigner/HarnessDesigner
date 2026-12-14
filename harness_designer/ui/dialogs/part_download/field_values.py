@@ -16,6 +16,15 @@ from .... import check_types as _check_types
 
 
 class State(enum.Enum):
+    """
+    Where the value of a field stands.
+
+    * ENTERED: Entered by the user or read from the manufacturer's data.
+    * DEFAULT: Untouched, and there is a default.
+    * MISSING: Empty, and there is no default.
+    * REVIEW: Worked out from the description, it needs checking.
+    """
+
     #: entered by the user or read from the manufacturer's data
     ENTERED = 'entered'
     #: untouched, and there is a default
@@ -34,6 +43,22 @@ SOURCE_REVIEW = 'review'
 
 @_check_types.do
 def state_of(spec: _part_types.FieldSpec, text: str, source: str) -> State:
+    """
+    Return the state of a field.
+
+    :param spec: Description of the field.
+    :type spec: :class:`~harness_designer.ui.dialogs.part_download.part_types.FieldSpec`
+
+    :param text: Text the field holds.
+    :type text: str
+
+    :param source: Where the text came from, one of the ``SOURCE_*`` values.
+    :type source: str
+
+    :returns: The state.
+    :rtype: State
+    """
+
     if not text.strip() or source == SOURCE_DEFAULT:
         if spec.default is None:
             return State.MISSING
@@ -48,7 +73,22 @@ def state_of(spec: _part_types.FieldSpec, text: str, source: str) -> State:
 
 @_check_types.do
 def format_value(spec: _part_types.FieldSpec, value: Any) -> str:
-    """The text a field shows for ``value``."""
+    """
+    Return the text a field shows for a value.
+
+    Booleans become "Yes" or "No", lists and tuples are joined with commas and
+    ``None`` is an empty string.
+
+    :param spec: Description of the field.
+    :type spec: :class:`~harness_designer.ui.dialogs.part_download.part_types.FieldSpec`
+
+    :param value: Value to show.
+    :type value: typing.Any
+
+    :returns: The field text.
+    :rtype: str
+    """
+
     if value is None:
         return ''
 
@@ -66,6 +106,18 @@ def format_value(spec: _part_types.FieldSpec, value: Any) -> str:
 
 @_check_types.do
 def format_value_item(value: Any) -> str:
+    """
+    Return the text of a single value.
+
+    Floats are rounded to four decimals and written in general format.
+
+    :param value: Value to write.
+    :type value: typing.Any
+
+    :returns: The text.
+    :rtype: str
+    """
+
     if isinstance(value, float):
         return f'{round(value, 4):g}'
 
@@ -74,7 +126,28 @@ def format_value_item(value: Any) -> str:
 
 @_check_types.do
 def parse_value(spec: _part_types.FieldSpec, text: str, choices: list[str]) -> Any:
-    """The value of a field's text, ``None`` when it is empty. Raises ``ValueError`` when the text does not fit."""
+    """
+    Convert a field's text into its value.
+
+    The result depends on the field kind: an int, a float, 1 or 0 for a boolean,
+    a list for the list kinds, the matching choice for a closed choice field and
+    otherwise the stripped text.
+
+    :param spec: Description of the field.
+    :type spec: :class:`~harness_designer.ui.dialogs.part_download.part_types.FieldSpec`
+
+    :param text: Text the field holds.
+    :type text: str
+
+    :param choices: Choices of the field, used by closed choice fields.
+    :type choices: list[str]
+
+    :returns: The value, or ``None`` when the text is empty.
+    :rtype: typing.Any
+
+    :raises ValueError: If the text does not fit the field.
+    """
+
     text = text.strip()
 
     if not text:
@@ -128,7 +201,19 @@ def parse_value(spec: _part_types.FieldSpec, text: str, choices: list[str]) -> A
 
 @_check_types.do
 def match_choice(text: str, choices: list[str]) -> str | None:
-    """The choice that is ``text`` (ignoring case), ``None`` when there is none."""
+    """
+    Return the choice that equals a text, ignoring case.
+
+    :param text: Text to look for.
+    :type text: str
+
+    :param choices: Choices to search.
+    :type choices: list[str]
+
+    :returns: The choice as the list spells it, or ``None``.
+    :rtype: str | None
+    """
+
     wanted = text.strip().lower()
 
     for choice in choices:
@@ -189,6 +274,14 @@ _NUMERIC_KINDS = (_part_types.INT, _part_types.FLOAT, _part_types.TEMPERATURE)
 
 @dataclasses.dataclass(frozen=True)
 class Assignment:
+    """
+    One piece of text going into one field.
+
+    * field: Name of the field.
+    * text: Text to put there.
+    * append: ``True`` to add the text to a list instead of replacing it.
+    """
+
     field: str
     text: str
     append: bool = False
@@ -196,6 +289,14 @@ class Assignment:
 
 @dataclasses.dataclass(frozen=True)
 class Option:
+    """
+    One menu entry offered for selected page text or a link.
+
+    * group: Menu group, one of the ``GROUP_*`` values.
+    * label: Menu text.
+    * assignments: What choosing the entry puts into which fields.
+    """
+
     group: str
     label: str
     assignments: tuple[Assignment, ...]
@@ -203,7 +304,26 @@ class Option:
 
 @_check_types.do
 def _convert(spec: _part_types.FieldSpec, number: float, unit: str) -> str | None:
-    """``number`` written in ``unit`` as the text of ``spec``, ``None`` when it is not a value of that field."""
+    """
+    Write a number with its unit as the text of a field.
+
+    The number is converted into the field's unit when the unit is a known one.
+
+    :param spec: Field the number should go into.
+    :type spec: :class:`~harness_designer.ui.dialogs.part_download.part_types.FieldSpec`
+
+    :param number: The number as written.
+    :type number: float
+
+    :param unit: Unit as written, may be empty.
+    :type unit: str
+
+    :returns: The field text, or ``None`` when it is not a value of that field:
+              a unit of another family, a unit on a field without one, or a
+              fraction for a whole number field.
+    :rtype: str | None
+    """
+
     known = _UNITS.get(unit.strip().lower().rstrip('.'))
 
     if known is not None and spec.unit:
@@ -233,13 +353,49 @@ def _convert(spec: _part_types.FieldSpec, number: float, unit: str) -> str | Non
 
 @_check_types.do
 def _to_number(text: str) -> float:
+    """
+    Convert matched number text to a float.
+
+    Thousands separators are removed and a typographic minus sign is accepted.
+
+    :param text: Number text.
+    :type text: str
+
+    :returns: The number.
+    :rtype: float
+    """
+
     return float(text.replace(',', '').replace('−', '-'))
 
 
 @_check_types.do
 def options_for(selection: str, link: str, specs: tuple[_part_types.FieldSpec, ...],
                 choices: dict[str, list[str]]) -> list[Option]:
-    """What the selected text and / or a link can be used as, among ``specs``."""
+    """
+    Return what the selected text or a link can be used as.
+
+    A link goes into the link fields.  Text that reads as a range can fill the
+    minimum and maximum field pairs, text that reads as a number can fill number
+    fields and number lists, and other text is offered to choice, boolean, text
+    and text list fields.  Selections longer than ``_MAX_SELECTION`` offer only
+    the link entries.
+
+    :param selection: Selected or copied text.
+    :type selection: str
+
+    :param link: Address of the clicked link, may be empty.
+    :type link: str
+
+    :param specs: Fields of the current part type.
+    :type specs: tuple[:class:`~harness_designer.ui.dialogs.part_download.part_types.FieldSpec`, ...]
+
+    :param choices: Choices of each field by field name.
+    :type choices: dict[str, list[str]]
+
+    :returns: The menu options.
+    :rtype: list[Option]
+    """
+
     options: list[Option] = []
     text = ' '.join(selection.split())
 

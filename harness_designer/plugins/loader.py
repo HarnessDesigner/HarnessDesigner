@@ -36,14 +36,26 @@ BUNDLED_PACKAGE = 'harness_designer.plugins.plugins'
 
 @_check_types.do
 def bundled_plugins_dir() -> str:
-    """The folder of plugins that ship inside the application."""
+    """
+    Return the folder of plugins that ship inside the application.
+
+    :returns: Path of ``plugins/plugins`` next to this module.
+    :rtype: str
+    """
 
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), PLUGINS_DIR_NAME)
 
 
 @_check_types.do
 def user_plugins_dir() -> str:
-    """The folder user-added plugins live in, ``<appdata>/plugins`` (created if needed)."""
+    """
+    Return the folder that user-added plugins live in.
+
+    The folder is created if needed.
+
+    :returns: Path of ``<appdata>/plugins``.
+    :rtype: str
+    """
 
     path = os.path.join(_paths.get_appdata(), PLUGINS_DIR_NAME)
     os.makedirs(path, exist_ok=True)
@@ -52,11 +64,20 @@ def user_plugins_dir() -> str:
 
 @_check_types.do
 def _declares_plugin(entry: str) -> bool:
-    """``True`` if the file has a top-level ``RegisterPlugin(...)`` statement, found by parsing it (nothing is run).
+    """
+    Whether a file has a top-level ``RegisterPlugin(...)`` statement.
 
-    A folder that does not is not a plugin (an ordinary package that happens to sit in a plugins
-    folder): it is left alone instead of being imported, which would run all of its code. A file that
-    does not parse counts as a plugin, so that importing it reports the syntax error.
+    The answer is found by parsing the file; nothing is run. A folder whose file
+    has no such statement is not a plugin (an ordinary package that happens to
+    sit in a plugins folder): it is left alone instead of being imported, which
+    would run all of its code. A file that does not parse counts as a plugin, so
+    that importing it reports the syntax error.
+
+    :param entry: Path of the folder's ``__init__.py``.
+    :type entry: str
+
+    :returns: ``True`` if the file should be treated as a plugin.
+    :rtype: bool
     """
 
     try:
@@ -81,11 +102,14 @@ def _declares_plugin(entry: str) -> bool:
 
 
 class PluginLoader:
-    """Discovers and activates plugins. Neither ever raises for a broken plugin: ``container.error`` is set instead.
+    """
+    Discover and activate plugins.
 
-    :param user_dir: Folder with user plugins; default :func:`user_plugins_dir`.
-    :param bundled_dir: Folder with the application's own plugins; default :func:`bundled_plugins_dir`.
-    :param progress: Called with a short status line when an install starts (on the activating thread).
+    Neither operation raises for a broken plugin: ``container.error`` is set
+    instead.
+
+    * user_dir: Folder with user plugins.
+    * bundled_dir: Folder with the application's own plugins.
     """
 
     @_check_types.do
@@ -96,6 +120,22 @@ class PluginLoader:
         bundled_dir: str | None = None,
         progress: Callable[[str], None] | None = None
     ):
+        """
+        Set which folders are searched for plugins.
+
+        :param user_dir: Folder with user plugins; default
+                         :func:`user_plugins_dir`.
+        :type user_dir: str | None
+
+        :param bundled_dir: Folder with the application's own plugins; default
+                            :func:`bundled_plugins_dir`.
+        :type bundled_dir: str | None
+
+        :param progress: Called with a short status line when an install starts,
+                         on the thread that is activating.
+        :type progress: Callable[[str], None] | None
+        """
+
         self.user_dir = ''
         self.bundled_dir = ''
         self._progress = progress
@@ -112,11 +152,18 @@ class PluginLoader:
 
     @_check_types.do
     def discover(self) -> list[_container.PluginContainer]:
-        """Read every plugin folder up to its ``RegisterPlugin`` call, the application's own first.
+        """
+        Read every plugin folder up to its ``RegisterPlugin`` call.
 
-        Plugins that registered are listed (``get_containers()``); the ones that
-        failed are returned too, with ``error`` set, but are not listed. Safe to
-        call again: a plugin that is already listed comes back as it is.
+        The application's own plugins are read first. Plugins that registered
+        are listed (see
+        :func:`~harness_designer.plugins.container.get_containers`); the ones
+        that failed are returned too, with ``error`` set, but are not listed. It
+        is safe to call again: a plugin that is already listed comes back as it
+        is.
+
+        :returns: One container per plugin folder found.
+        :rtype: list[:class:`~harness_designer.plugins.container.PluginContainer`]
         """
 
         results = []
@@ -129,7 +176,24 @@ class PluginLoader:
 
     @_check_types.do
     def discover_folder(self, folder: str, *, trusted: bool) -> _container.PluginContainer:
-        """Discover one plugin. ``trusted`` = part of the application (imported by dotted name)."""
+        """
+        Discover one plugin.
+
+        A plugin that is already listed is recognised by its folder path and
+        returned unchanged. Otherwise the plugin is read up to its
+        ``RegisterPlugin`` call and, if that works, listed.
+
+        :param folder: The plugin's folder.
+        :type folder: str
+
+        :param trusted: Whether the plugin is part of the application, in which
+                        case it is imported by its dotted name.
+        :type trusted: bool
+
+        :returns: The plugin's container; ``error`` says why when discovery
+                  failed.
+        :rtype: :class:`~harness_designer.plugins.container.PluginContainer`
+        """
 
         folder_name = os.path.basename(os.path.normpath(folder))
         base_dir = os.path.abspath(folder)
@@ -162,10 +226,22 @@ class PluginLoader:
 
     @_check_types.do
     def activate(self, container: _container.PluginContainer) -> _container.PluginContainer:
-        """Read a discovered plugin a second time: install its libraries, load the rest of its file, construct its classes.
+        """
+        Read a discovered plugin a second time and construct its classes.
 
-        Does nothing for a plugin that is already active. On failure ``container.error`` says why, the plugin's
-        modules are dropped and the plugin stays listed (it can be activated again).
+        Its missing libraries are installed, the rest of its file is loaded and
+        its classes are instantiated. It does nothing for a plugin that is
+        already active. On failure ``container.error`` says why, the plugin's
+        modules are dropped and the plugin stays listed, so it can be activated
+        again.
+
+        :param container: A container this loader's discovery listed.
+        :type container: :class:`~harness_designer.plugins.container.PluginContainer`
+
+        :returns: The same container.
+        :rtype: :class:`~harness_designer.plugins.container.PluginContainer`
+
+        :raises ValueError: If the plugin was not discovered by a loader.
         """
 
         if container.registration is None or _container.get_container(container.plugin_id) is not container:
@@ -192,6 +268,22 @@ class PluginLoader:
 
     @_check_types.do
     def _discover(self, container: _container.PluginContainer) -> None:
+        """
+        Read a plugin up to its ``RegisterPlugin`` call and check its identity.
+
+        The half-read module is dropped from ``sys.modules`` afterwards. The
+        application's own plugins are read first, so a user plugin that copies
+        the id of one of them is the one refused.
+
+        :param container: Container of the plugin to read.
+        :type container: :class:`~harness_designer.plugins.container.PluginContainer`
+
+        :raises harness_designer.plugins.container.PluginLoadError:
+            If the folder cannot be loaded, ``RegisterPlugin()`` was never
+            called, or the plugin's id or name is already used by another listed
+            plugin.
+        """
+
         self._check_loadable(container)
 
         try:
@@ -224,6 +316,22 @@ class PluginLoader:
 
     @_check_types.do
     def _activate(self, container: _container.PluginContainer) -> None:
+        """
+        Load the whole plugin module and construct its classes.
+
+        The first constructed class becomes ``registration.plugin`` and the
+        container is marked active.
+
+        :param container: Container of the plugin to activate.
+        :type container: :class:`~harness_designer.plugins.container.PluginContainer`
+
+        :raises harness_designer.plugins.container.PluginLoadError:
+            If the folder cannot be loaded, ``RegisterPlugin()`` is not called,
+            no plugin class is defined, the declared ``plugin_type`` differs
+            from the categories of the classes, or a class raises while being
+            constructed.
+        """
+
         self._check_loadable(container)
 
         with _container.loading(container, discovering=False, progress=self._progress) as context:
@@ -255,6 +363,17 @@ class PluginLoader:
     @staticmethod
     @_check_types.do
     def _check_loadable(container: _container.PluginContainer) -> None:
+        """
+        Refuse a plugin whose module cannot be imported under its name.
+
+        :param container: Container of the plugin.
+        :type container: :class:`~harness_designer.plugins.container.PluginContainer`
+
+        :raises harness_designer.plugins.container.PluginLoadError:
+            If the folder name is not a valid Python name, or the module name is
+            already in ``sys.modules``.
+        """
+
         if not container.folder.isidentifier():
             raise _container.PluginLoadError('its folder name is not a valid Python name')
 
@@ -263,7 +382,23 @@ class PluginLoader:
 
     @_check_types.do
     def _read_module(self, container: _container.PluginContainer):
-        """Import the plugin's ``__init__.py`` (inside an open load context)."""
+        """
+        Import the plugin's ``__init__.py``.
+
+        Call this inside an open load context. A trusted plugin is imported by
+        its dotted name; a user plugin is loaded from its path, with its folder
+        as the module's search path so that ``from . import helper`` inside the
+        plugin finds the files next to ``__init__.py``.
+
+        :param container: Container of the plugin.
+        :type container: :class:`~harness_designer.plugins.container.PluginContainer`
+
+        :returns: The imported module.
+        :rtype: :class:`~types.ModuleType`
+
+        :raises harness_designer.plugins.container.PluginLoadError:
+            If no import spec can be made for a user plugin's ``__init__.py``.
+        """
 
         if container.trusted:
             return importlib.import_module(container.module_name)
@@ -289,7 +424,12 @@ class PluginLoader:
     @staticmethod
     @_check_types.do
     def _forget_modules(module_name: str) -> None:
-        """Remove a plugin's module and its submodules, so the next read starts clean."""
+        """
+        Remove a plugin's module and submodules, so the next read starts clean.
+
+        :param module_name: The plugin's module name.
+        :type module_name: str
+        """
 
         prefix = module_name + '.'
 
@@ -300,7 +440,18 @@ class PluginLoader:
     @staticmethod
     @_check_types.do
     def _folders(directory: str) -> list[str]:
-        """The sub-directories of ``directory`` that hold an ``__init__.py`` (``_`` and ``.`` names are skipped)."""
+        """
+        Return the sub-directories of a folder that hold a plugin.
+
+        A plugin folder has an ``__init__.py`` that calls ``RegisterPlugin``.
+        Names that start with ``_`` or ``.`` are skipped.
+
+        :param directory: Folder to search; it need not exist.
+        :type directory: str
+
+        :returns: Paths of the plugin folders, sorted by name.
+        :rtype: list[str]
+        """
 
         found = []
 

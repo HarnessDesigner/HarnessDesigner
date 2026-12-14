@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Shared group box for editing the x, y and z of a point object.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
@@ -12,6 +16,21 @@ if TYPE_CHECKING:
 
 
 class PointProperty(QtWidgets.QGroupBox):
+    """
+    Group box of X, Y and Z controls bound to a point object.
+
+    The controls and the bound point are kept in step in both directions.
+    Subclasses change the range and step of every axis by overriding the class
+    attributes rather than ``__init__``.
+
+    Public attributes:
+
+    * MIN_VALUE, MAX_VALUE: Range of each axis control.
+    * INCREMENT: Step of each axis control.
+    * x_ctrl, y_ctrl, z_ctrl: The axis
+                              :class:`~harness_designer.ui.prop_ctrls.float_prop.FloatProperty`
+                              controls, ``None`` for an axis not requested.
+    """
 
     # Range and step applied to every axis control. Subclasses override
     # these instead of touching __init__ (see ScaleProperty).
@@ -22,16 +41,19 @@ class PointProperty(QtWidgets.QGroupBox):
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, label: str, units: str, axes: str = 'xyz'):
         """
-        Initialise the :class:`PointProperty` instance.
+        Build the group box and one control per requested axis.
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
 
-        :param label: Value for ``label``.
-        :type label: `str`
+        :param label: Title of the group box.
+        :type label: str
 
-        :param axes: Value for ``axes``.
-        :type axes: `str`
+        :param units: Unit text shown by each axis control.
+        :type units: str
+
+        :param axes: Which axes to show, any of ``x``, ``y`` and ``z`` (case is ignored).
+        :type axes: str
         """
 
         super().__init__(label, parent)
@@ -78,10 +100,12 @@ class PointProperty(QtWidgets.QGroupBox):
     @_check_types.do
     def SetValue(self, point: _Union["_point_geo.Point", None]) -> None:
         """
-        Execute the set value operation.
+        Bind the controls to a point, or disable them for ``None``.
 
-        :param point: Position value.
-        :type point: UNKNOWN
+        The previously bound point is unbound first.
+
+        :param point: Point to edit, or ``None``.
+        :type point: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         if self._point is not None:
@@ -107,6 +131,13 @@ class PointProperty(QtWidgets.QGroupBox):
 
     @_check_types.do
     def _on_point(self, point: "_point_geo.Point") -> None:
+        """
+        Refresh the controls after the bound point changed elsewhere.
+
+        :param point: The bound point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+        """
+
         x, y, z = point.as_float
 
         if self.x_ctrl is not None:
@@ -121,11 +152,15 @@ class PointProperty(QtWidgets.QGroupBox):
     @_check_types.do
     def _on_x(self, evt: _events.PropertyEvent) -> None:
         """
-        Handle the x event.
+        Write the X control's value into the bound point.
 
-        :param evt: Event object.
-        :type evt: UNKNOWN
+        This control's own callback is unbound during the write so the change is
+        not echoed back to it.
+
+        :param evt: Change event of the X control.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         self._point.unbind(self._on_point)
         self._point.x = evt.GetValue()
         self._point.bind(self._on_point)
@@ -133,11 +168,15 @@ class PointProperty(QtWidgets.QGroupBox):
     @_check_types.do
     def _on_y(self, evt: _events.PropertyEvent) -> None:
         """
-        Handle the y event.
+        Write the Y control's value into the bound point.
 
-        :param evt: Event object.
-        :type evt: UNKNOWN
+        This control's own callback is unbound during the write so the change is
+        not echoed back to it.
+
+        :param evt: Change event of the Y control.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         self._point.unbind(self._on_point)
         self._point.y = evt.GetValue()
         self._point.bind(self._on_point)
@@ -145,21 +184,39 @@ class PointProperty(QtWidgets.QGroupBox):
     @_check_types.do
     def _on_z(self, evt: _events.PropertyEvent) -> None:
         """
-        Handle the z event.
+        Write the Z control's value into the bound point.
 
-        :param evt: Event object.
-        :type evt: UNKNOWN
+        This control's own callback is unbound during the write so the change is
+        not echoed back to it.
+
+        :param evt: Change event of the Z control.
+        :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
+
         self._point.unbind(self._on_point)
         self._point.z = evt.GetValue()
         self._point.bind(self._on_point)
 
     @_check_types.do
     def SetLabel(self, value: str) -> None:
+        """
+        Change the title of the group box.
+
+        :param value: New caption.
+        :type value: str
+        """
+
         self._label = value
         self.setTitle(value)
 
     @_check_types.do
     def GetLabel(self) -> str:
+        """
+        Return the caption of the control.
+
+        :returns: The caption.
+        :rtype: str
+        """
+
         return self._label
 

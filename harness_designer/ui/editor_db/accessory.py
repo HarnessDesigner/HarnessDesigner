@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The accessories page of the parts database editor.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import base as _base
@@ -10,6 +14,13 @@ if TYPE_CHECKING:
 
 
 class AccessoriesPage(_base.EditorList):
+    """
+    The table of accessories in the parts database.
+
+    A :class:`~harness_designer.ui.editor_db.base.EditorList` over the
+    ``accessories`` table. It only defines the columns; it has no 3D model column.
+    """
+
     _has_model_3d = False
 
     __table_name__ = 'accessories'

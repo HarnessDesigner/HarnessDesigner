@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The 3D view of a housing cavity and its context menu.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import numpy as np
@@ -27,10 +31,24 @@ if TYPE_CHECKING:
 
 @capturable()
 class Cavity(_base_3d.Base3D):
-    """Represent a cavity in :mod:`harness_designer.objects.objects_3d.cavity`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    The 3D view of one cavity of a housing.
+
+    The view is a translucent box, or a cylinder for a round terminal, that is
+    normally invisible: the housing's own mesh is what is shown, and the shape
+    only exists to make the cavity pickable and snappable while a session
+    highlights it. A selected cavity instead lights up its surface or marker on
+    the housing mesh.
+
+    The selection and overlay state belongs to the cavity; the housing only
+    supplies the shared mesh picker and drawing primitives. Public attributes:
+
+    * surf_idx: Index of the housing mesh surface matched to the terminal side,
+                -1 when there is none.
+    * wire_surf_idx: Index of the surface matched to the wire side, -1 when there
+                     is none.
+    """
+
     __dump_schema__ = (
         Attr('_part', severity=2),
         Attr('surf_idx', severity=2),
@@ -44,25 +62,34 @@ class Cavity(_base_3d.Base3D):
 
     @_check_types.do
     def set_selected(self, state: bool) -> None:
+        """
+        Select or deselect the cavity; nothing is added to the base behaviour.
+
+        :param state: ``True`` to select, ``False`` to deselect.
+        :type state: bool
+        """
+
         super().set_selected(state)
 
     @property
     @_check_types.do
     def _housing_3d(self) -> _Union["_housing3d.Housing", None]:
-        """This cavity's owning ``Housing3D``, or ``None``.
-
-        Resolved on demand (never cached) via ``self.parent.housing`` --
-        the same lazy lookup ``wire_surface_center`` already used before
-        this property existed. Shared by ``render_selected_overlay``/
-        ``render`` below, both of which need it every frame a cavity is
-        selected/has a persistent marker, to reach the housing's shared
-        mesh picker and overlay-drawing primitives
-        (``Housing3D._picker``/``render_surface_overlay``/
-        ``render_marker_overlay``) -- the raw ray-vs-mesh math and GPU
-        buffer caching stay owned by the housing since there is one mesh
-        shared by every cavity of that housing, but which surface/marker
-        to highlight, and whether to at all, is this cavity's own state.
         """
+        The 3D view of the housing that owns this cavity.
+
+        Resolved on each use (never cached) through the database row's housing. The
+        selected overlay and the markers need it every frame, to reach the housing's
+        shared mesh picker and overlay drawing primitives
+        (``Housing3D._picker``, ``render_surface_overlay``,
+        ``render_marker_overlay``). The ray against mesh maths and the GPU buffer
+        caching stay with the housing, since one mesh is shared by all its cavities,
+        but which surface or marker to highlight, and whether to at all, is this
+        cavity's own state.
+
+        :returns: The housing view, or ``None`` when it can't be resolved.
+        :rtype: :class:`~harness_designer.objects.objects_3d.housing.Housing` | None
+        """
+
         housing_pjt = self.db_obj.housing
         housing_obj = housing_pjt.get_object() if housing_pjt is not None else None
         if housing_obj is None:
@@ -72,44 +99,52 @@ class Cavity(_base_3d.Base3D):
 
     @_check_types.do
     def identify(self, material: _materials.GLMaterial | None) -> None:
-        """Highlight (or un-highlight) this cavity for an interactive
-        add/snap session.
-
-        A cavity's own outline box/cylinder is invisible by default
-        (``is_visible3d`` defaults to 0 -- see
-        ``database.create_database.cavities.pjt_table`` -- the housing's
-        own mesh is what's normally shown; this shape only exists to
-        make the cavity itself pick/snap-able while a session needs it
-        highlighted). ``BaseVar.identify`` only ever swaps the display
-        material, never touches visibility, so a cavity ``identify()``-d
-        by e.g. ``objects.objects_3d.terminal.Terminal.start_add``
-        stayed invisible the whole time -- invisible objects never reach
-        ``camera.objects_in_view`` (see ``gl.canvas_base.canvas_base.
-        Canvas._draw_scene``), so ``is_in_3dview`` was always False for
-        every cavity and the interactive snap-to-cavity pool
-        (``add_handlers.editor_3d.terminal.Terminal.snap_pool``) was
-        always empty. Show the cavity while it carries an override
-        material, hide it again once the override clears.
         """
+        Highlight, or stop highlighting, the cavity for an add or snap session.
+
+        A cavity's own box or cylinder is invisible by default (``is_visible3d``
+        defaults to 0, see ``database.create_database.cavities.pjt_table``).
+        ``BaseVar.identify`` only swaps the display material and never touches
+        visibility, so a cavity identified by for example
+        :meth:`~harness_designer.objects.objects_3d.terminal.Terminal.start_add` used
+        to stay invisible. Invisible objects never reach ``camera.objects_in_view``
+        (see ``Canvas._draw_scene``), so ``is_in_3dview`` was always false for every
+        cavity and the terminal placement's snap pool was always empty. The cavity is
+        therefore shown while it carries an override material and hidden again once
+        the override is cleared.
+
+        :param material: Highlight material, or ``None`` to clear the highlight.
+        :type material: :class:`~harness_designer.gl.materials.GLMaterial` | None
+        """
+
         super().identify(material)
         self.is_visible = material is not None
 
     @_check_types.do
     def get_context_menu(self) -> "CavityMenu":
-        """Return the context menu."""
+        """
+        Build the right click menu for this cavity.
+
+        :returns: A new menu bound to this view.
+        :rtype: :class:`CavityMenu`
+        """
+
         return CavityMenu(self)
 
     @_check_types.do
     def __init__(self, parent: "_cavity.Cavity",
                  db_obj: "_pjt_cavity.PJTCavity"):
-        """Initialise the :class:`Cavity` instance.
+        """
+        Build the cavity's shape from the part and project rows.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        The shape is scaled by the part and placed by the project cavity's own
+        position and world space angle.
 
-        :param parent: Parent object.
-        :type parent: :class:`_cavity.Cavity`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_pjt_cavity.PJTCavity`
+        :param parent: The cavity wrapper object this view belongs to.
+        :type parent: :class:`~harness_designer.objects.cavity.Cavity`
+
+        :param db_obj: The cavity's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity`
         """
 
         with parent.mainframe.editor3d.context:
@@ -150,14 +185,19 @@ class Cavity(_base_3d.Base3D):
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Draw this cavity's own persistent marker decal(s), if it has
-        any -- the always-on visual cue for a cavity with no real recessed
-        mesh surface of its own (``_terminal_marker``) and/or a shared
-        wire-side wall (``_wire_marker``). Drawn regardless of selection,
-        same as before this state moved here from ``Housing3D.
-        _render_cavity_markers`` -- only the highlighted-on-selection color
-        is ``render_selected_overlay``'s job below.
         """
+        Draw the cavity and its persistent marker decals.
+
+        A marker is the always on visual cue for a cavity with no recessed mesh
+        surface of its own (``_terminal_marker``) and/or with a wire side wall shared
+        with other cavities (``_wire_marker``). They are drawn whether or not the
+        cavity is selected; the highlight colour is the job of
+        :meth:`render_selected_overlay`.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         super().render(shaders)
 
         housing_3d = self._housing_3d
@@ -171,26 +211,26 @@ class Cavity(_base_3d.Base3D):
 
     @_check_types.do
     def render_selected_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
-        """Highlight this cavity's own housing-mesh surface/marker while
-        selected -- driven purely by ``is_selected``, unlike the old
-        ``Housing3D``-side mechanism this replaces (see that class's own
-        history), so this lights up no matter how the cavity became
-        selected (a click on its own housing mesh, the object browser,
-        code -- all go through the same ``ObjectBase.set_selected()``).
-
-        Deliberately does NOT call ``Base3D.render_selected_overlay`` --
-        that default draws an AABB/OBB wireframe gated on ``self.is_visible``,
-        which is wrong here: a cavity's own placeholder box/cylinder is
-        deliberately invisible by design (see ``identify``'s own
-        docstring), so that guard would always suppress it.
-
-        Highlights whichever side (``_selected_is_wire_side``, set by
-        ``Housing3D.on_surface_selected``/``try_pick_cavity``) was actually
-        relevant to how this cavity got selected, falling back to the
-        terminal/pin side by default -- same per-side fidelity the old
-        mechanism had, just derived from state this object already owns
-        instead of a parallel housing-side copy of it.
         """
+        Highlight the cavity's surface or marker on the housing while selected.
+
+        Driven only by ``is_selected``, so it lights up however the cavity became
+        selected (a click on the housing mesh, the object browser or code, which all
+        go through ``ObjectBase.set_selected``).
+
+        ``Base3D.render_selected_overlay`` is deliberately not called: it draws an
+        AABB / OBB wireframe gated on ``is_visible``, which is wrong here, since the
+        cavity's own shape is invisible by design (see :meth:`identify`), so that
+        guard would always suppress it.
+
+        The side that is highlighted is the one that was relevant to how the cavity
+        got selected (``_selected_is_wire_side``, set by the housing's surface pick),
+        falling back to the terminal side.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
         if not self.is_selected:
             return
 
@@ -221,20 +261,21 @@ class Cavity(_base_3d.Base3D):
     @_check_types.do
     def wire_surface_center(self) -> _point.Point | None:
         """
-        Return the world-space centroid of this cavity's wire-side mesh
-        surface (or, for a cavity sharing its wire-side wall with others,
-        its synthetic wire marker -- see Cavity.render_wire_marker), or
-        None if neither is available yet (match_cavity_surfaces hasn't
-        run, or found nothing to assign for this cavity). Callers should
-        fall back to a geometric approximation in that case -- this is the
-        real mesh location where the wire actually exits the housing, more
-        accurate than any such approximation whenever it's available.
+        Work out where the wire leaves the housing for this cavity.
 
-        Mean of all triangle-corner positions, same as the centroid
-        computation match_cavity_surfaces() itself already uses for
-        nearest-surface matching -- not a true area-weighted centroid, but
-        consistent with the rest of this analysis pipeline.
+        This is the world space centre of the cavity's wire side mesh surface, or of
+        its synthetic wire marker for a cavity that shares its wire side wall with
+        others. It is the real mesh location of the wire exit, so it is better than
+        any geometric approximation whenever it is available. The centre is the mean
+        of all triangle corner positions (the same as the surface matching uses), not
+        an area weighted centroid.
+
+        :returns: The centre, or ``None`` when the housing has no picker yet or the
+                  surface matching found nothing for this cavity; callers then fall
+                  back to a geometric approximation.
+        :rtype: :class:`~harness_designer.geometry.point.Point` | None
         """
+
         housing_3d = self._housing_3d
         if housing_3d is None:
             return None
@@ -280,31 +321,38 @@ class Cavity(_base_3d.Base3D):
     @property
     @_check_types.do
     def seal_position(self) -> _point.Point:
-        """Return the seal position.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: :class:`_point.Point`
         """
+        The position a seal in this cavity goes to.
+
+        :returns: The cavity's own 3D position point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
         return self.db_obj.position3d
 
 
 class CavityMenu(QtWidgets.QMenu):
-    """Context menu shown on right-click over a cavity -- either the
-    cavity object itself, or (with the "Add Wire" option) a highlighted
-    wire-side plane.
     """
+    The right click menu of a cavity in the 3D editor.
+
+    Used for the cavity object itself and for a highlighted wire side plane, which
+    also offers Add Wire.
+    """
+
     @_check_types.do
     def __init__(self, cavity_3d: Cavity):
-        """Initialise the :class:`CavityMenu` instance.
+        """
+        Build the menu entries from what the cavity currently holds.
 
-        :param cavity_3d: The cavity this menu was opened on. Its own
-            db_obj is used directly -- unlike a housing-mesh-surface hit,
-            a Cavity3D instance always already has a real project-level
-            pjt_cavity row (that's what it was constructed from).
+        A cavity holds either a terminal or a plug seal, never both, and a seated
+        terminal may carry a wire seal. Entries that do not apply are disabled.
+
+        :param cavity_3d: The cavity view the menu was opened on. A cavity view
+                          always has a project cavity row, so its ``db_obj`` is used
+                          directly.
         :type cavity_3d: :class:`Cavity`
         """
+
         QtWidgets.QMenu.__init__(self)
         self._cavity_3d = cavity_3d
 
@@ -364,7 +412,10 @@ class CavityMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_terminal(self) -> None:
-        """Add a terminal into this cavity."""
+        """
+        Add a terminal into this cavity.
+        """
+
         from . import terminal as _terminal_3d
 
         mainframe = self._cavity_3d.mainframe
@@ -378,6 +429,14 @@ class CavityMenu(QtWidgets.QMenu):
         # exists for.
         @_check_types.do
         def _do() -> None:
+            """
+            Run the terminal's placement start for this cavity.
+
+            With both the housing and the cavity given it finishes at once without an
+            interactive session. It is deferred past the menu closing because it may open
+            a modal part search dialog.
+            """
+
             _terminal_3d.Terminal.start_add(
                 mainframe, housing=housing_wrapper, cavity=cavity_obj)
 
@@ -385,9 +444,15 @@ class CavityMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_seal(self) -> None:
-        """Add a seal: a wire seal onto the terminal already in this
-        cavity if one is seated, otherwise a plug seal into the cavity
-        itself."""
+        """
+        Add a seal to the cavity.
+
+        With a terminal seated this is a wire seal on the terminal, asking for
+        confirmation first when the catalog does not mark the terminal as sealable
+        (scraped catalog data is not reliable enough to block it outright).
+        Otherwise it is a plug seal in the cavity itself.
+        """
+
         from . import seal as _seal_3d
 
         mainframe = self._cavity_3d.mainframe
@@ -398,6 +463,10 @@ class CavityMenu(QtWidgets.QMenu):
 
             @_check_types.do
             def _do() -> None:
+                """
+                Run the seal's placement start for this cavity.
+                """
+
                 _seal_3d.Seal.start_add(mainframe, cavity=cavity_obj)
 
             QtCore.QTimer.singleShot(0, _do)
@@ -424,15 +493,26 @@ class CavityMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the seal's placement start for the seated terminal.
+            """
+
             _seal_3d.Seal.start_add(mainframe, terminal=terminal_obj)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_delete_terminal(self) -> None:
-        """Delete the terminal seated in this cavity (and its wire seal)."""
+        """
+        Delete the terminal seated in this cavity, and its wire seal.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Delete the seated terminal's wrapper object, if there is one.
+            """
+
             terminal_db = self._cavity_3d.db_obj.terminal
             if terminal_db is None:
                 return
@@ -447,10 +527,19 @@ class CavityMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_delete_seal(self) -> None:
-        """Delete the seal in this cavity: the wire seal on the seated
-        terminal if there is one, otherwise the cavity's plug seal."""
+        """
+        Delete the seal in this cavity.
+
+        That is the wire seal on the seated terminal if there is one, otherwise the
+        cavity's plug seal.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Delete the seal's wrapper object, if there is one.
+            """
+
             pjt_cavity = self._cavity_3d.db_obj
             terminal_db = pjt_cavity.terminal
 
@@ -472,7 +561,10 @@ class CavityMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_add_wire(self) -> None:
-        """Start placing a wire from the terminal already in this cavity."""
+        """
+        Start placing a wire from the terminal in this cavity.
+        """
+
         from . import wire as _wire_3d
 
         terminal_db = self._cavity_3d.db_obj.terminal
@@ -486,15 +578,26 @@ class CavityMenu(QtWidgets.QMenu):
 
         @_check_types.do
         def _do() -> None:
+            """
+            Run the wire's placement start for the terminal.
+            """
+
             _wire_3d.Wire.start_add(mainframe, terminal=terminal_obj)
 
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
     def on_edit_terminal(self) -> None:
-        """Open the properties dialog for the terminal already in this cavity."""
+        """
+        Open the properties dialog for the terminal in this cavity.
+        """
+
         @_check_types.do
         def _do() -> None:
+            """
+            Show the seated terminal's properties, if it has a 3D view.
+            """
+
             terminal_db = self._cavity_3d.db_obj.terminal
             if terminal_db is None:
                 return
@@ -507,10 +610,16 @@ class CavityMenu(QtWidgets.QMenu):
 
     @_check_types.do
     def on_select(self) -> None:
-        """Make this cavity the active selection."""
+        """
+        Make this cavity the active selection in all of the editors.
+        """
+
         _menu_ops.select_object(self._cavity_3d)
 
     @_check_types.do
     def on_properties(self) -> None:
-        """Show this cavity's properties in the object editor."""
+        """
+        Open the properties dialog for this cavity.
+        """
+
         _menu_ops.show_properties(self._cavity_3d)

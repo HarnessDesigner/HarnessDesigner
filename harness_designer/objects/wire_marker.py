@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+Scene object wrapper for a placed wire marker.
+"""
+
 from typing import TYPE_CHECKING
 
 from . import ObjectBase as _ObjectBase
@@ -15,10 +19,17 @@ if TYPE_CHECKING:
 
 
 class WireMarker(_ObjectBase):
-    """Represent a wire marker in :mod:`harness_designer.objects.wire_marker`.
-
-    UNKNOWN details are inferred from the class name and surrounding code.
     """
+    A placed wire marker and its editor views.
+
+    Public attributes:
+
+    * obj3d: The 3D editor view.
+    * objpegboard: The peg board view.
+    * objschematic: The schematic view.
+    * db_obj: The marker's project database row.
+    """
+
     objschematic: _wire_marker_schematic.WireMarker = None
     obj3d: _wire_marker_3d.WireMarker = None
     objpegboard: _wire_marker_pegboard.WireMarker = None
@@ -27,14 +38,18 @@ class WireMarker(_ObjectBase):
     @_check_types.do
     def __init__(self, mainframe: "_mainframe.MainFrame",
                  db_obj: "_wire_marker.PJTWireMarker", project_load: bool = False):
-        """Initialise the :class:`WireMarker` instance.
+        """
+        Build the views of a wire marker and put it on the canvases.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
 
-        :param mainframe: Main application frame.
-        :type mainframe: :class:`_mainframe.MainFrame`
-        :param db_obj: Database-backed object.
-        :type db_obj: :class:`_wire_marker.PJTWireMarker`
+        :param db_obj: The marker's project database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire_marker.PJTWireMarker`
+
+        :param project_load: Whether the object is being built while its project
+                             loads. Not used by this class.
+        :type project_load: bool
         """
 
         db_obj.set_object(self)
@@ -50,28 +65,30 @@ class WireMarker(_ObjectBase):
 
     @_check_types.do
     def select2d(self, evt) -> None:
-        """Execute the select 2D operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Do nothing; an empty placeholder for selection in the schematic.
+
+        :param evt: The event. Not used.
+        """
+
         pass
 
     @_check_types.do
     def select3d(self, evt) -> None:
-        """Execute the select 3D operation.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param evt: Event object.
-        :type evt: UNKNOWN
         """
+        Do nothing; an empty placeholder for selection in the 3D editor.
+
+        :param evt: The event. Not used.
+        """
+
         pass
 
     @_check_types.do
     def delete(self) -> None:
+        """
+        Delete the marker's views, its registry entry and its database row.
+        """
+
         super().delete()
         self.mainframe.project.delete_wire_marker(self.db_obj.db_id)
         self.db_obj.delete()

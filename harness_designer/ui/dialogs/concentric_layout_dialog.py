@@ -27,10 +27,40 @@ if TYPE_CHECKING:
 
 
 class LayoutChoiceDialog(_dialog_base.BaseDialog):
-    """A question with a list of options and an optional reason. :meth:`answer` is the chosen row and the reason."""
+    """
+    A question with a list of options and an optional reason.
+
+    :meth:`answer` gives the chosen row and the reason. Double clicking an option
+    accepts the dialog.
+
+    Public attributes:
+
+    * text: Shows the question.
+    * options: The list of options.
+    * reason: Line edit for the reason.
+    """
 
     @_check_types.do
     def __init__(self, parent: "_ui.MainFrame", title: str, text: str, options: list[str], default: int | None):
+        """
+        Build the question, the option list and the reason field.
+
+        :param parent: The main window.
+        :type parent: :class:`~harness_designer.ui.MainFrame`
+
+        :param title: Dialog title.
+        :type title: str
+
+        :param text: The question.
+        :type text: str
+
+        :param options: The choices.
+        :type options: list[str]
+
+        :param default: Row to preselect, the first one when ``None``.
+        :type default: int | None
+        """
+
         super().__init__(parent, title, size=(760, 480))
 
         self.text = QtWidgets.QTextBrowser(self.panel)
@@ -54,13 +84,43 @@ class LayoutChoiceDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def answer(self) -> tuple[int, str]:
-        """The chosen option's index and the reason the user gave (empty when none)."""
+        """
+        Get what the user chose.
+
+        :returns: The chosen option's index and the reason the user gave (empty when
+                  none).
+        :rtype: tuple[int, str]
+        """
+
         return self.options.currentRow(), self.reason.text().strip()
 
 
 @_check_types.do
 def ask(parent: "_ui.MainFrame", title: str, text: str, options: list[str], default: int | None) -> tuple[int, str] | None:
-    """Show the question; ``None`` when the user cancels. This is the ``asker`` of ``handlers.concentric_handler.repack``."""
+    """
+    Show a question with options.
+
+    This is the ``asker`` of ``handlers.concentric_handler.repack``.
+
+    :param parent: The main window.
+    :type parent: :class:`~harness_designer.ui.MainFrame`
+
+    :param title: Dialog title.
+    :type title: str
+
+    :param text: The question.
+    :type text: str
+
+    :param options: The choices.
+    :type options: list[str]
+
+    :param default: Row to preselect, the first one when ``None``.
+    :type default: int | None
+
+    :returns: The chosen index and the reason, or ``None`` when the user cancels.
+    :rtype: tuple[int, str] | None
+    """
+
     dialog = LayoutChoiceDialog(parent, title, text, options, default)
 
     if dialog.exec() != QtWidgets.QDialog.DialogCode.Accepted:
@@ -71,16 +131,45 @@ def ask(parent: "_ui.MainFrame", title: str, text: str, options: list[str], defa
 
 @_check_types.do
 def repack_concentric(mainframe: "_ui.MainFrame", concentric: "_pjt_concentric.PJTConcentric") -> bool:
-    """The "Re-pack Concentric..." action: lay the concentric out again with the layer rules and show the result.
+    """
+    Run the "Re-pack Concentric..." action.
 
-    Says so in a message box when a wire has no outer diameter or there is nothing to lay out. The concentric section
-    widget, when it is showing, is reloaded.
+    The concentric is laid out again with the layer rules. A message box says so
+    when a wire has no outer diameter or there is nothing to lay out. The
+    concentric section widget, when it is showing, is reloaded.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param concentric: The concentric to lay out.
+    :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
 
     :returns: ``True`` when a layout was written.
+    :rtype: bool
     """
+
     from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
 
     def asker(title: str, text: str, options: list[str], default: int | None) -> tuple[int, str] | None:
+        """
+        Put a question of the packer to the user with :func:`ask`.
+
+        :param title: Dialog title.
+        :type title: str
+
+        :param text: The question.
+        :type text: str
+
+        :param options: The choices.
+        :type options: list[str]
+
+        :param default: Row to preselect.
+        :type default: int | None
+
+        :returns: The chosen index and the reason, or ``None`` when cancelled.
+        :rtype: tuple[int, str] | None
+        """
+
         return ask(mainframe, title, text, options, default)
 
     try:
@@ -98,7 +187,13 @@ def repack_concentric(mainframe: "_ui.MainFrame", concentric: "_pjt_concentric.P
 
 @_check_types.do
 def _refresh_section(concentric: "_pjt_concentric.PJTConcentric") -> None:
-    """Reload the concentric section widget when it is showing."""
+    """
+    Reload the concentric section widget when it is showing.
+
+    :param concentric: The concentric whose section is reloaded.
+    :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+    """
+
     row = concentric.pegboard_section
     section = row.get_object() if row is not None else None
 
@@ -120,7 +215,17 @@ _pending: list[dict[str, Any]] = []
 
 @_check_types.do
 def active_ai_plugins(mainframe: "_ui.MainFrame") -> list[tuple[str, str, Any]]:
-    """Every active AI plugin: ``(plugin id, name, instance)``."""
+    """
+    List every active AI plugin.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: A ``(plugin id, name, instance)`` tuple per plugin, empty when there
+              is no plugin host.
+    :rtype: list[tuple[str, str, Any]]
+    """
+
     host = getattr(mainframe, 'plugin_host', None)
     found = []
 
@@ -138,8 +243,23 @@ def active_ai_plugins(mainframe: "_ui.MainFrame") -> list[tuple[str, str, Any]]:
 
 @_check_types.do
 def choose_ai_plugin(mainframe: "_ui.MainFrame", change: bool = False) -> tuple[str, str, Any] | None:
-    """The AI plugin to use: the saved choice when it is active, the only active one, else the user picks (and it is
-    remembered). ``change`` always asks (Settings > AI Plugin...). ``None`` when there is none or the user cancels."""
+    """
+    Get the AI plugin to use.
+
+    That is the saved choice when it is active, else the only active one, else the
+    one the user picks, which is then remembered.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param change: Always ask the user (Settings > AI Plugin...).
+    :type change: bool
+
+    :returns: The ``(plugin id, name, instance)`` of the plugin, or ``None`` when
+              there is none or the user cancels.
+    :rtype: tuple[str, str, Any] | None
+    """
+
     plugins = active_ai_plugins(mainframe)
 
     if not plugins:
@@ -174,11 +294,29 @@ def choose_ai_plugin(mainframe: "_ui.MainFrame", change: bool = False) -> tuple[
 
 @_check_types.do
 def _call_in_gui(function: Any) -> Any:
-    """Run ``function`` on the GUI thread and wait for what it returns (called from a Session's worker thread)."""
+    """
+    Run a function on the GUI thread and wait for what it returns.
+
+    This is called from a Session's worker thread.
+
+    :param function: Callable that takes no arguments.
+    :type function: Any
+
+    :returns: What the function returned.
+    :rtype: Any
+
+    :raises BaseException: Whatever the function raised, raised again on the
+                           waiting thread.
+    """
+
     done = threading.Event()
     box: dict[str, Any] = {}
 
     def run() -> None:
+        """
+        Call the function, keep its result or error and wake the waiting thread.
+        """
+
         try:
             box['result'] = function()
         except BaseException as error:  # NOQA -- handed back to the waiting thread
@@ -197,7 +335,26 @@ def _call_in_gui(function: Any) -> Any:
 
 @_check_types.do
 def _ask_the_user(mainframe: "_ui.MainFrame", question: str, options: list[str]) -> tuple[str, str] | None:
-    """What the AI's ``ask_user`` tool shows: the options with a reason, or a text box when it gave none."""
+    """
+    Show what the AI's ``ask_user`` tool asks.
+
+    The options are shown with a reason field, or a text box is shown when the AI
+    gave no options.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param question: The AI's question.
+    :type question: str
+
+    :param options: The choices the AI offered, may be empty.
+    :type options: list[str]
+
+    :returns: The answer and the reason, or ``None`` when the user cancels or types
+              nothing.
+    :rtype: tuple[str, str] | None
+    """
+
     if options:
         answer = ask(mainframe, 'The AI asks', question, options, None)
         return None if answer is None else (options[answer[0]], answer[1])
@@ -208,16 +365,45 @@ def _ask_the_user(mainframe: "_ui.MainFrame", question: str, options: list[str])
 
 @_check_types.do
 def repack_concentric_with_ai(mainframe: "_ui.MainFrame", concentric: "_pjt_concentric.PJTConcentric") -> None:
-    """The "Re-pack Concentric with AI..." action: the AI recommends one of the layouts the rules allow, the user decides.
-
-    With only one possible layout there is nothing to recommend and it is written at once. A failure of the AI (no
-    key, no network, an unusable answer) is reported and the user chooses without it. Closing the progress box with
-    Cancel stops the AI and changes nothing.
     """
+    Run the "Re-pack Concentric with AI..." action.
+
+    The AI recommends one of the layouts the rules allow and the user decides. With
+    only one possible layout there is nothing to recommend and it is written at
+    once. A failure of the AI (no key, no network, an unusable answer) is reported
+    and the user chooses without it. Closing the progress box with Cancel stops the
+    AI and changes nothing.
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :param concentric: The concentric to lay out.
+    :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+    """
+
     from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
     from ...concentric import ai as _concentric_ai  # NOQA
 
     def asker(title: str, text: str, options: list[str], default: int | None) -> tuple[int, str] | None:
+        """
+        Put a question of the packer to the user with :func:`ask`.
+
+        :param title: Dialog title.
+        :type title: str
+
+        :param text: The question.
+        :type text: str
+
+        :param options: The choices.
+        :type options: list[str]
+
+        :param default: Row to preselect.
+        :type default: int | None
+
+        :returns: The chosen index and the reason, or ``None`` when cancelled.
+        :rtype: tuple[int, str] | None
+        """
+
         return ask(mainframe, title, text, options, default)
 
     try:
@@ -251,6 +437,19 @@ def repack_concentric_with_ai(mainframe: "_ui.MainFrame", concentric: "_pjt_conc
     _pending.append(state)
 
     def finish(proposal: Any, error: Exception | None) -> None:
+        """
+        Close the progress box and Session and complete the repack.
+
+        Runs on the GUI thread. Does nothing when the request has already finished or
+        been cancelled.
+
+        :param proposal: What the AI recommended, ignored when there is an error.
+        :type proposal: Any
+
+        :param error: Why the AI failed, or ``None``.
+        :type error: Exception | None
+        """
+
         if state['finished']:
             return
 
@@ -270,10 +469,26 @@ def repack_concentric_with_ai(mainframe: "_ui.MainFrame", concentric: "_pjt_conc
             _refresh_section(concentric)
 
     def on_done(proposal: Any, error: Exception | None) -> None:
+        """
+        Hand the AI's result over to the GUI thread.
+
+        It is called on the Session's worker thread.
+
+        :param proposal: What the AI recommended.
+        :type proposal: Any
+
+        :param error: Why the AI failed, or ``None``.
+        :type error: Exception | None
+        """
+
         # the Session's worker thread: hand over to the GUI thread
         _app.CallAfter(finish, proposal, error)
 
     def on_cancel() -> None:
+        """
+        Stop the AI when the user cancels the progress box.
+        """
+
         if state['finished']:
             return
 
@@ -286,6 +501,19 @@ def repack_concentric_with_ai(mainframe: "_ui.MainFrame", concentric: "_pjt_conc
     progress.canceled.connect(on_cancel)
 
     def ask_user(question_text: str, options: list[str]) -> tuple[str, str] | None:
+        """
+        Ask the user a question for the AI and wait for the answer.
+
+        :param question_text: The AI's question.
+        :type question_text: str
+
+        :param options: The choices the AI offered, may be empty.
+        :type options: list[str]
+
+        :returns: The answer and the reason, or ``None`` when there is none.
+        :rtype: tuple[str, str] | None
+        """
+
         return _call_in_gui(lambda: _ask_the_user(mainframe, question_text, options))
 
     try:

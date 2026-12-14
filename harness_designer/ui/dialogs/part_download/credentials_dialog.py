@@ -13,10 +13,28 @@ from .... import check_types as _check_types
 
 
 class CredentialsDialog(_dialog_base.BaseDialog):
-    """The fields come from the provider's ``Authenticator``. Saved values are filled in; secrets are masked."""
+    """
+    Dialog asking for the values a parts provider signs in with.
+
+    The fields come from the provider's ``Authenticator``.  Saved values are
+    filled in and secret fields are masked.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget, provider: _scraper.ScraperBase, saved: dict[str, str]):
+        """
+        Build one edit row per credential field of the provider.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param provider: Provider to sign in to.
+        :type provider: :class:`~harness_designer.plugins.scraper.base.ScraperBase`
+
+        :param saved: Stored values by field name.
+        :type saved: dict[str, str]
+        """
+
         super().__init__(parent, title='Sign In', size=(460, 280))
 
         layout = QtWidgets.QVBoxLayout(self.panel)
@@ -42,7 +60,17 @@ class CredentialsDialog(_dialog_base.BaseDialog):
 
     @_check_types.do
     def GetValue(self, *_: tuple[Any]) -> dict[str, str]:
-        """The typed values; empty when every field is empty."""
+        """
+        Return the typed values.
+
+        :param _: Not used.
+        :type _: tuple[typing.Any]
+
+        :returns: Values by field name, or an empty dict when every field is
+                  empty.
+        :rtype: dict[str, str]
+        """
+
         values = {name: edit.text() for name, edit in self._edits.items()}
 
         if not any(values.values()):

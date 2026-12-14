@@ -15,15 +15,31 @@ if TYPE_CHECKING:
 
 
 class ClaudeSettingsPage(QtWidgets.QWidget):
-    """Opens ``claude_ai.qt.key_dialog.ApiKeyDialog`` (the key, the model, how hard Claude thinks, a Test button).
+    """
+    The Claude page of the Preferences dialog.
 
-    The dialog saves what it edits itself (the key in the system credential store, the model and
-    effort in ``claude_ai.settings``), so this page has nothing of its own to write: ``apply()``
-    reports no change.
+    It has a button that opens
+    :class:`~harness_designer.plugins.plugins.claude_ai.qt.key_dialog.ApiKeyDialog`
+    (the key, the model, how hard Claude thinks, a Test button). The dialog
+    saves what it edits itself (the key in the system credential store, the
+    model and effort in ``claude_ai.settings``), so this page has nothing of its
+    own to write.
+
+    * mainframe: The main window, used as the dialog's parent.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame"):
+        """
+        Build the page.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+        """
+
         super().__init__(parent)
         self.mainframe = mainframe
 
@@ -43,10 +59,21 @@ class ClaudeSettingsPage(QtWidgets.QWidget):
 
     @_check_types.do
     def apply(self) -> list[str]:
+        """
+        Report that applying the page changed nothing.
+
+        :returns: An empty list, so no setting needs a restart.
+        :rtype: list[str]
+        """
+
         return []
 
     @_check_types.do
     def _open_settings(self) -> None:
+        """
+        Show the Claude settings dialog.
+        """
+
         # Imported here: the dialog pulls in the application's dialog base, which is only needed once opened.
         from ..claude_ai.qt import key_dialog as _key_dialog
 

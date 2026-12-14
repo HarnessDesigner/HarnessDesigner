@@ -36,15 +36,40 @@ _NOTICE = 'notice'
 
 @_check_types.do
 def _no_names() -> set[str]:
+    """
+    Default names provider: no names are taken.
+
+    :returns: An empty set.
+    :rtype: set[str]
+    """
+
     return set()
 
 
 class _NameDelegate(QtWidgets.QStyledItemDelegate):
-    """Only the variable-name column is editable."""
+    """
+    Item delegate that makes only the variable name column editable.
+    """
 
     @_check_types.do
     def createEditor(self, parent: QtWidgets.QWidget, option: QtWidgets.QStyleOptionViewItem,  # NOQA
                      index: QtCore.QModelIndex) -> QtWidgets.QWidget | None:
+        """
+        Create a cell editor for the variable name column only.
+
+        :param parent: Parent widget of the editor.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget`
+
+        :param option: Style option of the cell.
+        :type option: :class:`~PySide6.QtWidgets.QStyleOptionViewItem`
+
+        :param index: Model index of the cell.
+        :type index: :class:`~PySide6.QtCore.QModelIndex`
+
+        :returns: The editor, or ``None`` for the other columns.
+        :rtype: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         if index.column() != 2:
             return None
 
@@ -52,10 +77,15 @@ class _NameDelegate(QtWidgets.QStyledItemDelegate):
 
 
 class JsonTree(QtWidgets.QTreeWidget):
-    """:ivar snippetReady: Code was produced (``Snippet``); if the script
-        has no ``data`` variable yet the snippet that loads it is emitted
-        first.
-    :ivar messageRaised: Something the user should be told (``str``).
+    """
+    Lazily expanded tree of a JSON value whose rows turn into code.
+
+    Public signals:
+
+    * snippetReady: Code was produced (``Snippet``). If the script has no
+                    variable for the JSON yet, the snippet that loads it is
+                    emitted first.
+    * messageRaised: Something the user should be told (``str``).
     """
 
     snippetReady = QtCore.Signal(object)
@@ -63,8 +93,15 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Set up the three columns, selection and context menu.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+        """
+
         super().__init__(parent)
-        self._value: object = None
+        self._value = None
         self._root_name = 'data'
         self._taken_provider: Callable[[], set[str]] = _no_names
         self._preamble: Callable[[set[str]], _snippets.Snippet | None] | None = None
@@ -85,16 +122,41 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def set_taken_provider(self, provider: Callable[[], set[str]]) -> None:
+        """
+        Set where to get the names the script already uses.
+
+        :param provider: Function returning the taken names.
+        :type provider: Callable[[], set[str]]
+        """
+
         self._taken_provider = provider
 
     @_check_types.do
     def set_preamble(self, preamble: Callable[[set[str]], _snippets.Snippet | None] | None) -> None:
-        """A function making the snippet that defines the JSON variable,
-        used when the script does not have it yet."""
+        """
+        Set the function that makes the loading snippet.
+
+        Its snippet defines the JSON variable and is used when the script does not
+        have it yet.
+
+        :param preamble: Function taking the taken names, or ``None``.
+        :type preamble: Callable[[set[str]], :class:`~harness_designer.scraping.snippets.Snippet` | None] | None
+        """
+
         self._preamble = preamble
 
     @_check_types.do
-    def set_value(self, value: object, root_name: str = 'data') -> None:
+    def set_value(self, value, root_name: str = 'data') -> None:
+        """
+        Show a new JSON value.
+
+        :param value: Parsed JSON value.
+        :type value: 
+
+        :param root_name: Variable name generated code reads the value from.
+        :type root_name: str
+        """
+
         self.clear()
         self._value = value
         self._root_name = root_name
@@ -105,7 +167,15 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def selected_paths(self) -> list[Path]:
-        """Paths of the selected rows, root row excluded, in tree order."""
+        """
+        Return the paths of the selected rows in document order.
+
+        The root row is left out.
+
+        :returns: One path of keys and indices per row.
+        :rtype: list[tuple[str | int, ...]]
+        """
+
         paths: list[Path] = []
         for item in self.selectedItems():
             kind = item.data(0, _KIND_ROLE)
@@ -118,8 +188,18 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def extract_selected(self, every_item: bool = False) -> bool:
-        """Emit extraction code for the selected rows. Returns whether any
-        code was produced."""
+        """
+        Emit extraction code for the selected rows.
+
+        A variable name typed in the third column is used when there is one.
+
+        :param every_item: Extract from every element of the array the rows are in.
+        :type every_item: bool
+
+        :returns: ``True`` if code was produced.
+        :rtype: bool
+        """
+
         items = self._selected_items()
         if not items:
             self.messageRaised.emit('Select one or more values first (Ctrl-click to select several).')
@@ -149,7 +229,13 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def can_extract_every_item(self) -> bool:
-        """Whether the selection sits in one array (so "every item" works)."""
+        """
+        Tell whether the selection sits in one array.
+
+        :returns: ``True`` if "every item" extraction would work.
+        :rtype: bool
+        """
+
         paths = self.selected_paths()
         if not paths:
             return False
@@ -164,7 +250,26 @@ class JsonTree(QtWidgets.QTreeWidget):
     # -- tree --------------------------------------------------------------
 
     @_check_types.do
-    def _make_item(self, key: str, path: Path, value: object) -> QtWidgets.QTreeWidgetItem:
+    def _make_item(self, key: str, path: Path, value) -> QtWidgets.QTreeWidgetItem:
+        """
+        Build the tree row for one value.
+
+        A non-empty object or array gets a placeholder child so it can be expanded;
+        its real children are made by :meth:`_populate`.
+
+        :param key: Text of the Key column.
+        :type key: str
+
+        :param path: Keys and indices leading to the value; empty for the root.
+        :type path: tuple[str | int, ...]
+
+        :param value: The JSON value.
+        :type value: 
+
+        :returns: The new row.
+        :rtype: :class:`~PySide6.QtWidgets.QTreeWidgetItem`
+        """
+
         item = QtWidgets.QTreeWidgetItem([key, self._summary(value), ''])
         item.setData(0, _PATH_ROLE, list(path))
 
@@ -184,6 +289,16 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _populate(self, item: QtWidgets.QTreeWidgetItem) -> None:
+        """
+        Fill in the children of a row the first time it is expanded.
+
+        At most ``_MAX_CHILDREN`` rows are made, followed by a note saying how many
+        more there are.
+
+        :param item: The expanded row.
+        :type item: :class:`~PySide6.QtWidgets.QTreeWidgetItem`
+        """
+
         if item.childCount() != 1 or item.child(0).data(0, _KIND_ROLE) != _PLACEHOLDER:
             return
 
@@ -207,10 +322,30 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _path_of(self, item: QtWidgets.QTreeWidgetItem) -> Path:
+        """
+        Return the path stored on a row.
+
+        :param item: Tree row.
+        :type item: :class:`~PySide6.QtWidgets.QTreeWidgetItem`
+
+        :returns: The path, empty for the root or a note row.
+        :rtype: tuple[str | int, ...]
+        """
+
         return tuple(item.data(0, _PATH_ROLE) or ())
 
     @_check_types.do
     def _value_at(self, path: Path) -> object:
+        """
+        Look up the value at a path.
+
+        :param path: Keys and indices from the root.
+        :type path: tuple[str | int, ...]
+
+        :returns: The value.
+        :rtype: 
+        """
+
         value = self._value
         for step in path:
             value = value[step]
@@ -219,6 +354,13 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _selected_items(self) -> list[QtWidgets.QTreeWidgetItem]:
+        """
+        Return the selected value rows in document order.
+
+        :returns: The rows, without the root and note rows.
+        :rtype: list[:class:`~PySide6.QtWidgets.QTreeWidgetItem`]
+        """
+
         items = [item for item in self.selectedItems()
                  if item.data(0, _KIND_ROLE) in (_LEAF, _CONTAINER) and self._path_of(item)]
         items.sort(key=lambda item: self._order_key(self._path_of(item)))
@@ -226,8 +368,18 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _order_key(self, path: Path) -> tuple[tuple[int, str | int], ...]:
-        """Sort key giving document order (indices numerically, keys in
-        the order the object lists them)."""
+        """
+        Build a sort key that puts paths in document order.
+
+        Indices sort numerically and keys in the order the object lists them.
+
+        :param path: Path to make a key for.
+        :type path: tuple[str | int, ...]
+
+        :returns: The sort key.
+        :rtype: tuple[tuple[int, str | int], ...]
+        """
+
         key: list[tuple[int, str | int]] = []
         value = self._value
         for step in path:
@@ -241,7 +393,18 @@ class JsonTree(QtWidgets.QTreeWidget):
         return tuple(key)
 
     @_check_types.do
-    def _summary(self, value: object) -> str:
+    def _summary(self, value) -> str:
+        """
+        Describe a value for the Value column.
+
+        :param value: The JSON value.
+        :type value: 
+
+        :returns: The key or item count of a container, otherwise the value as JSON text,
+                  shortened when long.
+        :rtype: str
+        """
+
         if isinstance(value, dict):
             return f'{{{len(value)} key(s)}}'
 
@@ -258,6 +421,15 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _show_menu(self, position: QtCore.QPoint) -> None:
+        """
+        Show the context menu with the extract and copy actions.
+
+        A right-click on an unselected row selects just that row.
+
+        :param position: Click position in viewport coordinates.
+        :type position: :class:`~PySide6.QtCore.QPoint`
+        """
+
         item = self.itemAt(position)
         if item is not None and not item.isSelected():
             self.clearSelection()
@@ -290,6 +462,15 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _copy_value(self, path: Path) -> None:
+        """
+        Copy a value to the clipboard.
+
+        A string is copied as it is, anything else as indented JSON.
+
+        :param path: Path of the value.
+        :type path: tuple[str | int, ...]
+        """
+
         value = self._value_at(path)
         if isinstance(value, str):
             text = value
@@ -300,4 +481,11 @@ class JsonTree(QtWidgets.QTreeWidget):
 
     @_check_types.do
     def _copy_path(self, path: Path) -> None:
+        """
+        Copy the Python expression that reads a value.
+
+        :param path: Path of the value.
+        :type path: tuple[str | int, ...]
+        """
+
         QtWidgets.QApplication.clipboard().setText(_json_extract.format_path_access(path, self._root_name))

@@ -1,30 +1,35 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+A labelled check box control.
+"""
+
 from PySide6 import QtCore, QtWidgets
 from ... import check_types as _check_types
 
 
 class CheckboxCtrl(QtWidgets.QWidget):
     """
-    Label + checkbox composite widget.
+    Label and check box composite widget.
 
-    The original was a wx.BoxSizer subclass, which made it behave like a
-    layout object.  In Qt the composite is a proper QWidget so it can be
-    inserted into any layout with addWidget().  All public methods from the
-    original are preserved.
+    Public attributes:
+
+    * st: The label.
+    * ctrl: The :class:`~PySide6.QtWidgets.QCheckBox`.
     """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None, label: str = ''):
-        """Initialise the :class:`CheckboxCtrl` instance.
+        """
+        Create the label and the check box side by side.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
 
-        :param parent: Parent object.
-        :type parent: UNKNOWN
-        :param label: Value for ``label``.
+        :param label: Text of the label.
         :type label: str
         """
+
         super().__init__(parent)
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -40,25 +45,27 @@ class CheckboxCtrl(QtWidgets.QWidget):
     # ------------------------------------------------------------------
     @_check_types.do
     def Enable(self, flag: bool = True) -> None:
-        """Execute the enable operation.
+        """
+        Enable or disable both the label and the check box.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param flag: Value for ``flag``.
+        :param flag: ``True`` to enable, ``False`` to disable.
         :type flag: bool
         """
+
         self.ctrl.setEnabled(flag)
         self.st.setEnabled(flag)
 
     @_check_types.do
     def SetToolTip(self, text: str) -> None:
-        """Execute the set tool tip operation.
+        """
+        Set the tooltip on both the label and the check box.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        ``SetToolTipString`` is an alias, kept for call site compatibility.
 
-        :param text: Text value.
+        :param text: Tooltip text.
         :type text: str
         """
+
         self.ctrl.setToolTip(text)
         self.st.setToolTip(text)
 
@@ -67,26 +74,26 @@ class CheckboxCtrl(QtWidgets.QWidget):
 
     @_check_types.do
     def SetValue(self, value: bool) -> None:
-        """Execute the set value operation.
+        """
+        Check or uncheck the box without emitting its signals.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :param value: Value to store or process.
+        :param value: ``True`` to check it.
         :type value: bool
         """
+
         self.ctrl.blockSignals(True)
         self.ctrl.setChecked(value)
         self.ctrl.blockSignals(False)
 
     @_check_types.do
     def GetValue(self) -> bool:
-        """Execute the get value operation.
+        """
+        Whether the box is checked.
 
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Return value. UNKNOWN details.
+        :returns: ``True`` when checked.
         :rtype: bool
         """
+
         return self.ctrl.isChecked()
 
     # Expose the inner checkbox's signals so callers can do
@@ -95,11 +102,11 @@ class CheckboxCtrl(QtWidgets.QWidget):
     @property
     @_check_types.do
     def checkStateChanged(self) -> QtCore.SignalInstance:
-        """Return the check state changed.
-
-        UNKNOWN details are inferred from the callable name and signature.
-
-        :returns: Property value. UNKNOWN details.
-        :rtype: UNKNOWN
         """
+        The check box's ``checkStateChanged`` signal.
+
+        :returns: The signal of the inner check box.
+        :rtype: :class:`~PySide6.QtCore.SignalInstance`
+        """
+
         return self.ctrl.checkStateChanged

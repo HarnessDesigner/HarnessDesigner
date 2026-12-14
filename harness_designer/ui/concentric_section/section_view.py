@@ -29,7 +29,16 @@ _GUIDE_ALPHA = 120
 
 
 class CrossSectionView(QtWidgets.QWidget):
-    """The left pane: the cross-section itself."""
+    """
+    The left pane: the cross-section itself.
+
+    Public attributes (signals):
+
+    * cable_selected: Emits the selected cable's key, or ``None`` when nothing is
+                      selected.
+    * cable_moved: Emits ``(key, x_mm, y_mm)`` while a cable is being dragged.
+    * cable_move_finished: Emits the key when a drag ends (the place to save).
+    """
 
     # the selected cable's key, or None when nothing is selected
     cable_selected: QtCore.SignalInstance = QtCore.Signal(object)
@@ -40,6 +49,13 @@ class CrossSectionView(QtWidgets.QWidget):
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None = None):
+        """
+        Create an empty view with nothing selected.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` or None
+        """
+
         super().__init__(parent)
 
         self._spec = _section_model.SectionSpec()
@@ -54,26 +70,56 @@ class CrossSectionView(QtWidgets.QWidget):
     # ── data ──────────────────────────────────────────────────────────────
     @_check_types.do
     def set_section(self, spec: _section_model.SectionSpec) -> None:
-        """Show *spec* and fit the view to it."""
+        """
+        Show a cross-section and fit the view to it.
+
+        :param spec: The cross-section.
+        :type spec: :class:`~harness_designer.ui.concentric_section.section_model.SectionSpec`
+        """
+
         self._spec = spec
         self.refit()
 
     @_check_types.do
     def section(self) -> _section_model.SectionSpec:
+        """
+        The cross-section being shown.
+
+        :returns: The current section.
+        :rtype: :class:`~harness_designer.ui.concentric_section.section_model.SectionSpec`
+        """
+
         return self._spec
 
     @_check_types.do
     def refit(self) -> None:
-        """Rescale so everything now in the section fits."""
+        """
+        Rescale so everything now in the section fits.
+        """
+
         self._fit_radius_mm = self._spec.content_radius_mm() + MARGIN_MM
         self.update()
 
     @_check_types.do
     def selected_key(self) -> str | bytes | None:
+        """
+        The key of the selected cable.
+
+        :returns: The key, or ``None`` when nothing is selected.
+        :rtype: str or bytes or None
+        """
+
         return self._selected_key
 
     @_check_types.do
     def set_selected_key(self, key: str | bytes | None) -> None:
+        """
+        Select a cable; when the selection changes, repaint and emit the signal.
+
+        :param key: The cable's key, or ``None`` to select nothing.
+        :type key: str or bytes or None
+        """
+
         if key == self._selected_key:
             return
 
@@ -84,17 +130,55 @@ class CrossSectionView(QtWidgets.QWidget):
     # ── geometry ──────────────────────────────────────────────────────────
     @_check_types.do
     def _scale(self, width: int, height: int) -> float:
-        """Pixels per mm for a view of this size."""
+        """
+        Pixels per millimetre for a view of a given size.
+
+        :param width: Width in pixels.
+        :type width: int
+
+        :param height: Height in pixels.
+        :type height: int
+
+        :returns: The scale.
+        :rtype: float
+        """
+
         return min(width, height) / (2.0 * self._fit_radius_mm)
 
     @_check_types.do
     def _to_mm(self, pos: QtCore.QPointF) -> tuple[float, float]:
+        """
+        Convert a widget position to section millimetres.
+
+        :param pos: Position in widget pixels.
+        :type pos: :class:`~PySide6.QtCore.QPointF`
+
+        :returns: ``(x_mm, y_mm)`` relative to the bundle axis.
+        :rtype: tuple[float, float]
+        """
+
         scale = self._scale(self.width(), self.height())
         return ((pos.x() - self.width() / 2.0) / scale, (pos.y() - self.height() / 2.0) / scale)
 
     # ── drawing ───────────────────────────────────────────────────────────
     @_check_types.do
     def _paint_section(self, painter: QtGui.QPainter, width: int, height: int, scale: float) -> None:
+        """
+        Draw the outline, guide rings, cables and selection ring.
+
+        :param painter: Painter to draw with; its state is restored afterward.
+        :type painter: :class:`~PySide6.QtGui.QPainter`
+
+        :param width: Width of the target in pixels.
+        :type width: int
+
+        :param height: Height of the target in pixels.
+        :type height: int
+
+        :param scale: Pixels per millimetre.
+        :type scale: float
+        """
+
         painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         painter.save()
         painter.translate(width / 2.0, height / 2.0)
@@ -145,20 +229,31 @@ class CrossSectionView(QtWidgets.QWidget):
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+        """
+        Draw the section at the widget's current size.
+
+        :param event: The Qt paint event; unused.
+        :type event: :class:`~PySide6.QtGui.QPaintEvent`
+        """
+
         painter = QtGui.QPainter(self)
         self._paint_section(painter, self.width(), self.height(), self._scale(self.width(), self.height()))
         painter.end()
 
     @_check_types.do
     def render_image(self, px_per_mm: float) -> QtGui.QImage:
-        """Draw the section at a FIXED scale into a transparent image sized to
-        hold the content (independent of this widget's own size).
+        """
+        Draw the section at a fixed scale into a transparent image.
+
+        The image is sized to hold the content, independent of this widget's size.
 
         :param px_per_mm: Pixels per millimetre.
         :type px_per_mm: float
+
         :returns: A premultiplied ARGB32 image.
-        :rtype: :class:`QtGui.QImage`
+        :rtype: :class:`~PySide6.QtGui.QImage`
         """
+
         side = max(32, int(math.ceil(2.0 * self._fit_radius_mm * px_per_mm)))
         image = QtGui.QImage(side, side, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(QtCore.Qt.GlobalColor.transparent)
@@ -171,6 +266,15 @@ class CrossSectionView(QtWidgets.QWidget):
     # ── mouse: select, and drag a cable as ONE unit ───────────────────────
     @_check_types.do
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Select the cable under a left press and start dragging it.
+
+        A press on empty space clears the selection.
+
+        :param event: The Qt mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() != QtCore.Qt.MouseButton.LeftButton:
             return
 
@@ -189,6 +293,13 @@ class CrossSectionView(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        Drag the pressed cable, with all its conductors, and report its new place.
+
+        :param event: The Qt mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if self._dragging is None:
             return
 
@@ -205,6 +316,13 @@ class CrossSectionView(QtWidgets.QWidget):
 
     @_check_types.do
     def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
+        """
+        End a drag on a left release and report that the move is finished.
+
+        :param event: The Qt mouse event.
+        :type event: :class:`~PySide6.QtGui.QMouseEvent`
+        """
+
         if event.button() != QtCore.Qt.MouseButton.LeftButton:
             return
 

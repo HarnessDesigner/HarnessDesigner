@@ -26,6 +26,16 @@ _WORLD = 100000.0
 
 @_check_types.do
 def _lighting(editor: str) -> list[_fields.Field]:
+    """
+    Create the lighting fields of one editor.
+
+    :param editor: ``Config`` section name of the editor, e.g. ``'editor_3d'``.
+    :type editor: str
+
+    :returns: Light position and the ambient, diffuse and specular colours.
+    :rtype: list[:class:`~harness_designer.ui.dialogs.preferences.fields.Field`]
+    """
+
     path = f'{editor}.lighting'
 
     return [
@@ -38,7 +48,21 @@ def _lighting(editor: str) -> list[_fields.Field]:
 
 @_check_types.do
 def _smooth(editor: str, kinds: list[str]) -> list[_fields.Field]:
-    """One 'smooth shading' tick box per object kind (``smooth_<kind>``)."""
+    """
+    Create one smooth shading check box per object kind.
+
+    Each edits the editor's ``renderer.smooth_<kind>`` setting.
+
+    :param editor: ``Config`` section name of the editor.
+    :type editor: str
+
+    :param kinds: Object kinds, e.g. ``'wire_markers'``.
+    :type kinds: list[str]
+
+    :returns: The fields.
+    :rtype: list[:class:`~harness_designer.ui.dialogs.preferences.fields.Field`]
+    """
+
     return [
         _fields.boolean(f'{editor}.renderer', f'smooth_{kind}',
                         kind.replace('_', ' ').title())
@@ -48,9 +72,20 @@ def _smooth(editor: str, kinds: list[str]) -> list[_fields.Field]:
 
 @_check_types.do
 def _reflections(editor: str) -> list[_fields.Field]:
-    """The floor reflection settings. Only the 3D editor stores them: in the
-    Pegboard and Schematic editors ``floor.reflections`` is an unsaved
-    placeholder class (see ``config.py``), so they have no such group."""
+    """
+    Create the floor reflection fields.
+
+    Only the 3D editor stores these settings: in the Pegboard and Schematic
+    editors ``floor.reflections`` is an unsaved placeholder class (see
+    ``config.py``), so they have no such group.
+
+    :param editor: ``Config`` section name of the editor.
+    :type editor: str
+
+    :returns: The enable and strength fields.
+    :rtype: list[:class:`~harness_designer.ui.dialogs.preferences.fields.Field`]
+    """
+
     path = f'{editor}.floor.reflections'
 
     return [
@@ -60,12 +95,26 @@ def _reflections(editor: str) -> list[_fields.Field]:
 
 
 class EditorPage(_page_base.PreferencesPage):
-    """A page made only of groups of fields: ``groups`` is
-    ``[(title, [field, ...]), ...]``."""
+    """
+    Preferences page made only of groups of fields.
+    """
 
     @_check_types.do
     def __init__(self, parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame",
                  groups: list[tuple[str, list[_fields.Field]]]):
+        """
+        Build one group box per entry.
+
+        :param parent: Parent widget.
+        :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+        :param mainframe: The main window.
+        :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+        :param groups: ``[(title, [field, ...]), ...]``.
+        :type groups: list[tuple[str, list[:class:`~harness_designer.ui.dialogs.preferences.fields.Field`]]]
+        """
+
         super().__init__(parent, mainframe)
 
         for title, fields in groups:
@@ -76,6 +125,19 @@ class EditorPage(_page_base.PreferencesPage):
 
 @_check_types.do
 def editor_3d_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> EditorPage:
+    """
+    Build the "3D Editor" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: EditorPage
+    """
+
     editor = 'editor_3d'
     grid = f'{editor}.floor.grid'
     rotation = f'{editor}.rotation_handler'
@@ -136,6 +198,19 @@ def editor_3d_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame")
 
 @_check_types.do
 def editor_pegboard_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> EditorPage:
+    """
+    Build the "Pegboard Editor" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: EditorPage
+    """
+
     editor = 'editor_pegboard'
     floor = f'{editor}.floor'
     rotation = f'{editor}.rotation_handler'
@@ -185,6 +260,19 @@ def editor_pegboard_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainF
 
 @_check_types.do
 def editor_schematic_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.MainFrame") -> EditorPage:
+    """
+    Build the "Schematic Editor" page.
+
+    :param parent: Parent widget.
+    :type parent: :class:`~PySide6.QtWidgets.QWidget` | None
+
+    :param mainframe: The main window.
+    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+
+    :returns: The page.
+    :rtype: EditorPage
+    """
+
     editor = 'editor_schematic'
     floor = f'{editor}.floor'
     rotation = f'{editor}.rotation_handler'

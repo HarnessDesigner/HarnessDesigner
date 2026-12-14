@@ -1,48 +1,34 @@
 # © 2025-2026 Kevin G. Schlosser
 
-"""Pseudo ``PJTWireLayout`` row backing an invisible wire-snap probe.
+"""
+Pseudo ``PJTWireLayout`` row backing an invisible wire snap probe.
 
-Background -- why this exists
-------------------------------
-Wire snapping (onto a terminal's own attach point, a splice's own branch
-point, or another wire's open/dangling end of the same part) used to be
-unreliable: it only ever worked when ``gl.object_picker.find_object``'s
-ray happened to intersect the target's own real, exact mesh geometry -- a
-terminal's/splice's connection point is small, and a plain dangling wire
-end with no bend on it has no mesh there at all to hit. That's what made
-snapping feel "hit or miss".
+Wire snapping (onto a terminal, a splice's branch point, or another wire's open
+end of the same part) used to be unreliable: it only worked when the pick ray of
+``gl.object_picker.find_object`` happened to hit the target's own exact mesh. A
+terminal's or splice's connection point is small, and a dangling wire end with no
+bend on it has no mesh there at all, so snapping felt "hit or miss".
 
-The fix: reuse ``objects.wire_layout.WireLayout`` itself as the pickable
-hit-test target instead of inventing a new pickable object type. A real
-``WireLayout`` already renders as a sphere sized to its wire's own
-``od_mm`` (see ``objects.objects_3d.wire_layout.WireLayout.__init__``), and
-is already recognized by every hover/click branch that places or drags a
-wire. Handlers.wire_snap.SnapProbeSet builds one of these invisible
-probes at every location a wire is allowed to snap onto -- every
-terminal's own attach point, every splice's own branch point, and every
-OTHER open/dangling wire end that shares the same part being
-placed/dragged -- each sized to that same part's own ``od_mm``, so the
-effective "hit region" is a generous sphere matching the wire's real
-diameter instead of a pixel-precise mesh hit. Both consumers build a
-fresh probe set at the start of their session:
+The fix reuses ``objects.wire_layout.WireLayout`` itself as the pickable target
+instead of inventing a new object type. A real ``WireLayout`` already renders as
+a sphere sized to its wire's ``od_mm`` (see
+``objects.objects_3d.wire_layout.WireLayout.__init__``) and is already recognised
+wherever a wire is placed or dragged.
+:class:`~harness_designer.handlers.snap_probe_set.SnapProbeSet` builds one
+invisible probe at every place a wire may snap onto, each sized to that wire's
+``od_mm``, so the hit region is a generous sphere instead of a pixel precise mesh
+hit. A fresh probe set is built for each session by:
 
-- ``handlers.wire_handler.AddWireHandler`` (the two-click wire placement
-  flow) builds one via ``_ensure_snap_probes()``, called from every
-  ``hover()`` -- the existing pick calls in that file already recognize a
-  hit on any ``WireLayout`` (real or a probe); ``wire_snap.resolve_picked``
-  additionally unwraps a terminal probe back to the real ``Terminal`` so
-  every existing ``isinstance(picked, Terminal)`` branch runs unchanged.
-- ``gl.canvas3d.dragging.EndpointDragObject`` (dragging an existing wire's
-  already-placed, freely-draggable end) builds one at drag-start and
-  hit-tests against it on every mouse-move via the same picker, using
-  ``wire_snap.get_snap_info`` to decide whether to commit the connection
-  on mouse-up (``terminal.add_wire`` for a terminal hit, or sharing the
-  other wire's own live endpoint ``Point`` for a wire-end hit).
+* The wire and cable placement handlers: ``add_handlers.editor_3d``, through
+  ``_ensure_snap_probes()``. ``wire_snap.resolve_picked`` unwraps a terminal
+  probe back to the real ``Terminal``.
+* A drag of a wire's free end:
+  :class:`~harness_designer.handlers.wire_drag_base.WireDragMixin`, which hit
+  tests the probes on every mouse move with ``wire_snap.get_snap_info``.
 
-This module supplies the one new piece both of those needed: something
-that satisfies ``PJTWireLayout``'s type contract (see class docstring
-below for why that has to be a real subclass) while never touching a
-real database row.
+This module supplies the piece both need: something that satisfies the type
+contract of ``PJTWireLayout`` (the class docstring below says why that has to be
+a real subclass) while never touching a database row.
 """
 
 from typing import TYPE_CHECKING, Union as _Union
@@ -542,14 +528,14 @@ class PseudoCableSplitLayout(PseudoPJTWireLayout):
     _conductor_part = None
 
     @_check_types.do
-    def configure_split(self, conductor_part: object, position3d: _point.Point | None = None,
+    def configure_split(self, conductor_part, position3d: _point.Point | None = None,
                         position_pegboard: _point.Point | None = None) -> None:
         """
         Set what the marker stands on.
 
         :param conductor_part: The conductor's catalog part
                                (``PJTCableConductor.part``).
-        :type conductor_part: object
+        :type conductor_part: 
 
         :param position3d: The lead's stop point in 3D, or ``None`` for a peg board
                            marker.

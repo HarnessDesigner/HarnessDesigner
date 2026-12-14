@@ -49,9 +49,23 @@ _MAX_RINGS = 200
 @_check_types.do
 def _rect_overlaps(a: tuple[float, float, float, float],
                    b: tuple[float, float, float, float]) -> bool:
-    """Same half-open AABB overlap test as
-    ``objects_schematic.auto_arrange._rects_overlap``.
     """
+    Test two X/Z rectangles for overlap.
+
+    The same half open test as
+    ``objects_schematic.auto_arrange._rects_overlap``, so touching edges do not
+    count.
+
+    :param a: ``(min_x, min_z, max_x, max_z)`` of the first rectangle.
+    :type a: tuple[float, float, float, float]
+
+    :param b: ``(min_x, min_z, max_x, max_z)`` of the second rectangle.
+    :type b: tuple[float, float, float, float]
+
+    :returns: True if they overlap.
+    :rtype: bool
+    """
+
     a_min_x, a_min_z, a_max_x, a_max_z = a
     b_min_x, b_min_z, b_max_x, b_max_z = b
 
@@ -62,6 +76,25 @@ def _rect_overlaps(a: tuple[float, float, float, float],
 @_check_types.do
 def _table_rect(center_x: float, center_z: float, width: float,
                 height: float) -> tuple[float, float, float, float]:
+    """
+    Build the rectangle of a table from its center and size.
+
+    :param center_x: X of the center.
+    :type center_x: float
+
+    :param center_z: Z of the center.
+    :type center_z: float
+
+    :param width: Width along X.
+    :type width: float
+
+    :param height: Height along Z.
+    :type height: float
+
+    :returns: ``(min_x, min_z, max_x, max_z)``.
+    :rtype: tuple[float, float, float, float]
+    """
+
     half_w = width / 2.0
     half_h = height / 2.0
     return (center_x - half_w, center_z - half_h,
@@ -71,6 +104,28 @@ def _table_rect(center_x: float, center_z: float, width: float,
 @_check_types.do
 def _is_free(center_x: float, center_z: float, width: float, height: float,
             obstacles: list[tuple[float, float, float, float]]) -> bool:
+    """
+    Test whether a table at a position overlaps no obstacle.
+
+    :param center_x: X of the table's center.
+    :type center_x: float
+
+    :param center_z: Z of the table's center.
+    :type center_z: float
+
+    :param width: Table width.
+    :type width: float
+
+    :param height: Table height.
+    :type height: float
+
+    :param obstacles: ``(min_x, min_z, max_x, max_z)`` rectangles to avoid.
+    :type obstacles: list[tuple[float, float, float, float]]
+
+    :returns: True if the spot is free.
+    :rtype: bool
+    """
+
     candidate = _table_rect(center_x, center_z, width, height)
     return not any(_rect_overlaps(candidate, obstacle) for obstacle in obstacles)
 
@@ -80,48 +135,39 @@ def find_free_position(
     anchor_center: _point.Point, width: float, height: float,
     obstacles: list[tuple[float, float, float, float]],
 ) -> _point.Point:
-    """Return the nearest position (to *anchor_center*) where a
-    ``width`` x ``height`` table doesn't overlap any rect in *obstacles*.
-
-    Expanding-ring search: tries *anchor_center* itself first, then rings
-    of :data:`_ANGLE_SAMPLES` candidate points at increasing radius (step
-    = the table's own smaller dimension, so consecutive rings are spaced
-    roughly one table-width apart) -- the first free candidate found is
-    returned. Radius grows fastest first, so the first hit is always at
-    least as close as every ring already exhausted, though not
-    necessarily the single globally-nearest free point (a discrete
-    ring/angle search over a continuous plane can't guarantee that
-    without a much more expensive search this one-time placement doesn't
-    need). Falls back to *anchor_center* unchanged if
-    :data:`_MAX_RINGS` is exhausted with nothing free -- letting an
-    unreasonably cluttered board still produce a table rather than fail
-    outright; the user can always drag it afterward.
-
-    :param anchor_center: World-space X/Z position the search starts
-        from and stays closest to -- typically the owning anchor's own
-        peg-board position. ``anchor_center.y`` is ignored -- the
-        result is always returned at Y=0.0 regardless of it (see
-        below).
-    :type anchor_center: :class:`_point.Point`
-    :param width: Table width, in world units.
-    :type width: float
-    :param height: Table height, in world units.
-    :type height: float
-    :param obstacles: Every other object's world-space X/Z footprint to
-        avoid, as ``(min_x, min_z, max_x, max_z)`` tuples -- include the
-        anchor's own footprint too if the table shouldn't sit directly on
-        top of it.
-    :type obstacles: list[tuple[float, float, float, float]]
-    :returns: The chosen CENTER position for the new table, at Y=0.0 --
-        this search is purely an X/Z footprint-avoidance concern
-        (peg-board DEPTH, which controls OpenGL render/occlusion order
-        on this permanently top-down view, is a separate, LATER
-        decision belonging to whoever actually stores the result -- see
-        ``pjt_pegboard_table.PJTPegboardTablesTable.insert()``, which
-        elevates to ``TABLE_DEPTH_Y`` itself rather than trusting
-        whatever this function returns).
-    :rtype: :class:`_point.Point`
     """
+    Find a spot near an anchor where a table overlaps no obstacle.
+
+    An expanding ring search: the anchor position itself first, then rings of
+    ``_ANGLE_SAMPLES`` points at growing radius, stepped by the table's smaller
+    dimension. The first free spot is returned, which is no farther than any ring
+    already tried but not necessarily the nearest free point of all (a discrete
+    search cannot promise that, and a one time placement does not need it). When
+    ``_MAX_RINGS`` rings find nothing, the anchor position is returned, so that a
+    very cluttered board still gets a table; the user can drag it afterwards.
+
+    :param anchor_center: Position the search starts from, normally the owning
+                          anchor's peg board position. Its Y is ignored.
+    :type anchor_center: :class:`~harness_designer.geometry.point.Point`
+
+    :param width: Table width in world units.
+    :type width: float
+
+    :param height: Table height in world units.
+    :type height: float
+
+    :param obstacles: X/Z footprints to avoid, as ``(min_x, min_z, max_x, max_z)``.
+                      Include the anchor's own footprint if the table should not
+                      sit on top of it.
+    :type obstacles: list[tuple[float, float, float, float]]
+
+    :returns: The chosen center of the table, at Y=0.0. Depth on the board, which
+              sets the draw order in this top down view, is decided later by what
+              stores the result (``PJTPegboardTablesTable.insert`` raises it to
+              ``TABLE_DEPTH_Y``).
+    :rtype: :class:`~harness_designer.geometry.point.Point`
+    """
+
     ax, az = anchor_center.x, anchor_center.z
 
     if _is_free(ax, az, width, height, obstacles):
@@ -148,24 +194,22 @@ def obstacle_rects_from_objects(
     objects: Iterable["_base_pegboard.BasePegboard"],
     exclude: _Union["_base_pegboard.BasePegboard", None] = None,
 ) -> list[tuple[float, float, float, float]]:
-    """Convenience gatherer: every object's own X/Z footprint from its
-    :attr:`BaseVar.aabb` (Y dropped -- see module docstring), skipping
-    any object with no computed AABB yet (``aabb`` is only populated once
-    an object has a real ``vbo``/``position``/``scale``/``angle`` -- see
-    ``BaseVar._compute_aabb``; an object with no rendering presence, or
-    not yet fully constructed, has none) and, optionally, one object to
-    leave out entirely (pass the peg-board table's own OWNING anchor here
-    if it should be allowed to sit under its own table -- omit it, the
-    default, to keep the table off the anchor's own footprint too).
+    """
+    Collect the X/Z footprints of view objects from their bounding boxes.
 
-    :param objects: Peg-board view objects to gather footprints from
-        (e.g. a canvas's own ``objects_in_view``).
-    :type objects: Iterable[BasePegboard]
-    :param exclude: One object to skip, or ``None``.
-    :type exclude: BasePegboard | None
-    :returns: Obstacle rects, ready for :func:`find_free_position`.
+    Objects with no VBO have no computed box and are skipped.
+
+    :param objects: Peg board view objects, for example the objects in view.
+    :type objects: Iterable[:class:`~harness_designer.objects.objects_pegboard.base_pegboard.BasePegboard`]
+
+    :param exclude: One object to leave out, for example the table's owning anchor
+                    if the table may sit on it, or None.
+    :type exclude: :class:`~harness_designer.objects.objects_pegboard.base_pegboard.BasePegboard` | None
+
+    :returns: Rectangles ready for :func:`find_free_position`.
     :rtype: list[tuple[float, float, float, float]]
     """
+
     rects = []
     for obj in objects:
         if obj is exclude:

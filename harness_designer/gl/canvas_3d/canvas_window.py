@@ -1,5 +1,9 @@
 # © 2025-2026 Kevin G. Schlosser
 
+"""
+The outer widget of the 3D view.
+"""
+
 from typing import TYPE_CHECKING, Union as _Union
 
 import math
@@ -19,25 +23,32 @@ if TYPE_CHECKING:
 
 
 class CanvasWindow(_canvas_window_base.CanvasWindowBase):
-    """Represent a canvas 3D in :mod:`harness_designer.gl.canvas3d.canvas3d`.
+    """
+    The 3D view as the rest of the application sees it.
 
-    UNKNOWN details are inferred from the class name and surrounding code.
+    It wraps the fixed-size :class:`~harness_designer.gl.canvas_3d.canvas.Canvas`
+    and optionally carries the axis overlay.
     """
 
     @_check_types.do
     def __init__(self, mainframe: _Union["_ui.MainFrame", "_part_orientation.PartOrientationDialog", "_housing_editor.HousingEditorDialog", "_transition_editor.TransitionEditorDialog"], config: "_config.ConfigEditor3DType",
                  size: tuple[int, int], axis_overlay: bool = False):
-        """Initialise the :class:`Canvas3D` instance.
+        """
+        Create the inner canvas, the wrapper and the optional axis overlay.
 
-        UNKNOWN details are inferred from the callable name and signature.
+        :param mainframe: The main window, or the dialog the view is part of.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame` |
+            :class:`~harness_designer.ui.dialogs.part_orientation.PartOrientationDialog` |
+            :class:`~harness_designer.ui.dialogs.housing_editor.housing_editor.HousingEditorDialog` |
+            :class:`~harness_designer.ui.dialogs.transition_editor.dialog.TransitionEditorDialog`
 
-        :param mainframe: Parent object.
-        :type mainframe: :class:`_ui.MainFrame`
-        :param config: Value for ``config``.
-        :type config: :class:`_config.Config.editor_3d`
-        :param size: Value for ``size``.
-        :type size: UNKNOWN
-        :param axis_overlay: Value for ``axis_overlay``.
+        :param config: The 3D editor's config section.
+        :type config: :class:`~harness_designer.config.Config.editor_3d`
+
+        :param size: Virtual (render) size of the canvas, ``(width, height)``.
+        :type size: tuple[int, int]
+
+        :param axis_overlay: Whether to add the axis gizmo.
         :type axis_overlay: bool
         """
 
@@ -54,20 +65,27 @@ class CanvasWindow(_canvas_window_base.CanvasWindowBase):
 
     @_check_types.do
     def create_focal_target(self) -> None:
-        """Forwarded from the inner canvas -- see
-        :meth:`Canvas.create_focal_target`."""
+        """
+        Forwarded to :meth:`Canvas.create_focal_target`.
+        """
+
         self._canvas.create_focal_target()
 
     @_check_types.do
     def delete_focal_target(self) -> None:
-        """Forwarded from the inner canvas -- see
-        :meth:`Canvas.delete_focal_target`."""
+        """
+        Forwarded to :meth:`Canvas.delete_focal_target`.
+        """
+
         self._canvas.delete_focal_target()
 
     @_check_types.do
     def _camera_state(self) -> tuple[float, ...]:
         """
-        Camera position and focal position -- everything a fit sets.
+        Get everything a fit sets on the 3D camera.
+
+        :returns: The camera position and the focal position, six floats.
+        :rtype: tuple[float, ...]
         """
 
         camera = self._canvas.camera
@@ -77,23 +95,33 @@ class CanvasWindow(_canvas_window_base.CanvasWindowBase):
     @_check_types.do
     def _apply_fit(self, lo: np.ndarray, hi: np.ndarray, width: int, height: int) -> None:
         """
-        Move the whole camera rig -- eye and focal point together -- to
-        where the box *lo*..*hi* is centered in the *width* x *height*
-        pixel window and just fits. The distance between the eye and the
-        focal point, and the viewing direction, are left exactly as they
-        are (see :meth:`Camera.MoveRigTo`): the rig slides sideways to
-        center the project and backs off along its own view axis until
-        all 8 corners are inside the window.
+        Move the camera rig so a box is centered in the window and just fits.
+
+        Eye and focal point move together (:meth:`Camera.MoveRigTo`): the distance
+        between them and the viewing direction are left exactly as they are. The rig
+        slides sideways to center the project and backs off along its own view axis
+        until all 8 corners are inside the window.
 
         The projection is built for the whole fixed virtual surface (see
-        ``Canvas._set_view``), so both axes share one pixel scale, set by
-        that surface's height and the vertical FOV; the window is a
-        centered crop of it. With the box center on the view axis, a
-        corner lying ``x``/``y`` off the axis and ``z`` past the center
-        is ``t + z`` deep from an eye ``t`` back from the center, and is
-        visible when ``|x| <= tan_x * (t + z)`` (same for y) -- so the
-        ``t`` that just fits the whole box is the largest
-        ``|x| / tan_x - z`` / ``|y| / tan_y - z`` over the corners.
+        ``Canvas._set_view``), so both axes share one pixel scale, set by that
+        surface's height and the vertical FOV; the window is a centered crop of it.
+        With the box center on the view axis, a corner lying ``x``/``y`` off the axis
+        and ``z`` past the center is ``t + z`` deep from an eye ``t`` back from the
+        center, and is visible when ``|x| <= tan_x * (t + z)`` (the same for y), so the
+        ``t`` that just fits the whole box is the largest ``|x| / tan_x - z`` /
+        ``|y| / tan_y - z`` over the corners.
+
+        :param lo: Minimum corner of the box.
+        :type lo: numpy.ndarray
+
+        :param hi: Maximum corner of the box.
+        :type hi: numpy.ndarray
+
+        :param width: Visible width of the window in pixels.
+        :type width: int
+
+        :param height: Visible height of the window in pixels.
+        :type height: int
         """
 
         camera = self._canvas.camera
@@ -132,10 +160,10 @@ class CanvasWindow(_canvas_window_base.CanvasWindowBase):
     @_check_types.do
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
         """
-        Execute the resize event operation.
+        Recenter the canvas and keep the axis overlay inside the window.
 
-        :param event: Event object.
-        :type event: :class:`QtGui.QResizeEvent`
+        :param event: The resize event.
+        :type event: PySide6.QtGui.QResizeEvent
         """
 
         super().resizeEvent(event)
@@ -144,7 +172,11 @@ class CanvasWindow(_canvas_window_base.CanvasWindowBase):
     @_check_types.do
     def _reposition_axis_overlay(self) -> None:
         """
-        Execute the reposition axis overlay operation.
+        Push the axis overlay back inside the window if it is outside.
+
+        Does nothing while the window is not visible: while the layout settles at
+        startup it is still too small, and moving the overlay would save that wrong
+        position over the remembered one.
         """
 
         axis_overlay = self._axis_overlay

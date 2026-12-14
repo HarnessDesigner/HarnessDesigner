@@ -41,10 +41,21 @@ _BEND_PENALTY_MM = 10.0  # mm, per-bend penalty added to a rotation candidate's 
 
 @_check_types.do
 def _footprint_half_extent(node) -> tuple[float, float]:
-    """This node's own unrotated ``(half_width, half_height)`` --
-    dimensions are position-independent for both Housing and Splice, so
-    this is safe to compute once up front, before the layout moves it.
     """
+    Get half the width and height of a node's footprint as it is now turned.
+
+    A node's dimensions do not depend on where it is, for a housing or a splice,
+    so this can be computed once up front, before the layout moves it.
+
+    :param node: Graph node to measure.
+    :type node: :class:`~harness_designer.objects.housing.Housing` |
+                :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: ``(half_width, half_height)`` in mm, zeros when the node has no
+              bounds.
+    :rtype: tuple[float, float]
+    """
+
     bounds = node.objschematic.get_bounds()
     if bounds is None:
         return 0.0, 0.0
@@ -55,6 +66,17 @@ def _footprint_half_extent(node) -> tuple[float, float]:
 
 @_check_types.do
 def _node_center(node) -> tuple[float, float]:
+    """
+    Get the center of a node's schematic bounds.
+
+    :param node: Graph node to locate.
+    :type node: :class:`~harness_designer.objects.housing.Housing` |
+                :class:`~harness_designer.objects.splice.Splice`
+
+    :returns: ``(x, z)`` in mm, zeros when the node has no bounds.
+    :rtype: tuple[float, float]
+    """
+
     bounds = node.objschematic.get_bounds()
     if bounds is None:
         return 0.0, 0.0
@@ -65,13 +87,20 @@ def _node_center(node) -> tuple[float, float]:
 
 @_check_types.do
 def _node_housing(terminal) -> _Union["_housing_obj.Housing", None]:
-    """Resolve a ``Terminal`` wrapper up to its owning ``Housing``
-    wrapper -- via its seated cavity's own ``HousingMixin``
-    (``PJTCavity.housing``); ``PJTTerminal`` has no ``housing_id`` of its
-    own, only ``cavity_id`` (see ``pjt_terminal.py``'s ``cavity``
-    property), so the housing has to be resolved one hop further out.
-    ``None`` for a bare/unhoused terminal.
     """
+    Find the housing that owns a terminal.
+
+    The housing is reached through the terminal's seated cavity
+    (``PJTCavity.housing``): a terminal row has no ``housing_id`` of its own, only
+    a ``cavity_id``.
+
+    :param terminal: Terminal to resolve.
+    :type terminal: :class:`~harness_designer.objects.terminal.Terminal`
+
+    :returns: The owning housing, or None for a terminal that is not in one.
+    :rtype: :class:`~harness_designer.objects.housing.Housing` | None
+    """
+
     pjt_cavity = terminal.db_obj.cavity
     if pjt_cavity is None:
         return None
@@ -85,13 +114,20 @@ def _node_housing(terminal) -> _Union["_housing_obj.Housing", None]:
 
 @_check_types.do
 def _edge_weights(project: "_project.Project") -> dict:
-    """``{frozenset({node_a, node_b}): wire_count}`` for every pair of
-    graph nodes (housings/splices) connected by at least one wire. A
-    wire ending at a bare/unhoused terminal (no owning housing) has
-    nothing to weight on that end and is simply excluded from the graph
-    -- it's still re-routed for real in the final pass, it just doesn't
-    influence layout since there's no housing node to move for it.
     """
+    Count the wires connecting each pair of housings or splices.
+
+    A wire ending at a terminal that is in no housing has nothing to weight on that
+    end and is left out of the graph, as is a wire with both ends on the same node.
+    Such wires are still routed in the final pass.
+
+    :param project: Project whose schematic wires are counted.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :returns: ``{frozenset({node_a, node_b}): wire_count}``.
+    :rtype: dict[frozenset, int]
+    """
+
     from .. import terminal as _terminal
     from .. import splice as _splice
 
@@ -120,6 +156,16 @@ def _edge_weights(project: "_project.Project") -> dict:
 
 @_check_types.do
 def _average_od_mm(project: "_project.Project") -> float:
+    """
+    Get the average outside diameter of the connected schematic wires.
+
+    :param project: Project whose wires are averaged.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :returns: Average diameter in mm, or 1.0 when no wire is connected.
+    :rtype: float
+    """
+
     ods = [float(w.objschematic._part.od_mm) for w in project.schematic_wires if w.is_connected]  # NOQA
     if not ods:
         return 1.0
@@ -129,11 +175,34 @@ def _average_od_mm(project: "_project.Project") -> float:
 
 @_check_types.do
 def _min_separation(node_a, node_b, half_extents: dict, weight: int, avg_od_mm: float) -> float:
-    """Hard floor on center-to-center distance between *node_a*/*node_b*
-    -- both footprints' own radii, plus ``housing_spacing`` clearance,
-    plus room for however many wires (*weight*) will need to route
-    through the gap between them.
     """
+    Compute the smallest allowed center to center distance of two nodes.
+
+    It is both footprints' radii (the larger half dimension of each), plus the
+    ``housing_spacing`` clearance, plus room for the wires that have to be routed
+    through the gap.
+
+    :param node_a: First node.
+    :type node_a: :class:`~harness_designer.objects.housing.Housing` |
+                  :class:`~harness_designer.objects.splice.Splice`
+
+    :param node_b: Second node.
+    :type node_b: :class:`~harness_designer.objects.housing.Housing` |
+                  :class:`~harness_designer.objects.splice.Splice`
+
+    :param half_extents: ``{node: (half_width, half_height)}`` of every node.
+    :type half_extents: dict
+
+    :param weight: Number of wires connecting the two nodes.
+    :type weight: int
+
+    :param avg_od_mm: Average wire diameter in mm.
+    :type avg_od_mm: float
+
+    :returns: The distance in mm.
+    :rtype: float
+    """
+
     half_w_a, half_h_a = half_extents[node_a]
     half_w_b, half_h_b = half_extents[node_b]
     radius_a = max(half_w_a, half_h_a)
@@ -146,13 +215,28 @@ def _min_separation(node_a, node_b, half_extents: dict, weight: int, avg_od_mm: 
 
 @_check_types.do
 def _force_layout(project: "_project.Project", nodes: list, edge_weights: dict) -> dict:
-    """Bounded force-directed layout: an attractive spring per connected
-    pair scaled by wire count (heavier-wired pairs pull closer), an
-    inverse-square repulsion between every pair, both softened/boosted
-    around each pair's own :func:`_min_separation` floor so the result
-    never converges tighter than routing could later fit. Returns
-    ``{node: (x, z)}``.
     """
+    Run the bounded force directed layout.
+
+    Each connected pair gets an attractive spring scaled by its wire count (more
+    heavily wired pairs pull closer) and every pair repels with an inverse square
+    force, boosted when closer than its :func:`_min_separation`, so the result
+    does not converge tighter than routing could later fit. It stops after a fixed
+    number of iterations or once the total movement is negligible.
+
+    :param project: Project being arranged, used for the average wire diameter.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param nodes: Housings and splices to place.
+    :type nodes: list
+
+    :param edge_weights: Result of :func:`_edge_weights`.
+    :type edge_weights: dict
+
+    :returns: ``{node: (x, z)}`` positions, empty when there are no nodes.
+    :rtype: dict
+    """
+
     if not nodes:
         return {}
 
@@ -206,11 +290,23 @@ def _force_layout(project: "_project.Project", nodes: list, edge_weights: dict) 
 
 @_check_types.do
 def _snap_and_resolve(nodes: list, positions: dict) -> dict:
-    """Grid-snap every converged position to
-    ``Config.editor_schematic.layout.routing_grid``, then nudge apart any pair
-    snapping reintroduced an overlap in -- snapping error is at most
-    half a grid cell, so a handful of cheap passes always converges.
     """
+    Snap positions to the routing grid and push apart overlapping nodes.
+
+    The grid is ``Config.editor_schematic.layout.routing_grid``. Snapping moves a
+    node at most half a cell, so a handful of cheap passes of pushing one node of
+    each overlapping pair by a grid step settles it. At most 20 passes are made.
+
+    :param nodes: Housings and splices being placed.
+    :type nodes: list
+
+    :param positions: ``{node: (x, z)}`` from :func:`_force_layout`.
+    :type positions: dict
+
+    :returns: ``{node: (x, z)}`` snapped positions.
+    :rtype: dict
+    """
+
     grid = Config.layout.routing_grid
     half_extents = {n: _footprint_half_extent(n) for n in nodes}
 
@@ -252,6 +348,19 @@ def _snap_and_resolve(nodes: list, positions: dict) -> dict:
 @_check_types.do
 def _rects_overlap(a: tuple[float, float, float, float],
                    b: tuple[float, float, float, float]) -> bool:
+    """
+    Test whether two rectangles overlap. Touching edges do not count.
+
+    :param a: ``(min_x, min_z, max_x, max_z)`` of the first rectangle.
+    :type a: tuple[float, float, float, float]
+
+    :param b: ``(min_x, min_z, max_x, max_z)`` of the second rectangle.
+    :type b: tuple[float, float, float, float]
+
+    :returns: True when they overlap.
+    :rtype: bool
+    """
+
     a_min_x, a_min_z, a_max_x, a_max_z = a
     b_min_x, b_min_z, b_max_x, b_max_z = b
 
@@ -261,10 +370,15 @@ def _rects_overlap(a: tuple[float, float, float, float],
 
 @_check_types.do
 def _apply_positions(positions: dict) -> None:
-    """Write every converged/snapped ``(x, z)`` to its node's own
-    ``position2d`` -- ``Housing``/``Splice`` both expose the same
-    ``db_obj.position2d`` shape.
     """
+    Write the arranged positions to each node's ``position2d``.
+
+    Housings and splices both expose the same ``db_obj.position2d``.
+
+    :param positions: ``{node: (x, z)}`` to apply.
+    :type positions: dict
+    """
+
     for node, (x, z) in positions.items():
         position = node.db_obj.position2d
         with position:
@@ -275,6 +389,22 @@ def _apply_positions(positions: dict) -> None:
 @_check_types.do
 def _path_length(start: tuple[float, float], stop: tuple[float, float],
                  waypoints: list[tuple[float, float]]) -> float:
+    """
+    Get the right angled (Manhattan) length of a routed path.
+
+    :param start: ``(x, z)`` of the start.
+    :type start: tuple[float, float]
+
+    :param stop: ``(x, z)`` of the end.
+    :type stop: tuple[float, float]
+
+    :param waypoints: ``(x, z)`` points between the ends, in order.
+    :type waypoints: list[tuple[float, float]]
+
+    :returns: Sum of the X and Z distances of every leg, in mm.
+    :rtype: float
+    """
+
     points = [start] + waypoints + [stop]
     total = 0.0
     for (x1, z1), (x2, z2) in zip(points, points[1:]):
@@ -285,11 +415,22 @@ def _path_length(start: tuple[float, float], stop: tuple[float, float],
 
 @_check_types.do
 def _score_rotation(project: "_project.Project", housing: "_housing_obj.Housing") -> float:
-    """Total routed length + a per-bend penalty across every wire
-    currently attached to *housing*, at its *current* angle2d -- lower
-    is better. Does not persist any waypoints (unlike
-    ``reroute.reroute_wire``) -- purely a scoring pass.
     """
+    Score a housing at its current angle by routing its wires.
+
+    The score is the total routed length of every wire attached to the housing plus
+    a penalty for each bend. No waypoints are saved.
+
+    :param project: Project being arranged.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param housing: Housing being scored.
+    :type housing: :class:`~harness_designer.objects.housing.Housing`
+
+    :returns: The score, lower is better.
+    :rtype: float
+    """
+
     score = 0.0
     for wire in _wire_reroute.wires_attached_to(housing):
         start = wire.db_obj.start_position2d
@@ -308,10 +449,19 @@ def _score_rotation(project: "_project.Project", housing: "_housing_obj.Housing"
 
 @_check_types.do
 def _best_rotation(project: "_project.Project", housing: "_housing_obj.Housing") -> None:
-    """Try every 90° candidate for *housing*, scoring each by actually
-    routing its attached wires against it, and leave it set to whichever
-    scored lowest -- reuses the router itself as the scoring function.
     """
+    Leave a housing at the best of the four quarter turn angles.
+
+    Each candidate is scored by actually routing the attached wires against it, so
+    the router itself is the scoring function.
+
+    :param project: Project being arranged.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param housing: Housing to orient.
+    :type housing: :class:`~harness_designer.objects.housing.Housing`
+    """
+
     angle = housing.db_obj.angle2d
 
     best_angle = angle.y
@@ -330,9 +480,19 @@ def _best_rotation(project: "_project.Project", housing: "_housing_obj.Housing")
 
 @_check_types.do
 def auto_arrange(project: "_project.Project") -> None:
-    """Rearrange and re-rotate every housing/splice in *project* by
-    connectivity, then re-route every wire. See module docstring.
     """
+    Rearrange every housing and splice by connectivity and reroute all wires.
+
+    Positions come from the force directed layout, then each housing gets its best
+    rotation. Wires of shielded cables are routed first, as a group through their
+    shield rings. The other connected wires follow, junction wires first so they
+    claim their lanes around a junction terminal's pushed out attach point before
+    anything else routes near it, and thickest first within each group.
+
+    :param project: Project to arrange.
+    :type project: :class:`~harness_designer.objects.project.Project`
+    """
+
     nodes = list(project.housings) + list(project.splices)
     if not nodes:
         return

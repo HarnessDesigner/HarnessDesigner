@@ -43,11 +43,47 @@ def solve_chain(
     threshold_factor: float,
     tolerance: float = 1e-6,
 ) -> ChainResult:
-    """See :func:`~.rope_pull_py.solve_chain` for the full contract --
-    same wire-or-bundle peg-board chain, same inputs/outputs. Runs the
-    compiled extension when available, the pure-Python reference
-    otherwise.
     """
+    Recompute a peg-board chain after one point of it is dragged.
+
+    See :func:`~harness_designer.rope_pull.rope_pull_py.solve_chain` for the full
+    contract; the inputs and outputs are the same for a wire or a bundle chain.
+    The compiled extension is run when it is available, the pure-Python reference
+    otherwise.
+
+    :param start: The chain's current start anchor, ``(x, z)``.
+    :type start: tuple[float, float]
+
+    :param stop: The chain's current stop anchor, ``(x, z)``.
+    :type stop: tuple[float, float]
+
+    :param required_length: Total length the returned chain must have.
+    :type required_length: float
+
+    :param drag_end: Which point is being dragged.
+    :type drag_end: :class:`~harness_designer.rope_pull.rope_pull_py.DragEnd`
+
+    :param target: Where that point is being dragged to, ``(x, z)``.
+    :type target: tuple[float, float]
+
+    :param diameter_mm: Diameter of the wire or bundle.
+    :type diameter_mm: float
+
+    :param zigzag_length_factor: Diameters of straight length per allowed
+                                 zig-zag.
+    :type zigzag_length_factor: float
+
+    :param threshold_factor: Height, in diameters, every zig-zag must reach
+                             before another is created.
+    :type threshold_factor: float
+
+    :param tolerance: Length tolerance.
+    :type tolerance: float
+
+    :returns: Whether the move was accepted, and the new chain.
+    :rtype: :class:`~harness_designer.rope_pull.rope_pull_py.ChainResult`
+    """
+
     if _rope_pull_ext is None:
         return _rope_pull_py.solve_chain(
             start, stop, required_length, drag_end, target,

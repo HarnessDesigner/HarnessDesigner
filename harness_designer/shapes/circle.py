@@ -24,14 +24,16 @@ _vbo: _vbo_handler.PooledVBOHandler = None
 
 @_check_types.do
 def create_vbo() -> _vbo_handler.PooledVBOHandler:
-    """Create or return the cached unit circle VBO.
+    """
+    Create or return the cached unit circle VBO.
 
     The cached mesh is built from :func:`create` using a unit diameter.
 
-    :returns: Cached VBO data for a circle with diameter ``1``, flat
-        (``height=0``), with :data:`_SEGMENTS` segments.
-    :rtype: :class:`harness_designer.gl.vbo.PooledVBOHandler`
+    :returns: Cached VBO for a flat (``height=0``) circle with diameter ``1`` and
+              359 segments.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
     """
+
     global _vbo
 
     if _vbo is None:
@@ -53,19 +55,23 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
 
 @_check_types.do
 def create(diameter: float, height: float, segments: int = _SEGMENTS) -> tuple[np.ndarray, np.ndarray]:
-    """Create vertex and face arrays for a flat circle (N-gon fan).
+    """
+    Create vertex and face arrays for a flat circle (N-gon fan).
 
-    The generated circle is centered on the origin and lies flat on the
-    Y=0 plane (``height`` offsets the flat plane along Y -- 0 keeps it at
-    the origin) and uses triangle faces.
+    The circle is centred on the Y axis and lies flat in an XZ plane, with its
+    face normal pointing +Y.
 
     :param diameter: Overall diameter in the XZ plane.
     :type diameter: float
-    :param height: Y-offset of the flat circle plane.
+
+    :param height: Y offset of the flat circle plane; 0 keeps it at the origin.
     :type height: float
+
     :param segments: Number of perimeter segments.
     :type segments: int
-    :returns: Vertex and triangle index arrays for the circle mesh.
+
+    :returns: Vertex and triangle index arrays for the circle mesh. Vertex 0 is
+              the centre.
     :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
     """
 

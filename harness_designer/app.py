@@ -191,7 +191,7 @@ def CallAfter(func: Callable, *args: tuple[Any]) -> object:
     :type args: tuple[Any]
 
     :returns: The result of ``func`` or ``None``, as described above.
-    :rtype: object
+    :rtype: 
     """
 
     if _call_on_main is None:
@@ -270,7 +270,7 @@ def call_on_main_now(func: Callable) -> Callable:
 
         :returns: The function's result,
                   or ``None`` if the call was only queued.
-        :rtype: object
+        :rtype: 
         """
 
         ct = threading.current_thread()
