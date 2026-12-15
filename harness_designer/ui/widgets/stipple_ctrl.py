@@ -118,7 +118,7 @@ class StippleEditor(QtWidgets.QWidget):
 
         pad = int((w - i_steps) / 2.0)
 
-        x = pad * (i + 1)
+        x = pad + (steps * i)
         y = pad
 
         h -= int(pad * 2)

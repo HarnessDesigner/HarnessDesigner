@@ -15,7 +15,6 @@ import ast
 
 from ...ui import prop_ctrls as _prop_ctrls
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
-from .mixins import NameMixin, NameControl
 from ...geometry import point as _point
 from ...geometry import angle as _angle
 from ... import check_types as _check_types
@@ -35,6 +34,27 @@ class TransitionBranchesTable(TableBase):
     """
 
     __table_name__ = 'transition_branches'
+
+    _controls: list["TransitionBranchControl"] = []
+
+    @_check_types.do
+    def get_control(self, index: int) -> "TransitionBranchControl":
+        """
+        Return the editor for the branch at a position, making it if needed.
+
+        :param index: Position of the branch, starting at 0.
+        :type index: int
+
+        :returns: The editor control for that position.
+        :rtype: :class:`TransitionBranchControl`
+        """
+
+        while len(self._controls) <= index:
+            ctrl = TransitionBranchControl(self.db.mainframe)
+            ctrl.hide()
+            self._controls.append(ctrl)
+
+        return self._controls[index]
 
     @_check_types.do
     def _table_needs_update(self) -> bool:
@@ -116,7 +136,7 @@ class TransitionBranchesTable(TableBase):
         raise KeyError(item)
 
     @_check_types.do
-    def insert(self, transition_id: bytes, idx: int, name: int, bulb_offset: _point.Point | None,
+    def insert(self, transition_id: bytes, idx: int, bulb_offset: _point.Point | None,
                bulb_length: float | None, min_dia: float, max_dia: float, length: float,
                angle: _angle.Angle, offset: _point.Point, flange_height: float | None,
                flange_width: float | None) -> "TransitionBranch":
@@ -128,9 +148,6 @@ class TransitionBranchesTable(TableBase):
 
         :param idx: Position of the branch, starting at 0.
         :type idx: int
-
-        :param name: Branch name.
-        :type name: int
 
         :param bulb_offset: Offset of the bulb, if any.
         :type bulb_offset: :class:`~harness_designer.geometry.point.Point` | None
@@ -163,8 +180,13 @@ class TransitionBranchesTable(TableBase):
         :rtype: :class:`TransitionBranch`
         """
 
-        db_id = TableBase.insert(self, transition_id=transition_id, idx=idx, name=name,
-                                 bulb_offset=bulb_offset, bulb_length=bulb_length,
+        if bulb_offset is None:
+            bulb_offset_str = None
+        else:
+            bulb_offset_str = str(list(bulb_offset.as_float))
+
+        db_id = TableBase.insert(self, transition_id=transition_id, idx=idx,
+                                 bulb_offset=bulb_offset_str, bulb_length=bulb_length,
                                  min_dia=min_dia, max_dia=max_dia,
                                  length=length, angle=str(list(angle.as_euler_float)),
                                  offset=str(list(offset.as_float)),
@@ -173,7 +195,7 @@ class TransitionBranchesTable(TableBase):
         return TransitionBranch(self, db_id)
 
 
-class TransitionBranch(EntryBase, NameMixin):
+class TransitionBranch(EntryBase):
     """
     One branch of a transition.
 
@@ -221,7 +243,7 @@ class TransitionBranch(EntryBase, NameMixin):
         """
 
         if self._stored_transition_id is DefaultStoredValue:
-            self._stored_transition_id = self._table.select('tran_id', id=self._db_id)[0][0]
+            self._stored_transition_id = self._table.select('transition_id', id=self._db_id)[0][0]
 
         return self._stored_transition_id
 
@@ -670,7 +692,7 @@ class TransitionBranchControl(_prop_ctrls.Category):
     """
     Property editor for one transition branch.
 
-    A property category holding the name, length, angle, offset, bulb and
+    A property category holding the length, angle, offset, bulb and
     flange fields. The angle and offset editors change the live objects of
     the branch, which save themselves; the other fields are saved by the
     handlers of this class.
@@ -688,8 +710,6 @@ class TransitionBranchControl(_prop_ctrls.Category):
         """
 
         self.db_obj = db_obj
-
-        self.name_ctrl.set_obj(db_obj)
 
         if db_obj is None:
             self.length_ctrl.SetValue(0.01)
@@ -719,8 +739,17 @@ class TransitionBranchControl(_prop_ctrls.Category):
             self.bulb_length_ctrl.SetValue(db_obj.bulb_length)
             self.min_dia_ctrl.SetValue(db_obj.min_dia)
             self.max_dia_ctrl.SetValue(db_obj.max_dia)
-            self.flange_height_ctrl.SetValue(db_obj.flange_height)
-            self.flange_width_ctrl.SetValue(db_obj.flange_width)
+
+            # both columns are NULL for a branch with no flange
+            if db_obj.flange_height is None:
+                self.flange_height_ctrl.SetValue(0.0)
+            else:
+                self.flange_height_ctrl.SetValue(db_obj.flange_height)
+
+            if db_obj.flange_width is None:
+                self.flange_width_ctrl.SetValue(0.0)
+            else:
+                self.flange_width_ctrl.SetValue(db_obj.flange_width)
 
             self.length_ctrl.setEnabled(True)
             self.angle_ctrl.setEnabled(True)
@@ -826,10 +855,6 @@ class TransitionBranchControl(_prop_ctrls.Category):
 
         self.db_obj: TransitionBranch | None = None
         super().__init__(parent, 'Branch')
-
-        self.name_ctrl = NameControl(self)
-
-        self.addWidget(self.name_ctrl)
 
         self.length_ctrl = _prop_ctrls.FloatProperty(
             self, 'Length',

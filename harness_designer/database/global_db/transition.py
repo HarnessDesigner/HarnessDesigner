@@ -30,6 +30,8 @@ from .mixins import (
     TemperatureMixin, TemperatureControl,
     WeightMixin, WeightControl
 )
+from ...geometry import point as _point
+from ...geometry import angle as _angle
 from ... import check_types as _check_types
 
 
@@ -152,7 +154,7 @@ class TransitionsTable(TableBase):
     @_check_types.do
     def insert(self, part_number: str, mfg_id: bytes, description: str, family_id: bytes,
                series_id: bytes, color_id: bytes, material_id: bytes, branch_count: int,
-               shape_id: bytes, protection_ids: list[bytes], adhesive_ids: list[bytes],
+               shape_id: bytes, protection_id: bytes, adhesive_ids: list[bytes],
                cad_id: bytes, datasheet_id: bytes, image_id: bytes, min_temp_id: bytes,
                max_temp_id: bytes, weight: float) -> "Transition":
         """
@@ -185,8 +187,8 @@ class TransitionsTable(TableBase):
         :param shape_id: Shape row id.
         :type shape_id: bytes
 
-        :param protection_ids: Protection row ids; stored as text.
-        :type protection_ids: list[bytes]
+        :param protection_id: Protection row id.
+        :type protection_id: bytes
 
         :param adhesive_ids: Adhesive row ids; stored as text.
         :type adhesive_ids: list[bytes]
@@ -216,7 +218,7 @@ class TransitionsTable(TableBase):
         db_id = TableBase.insert(self, part_number=part_number, mfg_id=mfg_id, description=description,
                                  family_id=family_id, series_id=series_id, color_id=color_id,
                                  material_id=material_id, branch_count=branch_count, shape_id=shape_id,
-                                 protection_ids=str(protection_ids), adhesive_ids=str(adhesive_ids),
+                                 protection_id=protection_id, adhesive_ids=str(adhesive_ids),
                                  cad_id=cad_id, datasheet_id=datasheet_id, image_id=image_id,
                                  min_temp_id=min_temp_id, max_temp_id=max_temp_id, weight=weight)
 
@@ -387,7 +389,10 @@ class Transition(EntryBase, PartNumberMixin, SeriesMixin, MaterialMixin, FamilyM
             # preview.py) all now depend on being correct.
             res = [None] * self.branch_count
             for branch_id, idx in rows:
-                res[idx] = _transition_branch_module.TransitionBranch(branches_table, branch_id)
+                # rows past the branch count stay in the table, so that raising
+                # the count again brings them back
+                if idx < len(res):
+                    res[idx] = _transition_branch_module.TransitionBranch(branches_table, branch_id)
 
             self._stored_branches = res
 
@@ -496,11 +501,11 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
         """
 
         if self.db_obj is not None:
-            for i in range(self.branch_count_ctrl.GetValue()):
-                self.branch_page.removeTab(i)
-                branch = self.branches[i]
-                branch.hide()
-                branch.setParent(self.db_obj.table.db.mainframe)
+            for branch_ctrl in self.branches:
+                self.branch_page.removeTab(self.branch_page.indexOf(branch_ctrl))
+                branch_ctrl.hide()
+                branch_ctrl.setParent(self.db_obj.table.db.mainframe)
+
             self.branches = []
         self._lazy_set_obj(db_obj)
 
@@ -524,12 +529,6 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
             self.material_ctrl.set_obj(self.db_obj)
             self.protection_ctrl.set_obj(self.db_obj)
             self.adhesive_ctrl.set_obj(self.db_obj)
-            if self.db_obj is None:
-                self.branch_count_ctrl.SetValue(1)
-                self.branch_count_ctrl.setEnabled(False)
-            else:
-                self.branch_count_ctrl.SetValue(self.db_obj.branch_count)
-                self.branch_count_ctrl.setEnabled(True)
         elif page is self.mfg_page:
             self.mfg_page.set_obj(self.db_obj)
         elif page is self.family_page:
@@ -541,7 +540,12 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
         elif page is self.resources_page:
             self.resources_page.set_obj(self.db_obj)
         elif page is self._branch_category_page:
-            if self.db_obj is not None:
+            if self.db_obj is None:
+                self.branch_count_ctrl.SetValue(0)
+                self.branch_count_ctrl.setEnabled(False)
+            else:
+                self.branch_count_ctrl.SetValue(self.db_obj.branch_count)
+                self.branch_count_ctrl.setEnabled(True)
                 for i, branch in enumerate(self.db_obj.branches):
                     branch_ctrl = self.db_obj.table.db.transition_branches_table.get_control(i)
                     branch_ctrl.set_obj(branch)
@@ -555,40 +559,43 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
         """
         Save the branch count entered in the editor.
 
-        Raising the count adds one branch tab, using the existing branch row for
-        the new index or inserting a default one. Lowering it removes the last
-        tab; the row stays in the database.
+        Raising the count adds a tab for each new branch, using the existing
+        branch row for that index or inserting a default one. Lowering it
+        removes the last tabs; their rows stay in the database.
 
         :param evt: Property change event that holds the new value.
         :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
 
         new_value = evt.GetValue()
-        old_value = self.db_obj.branch_count
+        branches_table = self.db_obj.table.db.transition_branches_table
 
-        if new_value > old_value:
+        # idx is 0-based: the branches are 0 .. branch_count - 1
+        for idx in range(len(self.branches), new_value):
             self.db_obj.table.execute(
-                f'SELECT id FROM transition_branches WHERE idx={new_value} AND transition_id=?;',
-                (self.db_obj.db_id.bytes,))
+                'SELECT id FROM transition_branches WHERE idx=? AND transition_id=?;',
+                (idx, self.db_obj.db_id))
             rows = self.db_obj.table.fetchall()
 
             if rows:
-                db_id = rows[0][0]
-                branch = self.db_obj.table.db.transition_branches_table[db_id]
+                branch = branches_table[rows[0][0]]
             else:
-                branch = self.db_obj.table.db.transition_branches_table.insert(
-                    transition_id=self.db_obj.db_id, idx=new_value, name='',
+                branch = branches_table.insert(
+                    transition_id=self.db_obj.db_id, idx=idx,
                     bulb_offset=None, bulb_length=None, min_dia=0.01, max_dia=0.01,
-                    length=0.01, angle=0.0, offset=None, flange_height=None, flange_width=None)
+                    length=0.01, angle=_angle.Angle.from_euler(0.0, 0.0, 0.0),
+                    offset=_point.Point(0.0, 0.0, 0.0),
+                    flange_height=None, flange_width=None)
 
-            branch_ctrl = self.db_obj.table.db.transition_branches_table.get_control(new_value - 1)
+            branch_ctrl = branches_table.get_control(idx)
             branch_ctrl.set_obj(branch)
             branch_ctrl.setParent(self.branch_page)
             self.branch_page.addTab(branch_ctrl, branch_ctrl.GetLabel())
             self.branches.append(branch_ctrl)
-        else:
-            branch_ctrl = self.branches.pop(-1)
-            self.branch_page.removeTab(new_value + 1)
+
+        while len(self.branches) > new_value:
+            branch_ctrl = self.branches.pop()
+            self.branch_page.removeTab(self.branch_page.indexOf(branch_ctrl))
             branch_ctrl.setParent(self.db_obj.table.db.mainframe)
             branch_ctrl.hide()
 
@@ -631,7 +638,7 @@ class TransitionControl(QtWidgets.QTabWidget, LazyTabMixin):
         self._branch_category_page = branch_page = _prop_ctrls.Category(self, 'Branches')
 
         self.branch_count_ctrl = _prop_ctrls.IntProperty(
-            branch_page, 'Branch Count', min_value=1, max_value=6)
+            branch_page, 'Branch Count', min_value=0, max_value=6)
 
         self.branch_page = QtWidgets.QTabWidget(branch_page)
         self.branch_page.setTabPosition(QtWidgets.QTabWidget.TabPosition.North)

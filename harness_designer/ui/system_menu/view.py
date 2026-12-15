@@ -202,8 +202,7 @@ class ViewMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_show_editor_script(self) -> None:
         """
-        Handle the "Script Editor" entry: show and raise its dock.
+        Handle the "Script Editor" entry: open the script editor.
         """
 
-        self.mainframe.editor_script.dock.show()
-        self.mainframe.editor_script.dock.raise_()
+        self.mainframe.show_script_editor()

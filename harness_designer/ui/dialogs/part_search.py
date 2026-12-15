@@ -3236,8 +3236,6 @@ class SearchDialog(_dialog_base.BaseDialog):
             return None
 
         try:
-            # get_obj_id's query matches against SQL's 1-indexed RowNum;
-            # self.results.selected is Qt's 0-indexed row.
-            return self.results.get_obj_id(sel + 1)
+            return self.results.get_obj_id(sel)
         except Exception:  # NOQA
             return None

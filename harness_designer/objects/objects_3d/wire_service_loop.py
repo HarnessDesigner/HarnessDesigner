@@ -1667,7 +1667,8 @@ class WireServiceLoopStripe(_base_3d.Base3D):
     )
 
     @_check_types.do
-    def __init__(self, parent: "_wire.Wire", wireserviceloop: WireServiceLoop, color: _color.Color, scale: _point.Point,
+    def __init__(self, parent: "_wire_service_loop.WireServiceLoop", wireserviceloop: WireServiceLoop,
+                 color: _color.Color, scale: _point.Point,
                  angle: _angle.Angle, position: _point.Point):
         """
         Build the stripe geometry for a loop.

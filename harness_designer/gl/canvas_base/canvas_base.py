@@ -2116,7 +2116,7 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
                 err, 'culling error')
 
             # if self._debug_frame_end:
-                # print()  # DEBUG (temporary)
+            #     print()  # DEBUG (temporary)
 
             return
 
@@ -2144,7 +2144,7 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         del keep_alive
 
         # if self._debug_frame_end:
-            # print()  # DEBUG (temporary)
+        #     print()  # DEBUG (temporary)
 
     @_check_types.do
     def _render_selected_overlay(self) -> None:

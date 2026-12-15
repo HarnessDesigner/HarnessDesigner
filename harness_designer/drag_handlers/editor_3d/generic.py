@@ -67,7 +67,7 @@ class Generic(_editor_3d.DragHandler3D):
     """
 
     @_check_types.do
-    def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase", arrow_object | None = None):
+    def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase", arrow_object=None):
         """
         Start the drag and open its write gesture.
 
@@ -81,7 +81,7 @@ class Generic(_editor_3d.DragHandler3D):
                              ``None`` uses the target's own. A waypoint passes the
                              wire, bundle or cable it is dragged through, because its
                              layout object has no geometry and so no box.
-        :type arrow_object:  | None
+        :type arrow_object: :class:`~harness_designer.objects.objects_3d.base_3d.Base3D` | None
         """
 
         super().__init__(canvas, target)

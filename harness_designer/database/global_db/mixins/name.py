@@ -102,4 +102,4 @@ class NameControl(_prop_ctrls.StringProperty):
         self.db_obj: NameMixin | None = None
         super().__init__(parent, 'Name')
 
-        self.Bind(_prop_ctrls.EVT_PROPERTY_CHANGED, self._on_name)
+        self.propertyChanged.connect(self._on_name)

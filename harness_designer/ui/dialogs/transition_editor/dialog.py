@@ -261,7 +261,7 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
         transition = self._mainframe.global_db.transitions_table.insert(
             part_number=placeholder, mfg_id=_NIL_ID, description='', family_id=_NIL_ID,
             series_id=_NIL_ID, color_id=_NIL_ID, material_id=_NIL_ID, branch_count=0,
-            shape_id=_NIL_ID, protection_ids=[], adhesive_ids=[], cad_id=None,
+            shape_id=_NIL_ID, protection_id=_NIL_ID, adhesive_ids=[], cad_id=None,
             datasheet_id=None, image_id=None, min_temp_id=_NIL_ID, max_temp_id=_NIL_ID,
             weight=0.0)
 
@@ -328,24 +328,27 @@ class TransitionEditorDialog(_dialog_base.BaseDialog):
         table = self._mainframe.global_db.transitions_table
         new_part_number = f'{source.part_number}-COPY-{uuid.uuid4().hex[:6].upper()}'
 
-        protection_ids = [] if source.protection_id == _NIL_ID else [source.protection_id]
-
         clone = table.insert(
             part_number=new_part_number, mfg_id=source.mfg_id, description=source.description,
             family_id=source.family_id, series_id=source.series_id, color_id=source.color_id,
             material_id=source.material_id, branch_count=0, shape_id=source.shape_id,
-            protection_ids=protection_ids, adhesive_ids=list(source.adhesive_ids),
+            protection_id=source.protection_id, adhesive_ids=list(source.adhesive_ids),
             cad_id=source.cad_id, datasheet_id=source.datasheet_id, image_id=source.image_id,
             min_temp_id=source.min_temp_id, max_temp_id=source.max_temp_id, weight=source.weight)
 
         branches_table = table.db.transition_branches_table
-        for idx, branch in enumerate(source.branches, start=1):
+        for idx, branch in enumerate(source.branches):
             if branch is None:
                 continue
 
+            bulb_offset = branch.bulb_offset
+
+            if bulb_offset is not None and bulb_offset.as_float == (0.0, 0.0, 0.0):
+                bulb_offset = None
+
             branches_table.insert(
-                transition_id=clone.db_id, idx=idx, name=branch.name,
-                bulb_offset=None if branch.bulb_offset.as_float == (0.0, 0.0, 0.0) else branch.bulb_offset,
+                transition_id=clone.db_id, idx=idx,
+                bulb_offset=bulb_offset,
                 bulb_length=branch.bulb_length or None, min_dia=branch.min_dia, max_dia=branch.max_dia,
                 length=branch.length, angle=branch.angle, offset=branch.offset,
                 flange_height=branch.flange_height, flange_width=branch.flange_width)

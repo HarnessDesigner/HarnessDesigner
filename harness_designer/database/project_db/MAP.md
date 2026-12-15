@@ -121,6 +121,8 @@ for every insert type tried.
 
 **Peg board and schematic slots (2026-11-18):** the same mechanism for the other two views: `__init__` takes `_slots_pegboard` and `_slots_schematic`, `delete` releases them, `insert` / `update_cavities` call `cavities_created` on both, and `_update_position_pegboard` / `_update_angle_pegboard` / `_update_position2d` / `_update_angle2d` hand the delta to `move` / `rotate`. `_find_child_points_pegboard` is gone. Section 15 of the module docstring documents it.
 
+`PJTHousing.relabel_cavity(cavity_id)` replaces only the name and text of one cavity in the cached `cavity_geometry` (the stack is not laid out again); the schematic cavity calls it when a cavity is renamed.
+
 #### pjt_note.py
 
 `PJTNote` — a free-floating project note (`pjt_notes`). The only `project_db` class using `Angle3DLockMixin` — a lock flag gating whether its `angle3d` participates in whatever would otherwise update it, alongside the full position/angle/visibility/scale mixin set (2D, 3D, and peg-board).

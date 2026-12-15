@@ -115,7 +115,7 @@ class Line:
                 self._p2.z = p2[2]
                 return self
             else:
-                return inputs + self.as_numpy
+                return inputs - self.as_numpy
 
         raise RuntimeError
 
@@ -669,7 +669,7 @@ class Line:
         line_vec = p2 - p1
 
         # Vector from p1 to test_point
-        point_vec = test_point - p1
+        point_vec = test_point.as_numpy - p1
 
         # Calculate cross product to check collinearity
         cross = np.cross(line_vec, point_vec)  # NOQA

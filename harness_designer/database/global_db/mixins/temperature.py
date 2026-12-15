@@ -230,11 +230,11 @@ class TemperatureControl(_prop_ctrls.Category):
 
         name = evt.GetValue()
 
-        self.db_obj.table.execute(f'SELECT id FROM temperatures WHERE name="{name}";')
+        self.db_obj.table.execute('SELECT id FROM temperatures WHERE name=?;', (name,))
         rows = self.db_obj.table.fetchall()
 
         if rows:
-            db_id, desc = rows[0]
+            db_id = rows[0][0]
         else:
             db_obj = self.db_obj.table.db.temperatures_table.insert(name)
             db_id = db_obj.db_id
@@ -265,11 +265,11 @@ class TemperatureControl(_prop_ctrls.Category):
 
         name = evt.GetValue()
 
-        self.db_obj.table.execute(f'SELECT id FROM temperatures WHERE name="{name}";')
+        self.db_obj.table.execute('SELECT id FROM temperatures WHERE name=?;', (name,))
         rows = self.db_obj.table.fetchall()
 
         if rows:
-            db_id, desc = rows[0]
+            db_id = rows[0][0]
         else:
             db_obj = self.db_obj.table.db.temperatures_table.insert(name)
             db_id = db_obj.db_id

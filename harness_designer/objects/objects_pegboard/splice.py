@@ -96,36 +96,17 @@ class Splice(_base_pegboard.BasePegboard):
         length = self._part.length
         wires = db_obj.wires
 
-        area1 = [0.0]
-        area2 = [0.0]
+        # start and stop are one through wire, which counts once, and every
+        # branch wire is a conductor of its own (the rule check_splice_compat uses)
+        start_wires, stop_wires, branch_wires = wires
+        areas = []
 
-        for wire in wires[0]:
-            dia = float(wire.part.od_mm or 0.0)
-            area = math.pi * ((dia / 2.0) ** 2.0)
-            area1.append(area)
+        for side in (start_wires, stop_wires, branch_wires):
+            # each is the project's row: the outside diameter belongs to its catalog part
+            areas.append(sum(math.pi * ((float(wire.part.od_mm or 0.0) / 2.0) ** 2.0) for wire in side))
 
-        for wire in wires[-1]:
-            dia = float(wire.part.od_mm or 0.0)
-            area = math.pi * ((dia / 2.0) ** 2.0)
-            area2.append(area)
-
-        area1_total = sum(area1)
-        area2_total = sum(area2)
-
-        if area1_total:
-            dia1 = 2.0 * math.sqrt(area1_total / math.pi)
-        else:
-            dia1 = 0.0
-
-        if area2_total:
-            dia2 = 2.0 * math.sqrt(area2_total / math.pi)
-        else:
-            dia2 = 0.0
-
-        if dia2 > dia1:
-            dia = dia2
-        else:
-            dia = dia1
+        start_area, stop_area, branch_area = areas
+        dia = 2.0 * math.sqrt((max(start_area, stop_area) + branch_area) / math.pi)
 
         scale = _point.Point(dia, dia, length)
 

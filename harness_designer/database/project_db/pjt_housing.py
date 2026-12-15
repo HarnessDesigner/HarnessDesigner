@@ -1807,8 +1807,9 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
         directly, since they already have everything needed to build it.
 
         The cache is only invalidated when a cavity ROW is inserted
-        (:meth:`add_cavity`). Nothing invalidates it when an existing cavity is
-        renamed, even though a rename changes that cavity's natural-sort stack position
+        (:meth:`add_cavity`). A rename only replaces that cavity's name label (see
+        :meth:`relabel_cavity`), even though it changes the cavity's natural-sort stack
+        position
         (and so every other cavity's geometry too) -- ``objects_schematic/housing.py``'s
         ``Housing`` used to react to a cavity's ``'name'`` tag and force this
         recompute, but that whole reactive path was removed (2026-09-10, Kevin) pending
@@ -1823,6 +1824,27 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
             self._stored_cavity_geometry = self._compute_cavity_geometry()
 
         return self._stored_cavity_geometry
+
+    @_check_types.do
+    def relabel_cavity(self, cavity_id: bytes) -> "_cavity_layout.CavityGeometry":
+        """
+        Give one cavity's cached geometry the label of its current name.
+
+        Only the name and its text mesh are replaced; every position stays where it
+        was laid out.
+
+        :param cavity_id: The renamed cavity.
+        :type cavity_id: bytes
+
+        :returns: The cavity's updated geometry.
+        :rtype: :class:`~harness_designer.geometry.cavity_layout.CavityGeometry`
+        """
+
+        geometry = self.cavity_geometry
+        fresh = self._compute_cavity_geometry()[cavity_id]
+        geometry[cavity_id] = geometry[cavity_id]._replace(name=fresh.name, text=fresh.text)
+
+        return geometry[cavity_id]
 
     @_check_types.do
     def _compute_cavity_geometry(self) -> dict:
@@ -3111,22 +3133,23 @@ class PJTHousingControl(QtWidgets.QTabWidget, LazyTabMixin):
                         continue
 
                     placeholder = QtWidgets.QWidget()
-                    index = self.cavities_notebook.addTab(placeholder, cavity.name)
+                    cavity_index = self.cavities_notebook.addTab(placeholder, cavity.name)
 
-                    self.cavity_pages[index] = cavity
+                    self.cavity_pages[cavity_index] = cavity
 
             if self.cavity_pages:
-                index = min(list(self.cavity_pages.keys()))
+                # its own name: index is the page of this notebook, marked loaded below
+                cavity_index = min(list(self.cavity_pages.keys()))
 
-                self.cavity_pages_loaded.add(index)
-                cavity = self.cavity_pages.pop(index)
+                self.cavity_pages_loaded.add(cavity_index)
+                cavity = self.cavity_pages.pop(cavity_index)
 
                 widget = _pjt_cavity.PJTCavityControl(self.cavities_notebook)
                 widget.set_obj(cavity)
-                name = self.cavities_notebook.tabText(index)
-                self.cavities_notebook.removeTab(index)
-                self.cavities_notebook.insertTab(index, widget, name)
-                self.cavities_notebook.setCurrentIndex(index)
+                name = self.cavities_notebook.tabText(cavity_index)
+                self.cavities_notebook.removeTab(cavity_index)
+                self.cavities_notebook.insertTab(cavity_index, widget, name)
+                self.cavities_notebook.setCurrentIndex(cavity_index)
 
         elif page is self._part_page:
             self.part_ctrl.set_obj(None if self.db_obj is None else self.db_obj.part)

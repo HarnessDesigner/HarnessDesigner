@@ -36,6 +36,7 @@ from .. import check_types as _check_types
 if TYPE_CHECKING:
     from ..gl import shaders as _shaders
     from .. import ui as _ui
+    from ..ui.object_browser import objectbrowser as _objectbrowser
 
 
 # Scale factor applied to the object's max dimension to determine arrow length

@@ -109,8 +109,9 @@ class _StreamRedirector(io.TextIOWrapper):
         r"""
         Write several strings to the real stream and log them as one call.
 
-        The strings are logged straight away. They are joined as they are when any of
-        them ends with a newline, otherwise with newlines between them.
+        The strings are logged straight away, after any unfinished line. They are
+        joined as they are when any of them ends with a newline, otherwise with
+        newlines between them.
 
         :param lines: The strings to write.
         :type lines: :class:`~collections.abc.Iterable`\[str]
@@ -130,6 +131,8 @@ class _StreamRedirector(io.TextIOWrapper):
         else:
             text = '\n'.join(lines)
 
+        # an unfinished line from write() comes first, as it did on the console
+        text, self._line = self._line + text, ''
         self._log_line(text)
 
     def flush(self) -> None:

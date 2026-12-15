@@ -10,11 +10,6 @@ from . import common as _common
 from . import record as _record
 
 
-# The mating pin diameter (mm) of a "Size NN" contact. Only sizes whose diameter is the same on every TE part that states
-# both are listed (Size 8 is 3.18 mm on some parts and 3.6 mm on others). The size number itself is never a measurement.
-_CONTACT_SIZE_MM = {22: 0.76, 20: 1.02, 16: 1.57, 12: 2.38}
-
-
 @_check_types.do
 def _contact_size(record: _record.Record) -> int | None:
     """
@@ -72,8 +67,8 @@ def _round_contact(record: _record.Record) -> tuple[int | None, float | None]:
     if blade:
         return int(is_round), blade
 
-    if size in _CONTACT_SIZE_MM:
-        return 1, _CONTACT_SIZE_MM[size]
+    if size in _common.CONTACT_SIZE_MM:
+        return 1, _common.CONTACT_SIZE_MM[size]
 
     if is_round:
         return 1, None

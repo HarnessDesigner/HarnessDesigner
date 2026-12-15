@@ -177,70 +177,36 @@ class CavityGeneral(QtWidgets.QWidget):
                 return
 
     @_check_types.do
-    def on_terminal_edited(self, _: int, old_value: str, new_value: str) -> None:
+    def on_terminal_edited(self, _: int, new_value: str, old_value: str) -> None:
         """
         React to a part number being changed in the compatible terminal list.
 
         The blade size of the old terminal is dropped from the size list if no
-        other compatible terminal uses it, the blade size of the new terminal is
-        added, and the size list is rebuilt.  Nothing happens if the two values
-        are equal.
+        other listed terminal uses it, and the blade size of the new terminal is
+        added.  Nothing happens if the two values are equal.
 
         :param _: Row of the edited item, not used.
         :type _: int
 
-        :param old_value: Part number before the edit.
-        :type old_value: str
-
         :param new_value: Part number after the edit.
         :type new_value: str
+
+        :param old_value: Part number before the edit.
+        :type old_value: str
         """
 
         if old_value == new_value:
             return
 
-        old_blade_size = 0.0
-
-        for terminal in self.cavity3d.compat_terminals:
-            if terminal.part_number == old_value:
-                old_blade_size = terminal.blade_size
-                break
-
-        self.cavity3d.compat_terminals = self.compat_terminal_ctrl.GetValue()
-
-        compat_terminals = self.cavity3d.compat_terminals
-        terminal_sizes = self.terminal_size_ctrl.GetValue()
-
-        if old_blade_size:
-            terminal_size_matches = 0
-
-            for terminal in compat_terminals:
-                if terminal.blade_size == old_blade_size:
-                    terminal_size_matches += 1
-
-            if terminal_size_matches == 0:
-                if old_blade_size in terminal_sizes:
-                    terminal_sizes.remove(old_blade_size)
-
-        for terminal in compat_terminals:
-            if terminal.part_number == new_value:
-                blade_size = terminal.blade_size
-                if blade_size and blade_size not in terminal_sizes:
-                    terminal_sizes.append(blade_size)
-
-                break
-
-        self.terminal_size_ctrl.clear()
-        for blade_size in terminal_sizes:
-            self.terminal_size_ctrl.add_item(blade_size)
+        self._update_terminal_sizes(old_value, new_value)
 
     @_check_types.do
     def on_terminal_deleted(self, _: int, part_number: str) -> None:
         """
         React to a part number being removed from the compatible terminal list.
 
-        Meant to drop the removed terminal's blade size from the size list when
-        no other compatible terminal uses it.
+        The removed terminal's blade size is dropped from the size list when no
+        other listed terminal uses it.
 
         :param _: Row of the removed item, not used.
         :type _: int
@@ -249,35 +215,55 @@ class CavityGeneral(QtWidgets.QWidget):
         :type part_number: str
         """
 
-        compat_terminals = self.cavity3d.compat_terminals
+        self._update_terminal_sizes(part_number, None)
 
-        blade_size = 0.0
+    @_check_types.do
+    def _update_terminal_sizes(self, removed: str, added: str | None) -> None:
+        """
+        Write the compatible terminal list and bring the size list in step with it.
 
-        for terminal in compat_terminals:
-            if terminal.part_number == part_number:
-                blade_size = terminal.blade_size
-                break
+        :param removed: Part number that left the list.
+        :type removed: str
 
-        self.cavity3d.compat_terminals = self.compat_terminal_ctrl.GetValue()
+        :param added: Part number that took its place, or ``None``.
+        :type added: str or None
+        """
 
-        if blade_size:
-            terminal_size_matches = 0
+        part_numbers = self.compat_terminal_ctrl.GetValue()
 
-            for terminal in compat_terminals:
-                if terminal.blade_size == blade_size:
-                    terminal_size_matches += 1
+        # looked up on both sides of the write: a terminal can leave the cavity's list
+        # or join it
+        terminals = {terminal.part_number: terminal for terminal in self.cavity3d.compat_terminals}
+        self.cavity3d.compat_terminals = part_numbers
+        terminals.update({terminal.part_number: terminal for terminal in self.cavity3d.compat_terminals})
 
-            terminal_sizes = self.terminal_size_ctrl.GetValue()
+        terminal_sizes = self.terminal_size_ctrl.GetValue()
+        changed = False
 
-            if (
-                terminal_size_matches == 0 and
-                blade_size in terminal_sizes
-            ):
+        if removed in terminals:
+            blade_size = terminals[removed].blade_size
+            used = any(terminals[pn].blade_size == blade_size for pn in part_numbers if pn in terminals)
+
+            if blade_size in terminal_sizes and not used:
                 terminal_sizes.remove(blade_size)
+                changed = True
 
-                self.terminal_size_ctrl.clear()
-                for blade_size in terminal_sizes:
-                    self.terminal_size_ctrl.add_item(blade_size)
+        if added in terminals:
+            blade_size = terminals[added].blade_size
+
+            if blade_size and blade_size not in terminal_sizes:
+                terminal_sizes.append(blade_size)
+                changed = True
+
+        if not changed:
+            return
+
+        self.terminal_size_ctrl.clear()
+        for blade_size in terminal_sizes:
+            self.terminal_size_ctrl.add_item(blade_size)
+
+        # each add_item saves the sizes, an emptied list adds nothing
+        self.cavity3d.terminal_sizes = terminal_sizes
 
     @_check_types.do
     def on_size_added(self, _: int, __: float) -> None:

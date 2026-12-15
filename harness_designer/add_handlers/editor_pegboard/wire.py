@@ -232,7 +232,8 @@ class Wire(_base.AddHandlerBase):
         Handle one mouse event of the placement session.
 
         A move updates the preview, a left click without drag places the start
-        (phase 0) or the stop (phase 1) and a cancel event aborts the session.
+        (phase 0) or the stop (phase 1), a right click without drag ends the
+        session at the last committed point and a cancel event aborts it.
 
         :param last_pos: Previous mouse position; not used.
         :type last_pos:  :class:`~harness_designer.geometry.point.Point`
@@ -277,6 +278,14 @@ class Wire(_base.AddHandlerBase):
                 self._handle_first_click(current_pos)
             else:
                 self._handle_second_click(current_pos)
+
+            return True
+
+        if (
+            interaction_type is _interaction.MouseInteraction.RIGHT_UP and
+            not had_motion
+        ):
+            self.finalize_at_last_point()
 
             return True
 

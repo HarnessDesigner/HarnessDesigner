@@ -996,10 +996,12 @@ class Wire(_base.AddHandlerBase):
 
             attached = layout.db_obj.attached_wires
             if attached:
-                self.part_id = attached[0].part_id
+                self._adopt_part(attached[0].part_id)
 
+            stale_start_id = self.target.obj3d.start_position.db_id[:-2]
             self.target.obj3d.start_position.attach(layout.obj3d.position)
             self.target.db_obj.start_position3d_id = layout.db_obj.position3d_id
+            self.ptables.pjt_points3d_table[stale_start_id].delete()
             self._start_circuit_id = None
 
         else:
@@ -1012,6 +1014,36 @@ class Wire(_base.AddHandlerBase):
 
         self._growing_point = self.target.obj3d.stop_position
         self._phase = 1
+
+    @_check_types.do
+    def _adopt_part(self, part_id: bytes) -> None:
+        """
+        Continue the session with the part of the wire it is started on.
+
+        The preview row and its views take the part too. A cable's part is not given
+        to a preview wire, nor a wire's part to a preview cable.
+
+        :param part_id: Catalog wire of the wire being joined.
+        :type part_id:  bytes
+        """
+
+        if part_id == self.part_id:
+            return
+
+        wires_table = self.mainframe.global_db.wires_table
+        part = wires_table[part_id]
+
+        if part.is_cable != wires_table[self.part_id].is_cable:
+            return
+
+        self.part_id = part_id
+
+        self.target.db_obj.part_id = part_id
+        self.target.db_obj.name = f'{part.manufacturer.name} {part.part_number}'
+
+        self.target.obj3d.reload_part()
+        self.target.objpegboard.reload_part()
+        self.target.objschematic.reload_part()
 
     @_check_types.do
     def _handle_second_click(self, mouse_pos: _point.Point) -> None:

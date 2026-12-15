@@ -17,13 +17,14 @@ def _contact_sizes(record: _record.Record) -> list[float]:
     """
     Return the numeric contact sizes TE lists for a housing.
 
-    Values written ``Size NN`` and values that contain a number are read; other
-    values containing ``K`` are skipped.
+    A value written ``Size NN`` is the pin diameter of that contact size, and is
+    left out when the size has no single diameter. Other values that contain a
+    number are read as that number, except values containing ``K``.
 
     :param record: The TE product record.
     :type record: :class:`~harness_designer.plugins.plugins.te_parts.record.Record`
 
-    :returns: The sizes.
+    :returns: The sizes in mm.
     :rtype: list[float]
     """
 
@@ -33,7 +34,10 @@ def _contact_sizes(record: _record.Record) -> list[float]:
         match = re.fullmatch(r'Size\s+(\d+)', value.strip(), re.IGNORECASE)
 
         if match:
-            sizes.append(_common.awg_cross(int(match.group(1))))
+            size = int(match.group(1))
+
+            if size in _common.CONTACT_SIZE_MM:
+                sizes.append(_common.CONTACT_SIZE_MM[size])
         elif 'K' not in value:
             number = _record.NUMBER.search(value)
 

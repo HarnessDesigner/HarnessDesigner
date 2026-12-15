@@ -359,7 +359,6 @@ class TableBase:
         splash.flush()
 
     @property
-    @property
     @_check_types.do
     def control(self) -> _Union["QtWidgets.QWidget", None]:
         """
@@ -412,7 +411,7 @@ class TableBase:
         :rtype: list[tuple]
         """
 
-        self.execute(f'SELECT {", ".join(self.field_names)} FROM {self.__table_name__} WHERE id=?;',
+        self.execute(f'SELECT {", ".join(self.field_names())} FROM {self.__table_name__} WHERE id=?;',
                     (db_id,))
         rows = self.fetchall()
 
@@ -421,7 +420,7 @@ class TableBase:
         else:
             rows = []
 
-        rows.insert(0, tuple(self.field_names))
+        rows.insert(0, tuple(self.field_names()))
         return rows
 
     @_check_types.do

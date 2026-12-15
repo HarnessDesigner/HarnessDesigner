@@ -213,28 +213,35 @@ class CallbackMixin:
             callbacks = self.__callbacks__[:]
             del self.__callbacks__[:]
 
-        for ref in callbacks:
-            if ref in used_callbacks:
-                continue
+        try:
+            for ref in callbacks:
+                if ref in used_callbacks:
+                    continue
 
-            cb = ref()
-            if cb is None:
-                continue
-
-            cb(self)
-            used_callbacks.append(ref)
-
-        with _LOCK:
-            for ref in self.__callbacks__[:]:
                 cb = ref()
                 if cb is None:
-                    self.__callbacks__.remove(ref)
-                elif cb in self.__unbound_callbacks__:
-                    self.__unbound_callbacks__.remove(cb)
+                    continue
 
-            self.__callbacks__.extend([ref for ref in used_callbacks
-                                       if ref() is not None
-                                       and ref not in self.__callbacks__
-                                       and ref() not in self.__unbound_callbacks__])
+                used_callbacks.append(ref)
+                cb(self)
+        finally:
+            # the list has to be rebuilt even when a callback raises, and the
+            # callbacks that were not reached are still registered
+            for ref in callbacks:
+                if ref not in used_callbacks:
+                    used_callbacks.append(ref)
 
-            del self.__unbound_callbacks__[:]
+            with _LOCK:
+                for ref in self.__callbacks__[:]:
+                    cb = ref()
+                    if cb is None:
+                        self.__callbacks__.remove(ref)
+                    elif cb in self.__unbound_callbacks__:
+                        self.__unbound_callbacks__.remove(cb)
+
+                self.__callbacks__.extend([ref for ref in used_callbacks
+                                           if ref() is not None
+                                           and ref not in self.__callbacks__
+                                           and ref() not in self.__unbound_callbacks__])
+
+                del self.__unbound_callbacks__[:]

@@ -206,7 +206,7 @@ class PegboardPrintDialog(_dialog_base.BaseDialog):
         self._updating = False
 
         if os.name == 'nt':
-            self._last_dir = os.path.expandvars('~/Documents')
+            self._last_dir = os.path.join(os.path.expanduser('~'), 'Documents')
         else:
             self._last_dir = os.path.expanduser('~')
 

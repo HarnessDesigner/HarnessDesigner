@@ -214,13 +214,18 @@ def _dist_homepage(dist: _importlib_metadata.Distribution) -> str:
     if home:
         return home
 
+    entries = []
+
     for entry in meta.get_all('Project-URL') or ():
         label, _, url = entry.partition(',')
-        url = url.strip() or label.strip()
-        if 'home' in label.lower() or 'source' in label.lower() or url:
+        entries.append((label.lower(), url.strip() or label.strip()))
+
+    # a link labelled as the home page or the source is preferred to any other
+    for label, url in entries:
+        if url and ('home' in label or 'source' in label):
             return url
 
-    return ''
+    return next((url for _, url in entries if url), '')
 
 
 @_check_types.do
@@ -625,15 +630,17 @@ class AboutDialog(_dialog_base.BaseDialog):
         self._stack.setCurrentWidget(self._package_page)
 
     @_check_types.do
-    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+    def done(self, result: int) -> None:
         """
         Give a running update check up to 2 seconds to finish, then close.
 
-        :param event: The close event.
-        :type event: QtGui.QCloseEvent
+        Every way of dismissing the dialog ends here.
+
+        :param result: The dialog result code.
+        :type result: int
         """
 
         if self._update_worker and self._update_worker.isRunning():
             self._update_worker.wait(2000)
 
-        super().closeEvent(event)
+        super().done(result)

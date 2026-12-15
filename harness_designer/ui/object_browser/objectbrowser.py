@@ -698,6 +698,7 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
     _CATEGORY_ATTRS = (
         ('Boots', '_boots'),
         ('Bundles', '_bundles'),
+        ('Cables', '_cables'),
         ('Cavities', '_cavities'),
         ('Circuits', '_circuits'),
         ('Covers', '_covers'),
@@ -2579,6 +2580,7 @@ class ObjectBrowserPanel(QtWidgets.QWidget):
             'TPA Locks': self._tpa_locks,
             'Transitions': self._transitions,
             'Wires': self._wires,
+            'Wire Markers': self._wire_markers,
         }
 
     @_check_types.do

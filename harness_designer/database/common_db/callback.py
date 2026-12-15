@@ -76,8 +76,10 @@ class CallbackMixin:
         :type tag:  str
         """
 
-        for cb in self._callbacks:
-            cb(tag, self)
+        # a callback may unbind itself or others while this runs, so walk a copy
+        for cb in self._callbacks[:]:
+            if cb in self._callbacks:
+                cb(tag, self)
 
 
 class Callback:

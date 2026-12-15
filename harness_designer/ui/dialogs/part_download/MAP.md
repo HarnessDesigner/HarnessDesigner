@@ -20,6 +20,8 @@ Qt-free: `State` and `state_of`, field text <-> value (`format_value`, `parse_va
 
 `FieldWidget(QFrame)` -- one editor (line edit or combo box) framed in its state color, with a check button while the value needs review. Not built on `ui/prop_ctrls`: those send a value only on Enter and their number boxes cannot be empty, so they cannot show "not entered".
 
+`by_hand` is True for a value the user typed, picked or accepted. When the part type is changed, `carry_over` lets such a value replace what was looked up for the new type.
+
 #### store.py
 
 Qt-free `Store(con)`: lookup choices, which part numbers already exist, and `add()`. The connector logs a failed statement and continues, so `add()` reads the row back and raises when it is missing.

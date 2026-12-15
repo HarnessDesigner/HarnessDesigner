@@ -20,8 +20,6 @@ from ...ui.widgets import context_menus as _context_menus
 from ...geometry import point as _point
 from ...geometry import angle as _angle
 from ...ui.dialogs import housing_editor as _housing_editor
-from ...ui.widgets import float_ctrl as _float_ctrl
-from ...ui.dialogs import error as _error_dialog
 from . import base_3d as _base_3d
 from . import menu_ops as _menu_ops
 from ...gl.canvas_base import interaction as _interaction
@@ -206,8 +204,16 @@ class Housing(_base_3d.Base3D):
             length = self._part.length
 
             if 0.0 in (length, width, height):
-                length, width, height = _task_threads.run_on_main(
-                    self._ask_dimensions, parent.mainframe, db_obj, length, width, height)
+                from ...ui.dialogs.dimensions_dialog import ensure_dimensions
+
+                # stores what is entered on the catalog part; cancelling leaves the
+                # part as it is, and it is asked for again the next time
+                _task_threads.run_on_main(
+                    ensure_dimensions, parent.mainframe, self._part, self._part.part_number)
+
+                width = self._part.width
+                height = self._part.height
+                length = self._part.length
 
             scale = _point.Point(width, height, length)
             material = _materials.Plastic(self._part.color.ui)
@@ -1166,65 +1172,6 @@ class Housing(_base_3d.Base3D):
 
         return HousingMenu(self.mainframe, self)
 
-    @staticmethod
-    @_check_types.do
-    def _ask_dimensions(mainframe: "_ui.MainFrame", db_obj: "_pjt_housing.PJTHousing",
-                        length: float, width: float, height: float) -> tuple[float, float, float]:
-        """
-        Ask for the dimensions of a part that has none, and store them.
-
-        Runs on the main thread. The dialog is shown again until none of the three
-        values is zero, and the values are then written to ``db_obj``.
-
-        :param mainframe: Main application frame, used as the dialog's owner.
-        :type mainframe: :class:`~harness_designer.ui.MainFrame`
-
-        :param db_obj: The housing row the dimensions are stored through.
-        :type db_obj: :class:`~harness_designer.database.project_db.pjt_housing.PJTHousing`
-
-        :param length: Current length in mm, shown as the starting value.
-        :type length: float
-
-        :param width: Current width in mm, shown as the starting value.
-        :type width: float
-
-        :param height: Current height in mm, shown as the starting value.
-        :type height: float
-
-        :returns: The ``(length, width, height)`` that were entered.
-        :rtype: tuple[float, float, float]
-        """
-
-        length_ctrl = _float_ctrl.FloatCtrl(
-            None, 'Length', 0.00, 500.0, 0.01)
-
-        width_ctrl = _float_ctrl.FloatCtrl(
-            None, 'Width', 0.00, 500.0, 0.01)
-
-        height_ctrl = _float_ctrl.FloatCtrl(
-            None, 'Height', 0.00, 500.0, 0.01)
-
-        length_ctrl.SetValue(length)
-        width_ctrl.SetValue(width)
-        height_ctrl.SetValue(height)
-
-        dlg = _error_dialog.ErrorDialog(
-            mainframe,
-            'Dimensions are not valid.\n\nPlease set correct dimensions.',
-            'Dimension Error', length_ctrl, width_ctrl, height_ctrl)
-
-        while 0.0 in (length, width, height):
-            dlg.exec()
-            length = length_ctrl.GetValue()
-            width = width_ctrl.GetValue()
-            height = height_ctrl.GetValue()
-
-        db_obj.length = length
-        db_obj.width = width
-        db_obj.height = height
-
-        return length, width, height
-
     @classmethod
     @_check_types.do
     def start_add(
@@ -1594,9 +1541,9 @@ class HousingMenu(QtWidgets.QMenu):
                 part_id, housing.boot_position3d_id, housing.db_id)
 
             from ...handlers import handler_base as _handler_base
-            _handler_base.set_angle_from_housing(db_obj, housing)
 
             boot = _boot_obj.Boot(self.mainframe, db_obj)
+            _handler_base.HandlerBase.set_angle_from_housing(boot, self.obj)
             self.mainframe.project.add_boot(boot)
 
         QtCore.QTimer.singleShot(0, _do)

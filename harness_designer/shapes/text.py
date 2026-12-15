@@ -120,7 +120,7 @@ _FONT_METRICS: dict = {}
 
 
 @_check_types.do
-def _font_metrics(style: int) -> tuple[dict[str, float], dict[tuple[str, str], float]] | None:
+def _font_metrics(style: int) -> tuple[dict[str, float], dict[tuple[str, str], float]]:
     r"""
     Load a font style's advance widths and kerning into the metrics table.
 
@@ -139,9 +139,13 @@ def _font_metrics(style: int) -> tuple[dict[str, float], dict[tuple[str, str], f
     :param style: The ``FontStyle.value`` of the style.
     :type style: int
 
-    :returns: Nothing is returned; the pair is stored in ``_FONT_METRICS[style]``.
-    :rtype: None
+    :returns: The pair, which is also kept in ``_FONT_METRICS[style]``; the font
+              file is only read the first time.
+    :rtype: tuple[dict[str, float], dict[tuple[str, str], float]]
     """
+
+    if style in _FONT_METRICS:
+        return _FONT_METRICS[style]
 
     path = _ocp_ops.font_file_path(_ocp_ops.FontStyle(style))
 
@@ -196,6 +200,7 @@ def _font_metrics(style: int) -> tuple[dict[str, float], dict[tuple[str, str], f
 
     result = (advance_widths, kern)
     _FONT_METRICS[style] = result
+    return result
 
 
 # Bump whenever _tessellate_char's tessellation parameters (deflection

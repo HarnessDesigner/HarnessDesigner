@@ -210,6 +210,15 @@ class Editor3DPanel(_canvas3d.Canvas3D):
         super().__init__(parent, Config, size, True)
 
     @_check_types.do
+    def set_clone_obj(self, obj: _Union["_objects.ObjectBase", None]) -> None:
+        """
+        Do nothing: there is no clone/paste model yet.
+
+        :param obj: Object to clone, ``None`` to clear it.
+        :type obj: :class:`~harness_designer.objects.ObjectBase` | None
+        """
+
+    @_check_types.do
     def center_on_object(self, obj: "_objects.ObjectBase") -> None:
         """
         Bring an object into view.

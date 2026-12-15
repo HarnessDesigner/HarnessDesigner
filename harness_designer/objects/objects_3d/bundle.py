@@ -762,6 +762,10 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
         :meth:`hit_test_step3` does the precise, per segment mesh test.
         """
 
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
+
         if self._vbo is None:
             return
 
@@ -795,6 +799,10 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
 
         See :meth:`_compute_obb`.
         """
+
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
 
         if self._vbo is None:
             return

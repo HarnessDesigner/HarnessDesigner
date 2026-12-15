@@ -254,7 +254,7 @@ class SQLConnector(_base.ConnectorBase):
         for table in part_tables:
             self.execute(f"SELECT COUNT(*) FROM {table};")
             for count in self.fetchall():
-                global_counts[table] = global_counts.get(table, 0) + count
+                global_counts[table] = global_counts.get(table, 0) + count[0]
 
         return global_counts
 
@@ -875,6 +875,9 @@ class SQLConnector(_base.ConnectorBase):
         :returns: The rows, empty when there are no more.
         :rtype: list[tuple]
         """
+
+        if size is None:
+            return self._cursor.fetchmany()
 
         return self._cursor.fetchmany(size)
 

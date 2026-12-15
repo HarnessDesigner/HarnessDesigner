@@ -1502,14 +1502,16 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
             if arena.should_compact(MODEL_ARENA_FRAGMENTATION_THRESHOLD, MODEL_ARENA_MIN_FREE_VERTICES, needed):
                 before = arena.debug_metrics()
 
-                if arena.compact() and arena.can_fit(needed):
+                if arena.compact():
                     after = arena.debug_metrics()
                     cls._debug_print_compaction(before, after)
 
-                    arena.allocate(key, needed)
+                    # the models moved whether or not the new one fits now
                     cls._clear_model_vaos_for_arena(arena)
 
-                    return arena
+                    if arena.can_fit(needed):
+                        arena.allocate(key, needed)
+                        return arena
 
         cls._debug_print_new_buffer_allocation(needed)
 

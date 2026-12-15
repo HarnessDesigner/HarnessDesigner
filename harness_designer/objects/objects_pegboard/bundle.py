@@ -585,6 +585,10 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         corner order. Does nothing without a VBO.
         """
 
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
+
         if self._vbo is None:
             return
 
@@ -619,6 +623,10 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
         Does nothing without a VBO.
         """
+
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
 
         if self._vbo is None:
             return

@@ -165,7 +165,7 @@ class WiresTable(TableBase):
 
     @_check_types.do
     def insert(self, part_number: str, mfg_id: bytes, description: str, family_id: bytes, series_id: bytes,
-               image_id: bytes, datasheet_id: bytes, cad_id: bytes, color_id: bytes, addl_color_ids: list,
+               image_id: bytes, datasheet_id: bytes, cad_id: bytes, color_id: bytes,
                material_id: bytes, num_conductors: int, shielded: bool, tpi: int, conductor_dia_mm: float,
                size_mm2: float, size_awg: int, od_mm: float, max_temp_id: bytes, weight: float) -> "Wire":
         """
@@ -198,9 +198,6 @@ class WiresTable(TableBase):
         :param color_id: Primary color row id.
         :type color_id: bytes
 
-        :param addl_color_ids: Row ids of additional colors; stored as text.
-        :type addl_color_ids: list
-
         :param material_id: Jacket material row id.
         :type material_id: bytes
 
@@ -228,7 +225,7 @@ class WiresTable(TableBase):
         :param max_temp_id: Row id of the maximum temperature.
         :type max_temp_id: bytes
 
-        :param weight: Weight.
+        :param weight: Weight in grams per kilometer.
         :type weight: float
 
         :returns: The new row.
@@ -238,10 +235,10 @@ class WiresTable(TableBase):
         db_id = TableBase.insert(self, part_number=part_number, mfg_id=mfg_id, description=description,
                                  family_id=family_id, series_id=series_id, image_id=image_id,
                                  datasheet_id=datasheet_id, cad_id=cad_id, color_id=color_id,
-                                 addl_color_ids=str(addl_color_ids), material_id=material_id,
-                                 num_conductors=num_conductors, shielded=int(shielded), tpi=tpi,
-                                 conductor_dia_mm=conductor_dia_mm, size_mm2=size_mm2, size_awg=size_awg,
-                                 od_mm=od_mm, max_temp_id=max_temp_id, weight=weight)
+                                 material_id=material_id, num_conductors=num_conductors,
+                                 shielded=int(shielded), tpi=tpi, wire_size_dia=conductor_dia_mm,
+                                 wire_size_cross=size_mm2, wire_size_awg=size_awg,
+                                 od_mm=od_mm, max_temp_id=max_temp_id, weight_1km=weight)
 
         return Wire(self, db_id)
 
@@ -326,17 +323,17 @@ class WiresTable(TableBase):
             13: {
                 'label': 'Conductor Diameter (mm)',
                 'type': [float],
-                'out_params': 'conductor_dia_mm'
+                'out_params': 'wire_size_dia'
             },
             14: {
                 'label': 'Size (AWG)',
                 'type': [int],
-                'search_params': ['size_awg']
+                'search_params': ['wire_size_awg']
             },
             15: {
                 'label': 'Size (mm2)',
                 'type': [float],
-                'search_params': ['size_mm2']
+                'search_params': ['wire_size_cross']
             },
             16: {
                 'label': 'Diameter (OD)(mm)',
@@ -488,7 +485,7 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
         """
 
         resistance = self.resistance_m
-        return resistance * 3.28084
+        return resistance / 3.28084
 
     @resistance_ft.setter
     @_check_types.do
@@ -502,7 +499,7 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
         :type value: float
         """
 
-        value /= 3.28084
+        value *= 3.28084
         self.resistance_m = value
 
     _stored_weight_1km: DefaultStoredValueType | float = DefaultStoredValue
@@ -612,7 +609,7 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
         """
 
         weight = self.weight_g_m
-        return weight * 3.28084
+        return weight / 3.28084
 
     @weight_g_ft.setter
     @_check_types.do
@@ -626,7 +623,7 @@ class Wire(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
         :type value: float
         """
 
-        value /= 3.28084
+        value *= 3.28084
         self.weight_g_m = value
 
     @property

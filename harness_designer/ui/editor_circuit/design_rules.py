@@ -327,10 +327,16 @@ def _check_current(issues: list[DRTIssue], awg: int | None, amps: float, bundled
     :type label: str
     """
 
-    amp = AWG_AMPACITY.get(awg) if awg is not None else None
-
-    if not amp or amps <= 0:
+    if awg is None or amps <= 0:
         return
+
+    # a gauge the table does not list, 17 AWG say, is rated as the next thinner one that it does
+    rated = [gauge for gauge in AWG_AMPACITY if gauge >= awg]
+
+    if not rated:
+        return
+
+    amp = AWG_AMPACITY[min(rated)]
 
     limit = amp[0] if bundled else amp[1]
     kind = "bundled" if bundled else "open-air"

@@ -48,13 +48,15 @@ Settings > Concentric Decisions...: the current user's saved concentric decision
 
 `BaseDialog(QDialog)` -- the shared base every dialog in this directory (and its `housing_editor/`/`transition_editor/` subpackages) derives from, using `CustomizeWindowHint` plus a custom draggable `Header` widget (`header.py`) instead of the native OS title bar. **Dialogs intentionally have no native close (X) button and no Escape-to-close behavior** -- the only way to dismiss one is via the `QDialogButtonBox` buttons at the bottom. This is a deliberate choice for a clean, uniform interface, not an oversight: never add native window decorations, an X button, or Escape-close to a `BaseDialog` subclass. Any close-time cleanup must hook `finished`/`accepted`/`rejected` (the signals the bottom buttons always emit), not a window-close event. `properties_dialog.py`'s modeless-properties-dialog cleanup (`tab_widget.set_obj(None)` on close, so live position callbacks don't stay bound) follows this pattern, as does `transition_editor/dialog.py`'s `_release_control()` (see that subpackage's own MAP.md).
 
+Escape is ignored by `keyPressEvent`. Close-time cleanup belongs in `done()`: OK, Cancel and the window manager all end there, while `closeEvent` is not called by the buttons.
+
 #### dimensions_dialog.py
 
 `DimensionsDialog` -- prompts for a catalog part's length/width/height when the catalog leaves one or more at 0.0 (a 0.0 dimension collapses that axis in the placeholder VBO, making the object invisible); meant to be called from every `start_add` classmethod right after the user picks a part, before any project row is created.
 
 #### error.py
 
-`ErrorDialog` -- generic error dialog (`ErrorDialog.show_error(parent, message, title=..., details=...)`).
+`ErrorDialog` -- generic error dialog: an icon, the message, any widgets the caller passes in and OK. A plain `QDialog`, not a `BaseDialog`.
 
 #### export_dialog.py
 

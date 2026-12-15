@@ -623,14 +623,17 @@ class ExportDialog(_dialog_base.BaseDialog):
         return None
 
     @_check_types.do
-    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+    def done(self, result: int) -> None:
         """
         Give a running export up to 2 seconds to finish, then close.
 
-        :param event: The close event.
-        :type event: QtGui.QCloseEvent
+        Every way of dismissing the dialog ends here.
+
+        :param result: The dialog result code.
+        :type result: int
         """
 
         if self._worker and self._worker.isRunning():
             self._worker.wait(2000)
-        super().closeEvent(event)
+
+        super().done(result)

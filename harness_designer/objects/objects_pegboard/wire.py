@@ -129,6 +129,34 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         self.pegboard.Refresh()
 
     @_check_types.do
+    def reload_part(self) -> None:
+        """
+        Draw the wire again after its row was given another catalog part.
+
+        It mirrors the 3D view's method of the same name.
+        """
+
+        part = self.db_obj.part
+        self._part = part
+        self._material = _materials.Plastic(self._jacket_color(part))
+
+        self._stripe_plain = None
+        if self._uses_stripe and part.stripe_color is not None:
+            self._stripe_plain = _materials.Plastic(part.stripe_color.ui)
+
+        self._stripe_material = self._stripe_plain
+
+        width, thickness = self._trunk_size(part)
+        self._twist = self._make_look(width)
+        self._gpu_look = None
+
+        self._scale.x = width
+        self._scale.y = thickness
+        self._recalculate_geometry()
+
+        self.pegboard.Refresh()
+
+    @_check_types.do
     def __init__(self, parent: "_wire.Wire", db_obj: "_pjt_wire.PJTWire"):
         """
         Build the peg board view of a wire.
@@ -685,6 +713,10 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         It is conservative; :meth:`hit_test_step3` does the precise test.
         """
 
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
+
         if self._vbo is None:
             return
 
@@ -717,6 +749,10 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         """
         Set the axis aligned bounding box to the envelope of all sub-segments.
         """
+
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
 
         if self._vbo is None:
             return
@@ -940,7 +976,7 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         """
 
         self._is_visible = value
-        self.db_obj.is_visible = value
+        self.db_obj.is_visible_pegboard = value
 
     @classmethod
     @_check_types.do
@@ -1714,11 +1750,44 @@ class WireMenu(QtWidgets.QMenu):
             if position is None:
                 position = self._midpoint()
 
+            from ...handlers import wire_topology as _wire_topology
+
+            # *position* is on the board; the 3D and schematic points go the same
+            # fraction of the way along the wire's route in those views
+            wire_row = self.selected.db_obj
+
+            board_path = [self.selected.start_position.as_numpy]
+            board_path.extend(point.as_numpy for point in self.selected._live_waypoint_points())  # NOQA
+            board_path.append(self.selected.stop_position.as_numpy)
+
+            path_3d = [wire_row.start_position3d.as_numpy]
+            path_3d.extend(waypoint.point.as_numpy for waypoint in wire_row.waypoints3d)
+            path_3d.append(wire_row.stop_position3d.as_numpy)
+
+            path_2d = [wire_row.start_position2d.as_numpy]
+            path_2d.extend(waypoint.point.as_numpy for waypoint in wire_row.waypoints2d)
+            path_2d.append(wire_row.stop_position2d.as_numpy)
+
+            board_length = _wire_topology.path_length(board_path)
+            fraction = 0.0
+
+            if board_length > 0.0:
+                fraction = _wire_topology.distance_along(board_path, position.as_numpy) / board_length
+
+            point_3d = _wire_topology.point_along(path_3d, fraction * _wire_topology.path_length(path_3d))
+            point_2d = _wire_topology.point_along(path_2d, fraction * _wire_topology.path_length(path_2d))
+
             ptables = mainframe.project.ptables
-            p3d = ptables.pjt_points3d_table.insert(*position.as_float)
+            p3d = ptables.pjt_points3d_table.insert(*point_3d.tolist())
+            p2d = ptables.pjt_points2d_table.insert(*point_2d.tolist())
 
             db_obj = ptables.pjt_wire_markers_table.insert(
-                None, p3d.db_id, self.selected.db_obj.db_id, part_id, '')
+                p2d.db_id, p3d.db_id, wire_row.db_id, part_id, '')
+
+            board_point = db_obj.position_pegboard
+
+            with board_point:
+                board_point.x, board_point.y, board_point.z = position.as_float
 
             marker = _wire_marker_obj.WireMarker(mainframe, db_obj)
             mainframe.project.add_wire_marker(marker)

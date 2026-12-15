@@ -10,7 +10,6 @@ followed by the rings outward.
 
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
-from ...ui import prop_ctrls as _prop_ctrls
 from .pjt_bases import PJTEntryBase, PJTTableBase
 from .mixins import NotesMixin
 from ... import check_types as _check_types
@@ -403,45 +402,3 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
 
         self._table.update(self._db_id, lay_direction=value)
         self._populate('lay_direction')
-
-    @property
-    @_check_types.do
-    def propgrid(self) -> _prop_ctrls.Property:
-        """
-        Build a property-grid group describing this layer.
-
-        It is meant to hold the notes, the filler and wire counts, the diameter and one
-        entry per wire.
-
-        :returns: The group.
-        :rtype: :class:`~harness_designer.ui.prop_ctrls.prop_base.Property`
-        """
-
-        group = _prop_ctrls.Property(f'Layer {self.idx}')
-
-        notes_prop = self._notes_propgrid
-
-        num_fillers_prop = _prop_ctrls.IntProperty(
-            'Filler Count', 'num_fillders',
-            self.num_fillers, min_value=0, max_value=999)
-
-        num_wires = _prop_ctrls.IntProperty(
-            'Wire Count', 'num_wires',
-            self.num_wires, min_value=0, max_value=999)
-
-        diameter = _prop_ctrls.FloatProperty(
-            'Diameter', 'diameter', self.diameter,
-            min_value=0.0, max_value=999.0, increment=0.1, units='mm')
-
-        wire_prop = _prop_ctrls.Property(f'Wires')
-
-        for wire in self.wires:
-            wire_prop.Append(wire.propgrid)
-
-        group.Append(notes_prop)
-        group.Append(num_fillers_prop)
-        group.Append(num_wires)
-        group.Append(diameter)
-        group.Append(wire_prop)
-
-        return group

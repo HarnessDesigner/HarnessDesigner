@@ -386,7 +386,9 @@ class ClaudeClient:
         change.
 
         The options that count are the key, the retry count, the timeout and the
-        base URL. The previous SDK client is closed when it is replaced.
+        base URL. A replaced SDK client is not closed here, because another thread
+        may be streaming an answer through it; the SDK closes it once the last
+        request using it has dropped it.
 
         :returns: An ``anthropic.Anthropic`` instance.
         :rtype: Any
@@ -411,11 +413,8 @@ class ClaudeClient:
                 if self._base_url is not None:
                     options['base_url'] = self._base_url
 
-                previous = self._sdk_client
                 self._sdk_client = anthropic.Anthropic(**options)
                 self._sdk_signature = signature
-                if previous is not None:
-                    previous.close()
 
             return self._sdk_client
 

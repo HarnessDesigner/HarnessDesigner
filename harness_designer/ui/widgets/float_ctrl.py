@@ -82,7 +82,7 @@ class FloatCtrl(QtWidgets.QWidget):
 
         # Slider scale
         if slider:
-            s_inc = _d('10') * _d(str(precision))
+            s_inc = _d('10') ** precision
             self.__s_max = int(_d('100') * s_inc)
         else:
             self.__s_max = 0
@@ -148,7 +148,7 @@ class FloatCtrl(QtWidgets.QWidget):
 
         # Slider scale
         if self.slider is not None:
-            s_inc = _d('10') * _d(str(self.__precision))
+            s_inc = _d('10') ** self.__precision
             self.__s_max = int(_d('100') * s_inc)
 
             slider_val = _utils.remap(middle, min_val, max_val, 0, self.__s_max)

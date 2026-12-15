@@ -500,6 +500,18 @@ class Base3D(_objectsvar.BaseVar):
 
         from ...rotation_handlers import rotation_rings as _rotation_rings
 
+        # Escape: close whatever is armed, the rotation gizmo or a drag
+        if (
+            interaction_type is _interaction.MouseInteraction.CANCEL and
+            self._active_handler is not None
+        ):
+            try:
+                self._active_handler.delete()
+            finally:
+                self._active_handler = None
+
+            return True
+
         if isinstance(self._active_handler, _rotation_rings.RotationRings):
             return self._handle_rotation_interaction(
                 current_pos, had_motion, interaction_type, clicked_object)

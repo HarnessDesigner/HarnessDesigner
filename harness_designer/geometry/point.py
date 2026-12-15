@@ -904,7 +904,8 @@ class Point(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=PointMet
         else:
             angle = other
 
-        p = self.as_numpy
+        # a copy: as_numpy is this point's own data, rotating it would move this point
+        p = self.as_numpy.copy()
         p @= angle._q  # NOQA
 
         rotated = Point(*[float(str(item)) for item in p.tolist()])

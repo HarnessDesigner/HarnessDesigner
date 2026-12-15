@@ -926,9 +926,10 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
         """
         Rebuild the fields for the part type picked in the combo box.
 
-        The looked up data and documents are applied again and values that are
-        not at their default are carried over to fields the new type has that
-        are still at their default.
+        The looked up data and documents are applied again. Values that are not
+        at their default are carried over to fields the new type has: the user's
+        own values replace what was looked up, the others only fill fields still
+        at their default.
 
         :param _: Signal arguments, not used.
         :type _: tuple[typing.Any]
@@ -940,7 +941,7 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
             return
 
         # what the user typed carries over to the fields the new type also has
-        typed = {name: (widget.text(), widget.source) for name, widget in self._fields.items()
+        typed = {name: (widget.text(), widget.source, widget.by_hand) for name, widget in self._fields.items()
                  if widget.source != _values.SOURCE_DEFAULT}
 
         self._part_type = _part_types.PART_TYPES[table]
@@ -952,11 +953,11 @@ class PartDownloadDialog(_dialog_base.BaseDialog):
         if self._documents:
             self._apply_documents(self.source_edit.text().strip())
 
-        for name, (text, source) in typed.items():
+        for name, (text, source, by_hand) in typed.items():
             widget = self._fields.get(name)
 
-            if widget is not None and widget.source == _values.SOURCE_DEFAULT:
-                widget.set_text(text, source)
+            if widget is not None and (by_hand or widget.source == _values.SOURCE_DEFAULT):
+                widget.carry_over(text, source, by_hand)
 
         self._update_titles()
 

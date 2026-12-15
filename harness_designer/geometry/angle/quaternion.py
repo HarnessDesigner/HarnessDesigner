@@ -502,7 +502,7 @@ class Quaternion:
         @_check_types.do
         def _div(v1: _d, v2: _d) -> _d | float:
             """
-            Divide two components, giving ``0.0`` on a :class:`ZeroDivisionError`.
+            Divide two components, giving ``0.0`` when the divisor is zero.
 
             :param v1: Dividend.
             :type v1: :class:`~harness_designer.geometry.decimal.Decimal`
@@ -514,10 +514,11 @@ class Quaternion:
             :rtype: :class:`~harness_designer.geometry.decimal.Decimal` | float
             """
 
-            try:
-                return v1 / v2
-            except ZeroDivisionError:
+            # tested first: a Decimal 0 / 0 raises InvalidOperation, not ZeroDivisionError
+            if v2 == 0:
                 return 0.0
+
+            return v1 / v2
 
         with self:
             self._data[0] = _div(w1, w2)
@@ -554,7 +555,7 @@ class Quaternion:
         @_check_types.do
         def _div(v1: _d, v2: _d) -> _d | float:
             """
-            Divide two components, giving ``0.0`` on a :class:`ZeroDivisionError`.
+            Divide two components, giving ``0.0`` when the divisor is zero.
 
             :param v1: Dividend.
             :type v1: :class:`~harness_designer.geometry.decimal.Decimal`
@@ -566,10 +567,11 @@ class Quaternion:
             :rtype: :class:`~harness_designer.geometry.decimal.Decimal` | float
             """
 
-            try:
-                return v1 / v2
-            except ZeroDivisionError:
+            # tested first: a Decimal 0 / 0 raises InvalidOperation, not ZeroDivisionError
+            if v2 == 0:
                 return 0.0
+
+            return v1 / v2
 
         w = _div(w1, w2)
         x = _div(x1, x2)

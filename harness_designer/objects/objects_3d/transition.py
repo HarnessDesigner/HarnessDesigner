@@ -920,14 +920,13 @@ class _Body:
             if branch.bulb_scale is not None:
                 if branch._has_own_bulb_offset:  # NOQA
                     bulb_local_pos = branch._local_bulb_offset  # NOQA
-                    bulb_local_dir = branch._local_direction  # NOQA
-                    other_local = _point.Point(
-                        bulb_local_pos.x - branch.bulb_length, bulb_local_pos.y, bulb_local_pos.z)
                 else:
                     bulb_local_pos = branch._local_offset  # NOQA
-                    bulb_local_dir = branch._local_direction  # NOQA
-                    other_local = _point.Point(*(
-                        bulb_local_pos.as_numpy + bulb_local_dir * branch.bulb_length).tolist())
+
+                # the far end of the bulb, along the branch's own direction
+                bulb_local_dir = branch._local_direction  # NOQA
+                other_local = _point.Point(*(
+                    bulb_local_pos.as_numpy + bulb_local_dir * branch.bulb_length).tolist())
 
                 verts, faces = _cylinder.create(branch.max_dia / 2.0, branch.bulb_length)
                 local_angle = _angle.Angle.from_direction(bulb_local_dir)

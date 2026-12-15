@@ -10,7 +10,6 @@ transition branch, or both.
 
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
-from ...ui import prop_ctrls as _prop_ctrls
 from .pjt_bases import PJTEntryBase, PJTTableBase
 from .mixins import NotesMixin
 from ... import check_types as _check_types
@@ -299,62 +298,3 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
 
         self._table.update(self._db_id, transition_branch_id=value)
         self._populate('transition_branch_id')
-
-    @property
-    @_check_types.do
-    def propgrid(self) -> _prop_ctrls.Category:
-        """
-        Build a property-grid group describing this concentric.
-
-        It is meant to hold the notes, every layer, and the properties of the
-        transition branch and the bundle the group is attached to.
-
-        :returns: The group.
-        :rtype: :class:`~harness_designer.ui.prop_ctrls.category.Category`
-        """
-
-        group = _prop_ctrls.Category('Concentric')
-
-        notes_prop = self._notes_propgrid
-
-        group.Append(notes_prop)
-        layers_group = _prop_ctrls.Property('Layers')
-
-        for layer in self.layers:
-            layers_group.Append(layer.propgrid)
-
-        if self.transition_branch is not None:
-            t_group, t_part_prop = self.transition_branch.propgrid
-            attach_group = _prop_ctrls.Property('Transition Branch')
-            project_group = _prop_ctrls.Property('Project')
-            part_group = _prop_ctrls.Property('Part')
-
-            for child in t_group._children:  # NOQA
-                project_group.Append(child)
-
-            for child in t_part_prop._children:  # NOQA
-                part_group.Append(child)
-
-            attach_group.Append(project_group)
-            attach_group.Append(part_group)
-
-            group.Append(attach_group)
-
-        if self.bundle is not None:
-            b_group, b_part_prop = self.bundle.propgrid
-            attach_group = _prop_ctrls.Property('Bundle')
-            project_group = _prop_ctrls.Property('Project')
-            part_group = _prop_ctrls.Property('Part')
-
-            for child in b_group._children:  # NOQA
-                project_group.Append(child)
-
-            for child in b_part_prop._children:  # NOQA
-                part_group.Append(child)
-
-            attach_group.Append(project_group)
-            attach_group.Append(part_group)
-
-            group.Append(attach_group)
-
-        return group

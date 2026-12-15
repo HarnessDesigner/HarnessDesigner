@@ -21,7 +21,7 @@ from ..gl import vbo as _vbo_handler
 from .. import check_types as _check_types
 
 
-_vbo: _vbo_handler.PooledVBOHandler = None
+_vbos: dict[str, _vbo_handler.PooledVBOHandler] = {}
 
 
 @_check_types.do
@@ -36,11 +36,12 @@ def create_vbo(
     angle_C: int | float | None = None
 ) -> _vbo_handler.PooledVBOHandler:
     """
-    Return the module's triangle VBO, building it if there is none yet.
+    Return the VBO of a triangle, building it if there is none yet.
 
-    The mesh is built by :func:`create` from the given sides and angles.
+    The mesh is built by :func:`create` from the given sides and angles. There is
+    one VBO for every combination of id, sides and angles.
 
-    :param uuid: Id the VBO is created under.
+    :param uuid: Id of the caller's triangle; the dimensions are added to it.
     :type uuid: str
 
     :param side_a: Length of side a, opposite angle A.
@@ -68,9 +69,10 @@ def create_vbo(
                         triangle that can be solved.
     """
 
-    global _vbo
+    key = f'{uuid}:{side_a}:{side_b}:{side_c}:{angle_A}:{angle_B}:{angle_C}'
+    vbo = _vbos.get(key)
 
-    if _vbo is None:
+    if vbo is None:
         vertices, faces = create(side_a=side_a, side_b=side_b, side_c=side_c,
                                  angle_A=angle_A, angle_B=angle_B, angle_C=angle_C)
 
@@ -81,11 +83,12 @@ def create_vbo(
         aabb = np.array([aabb1.as_float, aabb2.as_float], dtype=np.float32)
         obb = _utils.compute_obb(aabb1, aabb2)
 
-        _vbo = _vbo_handler.PooledVBOHandler(
-            uuid, packed, count, aabb=aabb, obb=obb,
+        vbo = _vbo_handler.PooledVBOHandler(
+            key, packed, count, aabb=aabb, obb=obb,
             arena_kind=_vbo_handler.VBO_TYPE_PRIMITIVE)
+        _vbos[key] = vbo
 
-    return _vbo
+    return vbo
 
 
 @_check_types.do

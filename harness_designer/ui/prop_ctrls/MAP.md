@@ -50,7 +50,7 @@ Imports every property-control module so each registers itself; no public symbol
 
 #### choice_prop.py
 
-A fixed-choice property control paired with `ui/widgets/choice_ctrl.py`.
+Empty module; no choice property control is defined here.
 
 #### color_prop.py
 
@@ -106,7 +106,7 @@ A fixed-choice property control paired with `ui/widgets/choice_ctrl.py`.
 
 #### prop_base.py
 
-`Property(QtWidgets.QWidget)` -- the common base every control in this directory derives from; owns the shared `propertyChanged` signal that lets the object-editor dock and the catalog's per-table control widgets (see `ui/editor_db`) bind a DB-row attribute to a control generically, without per-type glue code at the call site. Those per-table control widgets built from these property controls (`database/project_db/pjt_*.py`'s `PJT*Table._control`) are **class-level singletons**, not per-instance -- the same `QTabWidget` control instance is reused for the whole app session across every project (re)load. Detaching the control from the object-editor dock is not enough to release the `db_obj` it was last bound to: the widget keeps a strong `self.db_obj` reference until something explicitly calls `control.set_obj(None)`. A past bug (found 2026-07-29) left the outgoing project's last-selected object pinned indefinitely because `EditorObjPanel.set_selected(None)` only hid/reparented the control without clearing its binding; fixed by always calling `control.set_obj(None)` on whatever control is being detached or swapped. Any new code that parks one of these per-table controls elsewhere (e.g. `ui/dialogs/transition_editor/dialog.py` reparenting `TransitionsTable.control` into itself) must restore this same clear-before-release discipline.
+`Property(QtWidgets.QWidget)` -- a generic control base with a `propertyChanged` signal. Most controls here do NOT derive from it: they are `QWidget`/`QGroupBox` subclasses that declare their own `propertyChanged`, which is what lets the object-editor dock and the catalog's per-table control widgets (see `ui/editor_db`) bind a DB-row attribute to a control generically, without per-type glue code at the call site. Those per-table control widgets built from these property controls (`database/project_db/pjt_*.py`'s `PJT*Table._control`) are **class-level singletons**, not per-instance -- the same `QTabWidget` control instance is reused for the whole app session across every project (re)load. Detaching the control from the object-editor dock is not enough to release the `db_obj` it was last bound to: the widget keeps a strong `self.db_obj` reference until something explicitly calls `control.set_obj(None)`. A past bug (found 2026-07-29) left the outgoing project's last-selected object pinned indefinitely because `EditorObjPanel.set_selected(None)` only hid/reparented the control without clearing its binding; fixed by always calling `control.set_obj(None)` on whatever control is being detached or swapped. Any new code that parks one of these per-table controls elsewhere (e.g. `ui/dialogs/transition_editor/dialog.py` reparenting `TransitionsTable.control` into itself) must restore this same clear-before-release discipline.
 
 #### scale_prop.py
 

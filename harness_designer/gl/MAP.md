@@ -78,9 +78,8 @@ only under `TYPE_CHECKING`, for annotations only.
 
 Queries OpenGL capability strings/limits. Ported from wx's "create a throwaway 1×1
 `glcanvas.GLCanvas` purely to get a context, call `SetCurrent`, query GL strings" pattern to Qt's
-`QOffscreenSurface` + `QOpenGLContext`, which needs no visible widget at all. The public API is
-unchanged across the port: call `get(parent)` once to collect and cache, then call `get()` with no
-argument to read the cached result. Also records `Max Samples` (`GL_MAX_SAMPLES`), which the Preferences > Graphics page uses to offer only the anti-aliasing levels the driver has.
+`QOffscreenSurface` + `QOpenGLContext`, which needs no visible widget at all. The whole API is
+`get()`: the first call collects and caches, every call returns the cached dict. Also records `Max Samples` (`GL_MAX_SAMPLES`), which the Preferences > Graphics page uses to offer only the anti-aliasing levels the driver has.
 
 #### object_picker.py
 

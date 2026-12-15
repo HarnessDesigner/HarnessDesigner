@@ -27,6 +27,7 @@ from .. import check_types as _check_types
 
 if TYPE_CHECKING:
     from .. import ui as _ui
+    from ..ui.object_browser import objectbrowser as _objectbrowser
     from ..gl import shaders as _shaders
 
 

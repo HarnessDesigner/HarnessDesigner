@@ -22,4 +22,4 @@ DDL for the MySQL-side row-id generation mechanism — the server-side counterpa
 
 #### sql_table.py
 
-MySQL-flavored `SQLTable`/`SQLField`/`SQLFieldReference` and field-type subclasses (`PrimaryKeyField`, `UUIDField`, `TextField`, `FloatField`, `BytesField`, ...) — the schema-definition building blocks `create_database/*.py` modules use when the table targets this backend.
+MySQL-flavored `SQLTable`/`SQLField`/`SQLFieldReference` and field-type subclasses (`PrimaryKeyField`, `UUIDField`, `TextField`, `FloatField`, `BytesField`, ...) — the schema-definition building blocks `create_database/*.py` modules use when the table targets this backend. A `TextField` with `is_unique` is `VARCHAR(768)`, not `LONGTEXT`: MySQL refuses a unique key on a `LONGTEXT` column.

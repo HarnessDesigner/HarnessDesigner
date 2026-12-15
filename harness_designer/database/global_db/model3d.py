@@ -444,6 +444,8 @@ class Model3D(EntryBase):
         if 'nan' in euler or 'nan' in quat:
             return
 
+        # the size is measured from the rotated bounding box
+        self._stored_size = DefaultStoredValue
         self._table.update(self._db_id, angle3d=euler, quat3d=quat)
 
     @property
@@ -504,6 +506,8 @@ class Model3D(EntryBase):
             if 'nan' in euler.lower() or 'nan' in quat.lower():
                 return
 
+        # the size is measured from the rotated bounding box
+        self._stored_size = DefaultStoredValue
         self._table.update(self._db_id, angle3d=euler, quat3d=quat)
 
     @_check_types.do

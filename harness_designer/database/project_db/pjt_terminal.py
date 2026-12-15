@@ -676,22 +676,26 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
         """
         Return the cavity this terminal is seated in.
 
-        The cavity is only looked up once a scene object is registered for this
-        terminal, and is cached until :attr:`cavity_id` is set.
+        The row is cached, until :attr:`cavity_id` is set, once a scene object is
+        registered for this terminal and can be registered on it.
 
-        :returns: The cavity row, or ``None`` for a free terminal or when there is no
-                  scene object yet.
+        :returns: The cavity row, or ``None`` for a free terminal.
         :rtype: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` | None
         """
 
-        if self._stored_cavity is None and self._obj is not None:
+        if self._stored_cavity is None:
             cavity_id = self.cavity_id
 
             if cavity_id is None:
                 return None
 
-            self._stored_cavity = self._table.db.pjt_cavities_table[cavity_id]
-            self._stored_cavity.add_object(self._obj())
+            cavity = self._table.db.pjt_cavities_table[cavity_id]
+
+            if self._obj is None:
+                return cavity
+
+            self._stored_cavity = cavity
+            cavity.add_object(self._obj())
 
         return self._stored_cavity
 
@@ -748,22 +752,26 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
         """
         Return the circuit this terminal belongs to.
 
-        The circuit is only looked up once a scene object is registered for this
-        terminal, and is cached until :attr:`circuit_id` is set.
+        The row is cached, until :attr:`circuit_id` is set, once a scene object is
+        registered for this terminal and can be registered on it.
 
-        :returns: The circuit row, or ``None`` when there is no circuit or no scene
-                  object yet.
+        :returns: The circuit row, or ``None`` when there is no circuit.
         :rtype: :class:`~harness_designer.database.project_db.pjt_circuit.PJTCircuit` | None
         """
 
-        if self._stored_circuit is None and self._obj is not None:
+        if self._stored_circuit is None:
             circuit_id = self.circuit_id
 
             if circuit_id is None:
-                return
+                return None
 
-            self._stored_circuit = self._table.db.pjt_circuits_table[circuit_id]
-            self._stored_circuit.add_object(self._obj())
+            circuit = self._table.db.pjt_circuits_table[circuit_id]
+
+            if self._obj is None:
+                return circuit
+
+            self._stored_circuit = circuit
+            circuit.add_object(self._obj())
 
         return self._stored_circuit
 
@@ -1653,22 +1661,26 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
         """
         Return the catalog terminal of this placed terminal.
 
-        The part is only looked up once a scene object is registered for this
-        terminal, and is cached from then on.
+        The part is cached once a scene object is registered for this terminal and
+        can be registered on it.
 
-        :returns: The catalog part, or ``None`` when the row has no part id or there
-                  is no scene object yet.
+        :returns: The catalog part, or ``None`` when the row has no part id.
         :rtype: :class:`~harness_designer.database.global_db.terminal.Terminal` | None
         """
 
-        if self._stored_part is None and self._obj is not None:
+        if self._stored_part is None:
             part_id = self.part_id
 
             if part_id is None:
                 return None
 
-            self._stored_part = self._table.db.global_db.terminals_table[part_id]
-            self._stored_part.add_object(self._obj())
+            part = self._table.db.global_db.terminals_table[part_id]
+
+            if self._obj is None:
+                return part
+
+            self._stored_part = part
+            part.add_object(self._obj())
 
         return self._stored_part
 

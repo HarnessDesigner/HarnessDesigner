@@ -20,6 +20,7 @@ from ..common_db.lazy_tab_mixin import LazyTabMixin
 from .pjt_bases import PJTEntryBase, PJTTableBase, DefaultStoredValue, DefaultStoredValueType
 from . import pjt_circuit as _pjt_circuit
 from ..global_db import wire as _wire
+from ..global_db import wire_conductor as _wire_conductor
 from .mixins import (
     WireOperatingTempMixin,
     Angle3DMixin, Angle3DControl,
@@ -547,13 +548,13 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
     @_check_types.do
     def is_visible(self) -> bool:
         """
-        Whether the loop is visible.
+        Whether the loop is visible, the same as :attr:`is_visible3d`.
 
-        :returns: The ``is_visible`` column as a bool.
+        :returns: The 3D visibility of the loop.
         :rtype: bool
         """
 
-        return bool(self._table.select('is_visible', id=self._db_id)[0][0])
+        return self.is_visible3d
 
     @is_visible.setter
     @_check_types.do
@@ -565,7 +566,7 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
         :type value: bool
         """
 
-        self._table.update(self._db_id, is_visible=int(value))
+        self.is_visible3d = value
         self._populate('is_visible')
 
     _stored_cable_conductor_id: bytes | None | DefaultStoredValueType = DefaultStoredValue
@@ -708,7 +709,16 @@ class PJTWireServiceLoopControl(QtWidgets.QTabWidget, LazyTabMixin):
         elif page is self._circuit_page:
             self.circuit_ctrl.set_obj(self.db_obj)
         elif page is self._part_page:
-            self.wire_ctrl.set_obj(None if self.db_obj is None else self.db_obj.part)
+            part = None
+            if self.db_obj is not None:
+                part = self.db_obj.part
+
+            # the part of a loop in a cable's lead is one conductor of the cable: the Part
+            # tab shows the cable's wire, as the wire editor does
+            if isinstance(part, (_wire_conductor.WireConductor, _wire_conductor.ShieldConductor)):
+                part = part.wire
+
+            self.wire_ctrl.set_obj(part)
         self._tab_loaded[index] = True
 
     @_check_types.do

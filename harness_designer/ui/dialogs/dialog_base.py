@@ -21,9 +21,10 @@ class BaseDialog(QtWidgets.QDialog):
     """
     A dialog with its own draggable header instead of the native title bar.
 
-    Dialogs intentionally have no native close button. They are dismissed with the
-    buttons of the button box at the bottom, so close-time cleanup should hook the
-    ``finished``, ``accepted`` or ``rejected`` signals.
+    Dialogs intentionally have no native close button and Escape does not close
+    them. They are dismissed with the buttons of the button box at the bottom, so
+    close-time cleanup should override ``done`` or hook the ``finished``,
+    ``accepted`` or ``rejected`` signals.
 
     Public attributes:
 
@@ -108,6 +109,21 @@ class BaseDialog(QtWidgets.QDialog):
 
         self.resize(w, h)
         self._center_on_parent()
+
+    @_check_types.do
+    def keyPressEvent(self, event: QtGui.QKeyEvent) -> None:
+        """
+        Ignore Escape, so it does not dismiss the dialog; other keys work as usual.
+
+        :param event: Key event.
+        :type event: QtGui.QKeyEvent
+        """
+
+        if event.key() == QtCore.Qt.Key.Key_Escape:
+            event.accept()
+            return
+
+        super().keyPressEvent(event)
 
     @_check_types.do
     def _center_on_parent(self) -> None:

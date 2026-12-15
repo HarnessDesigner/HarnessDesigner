@@ -23,6 +23,7 @@ from ...shapes import text as _text
 from ...ui.widgets import context_menus as _context_menus
 from ...gl import materials as _materials
 from ...gl.canvas_base import interaction as _interaction
+from ..objects_3d import menu_ops as _menu_ops
 
 
 if TYPE_CHECKING:
@@ -174,20 +175,8 @@ class Housing(_base_schematic.BaseSchematic):
         with self.parent.mainframe.editor2d.editor.context:
             self._text_vbo = self._build_corner_label(self.db_obj, self.angle.y)
 
-            height = self._text_vbo.height
-            width = self._text_vbo.width
-
-            stack_geometry = self.db_obj.stack_geometry
-
-            padding = stack_geometry.text_padding
-            cavity_extent = stack_geometry.cavity_extent
-            housing_width = stack_geometry.housing_width
-
-            self._text_position.x = (housing_width / 2.0) - padding - (width / 2.0)
-            self._text_position.z = (cavity_extent / 2.0) - padding - (height / 2.0)
-
-            self._text_position @= self.angle
-            self._text_position += self._position
+            # the new label has its own width and height
+            self.refresh_size()
 
     @_check_types.do
     def refresh_size(self) -> None:
@@ -261,6 +250,10 @@ class Housing(_base_schematic.BaseSchematic):
         runs.
         """
 
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
+
         super()._compute_obb()
 
         if self._obb is not None:
@@ -275,6 +268,10 @@ class Housing(_base_schematic.BaseSchematic):
         """
         Compute the axis aligned box and give it ``HOUSING_DEPTH`` of thickness.
         """
+
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
 
         super()._compute_aabb()
 
@@ -590,8 +587,8 @@ class HousingMenu(QtWidgets.QMenu):
     """
     Right click menu of a housing in the schematic.
 
-    Adding a terminal and the rotate and mirror submenus work; the other entries
-    are present but their handlers do nothing yet.
+    The entries for accessories and "Clone" are greyed out: the schematic cannot
+    do those yet.
     """
 
     @_check_types.do
@@ -612,21 +609,26 @@ class HousingMenu(QtWidgets.QMenu):
 
         action = self.addAction('Add Seal')
         action.triggered.connect(self.on_add_seal)
+        action.setEnabled(False)
 
         action = self.addAction('Add Terminal')
         action.triggered.connect(self.on_add_terminal)
 
         action = self.addAction('Add CPA Lock')
         action.triggered.connect(self.on_add_cpa_lock)
+        action.setEnabled(False)
 
         action = self.addAction('Add TPA Lock')
         action.triggered.connect(self.on_add_tpa_lock)
+        action.setEnabled(False)
 
         action = self.addAction('Add Cover')
         action.triggered.connect(self.on_add_cover)
+        action.setEnabled(False)
 
         action = self.addAction('Add Boot')
         action.triggered.connect(self.on_add_boot)
+        action.setEnabled(False)
 
         self.addSeparator()
 
@@ -642,6 +644,7 @@ class HousingMenu(QtWidgets.QMenu):
 
         action = self.addAction('Clone')
         action.triggered.connect(self.on_clone)
+        action.setEnabled(False)
 
         self.addSeparator()
         action = self.addAction('Delete')
@@ -719,10 +722,10 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_select(self) -> None:
         """
-        The "Select" entry. Not implemented; does nothing.
+        Make this housing the active selection in all of the editors.
         """
 
-        pass
+        _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
@@ -735,15 +738,15 @@ class HousingMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_delete(self) -> None:
         """
-        The "Delete" entry. Not implemented; does nothing.
+        Delete this housing from the project.
         """
 
-        pass
+        _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
         """
-        The "Properties" entry. Not implemented; does nothing.
+        Open the properties of this housing.
         """
 
-        pass
+        _menu_ops.show_properties(self.selected)

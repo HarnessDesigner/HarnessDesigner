@@ -261,9 +261,8 @@ class TableData:
 
         :raises ValueError: No fields were asked for.
 
-        :raises KeyError: An ``id`` was given that is not in the cache, or a named
-                          column does not exist (the latter only once the cache holds
-                          at least one row).
+        :raises KeyError: A named column does not exist (only once a matching row
+                          is read).
         """
 
         if not fields:
@@ -272,7 +271,13 @@ class TableData:
         if 'id' in where:
             id = where.pop('id')
 
-            rows = [self._rows[id]]
+            # a row that does not exist matches nothing, as in PJTTableBase.select
+            row = self._rows.get(id)
+
+            if row is None:
+                rows = []
+            else:
+                rows = [row]
 
         else:
             rows = self._candidates(where, OR)

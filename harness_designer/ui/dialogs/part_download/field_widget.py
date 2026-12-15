@@ -66,6 +66,7 @@ class FieldWidget(QtWidgets.QFrame):
         self.spec = spec
         self.choices = choices
         self._source = _values.SOURCE_DEFAULT
+        self._by_hand = False
 
         self.setObjectName('partField')
 
@@ -180,6 +181,7 @@ class FieldWidget(QtWidgets.QFrame):
 
         self._show_text(text)
         self._source = source
+        self._by_hand = False
         self._refresh()
         return True
 
@@ -201,6 +203,36 @@ class FieldWidget(QtWidgets.QFrame):
         """
 
         return self._source
+
+    @property
+    @_check_types.do
+    def by_hand(self) -> bool:
+        """
+        Whether the user typed, picked or accepted the current value.
+
+        :returns: ``False`` for a default or a value filled in by code.
+        :rtype: bool
+        """
+
+        return self._by_hand
+
+    @_check_types.do
+    def carry_over(self, text: str, source: str, by_hand: bool) -> None:
+        """
+        Take the value of the same field of another part type.
+
+        :param text: Text to show.
+        :type text: str
+
+        :param source: Where the text came from.
+        :type source: str
+
+        :param by_hand: Whether it was the user's own value.
+        :type by_hand: bool
+        """
+
+        if self.set_text(text, source):
+            self._by_hand = by_hand
 
     @_check_types.do
     def state(self) -> _values.State:
@@ -239,8 +271,10 @@ class FieldWidget(QtWidgets.QFrame):
 
         if self.text().strip():
             self._source = _values.SOURCE_ENTERED
+            self._by_hand = True
         else:
             self._source = _values.SOURCE_DEFAULT
+            self._by_hand = False
 
         self._refresh()
         self.edited.emit()
@@ -255,6 +289,7 @@ class FieldWidget(QtWidgets.QFrame):
         """
 
         self._source = _values.SOURCE_ENTERED
+        self._by_hand = True
         self._refresh()
         self.edited.emit()
 

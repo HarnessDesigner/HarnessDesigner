@@ -2529,7 +2529,8 @@ class MainFrame(QtWidgets.QMainWindow):
         Handle a key press in the schematic editor; only Escape does anything.
 
         With a placement handler active, Escape cancels it, or tells it to ignore the
-        next input when a mouse button is held. Otherwise the event is skipped.
+        next input when a mouse button is held. Without one, Escape cancels the active
+        object-owned handler of the canvas, if any.
 
         :param evt: The key event.
         :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
@@ -2554,6 +2555,11 @@ class MainFrame(QtWidgets.QMainWindow):
                     self._obj_handler.cancel()
                     self._obj_handler = None
 
+                evt.StopPropagation()
+                return
+
+        elif evt.GetKeyCode() == QtCore.Qt.Key.Key_Escape:
+            if self._cancel_active_handler_obj(self.editor2d.editor):
                 evt.StopPropagation()
                 return
 
@@ -3212,7 +3218,8 @@ class MainFrame(QtWidgets.QMainWindow):
         Handle a key press in the peg board editor; only Escape does anything.
 
         With a placement handler active, Escape cancels it, or tells it to ignore the
-        next input when a mouse button is held. Otherwise the event is skipped.
+        next input when a mouse button is held. Without one, Escape cancels the active
+        object-owned handler of the canvas, if any.
 
         :param evt: The key event.
         :type evt: :class:`~harness_designer.gl.events.GLKeyEvent`
@@ -3237,6 +3244,11 @@ class MainFrame(QtWidgets.QMainWindow):
                     self._obj_handler.cancel()
                     self._obj_handler = None
 
+                evt.StopPropagation()
+                return
+
+        elif evt.GetKeyCode() == QtCore.Qt.Key.Key_Escape:
+            if self._cancel_active_handler_obj(self.editor_pegboard.editor):
                 evt.StopPropagation()
                 return
 

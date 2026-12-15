@@ -455,7 +455,7 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
             top.accept()
 
     @_check_types.do
-    def SetValues(self, con: _Union["_global_db.TableBase", "_project_db.PJTTableBase"], results: tuple[int | str | bytes | float | None, ...]) -> None:
+    def SetValues(self, con: _Union["_global_db.TableBase", "_project_db.PJTTableBase"], results: tuple[int | str | bytes | float | None, ...] | None) -> None:
         """
         Show a new set of search results.
 
@@ -464,13 +464,17 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
         :type con: :class:`~harness_designer.database.global_db.bases.TableBase` | :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
 
         :param results: The first result row: the number of matches, the row id and the
-                        display columns.
-        :type results: tuple[int | str | bytes | float | None, ...]
+                        display columns; ``None`` when nothing matched.
+        :type results: tuple[int | str | bytes | float | None, ...] or None
         """
 
         self.clear()
         self._loaded_results = []
         self.con = con
+
+        # no row at all means the search matched nothing
+        if results is None:
+            return
 
         count = results[0]
         first_row = results[1:]
@@ -513,7 +517,8 @@ class _ResultCtrl(QtWidgets.QTreeWidget):
             line = self.con.fetchone()
             if line is None:
                 break
-            self._append_row(line)
+            # every row starts with the number of matches, which is not a column
+            self._append_row(line[1:])
 
 
 class SearchPanel(QtWidgets.QWidget):
@@ -616,15 +621,15 @@ class SearchPanel(QtWidgets.QWidget):
                           QtCore.Qt.TransformationMode.SmoothTransformation))
 
     @_check_types.do
-    def SetResults(self, con: _Union["_global_db.TableBase", "_project_db.PJTTableBase"], results: tuple[int | str | bytes | float | None, ...]) -> None:
+    def SetResults(self, con: _Union["_global_db.TableBase", "_project_db.PJTTableBase"], results: tuple[int | str | bytes | float | None, ...] | None) -> None:
         """
         Show search results in the result list.
 
         :param con: The table that ran the search.
         :type con: :class:`~harness_designer.database.global_db.bases.TableBase` | :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
 
-        :param results: The first result row.
-        :type results: tuple[int | str | bytes | float | None, ...]
+        :param results: The first result row, ``None`` when nothing matched.
+        :type results: tuple[int | str | bytes | float | None, ...] or None
         """
 
         self.result_ctrl.SetValues(con, results)

@@ -1546,6 +1546,11 @@ def build_helix_stripe_mesh(
     # a sliver left over by rounding is not worth a sweep of its own
     has_rest = rest > 1e-3
 
+    # a length that is nothing but sliver still needs a mesh: sweep one piece
+    if not count and not has_rest:
+        rest = piece_length
+        has_rest = True
+
     vertex_parts = []
     face_parts = []
     offset = 0

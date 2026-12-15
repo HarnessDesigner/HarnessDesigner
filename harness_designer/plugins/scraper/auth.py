@@ -116,16 +116,17 @@ class CredentialStore:
     @_check_types.do
     def delete(self) -> None:
         """
-        Remove the saved values; does nothing when there are none.
+        Remove the saved entry, readable or not; does nothing when there is none.
 
         :raises harness_designer.plugins.scraper.data.AuthenticationError:
-            If they cannot be read or removed.
+            If it cannot be removed.
         """
 
-        if not self.load():
-            return
-
         try:
+            # not load(): an entry whose text is damaged must still be removable
+            if not self._keyring().get_password(SERVICE, self._name):
+                return
+
             self._keyring().delete_password(SERVICE, self._name)
         except Exception as err:  # NOQA
             raise _data.AuthenticationError(f'The saved credentials could not be removed: {err}') from err

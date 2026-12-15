@@ -235,6 +235,30 @@ class Wire(_base_schematic.BaseSchematic):
             self._bind_waypoints()
             self._recalculate_geometry()
 
+    @_check_types.do
+    def reload_part(self) -> None:
+        """
+        Draw the wire again after its row was given another catalog part.
+
+        It mirrors the 3D view's method of the same name. The drawn diameter is a
+        setting, so only the colours change.
+        """
+
+        part = self.db_obj.part
+        self._part = part
+        self._material = _materials.Generic(part.color.ui)
+
+        stripe_color = part.stripe_color
+        self._stripe_material = None
+
+        if stripe_color is not None:
+            self._stripe_material = _materials.Generic(stripe_color.ui)
+
+            with self.editor2d.editor.context:
+                _helix.create_vbo(self._length)
+
+        self.editor2d.Refresh()
+
     @property
     @_check_types.do
     def smooth(self) -> bool:

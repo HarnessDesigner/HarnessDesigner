@@ -10,7 +10,6 @@ from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 import os
 from PySide6 import QtGui
 from PySide6 import QtPdf
-import weakref
 
 from ... import resources as _resources
 from ..create_database import datasheets as _datasheets
@@ -120,6 +119,27 @@ class DatasheetsTable(TableBase):
         return Datasheet(self, db_id)
 
 
+@_check_types.do
+def _open_document(path: str) -> QtPdf.QPdfDocument | QtGui.QPixmap:
+    """
+    Open a downloaded datasheet as the kind of document its extension calls for.
+
+    :param path: Path of the file.
+    :type path: str
+
+    :returns: A PDF document or a pixmap.
+    :rtype: :class:`PySide6.QtPdf.QPdfDocument` | :class:`PySide6.QtGui.QPixmap`
+    """
+
+    if path.endswith('.pdf'):
+        document = QtPdf.QPdfDocument()
+        document.load(path)
+    else:
+        document = QtGui.QPixmap(path)
+
+    return document
+
+
 class Datasheet(EntryBase):
     """
     One datasheet resource.
@@ -129,19 +149,61 @@ class Datasheet(EntryBase):
     """
 
     _table: DatasheetsTable = None
+    _download_callbacks = {}
 
     @_check_types.do
-    def load(self, mfg: str, part_number: str, callback: Callable[..., None]) -> QtGui.QPixmap:
+    def download_complete(self) -> None:
+        """
+        Hand the downloaded file to everything waiting for it.
+
+        Does nothing when nobody is waiting. The download ran on a separate
+        database connection, so the row cache and the cached columns are
+        reloaded first.
+        """
+
+        if self.db_id not in self._download_callbacks:
+            return
+
+        self._table.reload_row(self.db_id)
+        self._stored_uuid = DefaultStoredValue
+        self._stored_path = DefaultStoredValue
+        self._stored_file_type_id = DefaultStoredValue
+        self._stored_file_type = DefaultStoredValue
+
+        file = self.data_path
+        if file is not None:
+            document = _open_document(file)
+
+            for callback in self._download_callbacks.pop(self.db_id):
+                callback(self, document)
+
+    @_check_types.do
+    def set_progress(self, step: int) -> None:
+        """
+        Take a download step from the download pool.
+
+        There are no progress callbacks for this kind of file. A failed
+        download drops the callbacks that were waiting for it.
+
+        :param step: Step that was reached, ``-1`` when the download failed.
+        :type step: int
+        """
+
+        if step == -1 and self.db_id in self._download_callbacks:
+            del self._download_callbacks[self.db_id]
+
+    @_check_types.do
+    def load(self, mfg: str, part_number: str, callback: Callable[..., None]) -> None:
         """
         Load the datasheet and hand it to a callback.
 
         When the file is already on disk it is opened and *callback* is called right
         away, along with any callbacks still waiting for it. Otherwise the download is
         queued with the process manager, if the resource state still allows a try, and
-        the callback is held weakly until the file arrives. Downloading in the
-        background is done for multi-seat environments, so that downloads are not
-        duplicated, and so that failed downloads can be audited and a system
-        administrator can fix what is wrong.
+        the callback is held until the file arrives or the download fails.
+        Downloading in the background is done for multi-seat environments, so that
+        downloads are not duplicated, and so that failed downloads can be audited and
+        a system administrator can fix what is wrong.
 
         The object passed to the callback depends on the file extension.
 
@@ -154,12 +216,8 @@ class Datasheet(EntryBase):
         :param part_number: Part number of the part that uses this datasheet.
         :type part_number: str
 
-        :param callback: Bound method called as ``callback(entry, document)``, where *entry* is this :class:`Datasheet`.
+        :param callback: Called as ``callback(entry, document)``, where *entry* is this :class:`Datasheet`.
         :type callback: :class:`~collections.abc.Callable`
-
-        :returns: Nothing; the loaded document is only passed to *callback*, whatever the
-                  return annotation says.
-        :rtype: None
         """
 
         file = self.data_path
@@ -175,64 +233,23 @@ class Datasheet(EntryBase):
                 if resource_state.progress == -1:
                     resource_state.progress = 0
 
-                @_check_types.do
-                def _do() -> None:
-                    """
-                    Open the downloaded file and call every waiting callback once.
-                    """
+                if self.db_id not in self._download_callbacks:
+                    self._download_callbacks[self.db_id] = []
 
-                    # ensures the callbacks only get called a simgle time
-                    if self.db_id not in self._callbacks:
-                        return
-
-                    file_ = self.data_path
-                    if file_ is not None:
-                        # we need to determine the type of
-                        # file type that is being used
-                        if file_.endswith('.pdf'):
-                            data_ = QtPdf.QPdfDocument()
-                            data_.load(file_)
-                        else:
-                            data_ = QtGui.QPixmap(file_)
-
-                        for ref_ in self._callbacks[self.db_id]:
-                            cb_ = ref_()
-                            if cb_ is None:
-                                continue
-
-                            cb_(self, data_)
-
-                        del self._callbacks[self.db_id]
-
-                if self.db_id not in self._callbacks:
-                    self._callbacks[self.db_id] = []
-
-                self._callbacks[self.db_id].append(weakref.WeakMethod(callback))
+                self._download_callbacks[self.db_id].append(callback)
 
                 datasheet_path = self._table.db.settings_table['datasheet_path']
 
                 self._table.db.mainframe.process_manager.get_datasheet(
-                    self, resource_state, mfg, part_number, datasheet_path, _do)
+                    10, self, resource_state, mfg, part_number, datasheet_path)
         else:
-            # we need to determine the type of file type that is being used
+            document = _open_document(file)
 
-            if file.endswith('.pdf'):
-                data = QtPdf.QPdfDocument()
-                data.load(file)
-            else:
-                data = QtGui.QPixmap(file)
+            if self.db_id in self._download_callbacks:
+                for waiting in self._download_callbacks.pop(self.db_id):
+                    waiting(self, document)
 
-            if self.db_id in self._callbacks:
-                for ref in self._callbacks[self.db_id]:
-                    cb = ref()
-                    if cb is None:
-                        continue
-
-                    cb(self, data)
-
-                del self._callbacks[self.db_id]
-
-            callback(self, data)
+            callback(self, document)
 
     @property
     @_check_types.do

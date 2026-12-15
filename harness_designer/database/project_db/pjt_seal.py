@@ -403,22 +403,26 @@ class PJTSeal(PJTEntryBase, Angle3DMixin, Position3DMixin, PositionPegboardMixin
         """
         Return the cavity this seal plugs.
 
-        The cavity is only looked up once a scene object is registered for this seal,
-        and is cached from then on.
+        The row is cached once a scene object is registered for this seal and can be
+        registered on it.
 
-        :returns: The cavity row, or ``None`` when there is no cavity or no scene
-                  object yet.
+        :returns: The cavity row, or ``None`` when there is no cavity.
         :rtype: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` | None
         """
 
-        if self._stored_cavity is None and self._obj is not None:
+        if self._stored_cavity is None:
             db_id = self.cavity_id
 
             if db_id is None:
                 return None
 
-            self._stored_cavity = self._table.db.pjt_cavities_table[db_id]
-            self._stored_cavity.add_object(self._obj())
+            cavity = self._table.db.pjt_cavities_table[db_id]
+
+            if self._obj is None:
+                return cavity
+
+            self._stored_cavity = cavity
+            cavity.add_object(self._obj())
 
         return self._stored_cavity
 
@@ -443,6 +447,8 @@ class PJTSeal(PJTEntryBase, Angle3DMixin, Position3DMixin, PositionPegboardMixin
         :param value: The cavity row id.
         :type value: bytes
         """
+
+        self._stored_cavity = None
 
         self._table.update(self._db_id, cavity_id=value)
         self._populate('cavity_id')

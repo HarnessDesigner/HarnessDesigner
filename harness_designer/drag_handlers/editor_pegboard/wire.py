@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from ...database.project_db import pjt_terminal as _pjt_terminal
     from ...geometry import point as _point
     from ...database.project_db import pjt_wire as _pjt_wire
+    from ...database.project_db import pjt_wire_layout as _pjt_wire_layout
     from ...gl.canvas_pegboard import canvas as _canvas
     from ...gl.canvas_pegboard import canvas_window as _canvas_window
     from ... import ui as _ui

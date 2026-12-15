@@ -48,7 +48,7 @@ from .. import check_types as _check_types
 if TYPE_CHECKING:
     from ..database.project_db import pjt_bundle as _pjt_bundle
     from ..database.project_db import pjt_transition_branch as _pjt_transition_branch
-    from .. import bundle as _bundle_obj
+    from ..objects import bundle as _bundle_obj
 
 
 Config = _config.Config.bundle

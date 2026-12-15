@@ -52,7 +52,8 @@ class _PygmentsHighlighter(QtGui.QSyntaxHighlighter):
 
         super().__init__(document)
 
-        self._lexer = PythonLexer()
+        # token positions have to match the document, so leading blank lines stay
+        self._lexer = PythonLexer(stripnl=False)
         self._style = get_style_by_name(_STYLE_NAME)
         self._formats: dict[object, QtGui.QTextCharFormat] = {}
 

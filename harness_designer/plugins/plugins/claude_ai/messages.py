@@ -193,7 +193,7 @@ class Response:
     """
 
     text: str
-    data
+    data: Any
     stop_reason: str
     model: str
     requested_model: str

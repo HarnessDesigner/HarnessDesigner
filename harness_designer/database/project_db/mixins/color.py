@@ -144,7 +144,7 @@ class ColorControl(_prop_ctrls.ColorProperty):
 
         name, color = evt.GetValue()
 
-        self.db_obj.table.execute(f'SELECT id, rgba FROM colors WHERE name="{name}";')
+        self.db_obj.table.execute('SELECT id, rgb FROM colors WHERE name=?;', (name,))
         rows = self.db_obj.table.fetchall()
 
         r = color.GetRed()
@@ -159,9 +159,9 @@ class ColorControl(_prop_ctrls.ColorProperty):
 
             if rgba != stored_rgba:
                 self.db_obj.color_id = db_id
-                self.db_obj.color.rgb = rgba
+                self.db_obj.color.rgb = (r, g, b, a)
         else:
-            db_obj = self.db_obj.table.db.colors_table.insert(name, rgba)
+            db_obj = self.db_obj.table.db.global_db.colors_table.insert(name, rgba)
             db_id = db_obj.db_id
 
             self.choices.append([name, color])

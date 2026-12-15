@@ -39,11 +39,13 @@ class GeminiSettings:
         """
         Check that every value can be sent to the API.
 
-        :raises ValueError: If the model is blank, ``max_output_tokens`` is
-                            below 1 or ``min_interval_seconds`` is negative.
+        :raises ValueError: If the model is blank or not text,
+                            ``max_output_tokens`` is below 1 or
+                            ``min_interval_seconds`` is negative.
         """
 
-        if not self.model.strip():
+        # a saved value can be of any type
+        if not isinstance(self.model, str) or not self.model.strip():
             raise ValueError('model must not be empty')
 
         if self.max_output_tokens < 1:

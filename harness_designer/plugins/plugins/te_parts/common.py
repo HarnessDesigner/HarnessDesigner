@@ -17,6 +17,10 @@ from . import record as _record
 
 MFG = 'TE Connectivity'
 
+# The mating pin diameter (mm) of a "Size NN" contact. Only sizes whose diameter is the same on every TE part that states
+# both are listed (Size 8 is 3.18 mm on some parts and 3.6 mm on others). The size number itself is never a measurement.
+CONTACT_SIZE_MM = {22: 0.76, 20: 1.02, 16: 1.57, 12: 2.38}
+
 # each TE brand (Raychem, AMP, Deutsch ...) is a manufacturer of its own
 _BRAND_NAMES = {'te connectivity': MFG, 'te': MFG, 'deutsch': 'Deutsch'}
 

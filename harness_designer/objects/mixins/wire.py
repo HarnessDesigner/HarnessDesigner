@@ -66,12 +66,11 @@ class WireTypeMixin:
     # ------------------------------------------------------------------
 
     @_check_types.do
-    def _waypoints(self, db_obj) -> None:
+    def _waypoints(self, db_obj) -> list:
         """
         The ordered interior waypoints of a row for this view.
 
-        For example ``db_obj.waypoints3d`` or ``db_obj.waypoints_pegboard``. The
-        return annotation says ``None``, but overrides return the waypoints.
+        For example ``db_obj.waypoints3d`` or ``db_obj.waypoints_pegboard``.
 
         :param db_obj: The wire's or bundle's row.
         :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`

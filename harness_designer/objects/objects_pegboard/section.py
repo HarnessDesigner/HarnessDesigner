@@ -1364,8 +1364,7 @@ class Section(_base_pegboard.BasePegboard):
         self.pegboard.wire_highlight.clear(self)
         self._release_connectors()
 
-        # unlike the wire table, free what this object allocated: its GL
-        # textures and the hidden host
+        # free what this object allocated: its GL textures and the hidden host
         with self.pegboard.context:
             GL.glDeleteTextures([self._texture_id, self._border_texture_id, self._drop_texture_id])
 

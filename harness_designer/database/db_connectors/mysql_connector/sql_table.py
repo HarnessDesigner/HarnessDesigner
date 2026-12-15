@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 
 FIELD_TYPE_REAL = 'DOUBLE'
 FIELD_TYPE_TEXT = 'LONGTEXT'
+# MySQL can't put a unique key on a LONGTEXT column; 768 utf8mb4 characters
+# is the largest InnoDB index key
+FIELD_TYPE_UNIQUE_TEXT = 'VARCHAR(768)'
 FIELD_TYPE_INT = 'INT'
 FIELD_TYPE_BLOB = 'LONGBLOB'
 FIELD_TYPE_UUID = 'BINARY(16)'
@@ -487,12 +490,12 @@ class UUIDField(SQLField):
 class TextField(SQLField):
 
     """
-    ``LONGTEXT`` column.
+    ``LONGTEXT`` column, ``VARCHAR(768)`` when the values must be unique.
     """
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define a text column.
@@ -513,7 +516,12 @@ class TextField(SQLField):
         :type references: :class:`SQLFieldReference` | None
         """
 
-        super().__init__(name, FIELD_TYPE_TEXT, no_null, is_unique,
+        if is_unique:
+            data_type = FIELD_TYPE_UNIQUE_TEXT
+        else:
+            data_type = FIELD_TYPE_TEXT
+
+        super().__init__(name, data_type, no_null, is_unique,
                          default, references, False)
 
 
@@ -525,7 +533,7 @@ class FloatField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define a floating point column.
@@ -558,7 +566,7 @@ class BytesField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define a bytes column.
@@ -591,7 +599,7 @@ class IntField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define a integer column.
@@ -624,7 +632,7 @@ class BlobField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define a blob column.

@@ -12,22 +12,15 @@ Qt:  QOffscreenSurface + QOpenGLContext achieves the same thing without
      removed; _gl_info.get() called directly (GL info module will be
      updated in Phase 4 to use an offscreen surface)".
 
-The public API is identical: call get(parent) once to collect and cache,
-then call get() (no argument) to retrieve cached info.
+The first call of get() collects and caches the information, later calls return
+the cached copy.
 """
-
-from typing import Union as _Union
-from typing import TYPE_CHECKING
 
 import numpy as np
 from OpenGL import GL
 from PySide6 import QtGui
 
 from .. import check_types as _check_types
-
-
-if TYPE_CHECKING:
-    from PySide6 import QtWidgets
 
 
 @_check_types.do
@@ -92,19 +85,15 @@ _info = None
 
 
 @_check_types.do
-def get(parent: _Union["QtWidgets.QWidget", None] = None) -> dict[str, dict[str, np.intc] | np.intc | str] | None:
+def get() -> dict:
     """
     Collect the OpenGL information on the first call, return it afterwards.
 
     While nothing is cached, a ``QOffscreenSurface`` and ``QOpenGLContext`` are made
-    with the default surface format, the capabilities are queried and cached, and
-    ``None`` is returned. Once cached, every call returns the dict.
+    with the default surface format and the capabilities are queried and cached.
 
-    :param parent: Not used.
-    :type parent: :class:`PySide6.QtWidgets.QWidget` | None
-
-    :returns: The cached information, or ``None`` on the call that collects it.
-    :rtype: dict[str, dict[str, :class:`numpy.intc`] | :class:`numpy.intc` | str] | None
+    :returns: The information. A value whose query failed is ``None``.
+    :rtype: dict
     """
 
     global _info
@@ -151,4 +140,4 @@ def get(parent: _Union["QtWidgets.QWidget", None] = None) -> dict[str, dict[str,
         context.doneCurrent()
         surface.destroy()
 
-    return None
+    return _info

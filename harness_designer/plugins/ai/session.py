@@ -93,14 +93,19 @@ class Session:
         """
         Make a fresh token for the call about to start, replacing the last one.
 
-        :returns: The new token.
+        :returns: The new token, cancelled already when the Session is closed.
         :rtype: :class:`~harness_designer.plugins.ai.cancel.CancelToken`
         """
 
         with self._lock:
             token = _cancel.CancelToken()
             self._cancel_token = token
-            return token
+            closed = self._closed
+
+        if closed:
+            token.cancel(_cancel.REASON_CLOSE)
+
+        return token
 
     @_check_types.do
     def steer(self, message: str) -> None:

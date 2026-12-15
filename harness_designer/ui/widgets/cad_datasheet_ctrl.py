@@ -736,8 +736,8 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
         self._set_nav_enabled(False)   # locked to 1 / 1
         self._set_zoom_enabled(True)
         self._btn_mode.setEnabled(False)
+        # fitting reports the new zoom, which updates the zoom box
         QtCore.QTimer.singleShot(0, self._img_view.fit_page)
-        QtCore.QTimer.singleShot(0, lambda: self._sync_zoom_combo(self._img_view.zoom_factor))
 
     # ── private: PDF navigation ───────────────────────────────────────────────
 
@@ -985,7 +985,6 @@ class CADDatasheetCtrl(QtWidgets.QWidget):
         """
 
         self._sync_zoom_combo(factor)
-        self.zoom_changed.emit(factor)
 
     @_check_types.do
     def _sync_zoom_combo(self, factor: float) -> None:

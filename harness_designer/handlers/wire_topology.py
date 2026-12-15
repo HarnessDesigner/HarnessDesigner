@@ -14,14 +14,93 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from ..geometry import line as _line
 from ..objects import wire as _wire
 from .. import check_types as _check_types
 
 
 if TYPE_CHECKING:
     from ..objects import project as _project
-    from ..database.project_db.pjt_bases import ProjectTables as _ProjectTables
+    from ..database.project_db.pjt_bases import PJTTables as _PJTTables
+
+
+@_check_types.do
+def distance_along(points: list, position: np.ndarray) -> float:
+    """
+    Measure how far along a path the point of it closest to a position is.
+
+    :param points: The path's points in running order, as ``(x, y, z)`` arrays.
+    :type points: list
+
+    :param position: Position to locate, as an ``(x, y, z)`` array.
+    :type position: :class:`~numpy.ndarray`
+
+    :returns: Length of path from the first point to the closest point.
+    :rtype: float
+    """
+
+    best_dist = None
+    best_along = 0.0
+    along = 0.0
+
+    for p1, p2 in zip(points, points[1:]):
+        seg = p2 - p1
+        length = float(np.linalg.norm(seg))
+
+        if length < 1e-6:
+            continue
+
+        t = max(0.0, min(1.0, float(np.dot(position - p1, seg)) / (length * length)))
+        dist = float(np.linalg.norm(position - (p1 + t * seg)))
+
+        if best_dist is None or dist < best_dist:
+            best_dist = dist
+            best_along = along + t * length
+
+        along += length
+
+    return best_along
+
+
+@_check_types.do
+def path_length(points: list) -> float:
+    """
+    Measure the length of a path.
+
+    :param points: The path's points in running order, as ``(x, y, z)`` arrays.
+    :type points: list
+
+    :returns: The summed length of its segments.
+    :rtype: float
+    """
+
+    return sum(float(np.linalg.norm(p2 - p1)) for p1, p2 in zip(points, points[1:]))
+
+
+@_check_types.do
+def point_along(points: list, distance: float) -> np.ndarray:
+    """
+    Find the point a given length of path from the start.
+
+    :param points: The path's points in running order, as ``(x, y, z)`` arrays.
+    :type points: list
+
+    :param distance: Length of path from the first point; past the end gives the
+                     last point.
+    :type distance: float
+
+    :returns: The point.
+    :rtype: :class:`~numpy.ndarray`
+    """
+
+    for p1, p2 in zip(points, points[1:]):
+        length = float(np.linalg.norm(p2 - p1))
+
+        if length >= 1e-6 and distance <= length:
+            return p1 + (p2 - p1) * max(0.0, distance / length)
+
+        distance -= length
+
+    return points[-1]
 
 
 @_check_types.do
@@ -89,7 +168,7 @@ def segment_index(wire: _wire.Wire, position: np.ndarray, view: str = '3d') -> i
 
 
 @_check_types.do
-def hidden_waypoint_ids(ptables: "_ProjectTables", wire_id: bytes, view: str) -> set:
+def hidden_waypoint_ids(ptables: "_PJTTables", wire_id: bytes, view: str) -> set:
     """
     Get the route points of a wire that lie inside a bundle or transition.
 
@@ -174,7 +253,7 @@ def _refresh_housing_tables(wires: list[_wire.Wire]) -> None:
 
 
 @_check_types.do
-def _board_ends(ptables: "_ProjectTables", wire_db) -> tuple[bytes, bytes] | None:
+def _board_ends(ptables: "_PJTTables", wire_db) -> tuple[bytes, bytes] | None:
     """
     Get the ids of a wire's two peg board end points.
 
@@ -204,7 +283,7 @@ def _board_ends(ptables: "_ProjectTables", wire_db) -> tuple[bytes, bytes] | Non
 
 @_check_types.do
 def _split_board(
-    ptables: "_ProjectTables", orig, wire: _wire.Wire, coord_point, split_idx: int,
+    ptables: "_PJTTables", orig, wire: _wire.Wire, coord_point, split_idx: int,
     board_ends: tuple[bytes, bytes],
 ) -> tuple[bytes, list[bytes], list[bytes]]:
     """
@@ -291,7 +370,7 @@ def _split_board(
 def split_wire_at_point(
     project: "_project.Project",
     wire: _wire.Wire,
-    coord_id_3d: int,
+    coord_id_3d: bytes,
 ) -> tuple[_wire.Wire, _wire.Wire]:
     """
     Fork a wire into two new wires meeting at a 3D point.
@@ -299,7 +378,7 @@ def split_wire_at_point(
     The point is an already created ``pjt_points3d`` row, for example a splice's or
     loop's attach point. The interior waypoints are divided at that position and
     each half's route numbered from 0, wire markers are reassigned to whichever
-    half they now fall on (judged by straight line distance from the start), and
+    half they now fall on (judged by the distance along the wire's path), and
     whatever was attached to the wire's start and stop is moved to the matching new
     half. The operating temperature and cable conductor id are kept on both halves,
     and the board route is cut too when the wire has board end points. The original
@@ -317,7 +396,7 @@ def split_wire_at_point(
     :type wire: :class:`~harness_designer.objects.wire.Wire`
 
     :param coord_id_3d: Database id of the 3D point the halves meet at.
-    :type coord_id_3d: int
+    :type coord_id_3d: bytes
 
     :returns: ``(wire_before, wire_after)``. The first keeps the original start,
               the second the original stop.
@@ -351,6 +430,14 @@ def split_wire_at_point(
     split_idx = segment_index(wire, coord_point.point.as_numpy)
 
     waypoints3d = orig.waypoints3d
+
+    # where the cut and each marker are along the wire's path, taken before the
+    # route is moved to the two new wires
+    path_3d = [wire.obj3d.start_position.as_numpy.copy()]
+    path_3d.extend(waypoint.point.as_numpy.copy() for waypoint in waypoints3d)
+    path_3d.append(wire.obj3d.stop_position.as_numpy.copy())
+    split_distance = distance_along(path_3d, coord_point.point.as_numpy)
+
     before_3d = waypoints3d[:split_idx]
     after_3d = waypoints3d[split_idx:]
 
@@ -431,15 +518,11 @@ def split_wire_at_point(
     # Original's waypoints have all already been re-tagged above, so
     # Wire.delete()'s own waypoint cleanup (which deletes everything
     # still tagged to *this* wire_id) finds nothing left to touch.
-    split_distance = _line.Line(
-        wire.obj3d.start_position, wire1_obj.obj3d.stop_position).length()
-
     for marker in project.wire_markers:
         if marker.db_obj.wire_id != orig.db_id:
             continue
 
-        marker_distance = _line.Line(
-            wire.obj3d.start_position, marker.obj3d.position).length()
+        marker_distance = distance_along(path_3d, marker.obj3d.position.as_numpy)
         new_wire = wire1_obj if marker_distance <= split_distance else wire2_obj
 
         marker.db_obj.wire_id = new_wire.db_obj.db_id

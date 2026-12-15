@@ -77,7 +77,7 @@ class Result:
     """
 
     text: str
-    data
+    data: object
     model: str
     input_tokens: int
     output_tokens: int

@@ -337,7 +337,7 @@ def _housing_rects(
     lo_z: float,
     hi_x: float,
     hi_z: float,
-    exclude: Iterable["_objects.ObjectBase"] = ()
+    exclude: Iterable[int] = ()
 ) -> list[tuple[float, float, float, float]]:
 
     """
@@ -1733,10 +1733,12 @@ def attached_splice_rects(
 ) -> list[tuple[float, float, float, float]]:
 
     """
-    Return the padded boxes of the splices a wire is attached to.
+    Return the padded boxes of the splices that are no obstacle to a wire.
 
-    Each box is computed exactly as :func:`_obstacle_rects` computes it, so
-    painting one into a routing grid and taking it back out are exact opposites.
+    Those are the splices it is attached to and the shield ring of its own cable
+    (:func:`~harness_designer.wire_routing.shield_ring.excluded_for`). Each box is
+    computed exactly as :func:`_obstacle_rects` computes it, so painting one into
+    a routing grid and taking it back out are exact opposites.
 
     :param project: The project.
     :type project: :class:`~harness_designer.objects.project.Project`
@@ -1749,12 +1751,18 @@ def attached_splice_rects(
     :rtype: list[tuple[float, float, float, float]]
     """
 
+    from . import shield_ring as _shield_ring
+
     margin = _lane_spacing() / 2.0
     pool = project.mainframe.bounds_manager.editor_schematic.aabb
 
     rects = []
     for splice in project.splices:
-        if splice not in (wire.start_sibling, wire.stop_sibling):
+        # the same splices that _obstacle_excludes leaves out for this wire
+        if (
+            splice not in (wire.start_sibling, wire.stop_sibling)
+            and not _shield_ring.excluded_for(wire, splice)
+        ):
             continue
 
         row = pool.read(splice.objschematic._aabb_index).astype(np.float64)  # NOQA
@@ -2432,7 +2440,7 @@ def _shift_candidates(
         return [[]]
 
     @_check_types.do
-    def moved(point: Iterable[float], amount: float, axis: int) -> list[float]:
+    def moved(point: Iterable[float], amount: float, axis: int) -> tuple[float, float]:
         """
         Return a copy of a point moved along one axis.
 

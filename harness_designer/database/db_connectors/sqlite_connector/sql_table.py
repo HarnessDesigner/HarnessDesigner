@@ -448,7 +448,7 @@ class TextField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define the text column.
@@ -481,7 +481,7 @@ class FloatField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define the floating-point column.
@@ -514,7 +514,7 @@ class BytesField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define the bytes column.
@@ -547,7 +547,7 @@ class IntField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define the integer column.
@@ -580,7 +580,7 @@ class BlobField(SQLField):
 
     @_check_types.do
     def __init__(self, name: str, no_null: bool = False, is_unique: bool = False,
-                 default: str | None = None, references: SQLField | None = None):
+                 default: str | None = None, references: SQLFieldReference | None = None):
 
         """
         Define the blob column.

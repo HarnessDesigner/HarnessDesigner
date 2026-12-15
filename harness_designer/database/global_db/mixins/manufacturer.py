@@ -168,15 +168,26 @@ class ManufacturerControl(_prop_ctrls.Category):
             self.website_ctrl.setEnabled(False)
 
         else:
+            # None when the part has no manufacturer, the name can still be picked
             mfg = db_obj.manufacturer
 
-            self.db_obj.table.execute(
-                'SELECT name, description, address, contact_person, phone, ext, email, website '
-                'FROM manufacturers WHERE id=?;', (mfg.db_id,))
-            rows = db_obj.table.fetchall()
-            name, desc, addr, contact, phone, ext, email, website = rows[0]
+            if mfg is None:
+                name = ''
+                desc = ''
+                addr = ''
+                contact = ''
+                phone = ''
+                ext = ''
+                email = ''
+                website = ''
+            else:
+                db_obj.table.execute(
+                    'SELECT name, description, address, contact_person, phone, ext, email, website '
+                    'FROM manufacturers WHERE id=?;', (mfg.db_id,))
+                rows = db_obj.table.fetchall()
+                name, desc, addr, contact, phone, ext, email, website = rows[0]
 
-            db_obj.table.execute(f'SELECT name FROM manufacturers;')
+            db_obj.table.execute('SELECT name FROM manufacturers;')
             rows = db_obj.table.fetchall()
 
             self.choices = sorted([row[0] for row in rows])
@@ -193,13 +204,7 @@ class ManufacturerControl(_prop_ctrls.Category):
             self.website_ctrl.SetValue(website)
 
             self.name_ctrl.setEnabled(True)
-            self.desc_ctrl.setEnabled(True)
-            self.address_ctrl.setEnabled(True)
-            self.contact_ctrl.setEnabled(True)
-            self.phone_ctrl.setEnabled(True)
-            self.ext_ctrl.setEnabled(True)
-            self.email_ctrl.setEnabled(True)
-            self.website_ctrl.setEnabled(True)
+            self._enable_details(mfg is not None)
 
     @_check_types.do
     def _on_name_change(self, evt: _prop_ctrls.PropertyEvent) -> None:
@@ -215,7 +220,11 @@ class ManufacturerControl(_prop_ctrls.Category):
         """
 
         name = evt.GetValue()
-        rows = self.db_obj.table.execute(f'SELECT id, description, address, contact_person, phone, ext, email, website FROM manufacturers WHERE name="{name}";')
+        self.db_obj.table.execute(
+            'SELECT id, description, address, contact_person, phone, ext, email, website '
+            'FROM manufacturers WHERE name=?;', (name,))
+        rows = self.db_obj.table.fetchall()
+
         if rows:
             db_id, desc, addr, contact, phone, ext, email, website = rows[0]
             self.db_obj.mfg_id = db_id
@@ -244,6 +253,25 @@ class ManufacturerControl(_prop_ctrls.Category):
         self.ext_ctrl.SetValue(ext)
         self.email_ctrl.SetValue(email)
         self.website_ctrl.SetValue(website)
+
+        self._enable_details(True)
+
+    @_check_types.do
+    def _enable_details(self, enable: bool) -> None:
+        """
+        Enable or disable the manufacturer's detail fields.
+
+        :param enable: True when the row has a manufacturer to edit.
+        :type enable: bool
+        """
+
+        self.desc_ctrl.setEnabled(enable)
+        self.address_ctrl.setEnabled(enable)
+        self.contact_ctrl.setEnabled(enable)
+        self.phone_ctrl.setEnabled(enable)
+        self.ext_ctrl.setEnabled(enable)
+        self.email_ctrl.setEnabled(enable)
+        self.website_ctrl.setEnabled(enable)
 
     @_check_types.do
     def _on_desc_change(self, evt: "_prop_events.PropertyEvent") -> None:

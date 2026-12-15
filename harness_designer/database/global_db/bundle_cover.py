@@ -621,7 +621,7 @@ class BundleCoverControl(QtWidgets.QTabWidget, LazyTabMixin):
                 rows = self.db_obj.table.fetchall()
                 self.shrink_temp_choices = sorted([row[0] for row in rows])
                 self.shrink_temp_ctrl.SetItems(self.shrink_temp_choices)
-                self.shrink_temp_ctrl.SetValue(self.db_obj.min_temp.name)
+                self.shrink_temp_ctrl.SetValue(self.db_obj.shrink_temp.name)
                 self.shrink_temp_ctrl.setEnabled(True)
         elif page is self.resources_page:
             self.resources_page.set_obj(self.db_obj)
@@ -699,16 +699,13 @@ class BundleCoverControl(QtWidgets.QTabWidget, LazyTabMixin):
         :type evt: :class:`~harness_designer.ui.prop_ctrls.events.PropertyEvent`
         """
 
-        value = evt.GetValue()
-        self.db_obj.rigidity = value
-
         name = evt.GetValue()
 
-        self.db_obj.table.execute(f'SELECT id FROM temperatures WHERE name="{name}";')
+        self.db_obj.table.execute('SELECT id FROM temperatures WHERE name=?;', (name,))
         rows = self.db_obj.table.fetchall()
 
         if rows:
-            db_id, desc = rows[0]
+            db_id = rows[0][0]
         else:
             db_obj = self.db_obj.table.db.temperatures_table.insert(name)
             db_id = db_obj.db_id

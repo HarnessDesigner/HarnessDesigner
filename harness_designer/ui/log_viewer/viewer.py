@@ -569,6 +569,9 @@ class ViewerPanel(QtWidgets.QSplitter):
         # currently selected - date/hour-filtered views and other files
         # are snapshots and don't live-update.
         self._viewing_active = False
+        # counts the tree selections, so a file that finishes loading after
+        # another one was picked is not shown over it
+        self._load_generation = 0
 
         # Left pane: tree
         self.treectrl = QtWidgets.QTreeWidget(self)
@@ -878,6 +881,7 @@ class ViewerPanel(QtWidgets.QSplitter):
             item_type == 'file'
             and data['path'] == self.logger.log_handler.get_current_log_path())
         self._viewing_active = is_active_file
+        self._load_generation += 1
 
         if is_active_file:
             # Already have the full, up-to-date content in memory via
@@ -1268,6 +1272,8 @@ class ViewerPanel(QtWidgets.QSplitter):
         :type hour_filter: int | None
         """
 
+        generation = self._load_generation
+
         @_check_types.do
         def load_data() -> None:
             """
@@ -1280,7 +1286,7 @@ class ViewerPanel(QtWidgets.QSplitter):
             elif date_filter:
                 df = self._filter_by_date(df, date_filter)
 
-            _app.CallAfter(self._display_log_data, df)
+            _app.CallAfter(self._display_log_data, df, generation)
 
         threading.Thread(target=load_data, daemon=True).start()
 
@@ -1304,6 +1310,8 @@ class ViewerPanel(QtWidgets.QSplitter):
         :type hour_filter: int | None
         """
 
+        generation = self._load_generation
+
         @_check_types.do
         def load_data() -> None:
             """
@@ -1316,18 +1324,24 @@ class ViewerPanel(QtWidgets.QSplitter):
             elif date_filter:
                 df = self._filter_by_date(df, date_filter)
 
-            _app.CallAfter(self._display_log_data, df)
+            _app.CallAfter(self._display_log_data, df, generation)
 
         threading.Thread(target=load_data, daemon=True).start()
 
     @_check_types.do
-    def _display_log_data(self, df: pd.DataFrame) -> None:
+    def _display_log_data(self, df: pd.DataFrame, generation: int) -> None:
         """
-        Show entries in the table.
+        Show entries loaded from a file, unless another item was picked since.
 
         :param df: The entries.
         :type df: pandas.DataFrame
+
+        :param generation: The selection count when the load began.
+        :type generation: int
         """
+
+        if generation != self._load_generation:
+            return
 
         self.current_data = df
         self.log_list.SetData(df)

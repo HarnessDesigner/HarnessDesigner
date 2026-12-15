@@ -331,8 +331,12 @@ class Table(_base_pegboard.BasePegboard):
             # additionally skips drawing while the anchor itself is
             # hidden, without the two states ever being conflated.
             self._anchor_is_visible = anchor.is_visible_pegboard if anchor is not None else True
+            # the handles of the two bindings on the anchor row, unbound by _delete
+            self._anchor_visibility_callback = None
+            self._anchor_waypoints_callback = None
             if anchor is not None:
-                anchor.bind(self._on_anchor_visibility_changed, 'is_visible_pegboard')
+                self._anchor_visibility_callback = anchor.bind(
+                    self._on_anchor_visibility_changed, 'is_visible_pegboard')
 
                 # A bundle's own position_pegboard (this table's connector
                 # target) is the first interior waypoint if it has one,
@@ -347,7 +351,8 @@ class Table(_base_pegboard.BasePegboard):
                 # every time its waypoint list actually changes shape --
                 # harmless no-op bind for any other anchor type that never
                 # fires it.
-                anchor.bind(self._on_anchor_waypoints_changed, 'waypoints_pegboard')
+                self._anchor_waypoints_callback = anchor.bind(
+                    self._on_anchor_waypoints_changed, 'waypoints_pegboard')
 
             self._host = _mdi_host.PegboardTableHost(
                 parent.mainframe, self._table_title(), db_obj)
@@ -463,7 +468,7 @@ class Table(_base_pegboard.BasePegboard):
     @_check_types.do
     def _delete(self) -> None:
         """
-        Clear the highlight and any wire drag, then delete as the base class does.
+        Release the highlight, bindings, textures and hidden host, then delete.
 
         A table deleted with its anchor while a wire is selected must not leave the
         highlight behind.
@@ -473,6 +478,23 @@ class Table(_base_pegboard.BasePegboard):
         # still selected must not leave the highlight behind.
         self.pegboard.wire_highlight.clear(self)
         self._end_wire_drag()
+
+        if self._anchor_visibility_callback is not None:
+            self._anchor_visibility_callback.unbind()
+            self._anchor_visibility_callback = None
+
+        if self._anchor_waypoints_callback is not None:
+            self._anchor_waypoints_callback.unbind()
+            self._anchor_waypoints_callback = None
+
+        if self._anchor_position is not None:
+            self._anchor_position.unbind(self._update_connector)
+
+        with self.pegboard.context:
+            GL.glDeleteTextures([self._texture_id, self._border_texture_id])
+
+        self._host.deleteLater()
+
         super()._delete()
 
     @_check_types.do

@@ -2,7 +2,7 @@
 
 #### __init__.py
 
-Re-exports the module as `_viewer` only; no public symbols of its own.
+Re-exports `viewer.py`'s `DatasheetViewer`, `ImageViewer` and `PDFViewer`.
 
 #### viewer.py
 

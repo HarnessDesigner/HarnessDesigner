@@ -455,6 +455,40 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         self.editor3d.Refresh()
 
     @_check_types.do
+    def reload_part(self) -> None:
+        """
+        Draw the wire again after its row was given another catalog part.
+        """
+
+        part = self.db_obj.part
+        self._part = part
+
+        width, thickness = self._trunk_size(part)
+
+        conductor_dia = part.conductor_dia_mm
+        if not conductor_dia:
+            conductor_dia = width * (2.0 / 3.0)
+
+        self._conductor_dia = conductor_dia
+        self._conductor_material = _materials.Polished(part.core_material.color.ui)
+        self._material = _materials.Plastic(part.color.ui)
+
+        stripe_color = part.stripe_color
+        if stripe_color is None:
+            self._stripe_material = None
+        else:
+            self._stripe_material = _materials.Plastic(stripe_color.ui)
+
+        self._twist = self._make_look(width)
+        self._gpu_look = None
+
+        self._scale.x = width
+        self._scale.y = thickness
+        self._recalculate_geometry()
+
+        self.editor3d.Refresh()
+
+    @_check_types.do
     def _endpoint_diameter(self) -> float:
         """
         The diameter used at the wire's ends.
@@ -611,6 +645,10 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         pass) but never misses; :meth:`hit_test_step3` does the exact test.
         """
 
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
+
         if self._vbo is None:
             return
 
@@ -644,6 +682,10 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
         See :meth:`_compute_obb`.
         """
+
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
 
         if self._vbo is None:
             return

@@ -263,14 +263,16 @@ class SegmentPool:
         if exclude:
             skip = {weakref.ref(obj) for obj in exclude}
 
-        wanted = [pairs for ref, pairs in self._entries.items()
-                  if ref not in skip]
+        # both reads copy, so the lock is only needed while they are taken
+        with self._lock:
+            wanted = [pairs for ref, pairs in self._entries.items()
+                      if ref not in skip]
 
-        if not wanted:
-            return np.empty((0, 2, 2), dtype=np.float32)
+            if not wanted:
+                return np.empty((0, 2, 2), dtype=np.float32)
 
-        vertices = np.stack(self._buffers)[:, [0, 2]]
-        segments = vertices[np.concatenate(wanted)]
+            vertices = np.stack(self._buffers)[:, [0, 2]]
+            segments = vertices[np.concatenate(wanted)]
 
         if window is not None:
             lo_x, lo_z, hi_x, hi_z = window

@@ -33,7 +33,10 @@ Unused.
 
 #### cad.py
 
-`Cad` row/table class for the `cads` file/resource table.
+`CAD` row/table class for the `cads` file/resource table.
+
+The download pool calls `set_progress` and `download_complete` on the row when a download moves on or finishes. `load`'s
+callbacks are held strongly (the caller passes a local function) until the file is delivered or the download fails.
 
 #### cavity.py
 
@@ -66,6 +69,9 @@ Unused.
 #### datasheet.py
 
 `Datasheet` row/table class for the `datasheets` file/resource table.
+
+The download pool calls `set_progress` and `download_complete` on the row when a download moves on or finishes. `load`'s
+callbacks are held strongly (the caller passes a local function) until the file is delivered or the download fails.
 
 #### derating.py
 
@@ -172,11 +178,11 @@ Row/table class backing a settings entity (distinct from `database/config_db.py`
 
 #### transition.py
 
-`Transition` row/table class for the `transitions` global-catalog table (+ `transition_branch.py` for its branches). Has a confirmed `branches` off-by-one bug (see `TRANSITION_DESIGN.md`).
+`Transition` row/table class for the `transitions` global-catalog table (+ `transition_branch.py` for its branches). `branches` has one slot per `branch_count`, indexed by the branch row's 0-based `idx`. Branch rows with `idx >= branch_count` stay in the table and are used again when the count is raised.
 
 #### transition_branch.py
 
-`TransitionBranch` row/table class for the `transition_branches` global-catalog table. `offset`/`bulb_offset`/`angle` are all literal world-space values per branch, not rotated with the branch (confirmed against `build123d.Plane.rotated()`'s real behavior) — see `TRANSITION_DESIGN.md`. 5 catalog rows have a stray `bulb_offset` on the wrong branch.
+`TransitionBranch` row/table class for the `transition_branches` global-catalog table (no `name` column). `offset`/`bulb_offset`/`angle` are all literal world-space values per branch, not rotated with the branch (confirmed against `build123d.Plane.rotated()`'s real behavior) — see `TRANSITION_DESIGN.md`.
 
 #### used_part.py
 

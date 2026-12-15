@@ -6,7 +6,7 @@
 
 #### bundle.py
 
-`Bundle(DragHandlerPegboard)` — segment drag for the rendered strand between two chain nodes (waypoints/ends are covered by `generic.py`). Both bounding nodes move rigidly by the same delta; the most restrictive scale factor across both points' budgets is found first (`_max_scale_within_budget`) so the segment moves as one true rigid unit, not independently clamped per point. Kept as a self-contained copy, deliberately NOT reusing `wire.py`'s `Wire` — `PJTBundle.part` is a `BundleCover`, not a wire part, so `SnapProbeSet`'s AWG/crimp-range checks don't apply, and a bundle never has a genuinely free/unattached true end.
+`Bundle(DragHandlerPegboard)` — segment drag for the rendered strand between two chain nodes (waypoints/ends are covered by `generic.py`). Both bounding nodes move rigidly by the same delta. With rope pull on they are moved through `resolve_rigid_move`, like `generic.py`; with it off the most restrictive scale factor across both points' length budgets is found first (`_max_scale_within_budget`), so the segment still moves as one rigid unit. Kept as a self-contained copy, deliberately NOT reusing `wire.py`'s `Wire` — `PJTBundle.part` is a `BundleCover`, not a wire part, so `SnapProbeSet`'s AWG/crimp-range checks don't apply, and a bundle never has a genuinely free/unattached true end.
 
 2026-10-30: with rope pull on, `__call__` now moves the two bounding points as one rigid unit through `resolve_rigid_move` (like `generic.py`), with `WireSlackHandler._reconciling_any` set while the points are set so wires through the bundle aren't re-reconciled per point. The old budget clamp remains for rope pull off.
 

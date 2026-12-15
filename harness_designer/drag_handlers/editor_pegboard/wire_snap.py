@@ -18,6 +18,7 @@ from ... import check_types as _check_types
 if TYPE_CHECKING:
     from ...database.project_db import pjt_wire as _pjt_wire
     from ...database.project_db import pjt_cavity as _pjt_cavity
+    from ...database.project_db import pjt_transition_branch as _pjt_transition_branch
     from ...objects import project as _project
     from ...objects import wire as _wire_object
     from ...objects.objects_pegboard import base_pegboard as _base_pegboard
@@ -62,13 +63,11 @@ class SnapProbeSet(_snap_probe_set.SnapProbeSet):
 
     @staticmethod
     @_check_types.do
-    def _get_branch_position(db_obj: "_pjt_wire.PJTWire") -> dict[str, _point.Point]:
+    def _get_branch_position(db_obj: "_pjt_transition_branch.PJTTransitionBranch") -> dict[str, _point.Point]:
         """
         Return a branch's peg-board position.
 
-        :param db_obj: The row holding the branch position. The base class passes a
-                       transition branch row here, although the annotation names a
-                       wire row.
+        :param db_obj: The transition branch row.
         :type db_obj: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
 
         :returns: ``{'position_pegboard': point}``.

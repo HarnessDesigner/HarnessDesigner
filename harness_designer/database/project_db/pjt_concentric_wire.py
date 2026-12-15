@@ -10,7 +10,6 @@ layer, with the schematic point that places it.
 
 from typing import TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
-from ...ui import prop_ctrls as _prop_ctrls
 from .pjt_bases import PJTEntryBase, PJTTableBase
 from .mixins import NotesMixin, Position2DMixin
 from ... import check_types as _check_types
@@ -300,28 +299,3 @@ class PJTConcentricWire(PJTEntryBase, NotesMixin, Position2DMixin):
 
         self._table.update(self._db_id, wire_id=value)
         self._populate('wire_id')
-
-    @property
-    @_check_types.do
-    def propgrid(self) -> _prop_ctrls.Property:
-        """
-        Build a property-grid group describing this wire.
-
-        It is meant to hold the notes, the filler flag and the schematic position.
-
-        :returns: The group.
-        :rtype: :class:`~harness_designer.ui.prop_ctrls.prop_base.Property`
-        """
-
-        group = _prop_ctrls.Property(f'Wire {self.idx}')
-
-        notes_prop = self._notes_propgrid
-        position_prop = self._position2d_propgrid
-
-        is_filler_prop = _prop_ctrls.BoolProperty('Is Filler Wire', 'is_filler', self.is_filler)
-
-        group.Append(notes_prop)
-        group.Append(is_filler_prop)
-        group.Append(position_prop)
-
-        return group

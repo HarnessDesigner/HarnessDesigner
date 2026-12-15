@@ -48,7 +48,7 @@ _MIN_ENTRIES = 256
 
 @_check_types.do
 def make_entry(first_row: int, rows: int, rate: float, circle: tuple[float, float, float], material,
-               stripe | None, stripe_half: float, vertex_offset: int = 0) -> np.ndarray:
+               stripe, stripe_half: float, vertex_offset: int = 0) -> np.ndarray:
     """
     Build the entry of one conductor of a wire.
 

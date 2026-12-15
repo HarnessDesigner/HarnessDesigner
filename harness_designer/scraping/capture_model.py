@@ -8,6 +8,7 @@ Pure data with no Qt.
 
 import json
 from dataclasses import dataclass, field
+from typing import Any
 from urllib.parse import urlsplit
 
 from . import request_code as _request_code
@@ -62,7 +63,7 @@ class CapturedRequest:
     user_agent: str
     duration_ms: int
     error: str | None
-    _json = field(default=None, init=False, repr=False, compare=False)
+    _json: Any = field(default=None, init=False, repr=False, compare=False)
     _json_checked: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property

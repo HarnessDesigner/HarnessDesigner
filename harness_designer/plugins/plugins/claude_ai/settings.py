@@ -49,12 +49,13 @@ class ClaudeSettings:
         """
         Check that every value can be sent to the API.
 
-        :raises ValueError: If the model is blank, the effort is unknown,
-                            ``max_tokens`` is below 1, ``max_retries`` is
-                            negative or ``timeout_seconds`` is not positive.
+        :raises ValueError: If the model is blank or not text, the effort is
+                            unknown, ``max_tokens`` is below 1, ``max_retries``
+                            is negative or ``timeout_seconds`` is not positive.
         """
 
-        if not self.model.strip():
+        # a saved value can be of any type
+        if not isinstance(self.model, str) or not self.model.strip():
             raise ValueError('model must not be empty')
 
         if self.effort not in _models.EFFORTS:

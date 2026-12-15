@@ -148,14 +148,11 @@ class EnumProperty(QtWidgets.QWidget):
         bg = QtWidgets.QButtonGroup(self._radio_box)
         bg.setExclusive(True)
 
-        rows = len(labels) // 3
-
-        for i in range(rows):
+        for start in range(0, len(labels), 3):
             sizer = QtWidgets.QHBoxLayout()
-            for j in range(3):
-                index = j * (i + 1)
-                lbl = labels[index]
 
+            # the last row holds whatever is left over
+            for index, lbl in enumerate(labels[start:start + 3], start):
                 rb = QtWidgets.QRadioButton(lbl, self._radio_box)
                 bg.addButton(rb, index)
                 sizer.addWidget(rb)

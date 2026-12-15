@@ -236,7 +236,7 @@ class ImageCtrl(QtWidgets.QWidget):
 
                     data = zf.read(file_name)
                 elif content_type in mime_types:
-                    ext = mime_types[content_type]
+                    ext = '.' + mime_types[content_type]
                     data = response.content
                 else:
                     self._set_pixmap(_no_image_pixmap())
@@ -284,7 +284,7 @@ class ImageCtrl(QtWidgets.QWidget):
 
         img = img.resize((w, h), Image.Resampling.LANCZOS)
         canvas = Image.new('RGBA', (100, 100), (0, 0, 0, 0))
-        canvas.paste(img, (100 - w, 100 - h))
+        canvas.paste(img, ((100 - w) // 2, (100 - h) // 2))
         self._set_pixmap(_pil_to_pixmap(canvas))
         return True
 

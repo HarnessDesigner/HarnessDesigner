@@ -7,7 +7,7 @@ This subpackage collects small generators and painter-backed helpers used by
 other parts of :mod:`harness_designer`.
 """
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Union as _Union
+from typing import TYPE_CHECKING, Any
 
 import time
 
@@ -33,7 +33,7 @@ _sleeve_vbo = None
 
 
 @_check_types.do
-def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.Splash", None] = None) -> dict[str, Any] | None:
+def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> None:
     """
     Build the shared primitive VBOs and the full text-glyph set at startup.
 
@@ -50,10 +50,7 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: _Union["_splash_screen.
     :param splash: Still-visible startup splash to post status text and a progress
                    bar to (the glyph count is known up front) while these load.
                    Left up to the caller to destroy afterward.
-    :type splash: :class:`~harness_designer.splash_screen.Splash` or None
-
-    :returns: ``None``. The annotation allows a dict, but nothing is returned.
-    :rtype: None
+    :type splash: :class:`~harness_designer.splash.Splash`
     """
 
     from . import arrow

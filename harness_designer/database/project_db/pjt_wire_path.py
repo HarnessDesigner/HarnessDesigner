@@ -717,22 +717,6 @@ class PJTWirePathsTable(PJTTableBase):
         return self._distinct('wire_id', 'concentric_id', concentric_id)
 
     @_check_types.do
-    def bundle_ids_for_wire(self, wire_id: bytes) -> list[bytes]:
-        """
-        The id of every bundle a wire is routed through.
-
-        Judged by the ``bundle_id`` tag on the wire's route rows.
-
-        :param wire_id: The wire row id.
-        :type wire_id: bytes
-
-        :returns: The bundle ids, without duplicates.
-        :rtype: list[bytes]
-        """
-
-        return self._distinct('bundle_id', 'wire_id', wire_id)
-
-    @_check_types.do
     def transition_ids_for_wire(self, wire_id: bytes) -> list[bytes]:
         """
         The id of every transition a wire is routed through.

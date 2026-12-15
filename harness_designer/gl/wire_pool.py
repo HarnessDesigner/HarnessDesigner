@@ -290,10 +290,13 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         # enough free rows, but not in one block
         for arena in cls._arenas:
             if arena.should_compact(WIRE_ARENA_FRAGMENTATION_THRESHOLD, WIRE_ARENA_MIN_FREE_ROWS, count):
-                if arena.compact() and arena.can_fit(count):
+                if arena.compact():
+                    # the wires moved whether or not the new one fits now
                     cls._restamp(arena)
-                    arena.allocate(key, count)
-                    return arena
+
+                    if arena.can_fit(count):
+                        arena.allocate(key, count)
+                        return arena
 
         arena = WireArena(max(min(WIRE_ARENA_ROWS, limit), count))
         cls._arenas.append(arena)

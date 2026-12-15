@@ -99,8 +99,9 @@ class AIBase:
 
         This is the body of the Session's thread. A steering cancel re-runs the
         same Job with a fresh token; a close cancel or any other exception is
-        reported through ``job.on_error``. A ``None`` in the queue ends the
-        loop.
+        reported through ``job.on_error``. Jobs still queued when the Session is
+        closed are reported as cancelled without being run. A ``None`` in the
+        queue ends the loop.
 
         :param session: The Session being served.
         :type session: :class:`~harness_designer.plugins.ai.session.Session`
@@ -114,17 +115,20 @@ class AIBase:
 
             job = item
 
+            # a "Send now" that arrived after the last Job was done is not for this one
+            session.take_steer_message()
+
             while True:
                 token = session.current_cancel_token()
 
                 try:
+                    token.raise_if_cancelled()
                     self._run(session, job, token)
                 except _cancel.Cancelled as error:
                     if error.reason == _cancel.REASON_STEER:
                         continue
 
                     job.on_error(error)
-                    return
                 except Exception as error:
                     job.on_error(error)
 

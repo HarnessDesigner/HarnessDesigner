@@ -117,14 +117,14 @@ class PathCtrl(QtWidgets.QWidget):
         value = self.path_ctrl.text()
 
         if not value or (not self._http_browse and value.startswith('http')):
-            default_dir = os.path.expandvars('~')
+            default_dir = os.path.expanduser('~')
             default_file = ''
         else:
             default_dir, default_file = os.path.split(value)
             if not os.path.exists(value):
                 default_file = ''
                 if not os.path.exists(default_dir):
-                    default_dir = os.path.expandvars('~')
+                    default_dir = os.path.expanduser('~')
 
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, '', default_dir, self._wildcard)

@@ -73,7 +73,7 @@ The 3D editor's view of a cable conductor as the schematic draws it (`objects/ca
 
 One file per harness part, same `Base3D(parent, db_obj)` shape.
 
-(2026-12-09) The dimension dialog is `_ask_dimensions`, always run on the main thread (the cover may be built on a loader).
+(2026-12-09) The dimension dialog is `ensure_dimensions`, asked once and always run on the main thread (the cover may be built on a loader).
 
 #### cpa_lock.py
 
@@ -87,7 +87,7 @@ One file per harness part, same `Base3D(parent, db_obj)` shape — the catch-all
 
 Builds this housing's `Cavity` wrappers **synchronously** in `Housing.__init__` (not deferred) — see MEMORY.md's 2026-09-04 fix entry; a once-broken 3D cavity-selection-overlay/context-menu mechanism (`_surf_to_cavity`/`_cavity_markers`) has since been moved onto `Cavity3D` itself (see `cavity.py` above). Its legacy cavity-surface/marker overlay draw (`_draw_overlay_triangles`) used raw fixed-function GL (`glVertexPointer`/`glColor4f`) until the 2026-08-21 VBO/shader rewrite replaced it with `_draw_overlay_faces` — if an overlay/decal mysteriously stops drawing after a canvas change, see `harness_designer/gl/MAP.md` DESIGN NOTES "Legacy fixed-function immediate-mode GL calls silently render nothing under the new shader pipeline."
 
-(2026-12-09) The dimension dialog (`_ask_dimensions`) and the editor for a new part (`_edit_new_part`) are run on the main
+(2026-12-09) The dimension dialog (`ensure_dimensions`) and the editor for a new part (`_edit_new_part`) are run on the main
 thread through `task_threads.run_on_main`; the housing itself may be built on a loader thread.
 
 #### menu_ops.py
@@ -122,7 +122,7 @@ One file per harness part, same `Base3D(parent, db_obj)` shape.
 
 #### terminal.py
 
-Owns `detach_wires()` (terminal delete cuts wires free in all views) and `render_cavity_overlay` (wire/pin-side tint matching its seated cavity's marker) — both **NOT yet run in the GUI**, see `objects/MAP.md`'s terminal.py entry for the full mechanics. Its legacy overlay code shared the same fixed-function-GL trap as `housing.py` above until the same 2026-08-21 rewrite.
+Owns `render_cavity_overlay` (wire/pin-side tint matching its seated cavity's marker) — both **NOT yet run in the GUI**, see `objects/MAP.md`'s terminal.py entry for the full mechanics. Its legacy overlay code shared the same fixed-function-GL trap as `housing.py` above until the same 2026-08-21 rewrite.
 
 
 **First model download (2026-11-11):** when the model of a terminal arrives for the first time (after the user has set its orientation), `_set_model` repositions the terminal (`reposition_from_model`) and now also gives a seated terminal its cavity's angle again (`HandlerBase.set_angle_from_cavity`, which copies the cavity's angle when the model data is not usable) -- a terminal added into a cavity of a rotated housing before its model existed stood unrotated. Not checked in the app.

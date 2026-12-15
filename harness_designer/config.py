@@ -581,11 +581,11 @@ class ConfigDB(type):
         for ref in ConfigDB.__callbacks__[cls][setting_name][:]:
             cb = ref()
             if cb is None:
-                ConfigDB.__callbacks__[cls][setting_name].remove(cb)
+                ConfigDB.__callbacks__[cls][setting_name].remove(ref)
             elif callback == cb:
                 break
         else:
-            ref = weakref.WeakMethod(weakref, cls._remove_ref)
+            ref = weakref.WeakMethod(callback, cls._remove_ref)
             ConfigDB.__callbacks__[cls][setting_name].append(ref)
 
     @_check_types.do

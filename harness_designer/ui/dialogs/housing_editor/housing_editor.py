@@ -2007,19 +2007,21 @@ class HousingEditorDialog(_dialog_base.BaseDialog):
     # ── boilerplate (unchanged from original) ─────────────────────────────────
 
     @_check_types.do
-    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+    def done(self, result: int) -> None:
         """
-        Release the surface picker and the canvas when the dialog is closed.
+        Release the surface picker and the canvas, then close.
 
-        :param event: Close event from Qt.
-        :type event: :class:`~PySide6.QtGui.QCloseEvent`
+        Every way of dismissing the dialog ends here.
+
+        :param result: The dialog result code.
+        :type result: int
         """
 
         if self._picker is not None:
             self._picker.cleanup()
 
         self.canvas.cleanup()
-        super().closeEvent(event)
+        super().done(result)
 
     @property
     @_check_types.do

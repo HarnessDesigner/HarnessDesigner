@@ -48,16 +48,13 @@ if TYPE_CHECKING:
 
 
 @_check_types.do
-def _seal_eff_dia(wire_dia: float | None, wire_size_dia: float | None,
-                  wire_size_cross: float | None, wire_size_awg: float | None) -> float | None:
+def _seal_eff_dia(wire_size_dia: float | None, wire_size_cross: float | None,
+                  wire_size_awg: float | None) -> float | None:
     """
     Resolve a seal's effective wire diameter.
 
     The first value that is not ``None`` wins, in the order the parameters
     are listed; an area or gauge is converted to a diameter.
-
-    :param wire_dia: Wire diameter in millimeters.
-    :type wire_dia: float | None
 
     :param wire_size_dia: Wire size as a diameter in millimeters.
     :type wire_size_dia: float | None
@@ -73,8 +70,6 @@ def _seal_eff_dia(wire_dia: float | None, wire_size_dia: float | None,
     :rtype: float | None
     """
 
-    if wire_dia is not None:
-        return wire_dia
     if wire_size_dia is not None:
         return wire_size_dia
     if wire_size_cross is not None:
@@ -247,7 +242,7 @@ class TerminalsTable(TableBase):
     @_check_types.do
     def insert(self, part_number: str, mfg_id: bytes, description: str, gender_id: bytes,
                series_id: bytes, family_id: bytes, sealing: bool, cavity_lock_id: bytes,
-               image_id: bytes, datasheet_id: bytes, cad_id: bytes, material_id: bytes,
+               image_id: bytes, datasheet_id: bytes, cad_id: bytes,
                blade_size: float, resistance: int, mating_cycles: int,
                max_vibration_g: int, max_current_ma: int, wire_size_min_awg: int,
                wire_size_max_awg: int, wire_dia_min: float, wire_dia_max: float,
@@ -288,9 +283,6 @@ class TerminalsTable(TableBase):
 
         :param cad_id: CAD file row id.
         :type cad_id: bytes
-
-        :param material_id: Material row id.
-        :type material_id: bytes
 
         :param blade_size: Blade size in millimeters.
         :type blade_size: float
@@ -347,12 +339,13 @@ class TerminalsTable(TableBase):
         db_id = TableBase.insert(self, part_number=part_number, mfg_id=mfg_id, description=description,
                                  gender_id=gender_id, series_id=series_id, family_id=family_id, sealing=int(sealing),
                                  cavity_lock_id=cavity_lock_id, image_id=image_id, datasheet_id=datasheet_id,
-                                 cad_id=cad_id, material_id=material_id, blade_size=float(blade_size),
+                                 cad_id=cad_id, blade_size=float(blade_size),
                                  resistance=resistance, mating_cycles=mating_cycles,
                                  max_vibration_g=max_vibration_g, max_current_ma=max_current_ma,
-                                 wire_size_min_awg=wire_size_min_awg, wire_size_max_awg=wire_size_max_awg,
-                                 wire_dia_min=float(wire_dia_min), wire_dia_max=float(wire_dia_max),
-                                 min_wire_cross=float(min_wire_cross), max_wire_cross=float(max_wire_cross),
+                                 wire_size_awg_min=wire_size_min_awg, wire_size_awg_max=wire_size_max_awg,
+                                 wire_size_dia_min=float(wire_dia_min), wire_size_dia_max=float(wire_dia_max),
+                                 wire_size_cross_min=float(min_wire_cross),
+                                 wire_size_cross_max=float(max_wire_cross),
                                  plating_id=plating_id, weight=float(weight), length=float(length), width=float(width),
                                  height=float(height))
 
@@ -419,22 +412,22 @@ class TerminalsTable(TableBase):
             9: {
                 'label': 'Wire Size (Min)(AWG)',
                 'type': [int],
-                'search_params': ['wire_size_min_awg']
+                'search_params': ['wire_size_awg_min']
             },
             10: {
                 'label': 'Wire Size (Max)(AWG)',
                 'type': [int],
-                'search_params': ['wire_size_max_awg']
+                'search_params': ['wire_size_awg_max']
             },
             11: {
                 'label': 'Wire Size (Min)(mm2)',
                 'type': [float],
-                'search_params': ['min_wire_cross']
+                'search_params': ['wire_size_cross_min']
             },
             12: {
                 'label': 'Wire Size (Max)(mm2)',
                 'type': [float],
-                'search_params': ['max_wire_cross']
+                'search_params': ['wire_size_cross_max']
             },
             13: {
                 'label': 'Sealable',
@@ -524,7 +517,7 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
 
         seals_table = self._table.db.seals_table
         seals_table.execute(
-            'SELECT seals.id, seals.wire_dia_min, seals.wire_dia_max, '
+            'SELECT seals.id, '
             'seals.wire_size_dia_min, seals.wire_size_dia_max, '
             'seals.wire_size_cross_min, seals.wire_size_cross_max, '
             'seals.wire_size_awg_min, seals.wire_size_awg_max '
@@ -535,11 +528,11 @@ class Terminal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
         rows = seals_table.fetchall()
 
         res = []
-        for (seal_id, wire_dia_min, wire_dia_max, wire_size_dia_min, wire_size_dia_max,
-             wire_size_cross_min, wire_size_cross_max, wire_size_awg_min, wire_size_awg_max) in rows:
+        for (seal_id, wire_size_dia_min, wire_size_dia_max, wire_size_cross_min,
+             wire_size_cross_max, wire_size_awg_min, wire_size_awg_max) in rows:
 
-            seal_min = _seal_eff_dia(wire_dia_min, wire_size_dia_min, wire_size_cross_min, wire_size_awg_min)
-            seal_max = _seal_eff_dia(wire_dia_max, wire_size_dia_max, wire_size_cross_max, wire_size_awg_max)
+            seal_min = _seal_eff_dia(wire_size_dia_min, wire_size_cross_min, wire_size_awg_min)
+            seal_max = _seal_eff_dia(wire_size_dia_max, wire_size_cross_max, wire_size_awg_max)
 
             if seal_min is None and seal_max is None:
                 continue
@@ -1114,6 +1107,8 @@ class TerminalControl(QtWidgets.QTabWidget, LazyTabMixin):
         self.description_ctrl.set_obj(db_obj)
         self.color_ctrl.set_obj(db_obj)
         self.cavity_lock_ctrl.set_obj(db_obj)
+        self.gender_ctrl.set_obj(db_obj)
+        self.compat_seal_ctrl.set_obj(db_obj)
         self.weight_ctrl.set_obj(db_obj)
         self.compat_housing_ctrl.set_obj(db_obj)
 

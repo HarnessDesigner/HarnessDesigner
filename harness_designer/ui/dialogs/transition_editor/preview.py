@@ -180,7 +180,7 @@ class PreviewTransition3D(_transition_3d.Transition):
     @_check_types.do
     def handle_interaction(
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
-        interaction_type: "_interaction.MouseInteraction", clicked_object | None
+        interaction_type: "_interaction.MouseInteraction", clicked_object
     ) -> bool:
         """
         Refuse all mouse interaction.
@@ -204,7 +204,7 @@ class PreviewTransition3D(_transition_3d.Transition):
         :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
 
         :param clicked_object: Object under the mouse, not used.
-        :type clicked_object:  | None
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
 
         :returns: Always ``False``.
         :rtype: bool

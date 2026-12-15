@@ -196,7 +196,7 @@ class BasePegboard(_objectsvar.BaseVar):
         # this anchor's own data-table(s) -- set by each real subclass's
         # __init__ (housing/splice/transition/terminal); left None for
         # every do-nothing objects_pegboard stub, and for a seated Terminal.
-        self.point3d_id: int | None = None
+        self.point3d_id: bytes | None = None
 
         super().__init__(parent, db_obj, vbo, angle, position, scale, material)
 
@@ -657,6 +657,18 @@ class BasePegboard(_objectsvar.BaseVar):
         """
 
         from ...rotation_handlers import rotation_rings as _rotation_rings  # NOQA -- avoid a cycle at import time
+
+        # Escape: close whatever is armed, the rotation gizmo or a drag
+        if (
+            interaction_type is _interaction.MouseInteraction.CANCEL and
+            self._active_handler is not None
+        ):
+            try:
+                self._active_handler.delete()
+            finally:
+                self._active_handler = None
+
+            return True
 
         if isinstance(self._active_handler, _rotation_rings.RotationRings):
             return self._handle_rotation_interaction(

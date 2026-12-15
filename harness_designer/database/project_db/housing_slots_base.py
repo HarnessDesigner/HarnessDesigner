@@ -100,7 +100,7 @@ class SlotsBase:
         # two parts share is allocated once; see ``bind_point``). Such a slot stays empty.
         self._alias_rows: dict[int, bytes] = {}
 
-        self._plan | None = None
+        self._plan = None
         self._plan_serial = 0
         self._released = False
 

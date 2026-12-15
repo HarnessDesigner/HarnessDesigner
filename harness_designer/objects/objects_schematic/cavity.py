@@ -364,6 +364,10 @@ class Cavity(_base_schematic.BaseSchematic):
         Nothing happens until the housing is known.
         """
 
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
+
         housing = self.housing
         if housing is None or self._vbo is None or self._position is None:
             return
@@ -387,6 +391,10 @@ class Cavity(_base_schematic.BaseSchematic):
         first row and every maximum in the second. Nothing happens until the housing is
         known.
         """
+
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
 
         housing = self.housing
         if housing is None or self._vbo is None or self._position is None:
@@ -667,19 +675,17 @@ class Cavity(_base_schematic.BaseSchematic):
     @_check_types.do
     def _rebuild(self, _entry: _Union["_pjt_cavity.PJTCavity", None] = None) -> None:
         """
-        Redraw the schematic after the cavity's name changed.
+        Show the cavity's new name and redraw.
 
-        The code that rebuilt the label mesh and boxes is currently commented out, so
-        only a redraw is requested.
+        Only the label is remade; the housing keeps the layout it was given.
 
         :param _entry: The changed row. Not used.
         :type _entry: :class:`~harness_designer.database.project_db.pjt_cavity.PJTCavity` |
                       None
         """
 
-        # with self.editor2d.editor.context:
-        #     self._vbo = self._build_vbo(self.db_obj.name)
-        #     self._rebuild_geometry()
+        self._geometry = self.db_obj.housing.relabel_cavity(self.db_obj.db_id)
+        self._vbo = self._geometry.text
 
         self.editor2d.Refresh()
 

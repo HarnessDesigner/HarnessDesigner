@@ -118,7 +118,7 @@ class TextCtrl(QtWidgets.QWidget):
             if w > -1:
                 self.ctrl.setFixedWidth(w)
             if h > -1:
-                self.ctrl.setFixedHeight(w)
+                self.ctrl.setFixedHeight(h)
 
         # Always forward the inner control's text-change to our public signal
         # so callers never need to reach inside via .ctrl

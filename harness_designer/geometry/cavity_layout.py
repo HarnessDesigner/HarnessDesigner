@@ -366,8 +366,9 @@ def compute_housing_cavity_geometry(
         cylinder_start = (
             bracket_left_x + (stack_geometry.text_padding * 0.40), cylinder_z)
 
+        # measured from the widest name, not this one, so every stub is the same length
         cylinder_stop = (
-            name_center_x - (max_cavity_name_width * 2.0), cylinder_z)
+            bracket_left_x - pin_edge_padding - (max_cavity_name_width * 2.5), cylinder_z)
 
         cavity_position = (cavity_x, -cavity_z)
         name_center = (name_center_x, -name_center_z)

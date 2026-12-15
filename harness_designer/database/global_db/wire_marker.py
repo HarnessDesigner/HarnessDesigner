@@ -228,12 +228,12 @@ class WireMarkersTable(TableBase):
             4: {
                 'label': 'Diameter (Min)(AWG)',
                 'type': [int],
-                'search_params': ['min_awg']
+                'search_params': ['wire_size_awg_min']
             },
             5: {
-                'label': 'Diameter (Min)(AWG)',
+                'label': 'Diameter (Max)(AWG)',
                 'type': [int],
-                'search_params': ['max_awg']
+                'search_params': ['wire_size_awg_max']
             },
             6: {
                 'label': 'Diameter (Min)(mm)',
@@ -241,7 +241,7 @@ class WireMarkersTable(TableBase):
                 'search_params': ['min_diameter']
             },
             7: {
-                'label': 'Diameter (Min)(mm)',
+                'label': 'Diameter (Max)(mm)',
                 'type': [float],
                 'search_params': ['max_diameter']
             },

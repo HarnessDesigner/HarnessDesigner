@@ -60,6 +60,8 @@ Schematic housing rendering, same `BaseSchematic(parent, db_obj)` shape as the r
 
 **`refresh_size()` (2026-11-11):** the rectangle's size and the corner label are read from `db_obj.stack_geometry` once, in `__init__`; a housing placed before its part had cavities was a very thin rectangle for good. `PJTHousing._after_cavities_created` calls this after `update_cavities` filled the cavities in: the scale (a bound point, so the OBB / AABB follow) and the label position are set again. NOT run in the app.
 
+`HousingMenu` uses `objects_3d/menu_ops.py` for Select, Delete and Properties. The accessory entries and Clone are greyed out: the schematic cannot do them.
+
 #### note.py
 
 One file per harness part, same `BaseSchematic(parent, db_obj)` shape.
@@ -89,6 +91,8 @@ One file per harness part, same `BaseSchematic(parent, db_obj)` shape.
 #### terminal.py
 
 Explicitly built to cope with `cavity is None` — hosts the free-standing (cavity-less) terminal rendering as a shared flat ring VBO, not a separate view class (`harness_designer/ui/widgets/MAP.md` DESIGN NOTES "Empty-space right-click menus"); **NOT yet run in the GUI**.
+
+`TerminalMenu` uses `objects_3d/menu_ops.py` for Trace Circuit, Select, Delete and Properties. Wire service loop, seal and Clone are greyed out.
 
 #### tpa_lock.py
 

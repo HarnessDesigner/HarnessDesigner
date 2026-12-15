@@ -867,22 +867,25 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def get_obj_id(self, row: int) -> bytes | None:
         """
-        Query the database id of the record at one SQL row number.
+        Query the database id of the record at one view row.
 
         The current filters and sort order apply.
 
-        :param row: ``RowNum`` of the record, which the query counts from 1.
+        :param row: Row index in the view, counted from 0.
         :type row: int
 
         :returns: The id, or ``None`` when there is no such row.
         :rtype: bytes | None
         """
 
+        # the query's RowNum counts from 1
+        row_num = row + 1
+
         where_body, params = self._combined_where()
         where_sql = f'WHERE {where_body}' if where_body else ''
 
         sql = self._effective_query.format(sort_clause=self.sort_clause,
-                                           row=row, start_row=row, end_row=row,
+                                           start_row=row_num, end_row=row_num,
                                            where_clause=where_sql)
 
         if params:
@@ -923,15 +926,14 @@ class EditorList(QtWidgets.QTableView):
     @_check_types.do
     def get_rows(self, start: int, stop: int) -> None:
         """
-        Fetch a range of rows from the database into the cache.
+        Fetch a range of view rows from the database into the cache.
 
-        The rows whose ``RowNum`` lies between *start* and *stop* are cached under
-        indexes counting up from *start*.
+        Each row is cached under its view index, which is its ``RowNum`` less 1.
 
-        :param start: First row of the range.
+        :param start: First view row of the range, counted from 0.
         :type start: int
 
-        :param stop: Last row of the range, inclusive.
+        :param stop: Last view row of the range, inclusive.
         :type stop: int
         """
 
@@ -941,7 +943,7 @@ class EditorList(QtWidgets.QTableView):
         where_sql = f'WHERE {where_body}' if where_body else ''
 
         sql = self._effective_query.format(sort_clause=self.sort_clause,
-                                           start_row=start, end_row=stop,
+                                           start_row=start + 1, end_row=stop + 1,
                                            where_clause=where_sql)
 
         if params:
@@ -951,8 +953,7 @@ class EditorList(QtWidgets.QTableView):
 
         rows = self.table.fetchall()
 
-        if rows:
-            self.rows.update({i + start: rows[i] for i in range(len(rows))})
+        self.rows.update({row[0] - 1: row for row in rows})
 
         self.scroll_tracker.stop_query()
 
@@ -1040,7 +1041,7 @@ class EditorList(QtWidgets.QTableView):
         if db_id not in self.downloading_images:
             return
 
-        row_id = self.downloading_images[db_id][1]
+        row_ids = list(self.downloading_images[db_id][1])
 
         if step == -1:
             self.downloading_images[db_id][0] = EditorList._no_image
@@ -1049,8 +1050,9 @@ class EditorList(QtWidgets.QTableView):
                 self._download_0, self._download_1, self._download_2,
                 self._download_3, self._download_4, self._download_5)[step]
 
-        QtCore.QTimer.singleShot(
-            0, lambda row=row_id: self._model.invalidate_icon(row))
+        for row_id in row_ids:
+            QtCore.QTimer.singleShot(
+                0, lambda row=row_id: self._model.invalidate_icon(row))
 
     @_check_types.do
     def _load_icon(self, image: "_global_image.Image",
@@ -1072,11 +1074,12 @@ class EditorList(QtWidgets.QTableView):
                                QtCore.Qt.TransformationMode.SmoothTransformation)
 
         self.bitmap_indexes[db_id] = QtGui.QIcon(pixmap)
-        row_id = self.downloading_images[db_id][1]
+        row_ids = self.downloading_images[db_id][1]
         del self.downloading_images[db_id]
 
-        QtCore.QTimer.singleShot(
-            0, lambda row=row_id: self._model.invalidate_icon(row))
+        for row_id in row_ids:
+            QtCore.QTimer.singleShot(
+                0, lambda row=row_id: self._model.invalidate_icon(row))
 
         # from ... import app
         # app.CallAfter(self._model.invalidate_row, row_id)
@@ -1103,34 +1106,27 @@ class EditorList(QtWidgets.QTableView):
         if row is None:
             return None
 
-        # row[0] is RowNum; actual id is at index 1
-        db_id = row[1]
-
-        if db_id in self.downloading_images:
-            return self.downloading_images[db_id][0]
-
-        if db_id in self.bitmap_indexes:
-            return self.bitmap_indexes[db_id]
-
         if not self._has_image:
-            self.bitmap_indexes[db_id] = EditorList._no_image
-
             return EditorList._no_image
 
+        # pictures are cached by image id, which several records can share
         image_id = row[-1]
         if image_id is None:
-            self.bitmap_indexes[db_id] = EditorList._no_image
-
             return EditorList._no_image
 
-        if image_id not in self.downloading_images:
+        if image_id in self.bitmap_indexes:
+            return self.bitmap_indexes[image_id]
+
+        if image_id in self.downloading_images:
+            self.downloading_images[image_id][1].add(row_id)
+        else:
             try:
                 image = self.table.db.images_table[image_id]
             except AttributeError:
                 # database has been closed
                 return EditorList._no_image
 
-            self.downloading_images[image_id] = [self._download_0, row_id]
+            self.downloading_images[image_id] = [self._download_0, {row_id}]
             image.load(row[4], row[2], self._load_icon, self._update_progress)
 
         return self.downloading_images.get(

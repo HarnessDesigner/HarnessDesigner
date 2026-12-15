@@ -191,6 +191,15 @@ class EditorSchematicPanel(_canvas_schematic.CanvasSchematic):
         super().__init__(parent, Config, size)
 
     @_check_types.do
+    def set_clone_obj(self, obj: _Union["_objects.ObjectBase", None]) -> None:
+        """
+        Do nothing: the schematic has no clone/paste model yet.
+
+        :param obj: The object being cloned, or ``None``.
+        :type obj: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
+    @_check_types.do
     def center_on_object(self, obj: "_objects.ObjectBase") -> None:
         """
         Pan to an object, zooming out only if it would not fit.

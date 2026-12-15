@@ -67,6 +67,9 @@ class ColorCtrl(QtWidgets.QWidget):
         self.ctrl = ComboBoxCtrl(
             self, label, [item[1] for item in self._choices])
 
+        # the last colour name that exists; the combo text is free while it is typed
+        self._name = self.ctrl.GetValue()
+
         self.button = QtWidgets.QPushButton(self)
         self.button.setFixedWidth(32)
         self._current_qcolor = QtGui.QColor(255, 255, 255, 255)
@@ -139,6 +142,7 @@ class ColorCtrl(QtWidgets.QWidget):
         if rgba in colors:
             index = colors.index(rgba)
             name = self._choices[index][1]
+            self._name = name
             self.ctrl.blockSignals(True)
             self.ctrl.SetValue(name)
             self.ctrl.blockSignals(False)
@@ -150,7 +154,8 @@ class ColorCtrl(QtWidgets.QWidget):
         """
         Follow a change of the combo box text.
 
-        The button takes the colour of a known name, then ``colorChanged`` is emitted.
+        For a known name the button takes its colour and ``colorChanged`` is emitted.
+        Anything else, such as a partly typed name, is ignored.
 
         :param value: The text in the combo box.
         :type value: str
@@ -165,9 +170,9 @@ class ColorCtrl(QtWidgets.QWidget):
             b = (rgba >> 8) & 0xFF
             a = rgba & 0xFF
             qc = QtGui.QColor(r, g, b, a)
+            self._name = value
             self._update_button_colour(qc)
-
-        self.colorChanged.emit(self.GetColor())
+            self.colorChanged.emit(self.GetColor())
 
     # ------------------------------------------------------------------
     # wx-compatible public API
@@ -214,7 +219,7 @@ class ColorCtrl(QtWidgets.QWidget):
         """
 
         qc = self._current_qcolor
-        name = self.GetValue()
+        name = self._name
 
         self._table.execute(f'SELECT id FROM colors WHERE name="{name}";')
         rows = self._table.fetchall()
@@ -255,6 +260,7 @@ class ColorCtrl(QtWidgets.QWidget):
             g = (rgba >> 16) & 0xFF
             b = (rgba >> 8) & 0xFF
             a = rgba & 0xFF
+            self._name = value
             self._update_button_colour(QtGui.QColor(r, g, b, a))
 
         self.ctrl.SetValue(value)

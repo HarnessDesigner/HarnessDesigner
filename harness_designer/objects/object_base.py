@@ -134,14 +134,15 @@ class ObjectBase:
         Call a function with this object's browser tree item.
 
         It is called at once when the tree item is already set. Otherwise it is
-        queued for :meth:`set_treeitem`, and only a weak reference to it is held.
+        queued for :meth:`set_treeitem`. The queue holds the function itself, so a
+        local function can be passed.
 
         :param callback: Function taking the tree item.
         :type callback: collections.abc.Callable
         """
 
         if self._treeitem is None:
-            self.__tree_item_callbacks.append(weakref.ref(callback))
+            self.__tree_item_callbacks.append(callback)
         else:
             callback(self._treeitem)
 
@@ -150,7 +151,7 @@ class ObjectBase:
         """
         Store the object browser tree item and run the queued callbacks.
 
-        Callbacks that no longer exist are skipped, and the queue is emptied.
+        The queue is emptied.
 
         :param treeitem: The object's tree item.
         :type treeitem: :class:`~harness_designer.ui.object_browser.objectbrowser.TreeItem`
@@ -158,10 +159,8 @@ class ObjectBase:
 
         self._treeitem = treeitem
 
-        for ref in self.__tree_item_callbacks:
-            cb = ref()
-            if cb is not None:
-                cb(treeitem)
+        for cb in self.__tree_item_callbacks:
+            cb(treeitem)
 
         del self.__tree_item_callbacks[:]
 

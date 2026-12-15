@@ -113,7 +113,7 @@ class DatasheetCADProperty(QtWidgets.QWidget):
         return self._value
 
     @_check_types.do
-    def SetValue(self, value: str) -> None:
+    def SetValue(self, value: list[str | None]) -> None:
         """
         Show a stored resource without emitting ``propertyChanged``.
 

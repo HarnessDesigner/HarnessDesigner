@@ -143,7 +143,7 @@ class ListCtrl(QtWidgets.QWidget):
 
         self._btn_add.clicked.connect(self._enter_add_mode)
         self._btn_edit.clicked.connect(lambda: self._enter_edit_mode())
-        self._btn_remove.clicked.connect(self._do_remove)
+        self._btn_remove.clicked.connect(lambda: self._do_remove())
 
         self._btn_ok.clicked.connect(self._on_ok)
         self._btn_cancel.clicked.connect(self._on_cancel)
@@ -387,6 +387,9 @@ class ListCtrl(QtWidgets.QWidget):
         elif self._mode == self._MODE_EDIT:
             row = self._edit_row
             _, old_typed = self._validate(self._edit_original)
+
+            # leaving edit mode puts the "original" text back, which is now this one
+            self._edit_original = display
 
             item = self._list.item(row)
             if item:

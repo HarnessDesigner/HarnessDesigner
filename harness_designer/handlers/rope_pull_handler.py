@@ -171,7 +171,7 @@ from .. import logger as _logger
 
 
 if TYPE_CHECKING:
-    from ..database.project_db.pjt_pegboard_table import PJTPegboardTable as _PJTPegboardTable
+    from ..database.project_db.pjt_bases import PJTTables as _PJTTables
     from .. import ui as _ui
     from ..database.project_db import pjt_wire as _pjt_wire
     from ..database.project_db import pjt_bundle_path as _pjt_bundle_path
@@ -245,7 +245,7 @@ def _label(chain_db_obj) -> str:
     and names the conductor.
 
     :param chain_db_obj: A bundle, cable or wire database row.
-    :type chain_db_obj: 
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
 
     :returns: The label.
     :rtype: str
@@ -291,7 +291,7 @@ def _is_wire_chain(chain_db_obj) -> bool:
     ``pjt_cable_paths``.
 
     :param chain_db_obj: The chain's database row.
-    :type chain_db_obj: 
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
 
     :returns: ``True`` for anything that is neither a bundle nor a cable.
     :rtype: bool
@@ -351,7 +351,7 @@ def _chain_diameter(
 
 @_debug.logfunc
 @_check_types.do
-def _structural_stub_ids(ptables: "_PJTPegboardTable", attach_point_id: bytes | None) -> list[bytes]:
+def _structural_stub_ids(ptables: "_PJTTables", attach_point_id: bytes | None) -> list[bytes]:
     """
     Get the terminal and cavity wire-stub points at a wire's anchor.
 
@@ -431,7 +431,7 @@ def _canonical_point_id(points_table, point_id: bytes) -> bytes:
     movement (see ``Terminal._own_or_cloned_point_id``).
 
     :param points_table: The peg-board points table.
-    :type points_table: 
+    :type points_table: :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
 
     :param point_id: Point to resolve.
     :type point_id: bytes
@@ -450,7 +450,7 @@ _unmatched_stub_wires: set[bytes] = set()
 
 @_debug.logfunc
 @_check_types.do
-def _stub_boundary(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire") -> tuple[int, int]:
+def _stub_boundary(ptables: "_PJTTables", wire_db_obj: "_pjt_wire.PJTWire") -> tuple[int, int]:
     """
     Count the stub points at both ends of a wire's board route.
 
@@ -539,7 +539,7 @@ def _stub_boundary(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire
 @_debug.logfunc
 @_check_types.do
 def stub_boundary_for_chain(
-    ptables: "_PJTPegboardTable", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
+    ptables: "_PJTTables", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
 ) -> tuple[int, int]:
     """
     Count the stub points at both ends of any chain.
@@ -635,7 +635,7 @@ def _wire_stub_length3d(wire_db_obj: "_pjt_wire.PJTWire", leading: int, trailing
 @_debug.logfunc
 @_check_types.do
 def _wire_protected_runs(
-    ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", view: str,
+    ptables: "_PJTTables", wire_db_obj: "_pjt_wire.PJTWire", view: str,
 ) -> list[tuple[int, int]]:
     """
     Find the runs of a wire's route that its own solve may not touch.
@@ -725,7 +725,7 @@ def _distance_sum(points: list) -> float:
 
 @_debug.logfunc
 @_check_types.do
-def _wire_bundle_length3d(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire") -> float:
+def _wire_bundle_length3d(ptables: "_PJTTables", wire_db_obj: "_pjt_wire.PJTWire") -> float:
     """
     Get the 3D length of a wire's bundle and transition runs.
 
@@ -765,7 +765,7 @@ _STRETCH_TOLERANCE_MM = 1e-3
 @_debug.logfunc
 @_check_types.do
 def _wire_gap_lengths3d(
-    ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire",
+    ptables: "_PJTTables", wire_db_obj: "_pjt_wire.PJTWire",
     protected_runs: list[tuple[int, int]], leading: int, trailing: int,
 ) -> list[float] | None:
     """
@@ -818,7 +818,7 @@ def _wire_gap_lengths3d(
 @_debug.logfunc
 @_check_types.do
 def _anchors_and_length(
-    ptables: "_PJTPegboardTable", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
+    ptables: "_PJTTables", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
 ) -> tuple[tuple[float, float], tuple[float, float], float, int, int]:
     """
     Get a chain's effective anchors and the length between them.
@@ -912,7 +912,7 @@ def _reconcile_segment(
     own "Reconciling..." section.
 
     :param points_table: The peg-board points table.
-    :type points_table: 
+    :type points_table: :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
 
     :param old_ids: The segment's current point ids in order.
     :type old_ids: list[bytes]
@@ -1196,7 +1196,7 @@ def _reconcile_wire_through_bundle(
 
 @_debug.logfunc
 @_check_types.do
-def _drop_waypoint(points_table, layouts_table | None, point_id: bytes) -> None:
+def _drop_waypoint(points_table, layouts_table, point_id: bytes) -> None:
     """
     Remove a waypoint that has left its chain's route.
 
@@ -1205,10 +1205,10 @@ def _drop_waypoint(points_table, layouts_table | None, point_id: bytes) -> None:
     The point must already be out of the route (``set_route``).
 
     :param points_table: The peg-board points table.
-    :type points_table: 
+    :type points_table: :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
 
     :param layouts_table: The chain's layout table, ``None`` for a cable.
-    :type layouts_table:  | None
+    :type layouts_table: :class:`~harness_designer.database.project_db.pjt_bundle_layout.PJTBundleLayoutsTable` | :class:`~harness_designer.database.project_db.pjt_wire_layout.PJTWireLayoutsTable` | None
 
     :param point_id: The waypoint to remove.
     :type point_id: bytes
@@ -1383,7 +1383,7 @@ def _reconcile_interior(
 
 @_debug.logfunc
 @_check_types.do
-def _anchor_index(ptables: "_PJTPegboardTable") -> dict[bytes, list[tuple]]:
+def _anchor_index(ptables: "_PJTTables") -> dict[bytes, list[tuple]]:
     """
     Index every chain by the point ids it is anchored on.
 
@@ -1460,7 +1460,7 @@ def _anchor_index(ptables: "_PJTPegboardTable") -> dict[bytes, list[tuple]]:
 @_debug.logfunc
 @_check_types.do
 def _chains_for_point(
-    ptables: "_PJTPegboardTable", point_id: bytes, cache: dict | None = None
+    ptables: "_PJTTables", point_id: bytes, cache: dict | None = None
 ) -> list[tuple]:
     """
     Find every chain that a peg-board point is part of.
@@ -1724,7 +1724,7 @@ def _pushed_far_position(
 
 @_debug.logfunc
 @_check_types.do
-def _housing_id_of(ptables: "_PJTPegboardTable", attach_point_id: bytes) -> bytes | None:
+def _housing_id_of(ptables: "_PJTTables", attach_point_id: bytes) -> bytes | None:
     """
     Get the housing of the terminal at a wire's anchor.
 
@@ -1756,7 +1756,7 @@ def _housing_id_of(ptables: "_PJTPegboardTable", attach_point_id: bytes) -> byte
 
 @_debug.logfunc
 @_check_types.do
-def _lead_pieces(ptables: "_PJTPegboardTable", conductor_id: bytes | None, split_id: bytes) -> tuple[list, list, bytes]:
+def _lead_pieces(ptables: "_PJTTables", conductor_id: bytes | None, split_id: bytes) -> tuple[list, list, bytes]:
     """
     Follow a cable lead outward from the cable's split point.
 
@@ -1838,7 +1838,7 @@ def _lead_pieces(ptables: "_PJTPegboardTable", conductor_id: bytes | None, split
 
 @_debug.logfunc
 @_check_types.do
-def _pinned_info(ptables: "_PJTPegboardTable", cable_db_obj: "_pjt_cable.PJTCable", cache: dict) -> dict:
+def _pinned_info(ptables: "_PJTTables", cable_db_obj: "_pjt_cable.PJTCable", cache: dict) -> dict:
     """
     Work out the board length limits of a cable's pinned leads.
 
@@ -1948,7 +1948,7 @@ def _pinned_info(ptables: "_PJTPegboardTable", cable_db_obj: "_pjt_cable.PJTCabl
 
 @_debug.logfunc
 @_check_types.do
-def _pinned_cap(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", cache: dict) -> float | None:
+def _pinned_cap(ptables: "_PJTTables", wire_db_obj: "_pjt_wire.PJTWire", cache: dict) -> float | None:
     """
     Get the most a wire of a pinned lead may be on the board.
 
@@ -1987,7 +1987,7 @@ def _pinned_cap(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", 
 
 @_debug.logfunc
 @_check_types.do
-def _pinned_rigid(ptables: "_PJTPegboardTable", wire_db_obj: "_pjt_wire.PJTWire", cache: dict) -> bool:
+def _pinned_rigid(ptables: "_PJTTables", wire_db_obj: "_pjt_wire.PJTWire", cache: dict) -> bool:
     """
     Check whether a wire is one of several pinned leads held together.
 
@@ -2062,7 +2062,7 @@ def straighten_pinned_leads(mainframe: "_ui.MainFrame") -> int:
 
 @_debug.logfunc
 @_check_types.do
-def _pinned_loop_points(ptables: "_PJTPegboardTable", cache: dict) -> set:
+def _pinned_loop_points(ptables: "_PJTTables", cache: dict) -> set:
     """
     Get the board points of the loops that are in pinned leads.
 
@@ -2088,7 +2088,7 @@ def _pinned_loop_points(ptables: "_PJTPegboardTable", cache: dict) -> set:
 
 @_debug.logfunc
 @_check_types.do
-def _is_owned_end(ptables: "_PJTPegboardTable", point_id: bytes) -> bool:
+def _is_owned_end(ptables: "_PJTTables", point_id: bytes) -> bool:
     """
     Check whether a wire end belongs to another object.
 
@@ -2117,7 +2117,7 @@ def _is_owned_end(ptables: "_PJTPegboardTable", point_id: bytes) -> bool:
 
 @_debug.logfunc
 @_check_types.do
-def _cable_node(ptables: "_PJTPegboardTable", point_id: bytes) -> tuple[str, list[bytes]] | None:
+def _cable_node(ptables: "_PJTTables", point_id: bytes) -> tuple[str, list[bytes]] | None:
     """
     Get the part of a cable that moves as one piece with a point.
 
@@ -2199,7 +2199,7 @@ def _cable_node(ptables: "_PJTPegboardTable", point_id: bytes) -> tuple[str, lis
 
 @_debug.logfunc
 @_check_types.do
-def _node_for_point(ptables: "_PJTPegboardTable", point_id: bytes) -> tuple[str, list[bytes]] | None:
+def _node_for_point(ptables: "_PJTTables", point_id: bytes) -> tuple[str, list[bytes]] | None:
     """
     Find the rigid structural object that owns a point.
 
@@ -2370,76 +2370,8 @@ def _rotated_and_translated(
 
 @_debug.logfunc
 @_check_types.do
-def _fixed_count_span(
-    a: tuple[float, float], b: tuple[float, float], target_length: float, count: int
-) -> list[tuple[float, float]]:
-    """
-    Build a zig-zag span with a fixed number of bumps.
-
-    The same build as ``rope_pull_py._solve_span``, but with the bump COUNT held
-    at ``count`` instead of derived from the height cap. It is plain Python
-    rather than part of the compiled ``rope_pull`` solver because holding the
-    count is a handler-level concern about database churn, not core geometry,
-    and a handful of points is not a hot loop.
-
-    Nothing in the application calls it: a drag now keeps the database unchanged
-    with an in-memory overlay (see :func:`_apply_mid_drag`).
-
-    :param a: Start of the span.
-    :type a: tuple[float, float]
-
-    :param b: End of the span.
-    :type b: tuple[float, float]
-
-    :param target_length: Length the path is to have.
-    :type target_length: float
-
-    :param count: Number of bumps.
-    :type count: int
-
-    :returns: The interior waypoints, empty when ``count`` is 0 or less.
-    :rtype: list[tuple[float, float]]
-    """
-
-    if count <= 0:
-        return []
-
-    ax, az = a
-    bx, bz = b
-    dx = bx - ax
-    dz = bz - az
-    straight = math.hypot(dx, dz)
-
-    excess = math.sqrt(max(target_length * target_length - straight * straight, 0.0))
-    height = excess / (2.0 * count)
-
-    if straight < 1e-9:
-        ux, uz = 1.0, 0.0
-    else:
-        ux, uz = dx / straight, dz / straight
-
-    px, pz = uz, -ux
-
-    waypoints = []
-    for i in range(count):
-        if i > 0:
-            t_zero = i / count
-            waypoints.append((ax + t_zero * dx, az + t_zero * dz))
-
-        t_apex = (i + 0.5) / count
-        sign = 1.0 if i % 2 == 0 else -1.0
-
-        apex_x = ax + t_apex * dx + px * height * sign
-        apex_z = az + t_apex * dz + pz * height * sign
-        waypoints.append((apex_x, apex_z))
-
-    return waypoints
-
-
-@_debug.logfunc
-@_check_types.do
 def _evaluate_points(
-    ptables: "_PJTPegboardTable", point_targets: list[tuple[bytes, tuple[float, float]]],
+    ptables: "_PJTTables", point_targets: list[tuple[bytes, tuple[float, float]]],
     cascade: bool = True, chain_cache: dict | None = None, seed_chains: list[tuple] | None = None,
     held_ids: set[bytes] | None = None, tolerate_stretch: bool = False,
 ) -> tuple[list[tuple], dict[bytes, tuple[float, float]], dict[bytes, float]] | None:
@@ -3709,7 +3641,7 @@ class _Waypoint:
 
     @_check_types.do
     def __init__(
-        self, point_id: bytes | None, point: "_point.Point", pseudo_layout | None
+        self, point_id: bytes | None, point: "_point.Point", pseudo_layout
     ):
         """
         Store one waypoint of the working list.
@@ -3721,7 +3653,7 @@ class _Waypoint:
         :type point: :class:`~harness_designer.geometry.point.Point`
 
         :param pseudo_layout: Stand-in layout, or ``None``.
-        :type pseudo_layout:  | None
+        :type pseudo_layout: :class:`~harness_designer.database.project_db.pseudo_bundle_layout.PseudoPJTBundleLayout` | :class:`~harness_designer.database.project_db.pseudo_wire_layout.PseudoPJTWireLayout` | None
         """
 
         self.point_id = point_id
@@ -3739,7 +3671,7 @@ def _make_pseudo_layout(chain_db_obj, position: "_point.Point") -> object:
     built on the same template as the wire probe layout.
 
     :param chain_db_obj: The chain's database row.
-    :type chain_db_obj: 
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
 
     :param position: The new waypoint's point.
     :type position: :class:`~harness_designer.geometry.point.Point`
@@ -3832,7 +3764,7 @@ def _overlay_for(
     :mod:`~harness_designer.rope_pull.offline_store`.
 
     :param points_table: The peg-board points table.
-    :type points_table: 
+    :type points_table: :class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointsPegboardTable`
 
     :param chain_db_obj: The chain's database row.
     :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
@@ -3882,7 +3814,7 @@ def _on_stored_route_changed(table, chain_id: bytes, view: str | None) -> None:
     write (:func:`_commit_overlay`), so they find nothing to drop here.
 
     :param table: The route table that changed.
-    :type table: 
+    :type table: :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable` | :class:`~harness_designer.database.project_db.pjt_cable_path.PJTCablePathsTable`
 
     :param chain_id: Id of the chain whose route changed.
     :type chain_id: bytes
@@ -4310,7 +4242,7 @@ def clamp_to_length_from_anchor(
 @_debug.logfunc
 @_check_types.do
 def _pinned_chain(
-    ptables: "_PJTPegboardTable", point_starts: list[tuple[bytes, _point.Point]]
+    ptables: "_PJTTables", point_starts: list[tuple[bytes, _point.Point]]
 ) -> _Union[tuple[_Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"], _point.Point,
                   tuple[float, float], float], None]:
     """

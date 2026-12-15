@@ -110,6 +110,7 @@ if TYPE_CHECKING:
     from ... import objects as _objects
     from ...objects import project as _project
     from ...objects import wire as _wire_obj
+    from ...objects import wire_layout as _wire_layout_obj
     from ...database.project_db import pjt_point2d as _pjt_point2d
 
 

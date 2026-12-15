@@ -10,7 +10,6 @@ from .pjt_bases import PJTEntryBase, PJTTableBase, DefaultStoredValue, DefaultSt
 from .mixins import (
     Position3DMixin, PositionPegboardMixin, VisiblePegboardMixin, PartMixin
 )
-from ...ui import prop_ctrls as _prop_ctrls
 from ..global_db import transition_branch as _transition_branch
 from ... import check_types as _check_types
 from ...crash_dump import capturable, dump_property
@@ -380,29 +379,3 @@ class PJTTransitionBranch(PJTEntryBase, Position3DMixin, PositionPegboardMixin, 
             self._stored_part.add_object(self)
 
         return self._stored_part
-
-    @property
-    @_check_types.do
-    def propgrid(self) -> tuple[_prop_ctrls.Category, _prop_ctrls.Category]:
-        """
-        Build the property-grid groups for this branch.
-
-        Collects the diameter and 3D position properties in a "Project" category and
-        returns it with the part's own property group.
-
-        :returns: The project category and the part category.
-        :rtype: tuple[:class:`~harness_designer.ui.prop_ctrls.category.Category`, :class:`~harness_designer.ui.prop_ctrls.category.Category`]
-        """
-
-        group = _prop_ctrls.Category('Project')
-
-        position_prop = self._position3d_propgrid
-        diameter_prop = _prop_ctrls.FloatProperty('Diameter', 'diameter', self.diameter,
-                                                  min_value=0.01, max_value=99.99, increment=0.01, units='mm')
-
-        group.Append(diameter_prop)
-        group.Append(position_prop)
-
-        part_prop = self._part_propgrid
-
-        return group, part_prop

@@ -1024,8 +1024,6 @@ class CameraBase:
         :param _: Ignored.
         """
 
-        delta = -delta
-
         min_distance = 0.1
         max_distance = 500.0
 
@@ -1041,7 +1039,8 @@ class CameraBase:
         elif target_distance > max_distance:
             target_distance = max_distance
 
-        move_distance = current_distance - target_distance
+        # the change in distance that is applied, so the limits hold for the result
+        move_distance = target_distance - current_distance
         if abs(move_distance) < 1e-9:
             return
 

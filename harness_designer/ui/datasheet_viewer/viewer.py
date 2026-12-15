@@ -199,8 +199,7 @@ class PDFViewer(QtWidgets.QWidget):
         """
         Load the PDF and build the toolbar and page view.
 
-        The view starts fitted to the window. If an :class:`ImportError` is raised
-        while building it, a label saying the viewer is unavailable is shown instead.
+        The view starts fitted to the window.
 
         :param parent: Parent widget.
         :type parent: QtWidgets.QWidget | None
@@ -215,45 +214,37 @@ class PDFViewer(QtWidgets.QWidget):
         layout.setContentsMargins(5, 5, 5, 5)
 
         # Native QPdfView (Qt 6.4+)
-        try:
+        self._doc = QtPdf.QPdfDocument(self)
+        self._doc.load(pdf_file)
 
-            self._doc = QtPdf.QPdfDocument(self)
-            self._doc.load(pdf_file)
+        self._view = QtPdfWidgets.QPdfView(self)
+        self._view.setDocument(self._doc)
+        self._view.setPageMode(QtPdfWidgets.QPdfView.PageMode.MultiPage)
+        self._view.setZoomMode(QtPdfWidgets.QPdfView.ZoomMode.FitInView)
 
-            self._view = QtPdfWidgets.QPdfView(self)
-            self._view.setDocument(self._doc)
-            self._view.setPageMode(QtPdfWidgets.QPdfView.PageMode.MultiPage)
-            self._view.setZoomMode(QtPdfWidgets.QPdfView.ZoomMode.FitInView)
+        # Navigation toolbar using standard Qt actions
+        toolbar = QtWidgets.QToolBar(self)
+        toolbar.setMovable(False)
 
-            # Navigation toolbar using standard Qt actions
-            toolbar = QtWidgets.QToolBar(self)
-            toolbar.setMovable(False)
+        self._page_spin = QtWidgets.QSpinBox(self)
+        self._page_spin.setMinimum(1)
+        self._page_spin.setMaximum(max(1, self._doc.pageCount()))
+        self._page_spin.valueChanged.connect(self._go_to_page)
 
-            self._page_spin = QtWidgets.QSpinBox(self)
-            self._page_spin.setMinimum(1)
-            self._page_spin.setMaximum(max(1, self._doc.pageCount()))
-            self._page_spin.valueChanged.connect(self._go_to_page)
+        toolbar.addWidget(QtWidgets.QLabel("Page:", self))
+        toolbar.addWidget(self._page_spin)
+        toolbar.addWidget(QtWidgets.QLabel(f"of {self._doc.pageCount()}", self))
 
-            toolbar.addWidget(QtWidgets.QLabel("Page:", self))
-            toolbar.addWidget(self._page_spin)
-            toolbar.addWidget(QtWidgets.QLabel(f"of {self._doc.pageCount()}", self))
+        act_zoom_in = QtGui.QAction("Zoom In", self)
+        act_zoom_in.triggered.connect(lambda: self._zoom(1.25))
+        act_zoom_out = QtGui.QAction("Zoom Out", self)
+        act_zoom_out.triggered.connect(lambda: self._zoom(0.8))
+        toolbar.addAction(act_zoom_in)
+        toolbar.addAction(act_zoom_out)
 
-            act_zoom_in = QtWidgets.QAction("Zoom In", self)
-            act_zoom_in.triggered.connect(lambda: self._zoom(1.25))
-            act_zoom_out = QtWidgets.QAction("Zoom Out", self)
-            act_zoom_out.triggered.connect(lambda: self._zoom(0.8))
-            toolbar.addAction(act_zoom_in)
-            toolbar.addAction(act_zoom_out)
-
-            layout.addWidget(toolbar)
-            layout.addWidget(self._view, 1)
-            self._zoom_factor = 1.0
-
-        except ImportError:
-            lbl = QtWidgets.QLabel(f"PDF viewer unavailable.\nInstall PySide6-QtPdf to view:\n{pdf_file}", self)
-            lbl.setAlignment(QtCore.Qt.AlignCenter)
-            lbl.setWordWrap(True)
-            layout.addWidget(lbl, 1)
+        layout.addWidget(toolbar)
+        layout.addWidget(self._view, 1)
+        self._zoom_factor = 1.0
 
     @_check_types.do
     def _go_to_page(self, page_number: int) -> None:

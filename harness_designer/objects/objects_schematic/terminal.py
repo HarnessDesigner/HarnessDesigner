@@ -41,6 +41,7 @@ from ...handlers import terminal_handler as _terminal_handler
 from ... import utils as _utils
 from ... import ocp_ops as _ocp_ops
 from ...crash_dump import Attr, capturable
+from ..objects_3d import menu_ops as _menu_ops
 
 
 if TYPE_CHECKING:
@@ -868,6 +869,10 @@ class Terminal(_base_schematic.BaseSchematic):
         terminal until the housing is known.
         """
 
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
+
         if self._is_free:
             super()._compute_obb()
             return
@@ -895,6 +900,10 @@ class Terminal(_base_schematic.BaseSchematic):
         first row and every maximum in the second. A free standing ring uses the
         generic box. Nothing happens for a seated terminal until the housing is known.
         """
+
+        if self._is_deleted:
+            # the pool slot may belong to another object by now
+            return
 
         if self._is_free:
             super()._compute_aabb()
@@ -1259,8 +1268,8 @@ class TerminalMenu(QtWidgets.QMenu):
     """
     Right click menu of a terminal in the schematic.
 
-    Adding a wire and the rotate and mirror submenus work; the other entries are
-    present but their handlers do nothing yet.
+    The entries for a wire service loop, a seal and "Clone" are greyed out: the
+    schematic cannot do those yet.
     """
 
     @_check_types.do
@@ -1284,9 +1293,11 @@ class TerminalMenu(QtWidgets.QMenu):
 
         action = self.addAction('Add Wire Service Loop')
         action.triggered.connect(self.on_add_wire_service_loop)
+        action.setEnabled(False)
 
         action = self.addAction('Add Seal')
         action.triggered.connect(self.on_add_seal)
+        action.setEnabled(False)
 
         self.addSeparator()
 
@@ -1305,6 +1316,7 @@ class TerminalMenu(QtWidgets.QMenu):
 
         action = self.addAction('Clone')
         action.triggered.connect(self.on_clone)
+        action.setEnabled(False)
 
         self.addSeparator()
         action = self.addAction('Delete')
@@ -1355,18 +1367,18 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_trace_circuit(self) -> None:
         """
-        The "Trace Circuit" entry. Not implemented; does nothing.
+        Highlight every object on this terminal's circuit.
         """
 
-        pass
+        _menu_ops.trace_circuit(self.selected)
 
     @_check_types.do
     def on_select(self) -> None:
         """
-        The "Select" entry. Not implemented; does nothing.
+        Make this terminal the active selection in all of the editors.
         """
 
-        pass
+        _menu_ops.select_object(self.selected)
 
     @_check_types.do
     def on_clone(self) -> None:
@@ -1379,15 +1391,15 @@ class TerminalMenu(QtWidgets.QMenu):
     @_check_types.do
     def on_delete(self) -> None:
         """
-        The "Delete" entry. Not implemented; does nothing.
+        Delete this terminal from the project.
         """
 
-        pass
+        _menu_ops.delete_object(self.selected)
 
     @_check_types.do
     def on_properties(self) -> None:
         """
-        The "Properties" entry. Not implemented; does nothing.
+        Open the properties of this terminal.
         """
 
-        pass
+        _menu_ops.show_properties(self.selected)

@@ -661,6 +661,10 @@ class TubeMixin:
 
         sources = self._pool_sources
 
+        # a wire of zero length has no pieces at all
+        if len(sources) == 0:
+            return 0, 0
+
         if len(sources) == 1:
             return 1, 0
 

@@ -161,7 +161,7 @@ class RayTracingDialog(_dialog_base.BaseDialog):
         self._preview_pixels: np.ndarray | None = None
 
         if sys.platform.startswith('win'):
-            self._last_dir = os.path.expandvars('~/Pictures')
+            self._last_dir = os.path.join(os.path.expanduser('~'), 'Pictures')
         else:
             self._last_dir = os.path.expanduser('~')
 

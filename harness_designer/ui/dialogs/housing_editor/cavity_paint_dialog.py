@@ -922,7 +922,11 @@ class CavityPaintDialog(QtWidgets.QDialog):
         self._btn_rect = QtWidgets.QPushButton('Rectangle', self)
         for btn in (self._btn_circle, self._btn_rect):
             btn.setCheckable(True)
-            btn.setAutoExclusive(True)
+
+        # one tool at a time, and clicking the active one switches it off so that
+        # shapes can be selected and moved
+        self._btn_circle.clicked.connect(lambda: self._btn_rect.setChecked(False))
+        self._btn_rect.clicked.connect(lambda: self._btn_circle.setChecked(False))
 
         self._btn_circle.toggled.connect(self._on_tool_toggled)
         self._btn_rect.toggled.connect(self._on_tool_toggled)
@@ -1034,10 +1038,12 @@ class CavityPaintDialog(QtWidgets.QDialog):
 
         if self._btn_circle.isChecked():
             self._canvas.set_draw_kind('circle')
-            self._info_label.setText('Click and drag on the surface to draw a circle.')
+            self._info_label.setText(
+                'Click and drag to draw a circle. Click Circle again to select and move shapes.')
         elif self._btn_rect.isChecked():
             self._canvas.set_draw_kind('rect')
-            self._info_label.setText('Click and drag on the surface to draw a rectangle.')
+            self._info_label.setText(
+                'Click and drag to draw a rectangle. Click Rectangle again to select and move shapes.')
         else:
             self._canvas.set_draw_kind(None)
             self._info_label.setText('Click a shape to select it, or pick a tool above to draw.')

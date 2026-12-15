@@ -194,7 +194,7 @@ class SealsTable(TableBase):
         return res
 
     @_check_types.do
-    def insert(self, part_number: str, mfg_id: bytes, description: str, series_id: bytes, type: str, hardness: int,  # NOQA
+    def insert(self, part_number: str, mfg_id: bytes, description: str, series_id: bytes, type_id: bytes, hardness: int,
                color_id: bytes, lubricant: str, min_temp_id: bytes, max_temp_id: bytes, length: float, o_dia: float,
                i_dia: float, wire_dia_min: float, wire_dia_max: float, image_id: bytes, datasheet_id: bytes,
                cad_id: bytes, weight: float) -> "Seal":
@@ -213,8 +213,8 @@ class SealsTable(TableBase):
         :param series_id: Series row id.
         :type series_id: bytes
 
-        :param type: Seal type.
-        :type type: str
+        :param type_id: Seal type row id.
+        :type type_id: bytes
 
         :param hardness: Shore hardness.
         :type hardness: int
@@ -263,10 +263,10 @@ class SealsTable(TableBase):
         """
 
         db_id = TableBase.insert(self, part_number=part_number, mfg_id=mfg_id, description=description,
-                                 series_id=series_id, type=type, hardness=hardness, color_id=color_id,
+                                 series_id=series_id, type_id=type_id, hardness=hardness, color_id=color_id,
                                  lubricant=lubricant, min_temp_id=min_temp_id, max_temp_id=max_temp_id,
-                                 length=length, o_dia=o_dia, i_dia=i_dia, wire_dia_min=wire_dia_min,
-                                 wire_dia_max=wire_dia_max, image_id=image_id, datasheet_id=datasheet_id,
+                                 length=length, o_dia=o_dia, i_dia=i_dia, wire_size_dia_min=wire_dia_min,
+                                 wire_size_dia_max=wire_dia_max, image_id=image_id, datasheet_id=datasheet_id,
                                  cad_id=cad_id, weight=weight)
         return Seal(self, db_id)
 
@@ -351,12 +351,12 @@ class SealsTable(TableBase):
             13: {
                 'label': 'Wire Diameter (Min)(mm)',
                 'type': [float],
-                'search_params': ['wire_dia_min']
+                'search_params': ['wire_size_dia_min']
             },
             14: {
                 'label': 'Wire Diameter (Max)(mm)',
                 'type': [float],
-                'search_params': ['wire_dia_max']
+                'search_params': ['wire_size_dia_max']
             },
             15: {
                 'label': 'Weight (g)',
@@ -672,79 +672,6 @@ class Seal(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin,
         self._stored_lubricant = value
         self._table.update(self._db_id, lubricant=value)
         self._populate('lubricant')
-
-    _stored_wire_dia_min: DefaultStoredValueType | float | None = DefaultStoredValue
-
-    @property
-    @_check_types.do
-    def wire_dia_min(self) -> float:
-        """
-        Return the smallest wire diameter.
-
-        Read from the database on first access and cached on this instance.
-
-        :returns: Diameter in millimeters.
-        :rtype: float
-        """
-
-        if self._stored_wire_dia_min is DefaultStoredValue:
-            self._stored_wire_dia_min = self._table.select('wire_dia_min', id=self._db_id)[0][0]
-
-        return self._stored_wire_dia_min
-
-    @wire_dia_min.setter
-    @_check_types.do
-    def wire_dia_min(self, value: float) -> None:
-        """
-        Set the smallest wire diameter.
-
-        Rounds to 6 places, writes the column and runs the callbacks bound to
-        ``'wire_dia_min'``.
-
-        :param value: New value for the column.
-        :type value: float
-        """
-
-        self._stored_wire_dia_min = round(value, 6)
-        self._table.update(self._db_id, wire_dia_min=self._stored_wire_dia_min)
-        self._populate('wire_dia_min')
-
-    _stored_wire_dia_max: DefaultStoredValueType | float | None = DefaultStoredValue
-
-    @property
-    @_check_types.do
-    def wire_dia_max(self) -> float:
-        """
-        Return the largest wire diameter.
-
-        Read from the database on first access and cached on this instance.
-
-        :returns: Diameter in millimeters.
-        :rtype: float
-        """
-
-        if self._stored_wire_dia_max is DefaultStoredValue:
-            self._stored_wire_dia_max = self._table.select('wire_dia_max', id=self._db_id)[0][0]
-
-        return self._stored_wire_dia_max
-
-    @wire_dia_max.setter
-    @_check_types.do
-    def wire_dia_max(self, value: float) -> None:
-        """
-        Set the largest wire diameter.
-
-        Rounds to 6 places, writes the column and runs the callbacks bound to
-        ``'wire_dia_max'``.
-
-        :param value: New value for the column.
-        :type value: float
-        """
-
-        self._stored_wire_dia_max = round(value, 6)
-        self._table.update(self._db_id, wire_dia_max=self._stored_wire_dia_max)
-        self._populate('wire_dia_max')
-
 
 class SealControl(QtWidgets.QTabWidget, LazyTabMixin):
     """

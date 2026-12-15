@@ -41,18 +41,6 @@ class EditorObj(_dock_base.DockBase):
         super().__init__(mainframe, 'Object Editor', 'editor_obj',
                          QtCore.Qt.DockWidgetArea.LeftDockWidgetArea)
 
-    @_check_types.do
-    def _on_visibility_changed(self, visible: bool) -> None:
-        """
-        Clear the editor when the dock is hidden.
-
-        :param visible: Whether the dock is now visible.
-        :type visible: bool
-        """
-
-        if not visible:
-            self.set_selected(None)
-
     @_app.call_on_main_now
     @_check_types.do
     def set_selected(self, obj: _Union["_objects.ObjectBase", None]) -> None:
