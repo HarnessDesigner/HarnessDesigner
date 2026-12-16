@@ -31,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 from . import msvc_env, spawn
 
@@ -79,7 +80,10 @@ def main():
         os.environ['CFLAGS'] = '-Wno-error=maybe-uninitialized'
         os.environ['CXXFLAGS'] = '-Wno-error=maybe-uninitialized'
 
+    start = time.perf_counter()
     spawn.spawn(p_cmd)
+    print(f'[build time] built the assimp library: {time.perf_counter() - start:.1f} s '
+          f'({os.cpu_count()} processors)', flush=True)
 
     base_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 

@@ -30,6 +30,10 @@ jobs:
 
       - uses: lukka/get-cmake@latest
 
+      # how fast this runner's processors are, to compare with a local machine
+      - name: CPU check
+        run: python .github/scripts/cpu_check.py
+
       # pyMSVC locates and activates the MSVC toolchain so Cython and CMake
       # can find the compiler.  Must be installed before setup.py runs.
       - name: Install pyMSVC

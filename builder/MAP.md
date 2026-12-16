@@ -62,7 +62,7 @@ Static Windows version-resource data consumed by the PyInstaller build (not Pyth
 
 #### wheel_build.py
 
-Orchestration: reads `[project]` from `pyproject.toml` (`tomllib`/`tomli`), stages a build dir (copies `__init__.py`/`__main__.py` + non-source assets, replacing `MANIFEST.in`'s old job), cythonizes + compiles, hand-writes `METADATA`/`WHEEL`, hands the staged tree to `wheel.wheelfile.WheelFile.write_files()` (auto-computes `RECORD` with sha256 hashes).
+Orchestration: reads `[project]` from `pyproject.toml` (`tomllib`/`tomli`), stages a build dir (copies `__init__.py`/`__main__.py` + non-source assets, replacing `MANIFEST.in`'s old job), cythonizes + compiles, hand-writes `METADATA`/`WHEEL`, hands the staged tree to `wheel.wheelfile.WheelFile.write_files()` (auto-computes `RECORD` with sha256 hashes). Prints a `[build time]` line for the transpile, compile/link and packing stages (`_report_time`), to compare a CI runner with a local build (`.github/scripts/cpu_check.py` does the same for raw processor speed).
 
 ## FOLDERS
 

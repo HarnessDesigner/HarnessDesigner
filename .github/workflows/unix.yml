@@ -30,6 +30,10 @@ jobs:
 
       - uses: lukka/get-cmake@latest
 
+      # how fast this runner's processors are, to compare with a local machine
+      - name: CPU check
+        run: python .github/scripts/cpu_check.py
+
       - name: Install system dependencies
         run: |
           sudo apt-get update

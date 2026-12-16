@@ -16,6 +16,7 @@ writes the archive.
 
 import os
 import shutil
+import time
 
 from . import compiler, cython_build, msvc_env
 
@@ -77,6 +78,22 @@ def _stage_assets(build_lib):
             shutil.copyfile(src, dst)
 
 
+def _report_time(what, start):
+    """
+    Print how long a stage of the build took, to find the slow one on a CI runner.
+
+    :param what: What the stage did.
+    :type what: str
+
+    :param start: :func:`time.perf_counter` value taken when the stage began.
+    :type start: float
+    """
+
+    # flushed so it shows up where it happened in a piped log
+    print(f'[build time] {what}: {time.perf_counter() - start:.1f} s '
+          f'({os.cpu_count()} processors)', flush=True)
+
+
 def _compile_modules(build_lib, cythonize_enabled):
     """
     Cythonize and compile the modules into the staging folder.
@@ -116,7 +133,9 @@ def _compile_modules(build_lib, cythonize_enabled):
 
     os.chdir(_REPO_ROOT)
     build_dir = os.path.join(_REPO_ROOT, 'build', 'c')
+    start = time.perf_counter()
     c_paths = cython_build.cythonize_to_c(modules, build_dir=build_dir)
+    _report_time(f'transpiled {len(modules)} modules', start)
 
     obj_dir = os.path.join(_REPO_ROOT, 'build', 'obj')
 
@@ -130,7 +149,9 @@ def _compile_modules(build_lib, cythonize_enabled):
         output_path = os.path.join(build_lib, rel_no_ext + ext_suffix)
         jobs.append((dotted_name, c_paths[dotted_name], output_path, obj_dir, include_dirs))
 
+    start = time.perf_counter()
     compiler.compile_all(jobs)
+    _report_time(f'compiled and linked {len(jobs)} modules', start)
 
 
 def _wheel_tag():
@@ -256,8 +277,11 @@ def build_wheel(wheel_directory, config_settings=None):
     wheel_path = os.path.join(wheel_directory, wheel_name)
 
     from wheel.wheelfile import WheelFile
+    start = time.perf_counter()
     with WheelFile(wheel_path, 'w') as wf:
         wf.write_files(build_root)
+
+    _report_time('packed the wheel', start)
 
     return wheel_name
 
