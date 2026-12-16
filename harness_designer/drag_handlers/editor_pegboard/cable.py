@@ -180,6 +180,25 @@ class Cable(_wire.Wire):
                 self._rope_rows.append(row)
                 add(other_id, row.point)
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point_module.Point | None:
+        """
+        As for a wire. With the rope pull on a taut lead can hold a body drag
+        back, so the grabbed spot is where the cable got to, not the mouse.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if not self._rope_starts or len(self.moving) == 1:
+            return super().placement_position
+
+        x = float(self.anchor.x) + self._rope_applied[0] - self._rope_full[0]
+        z = float(self.anchor.z) + self._rope_applied[1] - self._rope_full[1]
+
+        return _point_module.Point(x, 0.0, z)
+
     @_check_types.do
     def __call__(self, delta: "_point.Point", mouse_pos: "_point.Point") -> None:
         """

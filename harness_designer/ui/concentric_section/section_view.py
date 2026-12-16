@@ -216,14 +216,18 @@ class CrossSectionView(QtWidgets.QWidget):
             painter.restore()
 
         if self._selected_key is not None:
-            placed = spec.find(self._selected_key)
-            ring = QtGui.QPen(palette.color(QtGui.QPalette.ColorRole.Highlight))
-            ring.setCosmetic(True)
-            ring.setWidthF(2.0)
-            painter.setPen(ring)
-            painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-            radius = placed.cable.radius_mm + 0.08
-            painter.drawEllipse(QtCore.QPointF(placed.x_mm, placed.y_mm), radius, radius)
+            try:
+                placed = spec.find(self._selected_key)
+                ring = QtGui.QPen(palette.color(QtGui.QPalette.ColorRole.Highlight))
+                ring.setCosmetic(True)
+                ring.setWidthF(2.0)
+                painter.setPen(ring)
+                painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+                radius = placed.cable.radius_mm + 0.08
+                painter.drawEllipse(QtCore.QPointF(placed.x_mm, placed.y_mm), radius, radius)
+            except Exception:  # NOQA
+                # the selected wire is not in this cross-section: nothing is ringed
+                pass
 
         painter.restore()
 

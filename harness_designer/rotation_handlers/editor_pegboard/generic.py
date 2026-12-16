@@ -26,6 +26,10 @@ from ...gl import materials as _materials
 
 Config = _config.Config.editor_pegboard
 
+# gizmo settings that apply to rings already showing
+_SIZE_SETTINGS = ('diameter_scale',)
+_COLOR_SETTINGS = ('y_color', 'outer_ring_color')
+
 AXES = ('y',)
 
 LABEL_SIZE_SCALE = 0.045
@@ -85,8 +89,6 @@ class RingsPegboard(_base_pegboard.BasePegboard):
         self._obj_view = objpegboard
         self._selected = selected
         self._radius, self._object_radius = self._compute_radius_values()
-
-        self._config_sig = self._current_config_sig()
 
         obj_angle = objpegboard.angle
         obj_scale = objpegboard.scale
@@ -154,6 +156,8 @@ class RingsPegboard(_base_pegboard.BasePegboard):
         self._compute_obb()
         self._compute_aabb()
 
+        self._bind_config()
+
     @_check_types.do
     def _build_colors(self) -> None:
         """
@@ -164,41 +168,68 @@ class RingsPegboard(_base_pegboard.BasePegboard):
         self._colors = {axis: _color.Color(*ring_config.y_color) for axis in self._axes}
         self._outer_color = _color.Color(*ring_config.outer_ring_color)
 
-    @staticmethod
     @_check_types.do
-    def _current_config_sig() -> tuple:
+    def _bind_config(self) -> None:
         """
-        Return a comparable snapshot of the settings that affect the gizmo.
-
-        :returns: Diameter scales and ring colours.
-        :rtype: tuple
+        Follow the gizmo settings, so edits apply to rings already showing.
         """
 
         ring_config = Config.rotation_handler
-        return (
-            float(ring_config.diameter_scale),
-            float(ring_config.tube_diameter_scale),
-            tuple(ring_config.y_color),
-            tuple(ring_config.outer_ring_color),
-        )
+
+        for setting_name in _SIZE_SETTINGS:
+            ring_config.bind(self._on_size_config, setting_name)
+
+        for setting_name in _COLOR_SETTINGS:
+            ring_config.bind(self._on_color_config, setting_name)
 
     @_check_types.do
-    def _refresh_from_config(self) -> None:
+    def _unbind_config(self) -> None:
         """
-        React to a change of the gizmo settings by recomputing the ring size.
-
-        There is no torus to rebuild here, so a change of the tube diameter has no
-        effect of its own.
+        Stop following the gizmo settings.
         """
 
-        old_sig = self._config_sig
-        self._config_sig = self._current_config_sig()
+        ring_config = Config.rotation_handler
 
-        # No torus to rebuild here (has_torus=False, see the module
-        # docstring) -- tube_diameter_scale only ever affected the torus
-        # tube's own cross-section, so a config change to it is a no-op
-        # for this view; only re-derive the protractor sizing below.
+        for setting_name in _SIZE_SETTINGS:
+            ring_config.unbind(self._on_size_config, setting_name)
+
+        for setting_name in _COLOR_SETTINGS:
+            ring_config.unbind(self._on_color_config, setting_name)
+
+    @_check_types.do
+    def _on_size_config(self, _: _config.ConfigDB, setting_name: str) -> None:
+        """
+        Resize the rings after a size setting changed.
+
+        :param _: Config section that changed.
+        :type _: :class:`~harness_designer.config.ConfigDB`
+
+        :param setting_name: Setting that changed.
+        :type setting_name: str
+        """
+
         self._compute_size()
+
+        self.pegboard.Refresh()
+
+    @_check_types.do
+    def _on_color_config(self, _: _config.ConfigDB, setting_name: str) -> None:
+        """
+        Recolor the rings after a color setting changed.
+
+        :param _: Config section that changed.
+        :type _: :class:`~harness_designer.config.ConfigDB`
+
+        :param setting_name: Setting that changed.
+        :type setting_name: str
+        """
+
+        self._build_colors()
+
+        for axis, ring in self._rings.items():
+            ring.set_colors(self._colors[axis], self._outer_color)
+
+        self.pegboard.Refresh()
 
     @property
     @_check_types.do
@@ -256,6 +287,8 @@ class RingsPegboard(_base_pegboard.BasePegboard):
         """
         Unbind from the tracked object and free the rings' GL buffers.
         """
+
+        self._unbind_config()
 
         self._position.unbind(self._update_position)
         self._obj_angle.unbind(self._on_obj_angle)
@@ -565,15 +598,11 @@ class RingsPegboard(_base_pegboard.BasePegboard):
         """
         Draw the gizmo.
 
-        The gizmo settings are checked each frame so edits apply live. Floor
-        reflection and the stripe clip window are turned off for the draw.
+        Floor reflection and the stripe clip window are turned off for the draw.
 
         :param shaders: The canvas's shader programs.
         :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
-
-        if self._config_sig != self._current_config_sig():
-            self._refresh_from_config()
 
         faces_program = shaders.faces
 

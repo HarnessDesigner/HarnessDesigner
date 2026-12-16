@@ -37,6 +37,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import design_rules as _design_rules
 from . import bitmaps as _bitmaps
+from ..widgets import check_choice_ctrl as _check_choice_ctrl
 from ... import check_types as _check_types
 from ... import logger as _logger
 from ... import image as _image
@@ -1459,7 +1460,7 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
 
         super().__init__(parent)
         self._text = ""
-        self._sev = None
+        self._severities = set(_design_rules.Severity)
         self.setFilterCaseSensitivity(QtCore.Qt.CaseSensitivity.CaseInsensitive)
 
     @_check_types.do
@@ -1475,16 +1476,16 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
         self.invalidateFilter()
 
     @_check_types.do
-    def set_severity(self, sev: _design_rules.Severity | None) -> None:
+    def set_severities(self, severities: set[_design_rules.Severity]) -> None:
         """
-        Set the severity to show and filter the rows again.
+        Set the severities to show and filter the rows again.
 
-        :param sev: Only rows whose worst severity is this are shown; ``None`` shows
-                    every row.
-        :type sev: :class:`~harness_designer.ui.editor_circuit.design_rules.Severity` | None
+        :param severities: A row is shown when its worst severity is one of these. All of
+            them are shown until this is called, an empty set shows no row.
+        :type severities: set[:class:`~harness_designer.ui.editor_circuit.design_rules.Severity`]
         """
 
-        self._sev = sev
+        self._severities = severities
         self.invalidateFilter()
 
     @_check_types.do
@@ -1545,7 +1546,7 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
         if row is None:
             return True
 
-        if self._sev and row.worst_severity != self._sev:
+        if row.worst_severity not in self._severities:
             return False
 
         if not self._text:
@@ -2534,8 +2535,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         """
         Build the toolbar above the table.
 
-        It holds the search box, the severity filter, Refresh, Clear (selection) and
-        the circuit count.
+        It holds the search box, the list of severities to show, Refresh, Clear
+        (selection) and the circuit count.
 
         :returns: The toolbar.
         :rtype: QtWidgets.QToolBar
@@ -2561,14 +2562,25 @@ class EditorCircuitPanel(QtWidgets.QWidget):
 
         tb.addSeparator()
         tb.addWidget(QtWidgets.QLabel("  Show: "))
-        sc = self._sev_combo = QtWidgets.QComboBox()
-        sc.setStyleSheet("QComboBox { background:#2d2d2d; color:#ccc;"
-                         " border:1px solid #555; border-radius:3px; padding:2px 6px; }"
-                         "QComboBox QAbstractItemView { background:#2d2d2d; color:#ccc; }")
+        choice = self._sev_choice = _check_choice_ctrl.CheckChoiceCtrl(self)
+        choice.ctrl.setStyleSheet("QComboBox { background:#2d2d2d; color:#ccc;"
+                                  " border:1px solid #555; border-radius:3px; padding:2px 6px; }"
+                                  "QComboBox QAbstractItemView { background:#2d2d2d; color:#ccc; }"
+                                  # the native unticked box cannot be seen on the dark list
+                                  "QComboBox QAbstractItemView::indicator:unchecked {"
+                                  " width:11px; height:11px; border:1px solid #999;"
+                                  " border-radius:2px; background:#1e1e1e; }")
 
-        sc.addItems(["All", "✕ Errors only", "⚠ Warnings+", "ℹ Info+"])
-        sc.currentIndexChanged.connect(self._on_sev_changed)
-        tb.addWidget(sc)
+        severities = ((_design_rules.Severity.ERROR, "Errors"),
+                      (_design_rules.Severity.WARNING, "Warnings"),
+                      (_design_rules.Severity.INFO, "Info"),
+                      (_design_rules.Severity.OK, "OK"))
+        choice.add_items(
+            [f"{_design_rules.SEV_ICO[severity]} {name}" for severity, name in severities],
+            checked=True, user_data=[severity for severity, _ in severities])
+
+        choice.itemChanged.connect(self._on_sev_changed)
+        tb.addWidget(choice)
 
         tb.addSeparator()
         act = QtGui.QAction("⟳ Refresh", self)
@@ -2589,19 +2601,16 @@ class EditorCircuitPanel(QtWidgets.QWidget):
 
     @_check_types.do
     @_guarded(None)
-    def _on_sev_changed(self, idx: int) -> None:
+    def _on_sev_changed(self, _: _check_choice_ctrl.CheckChoiceItem) -> None:
         """
-        Apply the severity chosen in the toolbar's combo box.
+        Show the rows of the severities ticked in the toolbar.
 
-        :param idx: Index of the combo box entry: 0 all, 1 errors, 2 warnings,
-                    3 info.
-        :type idx: int
+        :param _: Item that was ticked or unticked, all of them are read instead.
+        :type _: :class:`~harness_designer.ui.widgets.check_choice_ctrl.CheckChoiceItem`
         """
 
-        self._proxy.set_severity(
-            {0: None, 1: _design_rules.Severity.ERROR,
-             2: _design_rules.Severity.WARNING,
-             3: _design_rules.Severity.INFO}.get(idx))
+        self._proxy.set_severities(
+            {item.get_user_data() for item in self._sev_choice.get_checked_items()})
 
     @_check_types.do
     @_guarded(None)

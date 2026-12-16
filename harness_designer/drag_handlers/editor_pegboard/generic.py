@@ -216,6 +216,18 @@ class Generic(_editor_pegboard.DragHandlerPegboard):
         # identical note.
         canvas.mainframe.project.begin_gesture()
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The position of the dragged object.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        return self.target.objpegboard.position
+
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- delta unused, the locked ortho camera gives an absolute world position directly

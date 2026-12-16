@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from .. import objects as _objects
     from ..bounds import array_pool as _array_pool
     from ...objects.objectsvar import base_var as _base_var
+    from ..objects.objects_3d import cavity_surface as _cavity_surface
 
 
 @_check_types.do
@@ -553,25 +554,30 @@ def _aabb_screen_bbox_and_depth(bboxes: np.ndarray, camera: _Union["_camera3d.Ca
         else:
             depths.append(inf)
 
-        xs = [p[0] for p in screen_pts]
-        ys = [p[1] for p in screen_pts]
+    if not screen_pts:
+        return
 
-        bbox2d = (min(xs), min(ys), max(xs), max(ys))
+    xs = [p[0] for p in screen_pts]
+    ys = [p[1] for p in screen_pts]
 
-        # depth metric: closest in-front corner if possible
-        if any_in_front:
-            depth_metric = float(min(d for d in depths if d != inf))
-        else:
-            depth_metric = float(min(depths))
+    bbox2d = (min(xs), min(ys), max(xs), max(ys))
 
-        yield bbox2d, depth_metric
+    # depth metric: closest in-front corner if possible
+    if any_in_front:
+        depth_metric = float(min(d for d in depths if d != inf))
+    else:
+        depth_metric = float(min(depths))
+
+    yield bbox2d, depth_metric
 
 
 @_debug.logfunc
 @_check_types.do
-def _pick_candidates_at_mouse(mx: float, my: float, scene_objects: Iterable["_objects.ObjectBase"],
+def _pick_candidates_at_mouse(mx: float, my: float,
+                              scene_objects: Iterable[_Union["_objects.ObjectBase", "_base_var.BaseVar", "_cavity_surface.CavitySurface"]],
                               camera: _Union["_camera3d.Camera", "_camera2d.Camera"],
-                              get_view: Callable[["_objects.ObjectBase"], "_base_var.BaseVar"], tol_pixels: float = 3.0) -> list[tuple[float, "_objects.ObjectBase"]]:  # NOQA
+                              get_view: Callable[[_Union["_objects.ObjectBase", "_base_var.BaseVar", "_cavity_surface.CavitySurface"]], _Union["_base_var.BaseVar", "_cavity_surface.CavitySurface"]],
+                              tol_pixels: float = 3.0) -> list[tuple[float, _Union["_objects.ObjectBase", "_base_var.BaseVar", "_cavity_surface.CavitySurface"]]]:  # NOQA
     """
     Collect the objects whose projected box lies under the mouse.
 
@@ -637,9 +643,11 @@ def _pick_candidates_at_mouse(mx: float, my: float, scene_objects: Iterable["_ob
 
 @_debug.logfunc
 @_check_types.do
-def find_object_in_list(mouse_pos: "_point.Point", scene_objects: Iterable["_objects.ObjectBase"],
+def find_object_in_list(mouse_pos: "_point.Point",
+                        scene_objects: Iterable[_Union["_objects.ObjectBase", "_base_var.BaseVar", "_cavity_surface.CavitySurface"]],
                         camera: _Union["_camera3d.Camera", "_camera2d.Camera"],
-                        get_view: Callable[["_objects.ObjectBase"], "_base_var.BaseVar"], current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union["_objects.ObjectBase", None]:
+                        get_view: Callable[[_Union["_objects.ObjectBase", "_base_var.BaseVar", "_cavity_surface.CavitySurface"]], _Union["_base_var.BaseVar", "_cavity_surface.CavitySurface"]],
+                        current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union[_Union["_objects.ObjectBase", "_base_var.BaseVar", "_cavity_surface.CavitySurface"], None]:
     """
     Find the object under the mouse among a caller supplied list of objects.
 
@@ -649,15 +657,14 @@ def find_object_in_list(mouse_pos: "_point.Point", scene_objects: Iterable["_obj
     test, ``rotation_handlers.rotation_ring.outer_ring.OuterRing.pick_tick_index``).
     Everything registered with a canvas goes through :func:`find_object`.
 
-    Every view object returned by *get_view* (a subclass of
-    :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`) has to expose
-    ``.obb``, ``.aabb``, ``._pick_priority`` and ``hit_test_step3``.
+    Every view object returned by *get_view* has to expose ``.obb``, ``.aabb``,
+    ``._pick_priority`` and ``hit_distance``. That is a
+    :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`, or a stand-in
+    such as :class:`~harness_designer.objects.objects_3d.cavity_surface.CavitySurface`.
 
-    Each screen-space candidate is tested against its oriented box, or against its
-    axis-aligned box when it has no usable one, and a box hit only counts if the
-    mesh test ``hit_test_step3`` also passes. Hits found through the AABB are used
-    only when no oriented box hit passed. The hits are ranked by
-    ``_pick_priority`` and then by distance.
+    The boxes (oriented, else axis-aligned) only rule objects out. The hits are
+    ranked by ``_pick_priority`` and then by how far along the ray each mesh is
+    hit, see :meth:`~harness_designer.objects.objectsvar.base_var.BaseVar.hit_distance`.
 
     :param mouse_pos: Mouse position in window/viewport pixel coordinates.
     :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
@@ -726,52 +733,38 @@ def find_object_in_list(mouse_pos: "_point.Point", scene_objects: Iterable["_obj
         # fallback: just pick first candidate
         return candidates[0][1]
 
-    # Evaluate ray hit for ALL candidates against their real oriented box
-    # first (accurate) -- an AABB-only hit (ray passes through the loose
-    # envelope but not the actual box) is kept as a lower-priority
-    # fallback so objects near the edge of the screen-space pick
-    # tolerance don't just disappear; see _ray_intersect_obb.
-    #
-    # Neither envelope test is precise enough to accept on its own: a
-    # multi-segment object (Wire/Bundle) can't have a real oriented box at
-    # all -- BaseVar3D.obb documents that it degenerates to the same loose
-    # axis-aligned union-of-segments envelope as its own aabb for those
-    # types -- so a ray passing anywhere through that envelope (which can
-    # be huge for a routed, multi-bend wire) would otherwise register as
-    # a hit far from the actual thin cylinder, stealing the pick from
-    # whatever's really under the cursor (e.g. a housing/cavity behind a
-    # routed wire). hit_test_step3 -- a real per-triangle mesh test,
-    # already correctly implemented per-segment on Wire/Bundle and against
-    # the whole mesh on every other object -- is the actual precision
-    # gate; only a candidate that passes it is accepted as a genuine hit.
+    # The boxes only rule objects out: an object whose box the ray misses cannot
+    # have been clicked. Which of the rest was clicked is decided by where the
+    # ray hits each one's mesh, never by its box -- a box says nothing about
+    # that (a housing's box surrounds everything inside the housing). A wire or
+    # bundle has no real oriented box (its obb is the loose union of its
+    # segments), so the AABB is tried whenever the oriented box is missing,
+    # malformed or missed.
     hits = []
-    fallback_hits = []
     for _, obj in candidates:
         wrapped = get_view(obj)
         obb = wrapped.obb
-        # _ray_intersect_obb indexes obb[0]/[1]/[3]/[4] -- a real 8-corner
-        # box (see utils.bounding_boxes.compute_obb) always has enough
-        # rows for that. A malformed OBB (fewer than 5 rows -- seen from
-        # Model3D.obb, which is read fresh from a DB column written by a
-        # separate background CAD-conversion process this code has no
-        # control over) used to crash click-picking outright instead of
-        # just falling back to the looser AABB test below, same as the
-        # documented "no real oriented box" case already does for a
-        # multi-segment Wire/Bundle.
-        has_obb = obb is not None and len(obb) >= 5
-        hit, t_hit = _ray_intersect_obb(origin, direc, obb) if has_obb else (False, None)
-        if hit:
-            if wrapped.hit_test_step3(origin, direc):
-                hits.append((t_hit, obj))
+        hit = False
+        box_distance = None
+
+        # _ray_intersect_obb indexes obb[0]/[1]/[3]/[4]; a box read from a
+        # database column can be malformed
+        if obb is not None and len(obb) >= 5:
+            hit, box_distance = _ray_intersect_obb(origin, direc, obb)
+
+        if not hit:
+            wmin, wmax = wrapped.aabb
+            hit, box_distance = _ray_intersect_aabb(origin, direc, wmin, wmax)
+
+        if not hit:
             continue
 
-        wmin, wmax = wrapped.aabb
-        hit, t_hit = _ray_intersect_aabb(origin, direc, wmin, wmax)
-        if hit and wrapped.hit_test_step3(origin, direc):
-            fallback_hits.append((t_hit, obj))
+        distance = wrapped.hit_distance(origin, direc)
+        if distance is None:
+            distance = box_distance
 
-    if not hits:
-        hits = fallback_hits
+        if distance < inf:
+            hits.append((distance, obj))
 
     if not hits:
         return None

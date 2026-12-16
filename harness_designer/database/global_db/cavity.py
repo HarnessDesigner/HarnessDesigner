@@ -12,7 +12,7 @@ import numpy as np
 
 from ...ui import prop_ctrls as _prop_ctrls
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
-from .mixins import NameMixin, DimensionMixin, DimensionControl
+from .mixins import NameMixin, DimensionMixin, DimensionControl, CompatTerminalsMixin
 from ...geometry import point as _point
 from ...geometry import angle as _angle
 from ..common_db.lazy_tab_mixin import LazyTabMixin
@@ -21,7 +21,6 @@ from ... import check_types as _check_types
 
 if TYPE_CHECKING:
     from . import housing as _housing
-    from . import terminal as _terminal
     from ... import ui as _ui
     from ...ui.prop_ctrls import events as _prop_events
     from ... import splash_screen as _splash_screen
@@ -191,7 +190,7 @@ class CavitiesTable(TableBase):
         return Cavity(self, db_id)
 
 
-class Cavity(EntryBase, NameMixin, DimensionMixin):
+class Cavity(EntryBase, NameMixin, DimensionMixin, CompatTerminalsMixin):
     """
     One cavity of a catalog housing.
 
@@ -1010,36 +1009,6 @@ class Cavity(EntryBase, NameMixin, DimensionMixin):
             self._stored_scale = scale
 
         return self._stored_scale
-
-    @property
-    @_check_types.do
-    def compat_terminals(self) -> list["_terminal.Terminal"]:
-        """
-        The terminals that fit this cavity.
-
-        Taken from the housing's compatible terminals: the round or flat shape
-        has to match, and, when the cavity lists terminal sizes, the blade size
-        has to be one of them.
-
-        :returns: The terminals.
-        :rtype: list[:class:`~harness_designer.database.global_db.terminal.Terminal`]
-        """
-
-        terminal_sizes = self.terminal_sizes
-        round_terminal = self.round_terminal
-
-        res = []
-
-        for terminal in self.housing.compat_terminals:
-            if terminal.round_terminal == round_terminal:
-                blade_size = terminal.blade_size
-                if (
-                    (blade_size and blade_size in terminal_sizes) or
-                    not terminal_sizes
-                ):
-                    res.append(terminal)
-
-        return res
 
 
 class CavityControl(QtWidgets.QTabWidget, LazyTabMixin):

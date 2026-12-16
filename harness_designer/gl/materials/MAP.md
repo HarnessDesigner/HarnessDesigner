@@ -19,11 +19,13 @@ needed.
 
 #### glowing.py
 
-`GlowingMaterial(GLMaterial)` — the one material subclass that does override `__init__` (extends
-via `super().__init__()`), adding an emissive term on top of the same base ambient/diffuse/specular
-fill every other material shares.
+`GlowingMaterial(GLMaterial)` — overrides `set_color()` (extends it via `super()`), adding an emissive
+term on top of the same base ambient/diffuse/specular fill every other material shares.
 
 #### material.py
+
+`set_color(color)` computes the terms (the constructor calls it), so a material can be recoloured in place
+and everything drawing with it follows.
 
 `GLMaterial` — the base class, and the whole rewrite's actual fix (rebuilt from scratch
 2026-09-15 at the user's request: "the system I have currently ends up changing the actual color

@@ -18,9 +18,12 @@ from ...geometry import angle as _angle
 from ... import config as _config
 from ...gl import materials as _materials
 from ... import utils as _utils
+from ...utils import mesh_surface as _mesh_surface
 from ...gl import vbo as _vbo_base
 from ...gl.canvas_base import interaction as _interaction
 from ...shapes import text as _text
+from ...add_handlers import base as _add_handler_base
+from ...drag_handlers import base as _drag_handler_base
 from ... import check_types as _check_types
 from ... import bounds as _bounds
 from ...crash_dump import Attr, capturable
@@ -517,6 +520,39 @@ class BaseVar:
         tmax = np.maximum(t[0], t[1])
 
         return np.min(tmax) >= max(0, np.max(tmin))
+
+    @_check_types.do
+    def hit_distance(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> float | None:
+        """
+        Find how far along a ray the object's mesh is hit, for the list picker.
+
+        This is what decides which object
+        :func:`~harness_designer.gl.object_picker.find_object_in_list` picks. A view
+        that overrides :meth:`hit_test_step3` has to override this to match before
+        it goes into such a list.
+
+        :param ray_origin: Start of the ray in world space.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Unit direction of the ray in world space.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: Distance to the nearest hit, ``inf`` when the ray misses, or
+                  ``None`` for an object that is picked by its box (a text, an empty
+                  mesh), where the box's distance counts.
+        :rtype: float | None
+        """
+
+        if self._vbo is None:
+            return float('inf')
+
+        if isinstance(self._vbo, _text.Text) or self._vbo.vertex_count == 0:
+            return None
+
+        vertices = (self._vbo.vertices.reshape(-1, 3) * self._scale) @ self._angle
+
+        return _mesh_surface.nearest_triangle_distance(
+            ray_origin - self._position, ray_dir, vertices)
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
@@ -1266,6 +1302,24 @@ class BaseVar:
         """
 
         return self._active_handler is not None
+
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The point a placement or drag armed on this view is moving.
+
+        :returns: The point, or ``None`` when nothing is being placed or dragged
+                  here.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        handlers = (_add_handler_base.AddHandlerBase, _drag_handler_base.DragHandlerBase)
+
+        if isinstance(self._active_handler, handlers):
+            return self._active_handler.placement_position
+
+        return None
 
     @_check_types.do
     def _render_geometry(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.TextureProgram"]) -> None:

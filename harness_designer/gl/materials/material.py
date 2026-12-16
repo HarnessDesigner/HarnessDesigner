@@ -108,6 +108,19 @@ class GLMaterial:
         :type color: :class:`~harness_designer.color.Color`
         """
 
+        self.set_color(color)
+
+    @_check_types.do
+    def set_color(self, color: _color.Color) -> None:
+        """
+        Recompute the shading terms from a color.
+
+        Whatever draws with this material picks the change up on its next frame.
+
+        :param color: Base RGBA color of the material.
+        :type color: :class:`~harness_designer.color.Color`
+        """
+
         self._color = color
 
         r, g, b, a = color.rgba_scalar

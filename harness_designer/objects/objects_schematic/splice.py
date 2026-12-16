@@ -96,6 +96,25 @@ class _RingDrag:
         # one gesture for the whole drag, as every drag does (WRITE_DESIGN.md section 4.12)
         self._project.begin_gesture()
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point:
+        """
+        The end of the ring being dragged.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        ring = self._view._ring
+
+        if self._index == 0:
+            x, z = ring.tip
+        else:
+            x, z = ring.far
+
+        return _point.Point(x, 0.0, z)
+
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA
         """
         Move or resize the ring to follow the mouse.
@@ -594,6 +613,21 @@ class Splice(_base_schematic.BaseSchematic):
             facade = handler.target
 
         return facade
+
+    @property
+    @_check_types.do
+    def placement_position(self) -> _Union["_point.Point", None]:
+        """
+        The point an armed placement or drag is moving on this splice.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if isinstance(self._active_handler, _RingDrag):
+            return self._active_handler.placement_position
+
+        return super().placement_position
 
     @_check_types.do
     def handle_interaction(

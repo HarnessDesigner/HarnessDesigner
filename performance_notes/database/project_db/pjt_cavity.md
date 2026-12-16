@@ -6,4 +6,4 @@ Getters that call `select` on every read (no stored-value guard; each is one dic
 
 7 setters; 6 of them call `PJTTableBase.update`. Outside a gesture that is `UPDATE` + `commit` (about 0.015 ms on WAL) + a cache mirror per write; inside `begin_gesture()` it only changes the cache and is flushed in one transaction on `end_gesture`. Drags and rotations run inside a gesture; anything else that sets several of these properties per user action pays one commit each.
 
-Selects by a column other than the id (answered from a lazily built index after the first call): `get_from_position2d_id` (by position2d_id), `get_from_position3d_id` (by position3d_id, terminal_position3d_id), `seal` (by cavity_id), `terminal` (by cavity_id).
+Selects by a column other than the id (answered from a lazily built index after the first call): `seal` (by cavity_id), `terminal` (by cavity_id).

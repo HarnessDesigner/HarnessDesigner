@@ -134,8 +134,7 @@ class Terminal(_base_3d.Base3D):
         Attr('_part', severity=2),
         Attr('_overlay_cavity_id', severity=2),
         Attr('_overlay_cavity_obj', severity=2),
-        Attr('_overlay_wire_surf_idx', severity=2),
-        Attr('_overlay_pin_surf_idx', severity=2),
+        Attr('_overlay_pin', severity=2),
     )
 
     parent: "_terminal.Terminal" = None
@@ -252,9 +251,7 @@ class Terminal(_base_3d.Base3D):
             self._overlay_cavity_id = None
             self._overlay_housing_3d = None
             self._overlay_cavity_obj = None
-            self._overlay_wire_surf_idx: int | None = None
-            self._overlay_wire_marker = None
-            self._overlay_pin_surf_idx: int | None = None
+            self._overlay_pin: bool = False
 
             # Set by set_snap_highlight() while an add-wire/drag session has
             # this terminal as a current snap target -- overrides the
@@ -408,12 +405,10 @@ class Terminal(_base_3d.Base3D):
 
         The lookup of the cavity and housing objects (walking ``get_object()`` chains)
         is cached by cavity id, so it is cheap while the owning cavity doesn't change.
-        The cavity's ``surf_idx``, ``wire_surf_idx`` and ``_wire_marker`` are read on
-        every call, uncached: ``match_cavity_surfaces`` runs asynchronously (once the
-        housing's model has loaded) and can still be pending the first few times the
-        terminal is drawn (for example on project load, where every object is built
-        before any housing's model callback has run), and caching a still unset value
-        would freeze the overlay off for good.
+        The cavity's surfaces are not looked at here: they get their meshes once the
+        housing's model has loaded, which can be after the terminal is first drawn
+        (on project load every object is built before any housing's model callback
+        has run), so they are read when drawing.
         """
 
         pjt_cavity = self.db_obj.cavity
@@ -434,21 +429,10 @@ class Terminal(_base_3d.Base3D):
                         self._overlay_cavity_obj = cavity_obj
                         self._overlay_housing_3d = housing_obj.obj3d
 
-        self._overlay_wire_surf_idx = None
-        self._overlay_wire_marker = None
-        self._overlay_pin_surf_idx = None
-
         if self._overlay_cavity_obj is None:
             return
 
-        cavity_3d = self._overlay_cavity_obj.obj3d
-        if cavity_3d.wire_surf_idx >= 0:
-            self._overlay_wire_surf_idx = cavity_3d.wire_surf_idx
-        elif cavity_3d._wire_marker is not None:  # NOQA
-            self._overlay_wire_marker = cavity_3d._wire_marker  # NOQA
-
-        if self._pin_overlay_needed(pjt_cavity) and cavity_3d.surf_idx >= 0:
-            self._overlay_pin_surf_idx = cavity_3d.surf_idx
+        self._overlay_pin = self._pin_overlay_needed(pjt_cavity)
 
     @_check_types.do
     def _pin_overlay_needed(self, pjt_cavity: "_pjt_cavity_db.PJTCavity") -> bool:
@@ -529,7 +513,7 @@ class Terminal(_base_3d.Base3D):
 
         cavity_obj = self._overlay_cavity_obj
         if cavity_obj is not None and cavity_obj.is_selected:
-            color = self._selected_material.diffuse
+            color = self._selected_material.color_scalar
         else:
             # self._unselected_material is a PolishedMaterial -- it remaps
             # any input color into a narrow metallic-looking band (see
@@ -546,17 +530,16 @@ class Terminal(_base_3d.Base3D):
         # highlight. Never applies to the pin-side overlay below, which
         # has nothing to do with where a wire attaches.
         if self._snap_highlight_material is not None:
-            wire_color = self._snap_highlight_material.diffuse
+            wire_color = self._snap_highlight_material.color_scalar
         else:
             wire_color = color
 
-        if self._overlay_wire_surf_idx is not None:
-            housing_3d.render_surface_overlay(shaders, self._overlay_wire_surf_idx, wire_color)
-        elif self._overlay_wire_marker is not None:
-            housing_3d.render_marker_overlay(shaders, self._overlay_wire_marker, wire_color)
+        cavity_3d = cavity_obj.obj3d
+        cavity_3d.wire_surface.render(shaders, wire_color)
 
-        if self._overlay_pin_surf_idx is not None:
-            housing_3d.render_surface_overlay(shaders, self._overlay_pin_surf_idx, color)
+        # the pin side is only marked on a real mesh surface, never on a marker
+        if self._overlay_pin and cavity_3d.surf_idx >= 0:
+            cavity_3d.terminal_surface.render(shaders, color)
 
     @property
     @_check_types.do

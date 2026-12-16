@@ -25,6 +25,10 @@ from .. import rotation_mesh as _rotation_mesh
 
 Config = _config.Config.editor_3d
 
+# gizmo settings that apply to rings already showing
+_SIZE_SETTINGS = ('diameter_scale', 'tube_diameter_scale')
+_COLOR_SETTINGS = ('x_color', 'y_color', 'z_color', 'outer_ring_color')
+
 AXES = _rotation_mesh.AXES
 
 # Tick-number font size, as a fraction of the gizmo radius -- kept
@@ -108,11 +112,6 @@ class Rings3D(_base_3d.Base3D):
 
         self._radius, self._object_radius = self._compute_radius_values()
 
-        # Signature of the config values baked into materials/meshes —
-        # render() dirty-checks this each frame so config edits made from
-        # UI controls apply live (no dependency on ConfigDB.bind)
-        self._config_sig = self._current_config_sig()
-
         # Track angle and scale changes made from UI controls while the
         # rings are visible. The position is NOT copied — every sub-ring
         # shares the object's own Point instance directly, so they are
@@ -161,6 +160,8 @@ class Rings3D(_base_3d.Base3D):
         self._compute_obb()
         self._compute_aabb()
 
+        self._bind_config()
+
     @_check_types.do
     def _build_colors(self) -> None:
         """
@@ -174,47 +175,72 @@ class Rings3D(_base_3d.Base3D):
         }
         self._outer_color = _color.Color(*ring_config.outer_ring_color)
 
-    @staticmethod
     @_check_types.do
-    def _current_config_sig() -> tuple:
+    def _bind_config(self) -> None:
         """
-        Return a comparable snapshot of the settings that affect the gizmo.
-
-        :returns: Diameter scales and ring colours.
-        :rtype: tuple
+        Follow the gizmo settings, so edits apply to rings already showing.
         """
 
         ring_config = Config.rotation_handler
-        return (
-            float(ring_config.diameter_scale),
-            float(ring_config.tube_diameter_scale),
-            tuple(ring_config.x_color),
-            tuple(ring_config.y_color),
-            tuple(ring_config.z_color),
-            tuple(ring_config.outer_ring_color),
-        )
+
+        for setting_name in _SIZE_SETTINGS:
+            ring_config.bind(self._on_size_config, setting_name)
+
+        for setting_name in _COLOR_SETTINGS:
+            ring_config.bind(self._on_color_config, setting_name)
 
     @_check_types.do
-    def _refresh_from_config(self) -> None:
+    def _unbind_config(self) -> None:
         """
-        React to a change of the gizmo settings.
-
-        Rebuilds the torus meshes when the tube diameter changed, then recomputes the
-        ring size.
+        Stop following the gizmo settings.
         """
 
-        old_sig = self._config_sig
-        self._config_sig = self._current_config_sig()
+        ring_config = Config.rotation_handler
 
-        # tube_diameter_scale only ever affects the torus, which a ring with
-        # none (the wire roll ring) does not have
-        if self._HAS_TORUS and old_sig[1] != self._config_sig[1]:
+        for setting_name in _SIZE_SETTINGS:
+            ring_config.unbind(self._on_size_config, setting_name)
+
+        for setting_name in _COLOR_SETTINGS:
+            ring_config.unbind(self._on_color_config, setting_name)
+
+    @_check_types.do
+    def _on_size_config(self, _: _config.ConfigDB, setting_name: str) -> None:
+        """
+        Resize the rings after a size setting changed.
+
+        :param _: Config section that changed.
+        :type _: :class:`~harness_designer.config.ConfigDB`
+
+        :param setting_name: Setting that changed.
+        :type setting_name: str
+        """
+
+        if setting_name == 'tube_diameter_scale' and self._HAS_TORUS:
             for ring in self._rings.values():
-                ring.torus.rebuild(
-                    float(Config.rotation_handler.tube_diameter_scale),
-                    self._context)
+                ring.set_tube_diameter_scale(float(Config.rotation_handler.tube_diameter_scale))
 
         self._compute_size()
+
+        self.editor3d.Refresh()
+
+    @_check_types.do
+    def _on_color_config(self, _: _config.ConfigDB, setting_name: str) -> None:
+        """
+        Recolor the rings after a color setting changed.
+
+        :param _: Config section that changed.
+        :type _: :class:`~harness_designer.config.ConfigDB`
+
+        :param setting_name: Setting that changed.
+        :type setting_name: str
+        """
+
+        self._build_colors()
+
+        for axis, ring in self._rings.items():
+            ring.set_colors(self._colors[axis], self._outer_color)
+
+        self.editor3d.Refresh()
 
     @property
     @_check_types.do
@@ -293,6 +319,8 @@ class Rings3D(_base_3d.Base3D):
         """
         Unbind from the tracked object and free the rings' GL buffers.
         """
+
+        self._unbind_config()
 
         # the position is the object's own Point instance — Base3D bound our
         # _update_position to it, so it must be released explicitly
@@ -808,19 +836,13 @@ class Rings3D(_base_3d.Base3D):
         """
         Draw every axis's ring.
 
-        The gizmo settings are checked each frame so edits apply live. Floor
-        reflection is turned off while the gizmo is drawn and restored afterwards,
+        Floor reflection is turned off while the gizmo is drawn and restored afterwards,
         and the stripe clip window is reset because another draw in the same frame
         can leave it set.
 
         :param shaders: The canvas's shader programs.
         :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
-
-        # Live config tracking: rebuild sizing/mesh/colors when any of the
-        # gizmo settings changed since the last frame
-        if self._config_sig != self._current_config_sig():
-            self._refresh_from_config()
 
         faces_program = shaders.faces
 

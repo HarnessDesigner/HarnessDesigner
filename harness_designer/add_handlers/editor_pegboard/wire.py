@@ -224,6 +224,21 @@ class Wire(_base.AddHandlerBase):
     # Entry point
     # ------------------------------------------------------------------
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The end being placed, the snap location while snapped.
+
+        :returns: The point, bound to the preview object.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        if self._extension_mode:
+            return self._source_point
+
+        return self._growing_point
+
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,

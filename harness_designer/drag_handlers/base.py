@@ -55,6 +55,18 @@ class DragHandlerBase:
         self.canvas = canvas
         self.target = target
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The point this drag is moving, shown in the status bar.
+
+        :returns: The point, or ``None`` when there is none to show.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        return None
+
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:
         """

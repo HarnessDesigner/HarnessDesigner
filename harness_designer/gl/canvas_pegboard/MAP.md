@@ -12,6 +12,7 @@ focal position, zoom changes distance from the focal plane). Near-identical twin
 `canvas_schematic.Camera`: same docstring, same mechanics, differing only cosmetically (wording,
 where the default-distance constant is placed) — not in behavior.
 
+**Camera events:** every move these cameras override (`CenterOn`, `Zoom`, `zoom_at_point`, `zoom_to_fit`) ends with `_send_event`, as the `CameraBase` moves do; a new override must send one too, or the status bar and any armed handler miss the move. 
 #### canvas.py
 
 `Canvas(CanvasBase)` — the Peg Board Editor's GL surface. Reuses each placed part's EXISTING
@@ -43,7 +44,7 @@ shell the way the three main render shaders were.
 
 #### mouse_handler.py
 
-`MouseHandler(MouseHandlerBase)` — the only override is `_get_view_object`, returning
+`MouseHandler(MouseHandlerBase)` — overrides `_get_view_object`, returning
 `obj.objpegboard`. The old pegboard-only `_find_anchor_at_point` AABB hit-test is gone from current
 source: this file is now exactly as thin as the 3D/schematic editors' and goes through the same
 shared `gl.object_picker`/`MouseHandlerBase` dispatch they do — this closes the one gap `harness_designer/gl/canvas_base/MAP.md` DESIGN NOTES's

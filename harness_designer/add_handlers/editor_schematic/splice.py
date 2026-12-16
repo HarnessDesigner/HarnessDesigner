@@ -192,6 +192,21 @@ class Splice(_base.AddHandlerBase):
 
         return obj.objschematic
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The point on the wire the splice is snapped to.
+
+        :returns: The point, or ``None`` while it is over no wire.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if self.target is None or self._snapped_wire is None:
+            return None
+
+        return self.target.db_obj.position2d
+
     @_check_types.do
     def __call__(
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,

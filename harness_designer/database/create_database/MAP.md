@@ -68,7 +68,7 @@ DDL/seed for the `cads` file/resource table (CAD file attachments for catalog pa
 
 #### cavities.py
 
-DDL/seed for the `cavities` global-catalog table. Its position column defaults to `'"[0.0, 0.0, 0.0]"'` (a world-origin default, never NULL) — the intended pattern for a column that can never legitimately be `None`; contrast `models3d.py`'s `point3d` column, which defaults to `'NULL'`.
+DDL/seed for the `cavities` global-catalog table. Its position column defaults to `'"[0.0, 0.0, 0.0]"'` (a world-origin default, never NULL) — the intended pattern for a column that can never legitimately be `None`; contrast `models3d.py`'s `point3d` column, which defaults to `'NULL'`. `compat_terminals` holds the part numbers of the terminals set for a cavity, separated by ", "; the sibling `harness_designer_database` builder declares the same column.
 
 #### cavity_locks.py
 

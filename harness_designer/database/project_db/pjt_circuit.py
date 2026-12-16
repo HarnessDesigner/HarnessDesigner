@@ -2124,7 +2124,7 @@ class PJTCircuitControl(QtWidgets.QTabWidget):
 
         length_page = _prop_ctrls.Category(self, 'Length')
 
-        total_length_group = _prop_ctrls.Property(weight_page, 'Total Wire Length', orientation='vertical')
+        total_length_group = _prop_ctrls.Property(length_page, 'Total Wire Length', orientation='vertical')
         length_page.addWidget(total_length_group)
 
         self.wire_length_mm_ctrl = _prop_ctrls.StringProperty(total_length_group, 'Millimeters', read_only=True)

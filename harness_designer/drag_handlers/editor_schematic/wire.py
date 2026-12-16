@@ -786,6 +786,7 @@ class Wire(_editor_schematic.DragHandlerSchematic):
         # handler is inert for the rest of the gesture: the wire's own
         # waypoint structure changed out from under self._plan.
         self._rerouted = False
+        self._pointer_along: float | None = None
 
         # Open the move gesture for this drag's whole lifetime -- see
         # editor_schematic/generic.py Generic.__init__ for the same hook,
@@ -794,6 +795,29 @@ class Wire(_editor_schematic.DragHandlerSchematic):
         # for as long as this is open. Last statement in __init__ on
         # purpose -- see editor_3d/generic.py's identical note.
         canvas.mainframe.project.begin_gesture()
+
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The point of the dragged segment level with the pointer.
+
+        :returns: The point, or ``None`` when there is none to show.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if self._rerouted or self._pointer_along is None:
+            return None
+
+        plan = self._plan
+
+        if plan.horizontal:
+            low, high = sorted((float(plan.p_near.x), float(plan.p_far.x)))
+            return _point.Point(min(max(self._pointer_along, low), high), 0.0, float(plan.p_near.z))
+
+        low, high = sorted((float(plan.p_near.z), float(plan.p_far.z)))
+
+        return _point.Point(float(plan.p_near.x), 0.0, min(max(self._pointer_along, low), high))
 
     @_debug.logfunc
     @_check_types.do
@@ -821,6 +845,7 @@ class Wire(_editor_schematic.DragHandlerSchematic):
 
         plan = self._plan
         world_pos = self._world_xz(mouse_pos)
+        self._pointer_along = float(world_pos.x if plan.horizontal else world_pos.z)
 
         if plan.horizontal:
             candidate = float(world_pos.z)

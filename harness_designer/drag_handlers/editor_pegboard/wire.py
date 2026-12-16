@@ -306,6 +306,22 @@ class Wire(_editor_pegboard.DragHandlerPegboard, _wire_drag_base.WireDragMixin):
         if any(row.bundle_id is not None for row in rows):
             _rope_pull_handler.realize_length_change(mainframe, wire_db_obj, in_progress=False)
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _Union["_point.Point", None]:
+        """
+        The end being dragged (on its snap target while snapped), or the
+        spot the wire was grabbed by when two of its points move together.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if len(self.moving) == 1:
+            return self.moving[0]
+
+        return self.anchor
+
     @_check_types.do
     def __call__(self, delta: "_point.Point", mouse_pos: "_point.Point") -> None:
         """

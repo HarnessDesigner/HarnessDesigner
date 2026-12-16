@@ -253,16 +253,20 @@ class ConcentricSectionWidget(QtWidgets.QWidget):
             self._panel.clear()
             return
 
-        spec = self._view.section()
-        placed = spec.find(key)
+        try:
+            spec = self._view.section()
+            placed = spec.find(key)
 
-        detail = self._details.get(key)
-        if detail is None:
-            detail = _section_model.WireDetail(name=str(key))
+            detail = self._details.get(key)
+            if detail is None:
+                detail = _section_model.WireDetail(name=str(key))
 
-        helix = _section_model.helix_length_mm(
-            spec.run_length_mm, placed.axis_distance_mm, placed.lay_length_mm)
-        self._panel.show_wire(detail, placed.cable, spec.run_length_mm, helix)
+            helix = _section_model.helix_length_mm(
+                spec.run_length_mm, placed.axis_distance_mm, placed.lay_length_mm)
+            self._panel.show_wire(detail, placed.cable, spec.run_length_mm, helix)
+        except Exception:  # NOQA
+            # the selected wire is not in this cross-section: the pane shows no wire
+            self._panel.clear()
 
     # ── the buffer, for the GL texture ────────────────────────────────────
     @_check_types.do

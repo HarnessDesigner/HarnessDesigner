@@ -254,6 +254,8 @@ class Section(_base_pegboard.BasePegboard):
         # zone an in-progress resize started on and the OPPOSITE (unmoving)
         # edges, frozen at press time so a drag measures from one anchor.
         self._resize_zone: tuple[str | None, str | None] | None = None
+        # set once a press on the section has moved it, for the status bar
+        self._window_dragged = False
         self._resize_fixed_x: float | None = None
         self._resize_fixed_z: float | None = None
         self._resize_cursor_active = False
@@ -668,6 +670,8 @@ class Section(_base_pegboard.BasePegboard):
 
         delta = self._host.sub_window_moved()
         if delta.x() or delta.y():
+            self._window_dragged = True
+
             # the delta is in the HOST's logical pixels; world units are mm
             host_dpr = self._host.devicePixelRatio()
             with self._position:
@@ -1193,6 +1197,21 @@ class Section(_base_pegboard.BasePegboard):
         self._host.clear_hover()
         self._regrab_texture()
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _Union["_point.Point", None]:
+        """
+        The section's position while it is being moved or resized.
+
+        :returns: The point, or ``None`` when there is none to show.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if self._resize_zone is not None or (self._window_dragged and self._host.has_press()):
+            return self._position
+
+        return None
+
     @_check_types.do
     def handle_interaction(
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
@@ -1229,6 +1248,7 @@ class Section(_base_pegboard.BasePegboard):
         Interaction = _interaction.MouseInteraction
 
         if interaction_type == Interaction.LEFT_DOWN:
+            self._window_dragged = False
             zone = self._resize_zone_at(current_pos)
             if zone is not None:
                 self._start_resize(zone)

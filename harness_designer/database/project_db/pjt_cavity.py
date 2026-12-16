@@ -122,42 +122,6 @@ class PJTCavitiesTable(PJTTableBase):
         return self._controls[index]
 
     @_check_types.do
-    def get_from_position3d_id(self, position3d_id: bytes) -> "PJTCavity":
-        """
-        Return the cavity that uses a 3D point as its position or terminal point.
-
-        :param position3d_id: Row id of the 3D point.
-        :type position3d_id: bytes
-
-        :returns: The first matching cavity, or ``None``.
-        :rtype: :class:`PJTCavity` | None
-        """
-
-        rows = self.select('id', position3d_id=position3d_id)
-        if rows:
-            return self[rows[0][0]]
-
-        rows = self.select('id', terminal_position3d_id=position3d_id)
-        if rows:
-            return self[rows[0][0]]
-
-    @_check_types.do
-    def get_from_position2d_id(self, position2d_id: bytes) -> "PJTCavity":
-        """
-        Return the cavity that uses a schematic point as its position.
-
-        :param position2d_id: Row id of the schematic point.
-        :type position2d_id: bytes
-
-        :returns: The first matching cavity, or ``None``.
-        :rtype: :class:`PJTCavity` | None
-        """
-
-        rows = self.select('id', position2d_id=position2d_id)
-        if rows:
-            return self[rows[0][0]]
-
-    @_check_types.do
     def _table_needs_update(self) -> bool:
         """
         Return whether the ``pjt_cavities`` table lacks any field of its schema.

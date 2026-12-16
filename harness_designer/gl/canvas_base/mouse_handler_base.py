@@ -34,6 +34,7 @@ from ...geometry import point as _point
 from ... import config as _config
 from .. import events as _events
 from . import drag_pointer as _drag_pointer
+from . import hover_popup as _hover_popup
 from . import interaction as _interaction
 from ...objects import housing as _housing
 from ... import check_types as _check_types
@@ -204,6 +205,10 @@ class MouseHandlerBase:
         self._last_move_cell: _MoveCell | None = None
 
         self._gl_mouse_event: _events.GLEvent | _events.GLObjectEvent | None = None
+
+        # set while a view's popup is waiting to show or showing (_create_popup_timer)
+        self._popup_timer: QtCore.QTimer | None = None
+        self._popup: _hover_popup.HoverPopup | None = None
 
         # Last position handed to an active/newly-armed handler via
         # _dispatch_to_active_handler -- independent of _mouse_pos (which
@@ -1191,6 +1196,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         mouse_pos = _qt_pos(evt)
         self._mouse_pos = mouse_pos
         self._is_motion = False
@@ -1230,6 +1237,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt mouse event.
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
+
+        self.cancel_popup_timer()
 
         refresh = False
 
@@ -1373,6 +1382,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         mouse_pos = _qt_pos(evt)
 
         clicked_object = self._pick_object(mouse_pos)
@@ -1406,6 +1417,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt mouse event.
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
+
+        self.cancel_popup_timer()
 
         refresh = False
 
@@ -1449,6 +1462,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         self._is_motion = False
 
         mouse_pos = _qt_pos(evt)
@@ -1480,6 +1495,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         mouse_pos = _qt_pos(evt)
 
         event = _events.GLEvent(_events.EVT_GL_MIDDLE_DCLICK)
@@ -1508,6 +1525,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt mouse event.
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
+
+        self.cancel_popup_timer()
 
         refresh = False
 
@@ -1596,6 +1615,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         self._is_motion = False
 
         mouse_pos = _qt_pos(evt)
@@ -1627,6 +1648,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         mouse_pos = _qt_pos(evt)
 
         event = _events.GLEvent(_events.EVT_GL_RIGHT_DCLICK)
@@ -1653,6 +1676,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt wheel event.
         :type evt: :class:`~harness_designer.event_records.WheelEvent`
         """
+
+        self.cancel_popup_timer()
 
         mouse_pos = _qt_pos(evt)
         clicked_object = self._pick_object(mouse_pos)
@@ -1843,6 +1868,80 @@ class MouseHandlerBase:
         camera.PanTilt(yaw_delta / 6, pitch_delta / 6)
 
     @_check_types.do
+    def _create_popup_timer(self, mouse_pos: _point.Point) -> None:
+        """
+        Start the timer of the popup shown under a resting pointer.
+
+        Does nothing here; a view that has such a popup overrides it and sets
+        ``_popup_timer``. Called for a move no handler consumed, with no button
+        held.
+
+        :param mouse_pos: Where the pointer is on the canvas.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
+    @_check_types.do
+    def cancel_popup_timer(self) -> None:
+        """
+        Cancel the popup timer, if there is one. Every mouse callback starts with this.
+        """
+
+        if self._popup_timer is not None:
+            # the callbacks run on the controlling worker, the timer lives on the main thread
+            _app.CallAfter(self._stop_popup_timer)
+
+    @_check_types.do
+    def _stop_popup_timer(self) -> None:
+        """
+        Stop and drop the popup timer and close the popup.
+        """
+
+        if self._popup_timer is not None:
+            self._popup_timer.stop()
+            self._popup_timer = None
+
+        if self._popup is not None:
+            self._popup.hide()
+
+    @_check_types.do
+    def _show_popup(self, text: str, mouse_pos: _point.Point) -> None:
+        """
+        Show the popup beside the pointer. Runs on the main thread.
+
+        :param text: What the popup says.
+        :type text: str
+
+        :param mouse_pos: Where the pointer is on the canvas.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        if self._popup is None:
+            # made on first use: the canvas has no window around it when the handler is created
+            self._popup = _hover_popup.HoverPopup(self.canvas.parentWidget())
+
+        pointer = QtCore.QPoint(int(mouse_pos.x), int(mouse_pos.y))
+        self._popup.show_text(text, self.canvas.mapTo(self._popup.parentWidget(), pointer))
+
+    @_check_types.do
+    def _send_object_drag(self, evt: _event_records.MouseEvent) -> None:
+        """
+        Emit the object drag event for the object being dragged.
+
+        Only while a handler is still armed after the move step.
+
+        :param evt: Copy of the Qt mouse event of the move.
+        :type evt: :class:`~harness_designer.event_records.MouseEvent`
+        """
+
+        target = self.canvas.active_handler_obj
+        if target is None:
+            return
+
+        event = _events.GLObjectEvent(_events.EVT_GL_OBJECT_DRAG)
+        event.SetGLObject(target.parent)
+        self._send_event(event, evt)
+
+    @_check_types.do
     def on_mouse_motion(self, evt: _event_records.MouseEvent) -> None:
         """
         Handle a mouse move.
@@ -1855,6 +1954,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt mouse event.
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
+
+        self.cancel_popup_timer()
 
         mouse_pos = _qt_pos(evt)
 
@@ -1894,9 +1995,17 @@ class MouseHandlerBase:
             # sessions anyone actually finished exercising end to end.
             if evt.buttons != QtCore.Qt.MouseButton.NoButton:
                 self._is_motion = True
+                self._send_object_drag(evt)
+            else:
+                # a placement session takes plain moves too: still report the pointer, so the coordinates follow it
+                self._send_event(_events.GLEvent(_events.EVT_GL_MOUSE_MOVE), evt)
 
             # _apply_move_step has repainted the canvas
             return
+
+        # no handler took the move, so the pointer may be coming to rest over something
+        if evt.buttons == QtCore.Qt.MouseButton.NoButton:
+            self._create_popup_timer(mouse_pos)
 
         # A handler can still be armed (e.g. the rotation gizmo's outer-
         # ring tick hover) even when it declines to consume this MOVE --
@@ -1987,6 +2096,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         if not self._is_motion:
             with self.canvas:
                 mouse_pos = _qt_pos(evt)
@@ -2012,6 +2123,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         self._is_motion = False
         _app.CallAfter(self.canvas.grabMouse)
         self._mouse_pos = _qt_pos(evt)
@@ -2026,6 +2139,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt mouse event.
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
+
+        self.cancel_popup_timer()
 
         mouse_pos = _qt_pos(evt)
         selected = self._pick_object(mouse_pos)
@@ -2048,6 +2163,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt mouse event.
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
+
+        self.cancel_popup_timer()
 
         if not self._is_motion:
             with self.canvas:
@@ -2074,6 +2191,8 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
+        self.cancel_popup_timer()
+
         self._is_motion = False
         _app.CallAfter(self.canvas.grabMouse)
         self._mouse_pos = _qt_pos(evt)
@@ -2088,6 +2207,8 @@ class MouseHandlerBase:
         :param evt: Copy of the Qt mouse event.
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
+
+        self.cancel_popup_timer()
 
         mouse_pos = _qt_pos(evt)
         selected = self._pick_object(mouse_pos)

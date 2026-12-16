@@ -8,6 +8,8 @@ No module docstring; package marker only.
 
 `get_axis`/`set_axis`/`axis_color` — explicit per-axis (`'x'`/`'y'`/`'z'`) branches instead of `getattr`/`setattr`, so an unknown axis fails loudly (matches the codebase-wide "never use getattr/hasattr to control flow" convention — see MEMORY.md).
 
+Gizmo settings (`Config.<view>.rotation_handler`: ring size, tube thickness, colours) apply to rings already showing through config callbacks: each view's gizmo binds them in `_bind_config()`, the last step of its `__init__`, and `detach()` starts with `_unbind_config()`. A new live setting goes in that module's `_SIZE_SETTINGS` or `_COLOR_SETTINGS`.
+
 #### rotation_mesh.py
 
 Shared geometry helpers — per-axis ring-plane orientation math (`slot_ring_angle`/`slot_normal`), angle wrapping (`wrap_angle`), and the unit torus mesh (`build_ring_mesh`) the always-on activation ring renders. Ring planes follow the same nested Euler order `objects.objectsvar..._angle.Angle.from_euler` itself uses — effective matrix `Ry*Rx*Rz` (Z innermost, X middle, Y outermost), verified numerically in this module's own docstring.

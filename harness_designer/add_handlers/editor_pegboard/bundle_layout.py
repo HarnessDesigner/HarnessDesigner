@@ -129,6 +129,18 @@ class BundleLayout(_base.AddHandlerBase):
 
         return self._finalized
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The position of the object being placed, the snap location while snapped.
+
+        :returns: The point, bound to the preview object.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        return self.target.objpegboard.position
+
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,

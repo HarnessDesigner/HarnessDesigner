@@ -288,6 +288,21 @@ class WireServiceLoop(_base.AddHandlerBase):
 
         return self._finalized
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The position of the loop on its wire.
+
+        :returns: The point, or ``None`` once there is no preview.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if self.target is None:
+            return None
+
+        return self.target.obj3d.start_position
+
     @_check_types.do
     def __call__(self, last_pos: _point.Point, current_pos: _point.Point,
                  had_motion: bool, interaction_type: _interaction.MouseInteraction,

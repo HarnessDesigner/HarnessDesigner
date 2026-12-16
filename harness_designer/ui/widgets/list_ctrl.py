@@ -609,6 +609,23 @@ class ListCtrl(QtWidgets.QWidget):
         return res
 
     @_check_types.do
+    def set_items(self, items: list[str | float | int]) -> None:
+        """
+        Replace every value without emitting signals.
+
+        An add or edit in progress is abandoned, so it cannot land in the new list.
+
+        :param items: The new values, shown in sorted order.
+        :type items: list[str | float | int]
+        """
+
+        self._exit_edit_mode()
+        self._list.clear()
+
+        for item in sorted(items):
+            self._list.addItem(str(item))
+
+    @_check_types.do
     def clear(self) -> None:
         """
         Remove all items without emitting signals.

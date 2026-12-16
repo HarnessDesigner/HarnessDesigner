@@ -170,20 +170,8 @@ class Housing(_base_3d.Base3D):
         """
         Build the placeholder box, the surface picker and start loading the model.
 
-        It also sets up the caches of the overlay decals. The decals are redrawn every
-        frame (persistent cavity markers, every seated terminal's overlay), and this
-        housing's ``render()`` runs more than once per frame while selected (see the
-        deferred colour and depth only passes of ``CanvasBase._draw_scene`` for a
-        selected translucent object), so recomputing and uploading on every call made
-        camera movement stutter visibly:
-
-        * _overlay_vbos: One persistent vertex buffer per decal, keyed by
-                         ``('surf', surf_idx)`` or ``('marker', id(marker))``.
-        * _overlay_positions: The exact positions array last drawn for each key, kept
-                              alive so that an ``is`` check can skip the normal, pack
-                              and upload work when the same array comes back.
-        * _overlay_geom_cache: Set up for transformed decal geometry; nothing
-                               currently stores anything in it.
+        The buffers of the cavity overlays are made once the model is loaded, see
+        :meth:`match_cavity_surfaces`.
 
         :param parent: The housing wrapper object this view belongs to.
         :type parent: :class:`~harness_designer.objects.housing.Housing`
@@ -223,41 +211,14 @@ class Housing(_base_3d.Base3D):
 
         canvas3d = parent.mainframe.editor3d.editor
         self._picker = _mesh_surface_picker.MeshSurfacePicker(self, canvas3d)
-        # Thin, derived surf_idx -> Cavity3D lookup used only to dispatch a
-        # ray-cast hit to the right cavity (on_surface_selected/
-        # try_pick_cavity below) -- rebuilt from scratch on every
-        # match_cavity_surfaces() pass, never treated as authoritative
-        # selection state. Each cavity's own selection/overlay/marker state
-        # lives on the Cavity3D itself (see objects_3d/cavity.py) -- driven
-        # by the same generic is_selected/render_selected_overlay()
-        # mechanism every other object type already uses, not by a
-        # housing-side side-channel.
+        # Which mesh surfaces match_cavity_surfaces() has already given to a
+        # cavity, so that it does not hand one out twice. Rebuilt from scratch
+        # on every pass. Picking does not read it, and each cavity's selection,
+        # surface and marker state lives on the Cavity3D itself.
         self._surf_to_cavity: dict = {}
-        # One persistent VBO per decal drawn by _draw_overlay_faces (keyed
-        # by ('surf', surf_idx) / ('marker', marker_idx)) -- these decals
-        # redraw every single frame (persistent cavity markers, every
-        # seated terminal's overlay), and this housing's own render() runs
-        # more than once per frame while selected (see
-        # canvas_base.CanvasBase._draw_scene's deferred color + depth-only
-        # passes for a selected translucent object), so a naive
-        # recompute-and-reupload on every call made camera movement
-        # visibly stutter with any cavities/terminals selected. Two
-        # caches keep repeat calls (same frame's extra render() pass, or a
-        # later frame where only the camera -- not this housing -- moved)
-        # cheap:
-        # - _overlay_positions[key]: the exact positions_world array
-        #   object last drawn for this key, kept alive so an `is` check
-        #   in _draw_overlay_faces can skip the normal/pack/GPU-upload
-        #   work entirely when the caller hands back the same object.
-        # - _overlay_geom_cache[key]: (transform_stamp, positions_world) --
-        #   lets render_surface_overlay/render_marker_overlay skip
-        #   re-gathering + re-transforming a decal's own local vertices (an
-        #   indexed-array times a matrix, done fresh every call previously)
-        #   whenever this housing's own rotation/scale/position haven't
-        #   changed since. See _overlay_transform_stamp.
+        # Buffer id -> the surface buffers this housing uses, one per cavity
+        # side. Every housing of the same part uses the same buffers.
         self._overlay_vbos: dict = {}
-        self._overlay_positions: dict = {}
-        self._overlay_geom_cache: dict = {}
 
         if model is not None:
             model.load(self._part.manufacturer.name,
@@ -536,12 +497,174 @@ class Housing(_base_3d.Base3D):
             wire_idxs = [best_si]
 
         cavity_3d.wire_surf_idx = wire_idxs[0]
+        cavity_3d.wire_surf_idxs = wire_idxs
         for si in wire_idxs:
             self._surf_to_cavity.setdefault(si, cavity_3d)
 
-    @_debug.logfunc
     @_check_types.do
     def match_cavity_surfaces(self) -> None:
+        """
+        Match the cavities to the housing mesh and give their surfaces their meshes.
+
+        See :meth:`_match_cavity_surfaces` and :meth:`_build_overlay_vbos`.
+        """
+
+        self._match_cavity_surfaces()
+        self._build_overlay_vbos()
+
+    @_check_types.do
+    def _place_cavity_surfaces(self) -> None:
+        """
+        Move the pick boxes of every cavity surface to where the housing is now.
+        """
+
+        for cavity_3d in self.cavities:
+            cavity_3d.wire_surface.place()
+            cavity_3d.terminal_surface.place()
+
+    @_check_types.do
+    def _update_position(self, position: _point.Point) -> None:
+        """
+        Follow a move, and take the cavity surfaces' boxes along.
+
+        :param position: The new position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        super()._update_position(position)
+        self._place_cavity_surfaces()
+
+    @_check_types.do
+    def _update_angle(self, angle: _angle.Angle) -> None:
+        """
+        Follow a rotation, and take the cavity surfaces' boxes along.
+
+        :param angle: The new angle.
+        :type angle: :class:`~harness_designer.geometry.angle.angle.Angle`
+        """
+
+        super()._update_angle(angle)
+        self._place_cavity_surfaces()
+
+    @_check_types.do
+    def _update_scale(self, scale: _point.Point) -> None:
+        """
+        Follow a change of scale, and take the cavity surfaces' boxes along.
+
+        :param scale: The new scale.
+        :type scale: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        super()._update_scale(scale)
+        self._place_cavity_surfaces()
+
+    @_check_types.do
+    def _overlay_vbo(self, id_: str, surf_idxs: list[int],
+                     marker: _CavityMarker | None) -> _vbo.PooledVBOHandler | None:
+        """
+        Return the buffer of one cavity side, uploading it only if it is not already there.
+
+        The side is the mesh surfaces ``surf_idxs`` if there are any, else the
+        marker.
+        A surface is cut out of the model's own buffer, so it is in the housing's
+        local space with the model's normals and is drawn with the housing's
+        transform, like the model.
+
+        A buffer already under this id is uploaded again only when the geometry
+        differs, which means the part's model or surfaces were edited.
+
+        :param id_: Buffer id, ``<part number>:C<cavity index>:<W or T>``.
+        :type id_: str
+
+        :param surf_idxs: Indices of the side's mesh surfaces, empty for none.
+        :type surf_idxs: list[int]
+
+        :param marker: The side's marker, or ``None``.
+        :type marker: :class:`_CavityMarker`
+
+
+        :returns: The buffer, or ``None`` when the side has no geometry.
+        :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler` | None
+        """
+
+        surfaces = self._picker.surfaces
+        tri_indices = [ti for i in surf_idxs if 0 <= i < len(surfaces)
+                       for ti in surfaces[i].tri_indices]
+
+        if tri_indices:
+            triangles = np.asarray(tri_indices, dtype=np.int64)
+            indices = (triangles[:, None] * 3 + np.arange(3, dtype=np.int64)).ravel()
+            positions, smooth_normals, face_normals = [
+                values.reshape(-1, 3)[indices]
+                for values in (self._vbo.vertices, self._vbo.smooth_normals, self._vbo.face_normals)]
+        elif marker is not None:
+            positions = marker.local_verts
+            smooth_normals = face_normals = np.tile(marker.normal, (len(positions), 1))
+        else:
+            return None
+
+        if not len(positions):
+            return None
+
+        packed = np.concatenate(
+            [positions.reshape(-1), smooth_normals.reshape(-1), face_normals.reshape(-1)]).astype(np.float32)
+
+        if id_ not in _vbo.PooledVBOHandler:
+            vbo = _vbo.PooledVBOHandler(id_, packed, len(positions))
+        else:
+            vbo = _vbo.PooledVBOHandler(id_)
+
+            if not np.array_equal(vbo.data, packed):
+                vbo.update(packed, len(positions))
+
+        return vbo
+
+    @_check_types.do
+    def _build_overlay_vbos(self) -> None:
+        """
+        Give every cavity surface its buffer.
+
+        One buffer exists per housing part, cavity and side, named
+        ``<part number>:C<cavity index>:<W or T>``, and every housing of that part
+        draws it. Each is handed to the matching surface object of its cavity,
+        which makes its pick solid and boxes from it.
+        """
+
+        part_number = self._part.part_number
+        vbos = {}
+
+        with self.mainframe.editor3d.context:
+            for cavity_3d in self.cavities:
+                prefix = f'{part_number}:C{cavity_3d.db_obj.part.idx}:'
+
+                wire_vbo = self._overlay_vbo(
+                    prefix + 'W', cavity_3d.wire_surf_idxs, cavity_3d._wire_marker)  # NOQA
+                cavity_3d.wire_surface.set_mesh(
+                    self, wire_vbo, cavity_3d._wire_marker is not None)  # NOQA
+
+                terminal_vbo = self._overlay_vbo(
+                    prefix + 'T', cavity_3d.terminal_surf_idxs, cavity_3d._terminal_marker)  # NOQA
+                cavity_3d.terminal_surface.set_mesh(
+                    self, terminal_vbo, cavity_3d._terminal_marker is not None)  # NOQA
+
+                for side, vbo in (('W', wire_vbo), ('T', terminal_vbo)):
+                    if vbo is not None:
+                        vbos[prefix + side] = vbo
+
+        # the user count decides where the pool keeps a buffer, as for models
+        for id_, vbo in vbos.items():
+            if self._overlay_vbos.get(id_) is not vbo:
+                vbo.ref_count += 1
+
+        for id_, vbo in self._overlay_vbos.items():
+            if vbos.get(id_) is not vbo:
+                vbo.ref_count -= 1
+
+        self._overlay_vbos = vbos
+
+    @_debug.logfunc
+    @_check_types.do
+    def _match_cavity_surfaces(self) -> None:
         """
         Match the cavities to surfaces of the housing mesh and build the markers.
 
@@ -593,6 +716,8 @@ class Housing(_base_3d.Base3D):
         for cavity_3d in cavities:
             cavity_3d._terminal_marker = None  # NOQA
             cavity_3d._wire_marker = None  # NOQA
+            cavity_3d.terminal_surf_idxs = []
+            cavity_3d.wire_surf_idxs = []
 
         # Cavities with no distinguishable recessed mesh surface of their own
         # (single-plane housings) get a synthetic marker instead, built
@@ -688,11 +813,13 @@ class Housing(_base_3d.Base3D):
 
             if term_idxs:
                 cavity_3d.surf_idx = term_idxs[0]
+                cavity_3d.terminal_surf_idxs = term_idxs
                 for si in term_idxs:
                     self._surf_to_cavity[si] = cavity_3d
 
             if wire_idxs:
                 cavity_3d.wire_surf_idx = wire_idxs[0]
+                cavity_3d.wire_surf_idxs = wire_idxs
                 for si in wire_idxs:
                     self._surf_to_cavity[si] = cavity_3d
 
@@ -751,6 +878,7 @@ class Housing(_base_3d.Base3D):
             si = int(k) % n_surf
             if ci not in assigned_cavs and si not in assigned_surfs:
                 normal_cavities[ci].surf_idx = si
+                normal_cavities[ci].terminal_surf_idxs = [si]
                 self._surf_to_cavity[si] = normal_cavities[ci]
                 assigned_cavs.add(ci)
                 assigned_surfs.add(si)
@@ -778,104 +906,40 @@ class Housing(_base_3d.Base3D):
             if row[si] == np.inf:
                 continue
             cavity_3d.wire_surf_idx = si
+            cavity_3d.wire_surf_idxs = [si]
             self._surf_to_cavity.setdefault(si, cavity_3d)
 
     @_check_types.do
-    def _pick_marker(
-            self, x: int, y: int
-    ) -> _Union[tuple["_cavity3d.Cavity", "_CavityMarker"], tuple[None, None]]:
+    def hit_distance(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> float:
         """
-        Cast a ray at every cavity's synthetic markers.
+        Find how far along a ray the housing's mesh is hit.
 
-        Markers are checked before the real mesh surfaces (see
-        :meth:`try_pick_cavity`) so they act as the click target for cavities with no
-        recessed geometry of their own. This is a lookup only; nothing is selected.
+        The ray is moved into the mesh's space by the surface picker, so the mesh
+        is not transformed, and the distance compares directly with those of
+        :class:`~harness_designer.objects.objects_3d.cavity_surface.CavitySurface`.
 
-        :param x: Mouse x position in the canvas, pixels.
-        :type x: int
+        :param ray_origin: Start of the ray in world space.
+        :type ray_origin: :class:`numpy.ndarray`
 
-        :param y: Mouse y position in the canvas, pixels.
-        :type y: int
+        :param ray_dir: Unit direction of the ray in world space.
+        :type ray_dir: :class:`numpy.ndarray`
 
-        :returns: ``(cavity_3d, marker)`` for the closest hit, or ``(None, None)``.
-        :rtype: tuple[:class:`~harness_designer.objects.objects_3d.cavity.Cavity`,
-                :class:`_CavityMarker`] | tuple[None, None]
+        :returns: Distance to the nearest hit, or ``inf`` when the ray misses.
+        :rtype: float
         """
 
-        origin_w, direction_w = self._picker.compute_ray_world(x, y)
-        if origin_w is None:
-            return None, None
-
-        origin_l, direction_l = self._picker.transform_ray_to_local(
-            origin_w, direction_w)
-        if origin_l is None:
-            return None, None
-
-        best_cavity = None
-        best_marker = None
-        best_t = float('inf')
-        for cavity_3d in self.cavities:
-            for marker in (cavity_3d._terminal_marker, cavity_3d._wire_marker):  # NOQA
-                if marker is None:
-                    continue
-
-                denom = float(direction_l @ marker.normal)
-                if abs(denom) < 1e-9:
-                    continue
-
-                t = float((marker.center - origin_l) @ marker.normal) / denom
-                if t < 0.0 or t >= best_t:
-                    continue
-
-                hit = origin_l + t * direction_l
-                delta = hit - marker.center
-                du = float(delta @ marker.u)
-                dv = float(delta @ marker.v)
-
-                if marker.kind == 'circle':
-                    if du * du + dv * dv > marker.half_w * marker.half_w:
-                        continue
-                elif abs(du) > marker.half_w or abs(dv) > marker.half_h:
-                    continue
-
-                best_t = t
-                best_cavity = cavity_3d
-                best_marker = marker
-
-        return best_cavity, best_marker
-
-    @_check_types.do
-    def on_surface_selected(self, idx: int) -> _Union["_cavity3d.Cavity", None]:
-        """
-        Resolve a hit on a mesh surface to the cavity it belongs to.
-
-        A lookup that also records which side was hit
-        (``_selected_is_wire_side``, read by ``CavityMenu`` to decide whether "Add
-        Wire" is offered). Selection and overlay state are left alone: the cavity's
-        own ``is_selected`` and ``render_selected_overlay`` show the highlight once
-        the caller selects it.
-
-        :param idx: Index of the surface that was hit.
-        :type idx: int
-
-        :returns: The cavity, or ``None`` when no cavity owns the surface.
-        :rtype: :class:`~harness_designer.objects.objects_3d.cavity.Cavity` | None
-        """
-
-        cavity_3d = self._surf_to_cavity.get(idx)
-        if cavity_3d is not None:
-            cavity_3d._selected_is_wire_side = (idx != cavity_3d.surf_idx)  # NOQA
-        return cavity_3d
+        return self._picker.hit_distance(ray_origin, ray_dir, self._picker.vertices)
 
     @_check_types.do
     def try_pick_cavity(self, x: int, y: int) -> _Union["_cavity3d.Cavity", None]:
         """
         Find the cavity under a canvas position.
 
-        Markers are checked first, being the only click target for cavities with no
-        recessed surface of their own. Only surfaces already matched to a cavity are
-        tested, since the rest of the housing shell can never be a cavity hit. Nothing
-        is selected; that is up to the caller.
+        The housing and its cavity sides go through the object picker together, and
+        whichever the ray hits first wins. A side's solid stands just out from its
+        face, so it is hit before the housing's mesh there; anything else of the
+        housing in front of it is hit earlier. Nothing is selected; that is up to
+        the caller, and which side was hit is left on the cavity.
 
         :param x: Mouse x position in the canvas, pixels.
         :type x: int
@@ -887,197 +951,22 @@ class Housing(_base_3d.Base3D):
         :rtype: :class:`~harness_designer.objects.objects_3d.cavity.Cavity` | None
         """
 
-        cavity_3d, marker = self._pick_marker(x, y)
-        if cavity_3d is not None:
-            cavity_3d._selected_is_wire_side = (marker.side == 'wire')  # NOQA
-            return cavity_3d
+        from ...gl import object_picker as _object_picker
 
-        # Only ray-test surfaces already married to a cavity by
-        # match_cavity_surfaces() at load time — the rest of the housing
-        # shell can never be a cavity hit and shouldn't be tested per click.
-        idx, _ = self._picker.pick_surface_at(
-            x, y, candidate_indices=self._surf_to_cavity.keys())
-        if idx < 0:
+        if self._picker is None:
             return None
-        return self.on_surface_selected(idx)
 
-    @_check_types.do
-    def _draw_overlay_faces(self, shaders: "_shaders.ShaderProgram", key: tuple[str, int],
-                            positions_world: np.ndarray, color: tuple[float, float, float, float] | np.ndarray) -> None:
-        """
-        Draw a translucent decal on top of geometry that is already rendered.
+        surfaces = [surface for cavity_3d in self.cavities
+                    for surface in (cavity_3d.wire_surface, cavity_3d.terminal_surface)]
 
-        It goes through the same faces shader as every other mesh face. This replaced
-        a fixed function immediate mode draw (``glEnableClientState`` /
-        ``glVertexPointer`` / ``glColor4f`` after ``glUseProgram(0)``) that silently
-        stopped producing visible pixels once the renderer moved to the shader
-        pipeline.
+        surface = _object_picker.find_object_in_list(
+            _point.Point(x, y), [self, *surfaces], self._picker.camera, lambda item: item)
 
-        ``positions_world`` is already in world space, so it is drawn with an identity
-        transform and a flat normal per triangle, a decal having no curvature of its
-        own to shade. Depth is not written and a polygon offset keeps it above the
-        surface under it.
+        if surface is None or surface is self:
+            return None
 
-        The decal's buffer is kept per ``key`` and uploaded again only when a
-        different positions array is passed. Allocating a new buffer on each of the
-        several calls per frame made camera movement stutter whenever a housing with
-        cavities or terminals was selected.
-
-        :param shaders: The canvas's shader programs.
-        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
-
-        :param key: Identifies the decal's buffer, ``('surf', surf_idx)`` or
-                    ``('marker', id(marker))``; the same surface or marker always
-                    uses the same key whoever is colouring it.
-        :type key: tuple[str, int]
-
-        :param positions_world: Triangle corners in world space, a multiple of three.
-        :type positions_world: :class:`numpy.ndarray`
-
-        :param color: RGBA with components from 0.0 to 1.0 (as
-                      ``GLMaterial.diffuse``).
-        :type color: tuple[float, float, float, float] | :class:`numpy.ndarray`
-        """
-
-        vert_count = len(positions_world)
-        if vert_count == 0 or vert_count % 3 != 0:
-            return
-
-        vbo = self._overlay_vbos.get(key)
-
-        # positions_world is itself cache-returned unchanged by the caller
-        # (see _overlay_geom_cache/_overlay_transform_stamp) whenever this
-        # housing's transform hasn't moved since it was last computed --
-        # an identity match here means the normal/pack/upload work below
-        # would only reproduce what's already on the GPU, so skip all of
-        # it (kept alive in self._overlay_positions specifically so this
-        # `is` check can never accidentally match a *different*, GC'd-and-
-        # reused array at the same address).
-        if vbo is not None and self._overlay_positions.get(key) is positions_world:
-            pass
-        else:
-            tris = positions_world.reshape(-1, 3, 3).astype(np.float64)
-            normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
-            lengths = np.linalg.norm(normals, axis=1, keepdims=True)
-            lengths[lengths < 1e-12] = 1.0
-            normals = np.repeat((normals / lengths).astype(np.float32), 3, axis=0)
-
-            packed = np.concatenate([
-                positions_world.astype(np.float32).reshape(-1),
-                normals.reshape(-1),
-                normals.reshape(-1),
-            ])
-
-            if vbo is None:
-                vbo = _vbo.NonPooledVBOHandler(packed, vert_count)
-                self._overlay_vbos[key] = vbo
-            else:
-                vbo.update(packed, vert_count)
-
-            self._overlay_positions[key] = positions_world
-
-        # Color() treats a float channel as already 0.0-1.0 and scales it
-        # to 0-255 itself (see color.py's __init__) -- color's components
-        # are already that same 0.0-1.0 range, so they pass straight
-        # through unscaled.
-        material = _materials.Generic(_color.Color(*color))
-
-        faces_program = shaders.faces
-
-        with faces_program:
-            material.set(faces_program)
-
-            GL.glDepthMask(GL.GL_FALSE)
-            GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
-            GL.glPolygonOffset(-1.0, -1.0)
-
-            vbo.render(
-                faces_program,
-                _point.Point(0.0, 0.0, 0.0), _angle.Angle(), _point.Point(1.0, 1.0, 1.0), False)
-
-            GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
-            GL.glPolygonOffset(0.0, 0.0)
-            GL.glDepthMask(GL.GL_TRUE)
-
-    @_check_types.do
-    def render_surface_overlay(
-            self, shaders: "_shaders.ShaderProgram", surf_idx: int,
-            color: tuple[float, float, float, float] | np.ndarray) -> None:
-        """
-        Draw a colour overlay on one of the housing's mesh surfaces.
-
-        Used by objects that keep a surface marked (for example a terminal marking the
-        wire side and pin side faces of its cavity), independently of the picker's own
-        single selection highlight. An index out of range draws nothing.
-
-        :param shaders: The canvas's shader programs.
-        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
-
-        :param surf_idx: Index of the surface in the picker.
-        :type surf_idx: int
-
-        :param color: RGBA with components from 0.0 to 1.0.
-        :type color: tuple[float, float, float, float] | :class:`numpy.ndarray`
-        """
-
-        picker = self._picker
-        if picker is None or surf_idx is None or surf_idx < 0:
-            return
-
-        if surf_idx >= len(picker.surfaces):
-            return
-
-        surf = picker.surfaces[surf_idx]
-        verts = picker.vertices     # (N, 3) float64, housing local space
-        rot = picker.rot_mat
-        scale = picker.scale_arr
-        pos = picker.pos_arr
-
-        # Gather vertex indices for the surface and transform to world
-        # space in one vectorised step.
-        tri_arr = np.asarray(surf.tri_indices, dtype=np.int64)
-        idx = (tri_arr[:, None] * 3 + np.arange(3, dtype=np.int64)).ravel()
-        positions = ((verts[idx] * scale) @ rot + pos).astype(np.float32)
-
-        self._draw_overlay_faces(shaders, ('surf', surf_idx), positions, color)
-
-    @_check_types.do
-    def render_marker_overlay(
-            self, shaders: "_shaders.ShaderProgram", marker: _CavityMarker,
-            color: tuple[float, float, float, float] | np.ndarray) -> None:
-        """
-        Draw a colour overlay on one synthetic cavity marker.
-
-        The marker counterpart of :meth:`render_surface_overlay`. A placed terminal
-        uses it to colour match its cavity's wire side marker, and the cavity view for
-        its own persistent and selected decals.
-
-        The buffer is cached by ``id(marker)`` (a plain ``@dataclass`` is unhashable),
-        which is stable while the marker lives, since it is built once by
-        :meth:`match_cavity_surfaces` and held by its cavity.
-
-        :param shaders: The canvas's shader programs.
-        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
-
-        :param marker: The marker, owned by its cavity view. ``None`` draws nothing.
-        :type marker: :class:`_CavityMarker`
-
-        :param color: RGBA with components from 0.0 to 1.0.
-        :type color: tuple[float, float, float, float] | :class:`numpy.ndarray`
-        """
-
-        if marker is None:
-            return
-
-        picker = self._picker
-        rot = picker.rot_mat
-        scale = picker.scale_arr
-        pos = picker.pos_arr
-
-        positions = ((marker.local_verts.astype(np.float64) * scale) @
-                     rot + pos).astype(np.float32)
-
-        self._draw_overlay_faces(shaders, ('marker', id(marker)), positions, color)
+        surface.cavity._selected_is_wire_side = surface is surface.cavity.wire_surface  # NOQA
+        return surface.cavity
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
@@ -1144,20 +1033,20 @@ class Housing(_base_3d.Base3D):
     @_check_types.do
     def _delete(self) -> None:
         """
-        Free the picker and the overlay buffers, then do the base teardown.
+        Empty the cavity surfaces, free the picker and buffers, then do the base teardown.
         """
+
+        for cavity_3d in self.cavities:
+            cavity_3d.wire_surface.clear()
+            cavity_3d.terminal_surface.clear()
 
         self._picker.cleanup()
         self._picker = None
 
-        if self._overlay_vbos:
-            with self.mainframe.editor3d.context:
-                for vbo in self._overlay_vbos.values():
-                    vbo.release()
+        for vbo in self._overlay_vbos.values():
+            vbo.ref_count -= 1
 
-            self._overlay_vbos = {}
-            self._overlay_positions = {}
-            self._overlay_geom_cache = {}
+        self._overlay_vbos = {}
 
         super()._delete()
 

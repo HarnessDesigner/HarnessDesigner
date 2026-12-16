@@ -337,7 +337,7 @@ class Model3DControl(_prop_ctrls.Category):
         self.path_ctrl.propertyChanged.connect(self._on_path)
 
         simplify_page = _prop_ctrls.Category(self.nb, 'Simplify')
-        self.simplify_ctrl = _prop_ctrls.BoolProperty(general_page, 'Enable')
+        self.simplify_ctrl = _prop_ctrls.BoolProperty(simplify_page, 'Enable')
         self.target_count_ctrl = _prop_ctrls.IntProperty(simplify_page, 'Target Vertices Count', min_value=10000, max_value=500000)
         self.update_rate_ctrl = _prop_ctrls.IntProperty(simplify_page, 'Update Rate', min_value=1, max_value=100)
         self.iterations_ctrl = _prop_ctrls.IntProperty(simplify_page, 'Iterations', min_value=1, max_value=100)

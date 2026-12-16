@@ -6,6 +6,8 @@ Package docstring only; no code. Describes `add_handlers/` as the placement-sess
 
 #### base.py
 
+**`placement_position` (status bar coordinates):** every session that moves a preview overrides it with the point being placed: the object's position, the growing (or extended) end for a wire, cable or bundle, the point on the wire for a splice. Previews are moved to the snap location while snapped, so that is what it reads then. The schematic terminal has no preview and keeps the default `None` (the pointer is shown). A new session with a preview must override it.
+
 `AddHandlerBase` — the shared construct/call/destroy lifecycle every add session uses: a concrete handler is constructed by the object's own `start_add` classmethod the moment placement begins, attached to that view instance's own `_active_handler` slot (the same slot drag/rotation handlers use), called once per mouse event for the session's duration via the shared `__call__(last_pos, current_pos, had_motion, interaction_type, clicked_object)` contract, and torn down via `delete()` once placement finishes (committed or cancelled). Unlike a drag handler's narrow `__call__(delta, mouse_pos)`, an add session is a genuine multi-step interaction (hover preview, click to commit a point, right-click to finish early, Escape to cancel outright) spanning many separate mouse gestures. Also holds `click_at()` — replays a MOVE+LEFT_UP at a given point into an already-armed session, used by the empty-space right-click "place at the click" menus (`ui/widgets/empty_space_menus.py`).
 
 ## FOLDERS

@@ -37,6 +37,8 @@ table = _con.SQLTable(
     _con.FloatField('length', default='3.0', no_null=True),
     _con.IntField('round_terminal', default='0', no_null=True),
     _con.TextField('terminal_sizes', default='""', no_null=True),
+    # Part numbers of the terminals set for this cavity, separated by ", ".
+    _con.TextField('compat_terminals', default="''", no_null=True),
     _con.TextField('aabb', default='NULL'),
     _con.TextField('obb', default='NULL'),
     _con.IntField('render_terminal_marker', default='NULL'),

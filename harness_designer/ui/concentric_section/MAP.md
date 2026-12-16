@@ -22,7 +22,7 @@ Plain-data description of a bundle cross-section; touches neither the database n
 
 #### section_view.py
 
-`CrossSectionView(QWidget)` -- the custom-drawn left pane. Draws the bundle outline, the layer guide rings and every placed cable (`wire_painter`); click selects a cable (`cable_selected`), dragging moves the WHOLE cable and all its conductors together (`cable_moved`, then `cable_move_finished` -- the place to save). It scales to fit the content as of the last `set_section`/`refit`, and does NOT rescale while a cable is dragged. `render_image(px_per_mm)` draws the section at a fixed scale into a transparent `QImage` independent of the widget's size.
+`CrossSectionView(QWidget)` -- the custom-drawn left pane. Draws the bundle outline, the layer guide rings and every placed cable (`wire_painter`); click selects a cable (`cable_selected`), dragging moves the WHOLE cable and all its conductors together (`cable_moved`, then `cable_move_finished` -- the place to save). It scales to fit the content as of the last `set_section`/`refit`, and does NOT rescale while a cable is dragged. `render_image(px_per_mm)` draws the section at a fixed scale into a transparent `QImage` independent of the widget's size. The selected key outlives `set_section`; when the section shown does not hold that wire, the lookup error is caught and ignored (nothing is ringed, the information pane is cleared).
 
 #### section_widget.py
 

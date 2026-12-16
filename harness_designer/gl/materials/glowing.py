@@ -29,13 +29,14 @@ class GlowingMaterial(_material.GLMaterial):
     _specular_weight = 0.25
 
     @_check_types.do
-    def __init__(self, color: _color.Color):
+    def set_color(self, color: _color.Color) -> None:
         """
-        Create a material that glows in its own color.
+        Recompute the shading terms, and glow in the same color.
 
-        :param color: The glow's own color, used as-is for the emissive term.
+        :param color: Base and emissive RGBA color of the material.
         :type color: :class:`~harness_designer.color.Color`
         """
 
-        super().__init__(color)
+        super().set_color(color)
+
         self.emissive = np.array(color.rgba_scalar, dtype=np.float32)

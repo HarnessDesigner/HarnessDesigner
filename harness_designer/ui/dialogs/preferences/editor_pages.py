@@ -291,6 +291,9 @@ def editor_schematic_page(parent: QtWidgets.QWidget | None, mainframe: "_ui.Main
             _fields.color(colors, 'wire_junction', 'Wire junction'),
             _fields.color(colors, 'free_terminal', 'Free terminal')
         ]),
+        ('Wire details', [
+            _fields.boolean(editor, 'wire_hover_info', 'Show on hover')
+        ]),
         ('Lighting', _lighting(editor)),
         ('Layout', [
             _fields.real(layout, 'housing_spacing', 'Housing spacing', 0.0, 1000.0, 1.0, 1),

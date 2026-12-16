@@ -671,7 +671,10 @@ class PJTBundleControl(QtWidgets.QTabWidget, LazyTabMixin):
             self.start_stop_ctrl.set_obj(self.db_obj)
             self.start_stop_pegboard_ctrl.set_obj(self.db_obj)
         elif page is self._part_page:
-            self.part_ctrl.set_obj(self.db_obj)
+            if self.db_obj is None:
+                self.part_ctrl.set_obj(None)
+            else:
+                self.part_ctrl.set_obj(self.db_obj.part)
         self._tab_loaded[index] = True
 
     @_check_types.do

@@ -6,8 +6,9 @@ The ``housings`` catalog table, its row class and the housing editor.
 
 from typing import Iterable as _Iterable, TYPE_CHECKING
 
-from PySide6 import QtWidgets
+import operator as _operator
 import uuid
+from PySide6 import QtWidgets
 
 from ...ui import prop_ctrls as _prop_ctrls
 from ..common_db.lazy_tab_mixin import LazyTabMixin
@@ -1161,7 +1162,7 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
     @_check_types.do
     def cavities(self) -> list["_cavity.Cavity"]:
         """
-        The cavities of the housing.
+        The cavities of the housing, in ``idx`` order.
 
         Read once and cached; see :meth:`invalidate_cavities`.
 
@@ -1173,10 +1174,11 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
             from . import cavity as _cavity_module
 
             cavities_table = self._table.db.cavities_table
-            rows = cavities_table.select("id", housing_id=self._db_id)
+            rows = cavities_table.select("id", "idx", housing_id=self._db_id)
 
             self._stored_cavities = [
-                _cavity_module.Cavity(cavities_table, row[0]) for row in rows
+                _cavity_module.Cavity(cavities_table, row[0])
+                for row in sorted(rows, key=_operator.itemgetter(1))
             ]
 
         return list(self._stored_cavities)

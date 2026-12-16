@@ -74,7 +74,7 @@ Empty module; no choice property control is defined here.
 
 #### float_prop.py
 
-`FloatProperty` -- a single-float property control.
+`FloatProperty` -- a single-float property control: a spin box for the exact value plus a slider. `min_value` is the slider's left end and `max_value` its right end, whichever is larger (user's rule: never swap them). A slider only holds whole numbers rising left to right, so it holds the value times 10 to the power of the increment's decimal places, negated when `min_value` is the larger, and can show any spin value exactly. When the user moves it, it snaps to `min_value` plus or minus a whole number of steps, or to `max_value`. The step is the increment, doubled until there are no more steps than half the slider's width in pixels (user's rule), worked out again whenever the slider is resized (an event filter on the slider). So a value in the middle of a range (0 in -180..180) need not be reachable with the slider. The scaled range has to fit a 32-bit integer (the largest in use is 1e8). All its math uses `geometry.decimal.Decimal`. The spin box's decimals are the decimal places of the increment.
 
 #### image_prop.py
 

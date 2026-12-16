@@ -370,6 +370,21 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
 
         return max(0.0, min(1.0, t))
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The spot the segment was grabbed by: both of its ends move.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if _rope_pull_handler.is_enabled():
+            return _point.Point(self._start_x + self._applied[0], 0.0, self._start_z + self._applied[1])
+
+        return _point.Point(self._last_x, 0.0, self._last_z)
+
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:  # NOQA -- delta unused, locked ortho camera gives an absolute world position directly

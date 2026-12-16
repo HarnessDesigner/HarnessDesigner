@@ -312,6 +312,10 @@ class CanvasEventFilter(QtCore.QObject):
             # and the camera keeps moving on its own after it's released.
             self.canvas._key_handler.clear_keys()  # NOQA
 
+        elif t == QtCore.QEvent.Type.Leave:
+            # no mouse callback runs for this, and a popup must not outlive the pointer
+            self.canvas._mouse_handler.cancel_popup_timer()  # NOQA
+
         # Mouse capture lost: Qt sends QEvent.Type.MouseButtonRelease with no
         # button held when the grab is broken externally.  For explicit
         # capture-lost notification we use QWidget.mouseGrabber() == None
@@ -734,6 +738,18 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         """
 
         self._active_handler_obj = value
+
+    @property
+    @_check_types.do
+    def objects_in_view(self) -> list:
+        """
+        The objects the last frame's culling found in view.
+
+        :returns: The objects, as given to :meth:`add_object`.
+        :rtype: list
+        """
+
+        return self._objects_in_view
 
     @_check_types.do
     def add_object(self, obj: "_objects.ObjectBase") -> None:

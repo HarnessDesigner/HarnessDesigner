@@ -13,6 +13,7 @@ from PySide6 import QtCore
 
 from . import base_3d as _base_3d
 from . import menu_ops as _menu_ops
+from . import cavity_surface as _cavity_surface
 from ...shapes import cylinder as _cylinder
 from ...shapes import box as _box
 from ...gl import materials as _materials
@@ -29,6 +30,10 @@ if TYPE_CHECKING:
     from ...gl import shaders as _shaders
 
 
+# the colour a cavity's surfaces are drawn in when nothing else is asked for
+_SURFACE_COLOR = (0.85, 0.85, 0.85, 0.35)
+
+
 @capturable()
 class Cavity(_base_3d.Base3D):
     """
@@ -41,12 +46,18 @@ class Cavity(_base_3d.Base3D):
     the housing mesh.
 
     The selection and overlay state belongs to the cavity; the housing only
-    supplies the shared mesh picker and drawing primitives. Public attributes:
+    supplies the shared mesh picker and the meshes of the surfaces. Public attributes:
 
     * surf_idx: Index of the housing mesh surface matched to the terminal side,
                 -1 when there is none.
     * wire_surf_idx: Index of the surface matched to the wire side, -1 when there
                      is none.
+    * terminal_surf_idxs, wire_surf_idxs: Every mesh surface of each side. A side
+      picked by hand in the housing editor can have more than one.
+    * wire_surface, terminal_surface: The two
+      :class:`~harness_designer.objects.objects_3d.cavity_surface.CavitySurface`
+      of the cavity, which are picked and draw the highlights. They have no mesh
+      until the housing has matched its model.
     """
 
     __dump_schema__ = (
@@ -78,13 +89,9 @@ class Cavity(_base_3d.Base3D):
         The 3D view of the housing that owns this cavity.
 
         Resolved on each use (never cached) through the database row's housing. The
-        selected overlay and the markers need it every frame, to reach the housing's
-        shared mesh picker and overlay drawing primitives
-        (``Housing3D._picker``, ``render_surface_overlay``,
-        ``render_marker_overlay``). The ray against mesh maths and the GPU buffer
-        caching stay with the housing, since one mesh is shared by all its cavities,
-        but which surface or marker to highlight, and whether to at all, is this
-        cavity's own state.
+        selected overlay and the markers need it every frame: the housing draws them,
+        with its own position, angle and scale. Which side to highlight, and whether
+        to at all, is this cavity's own state.
 
         :returns: The housing view, or ``None`` when it can't be resolved.
         :rtype: :class:`~harness_designer.objects.objects_3d.housing.Housing` | None
@@ -165,6 +172,12 @@ class Cavity(_base_3d.Base3D):
             super().__init__(parent, db_obj, vbo, angle, position, scale, material)
             self.surf_idx: int = -1
             self.wire_surf_idx: int = -1
+            self.terminal_surf_idxs: list[int] = []
+            self.wire_surf_idxs: list[int] = []
+            # a housing model has its wire side toward -Z and its terminal side
+            # toward +Z
+            self.wire_surface = _cavity_surface.CavitySurface(self, -1.0, _SURFACE_COLOR)
+            self.terminal_surface = _cavity_surface.CavitySurface(self, 1.0, _SURFACE_COLOR)
             # Set instead of wire_surf_idx when Cavity.render_wire_marker is
             # True (the wire side has no distinguishable real mesh surface
             # of its own), and/or _terminal_marker when this cavity has no
@@ -177,7 +190,7 @@ class Cavity(_base_3d.Base3D):
             self._wire_marker: _Union["_housing3d._CavityMarker", None] = None
 
             # Which side of this cavity the housing's last try_pick_cavity hit
-            # landed on -- set by Housing3D.on_surface_selected/try_pick_cavity,
+            # landed on -- set by Housing3D.try_pick_cavity,
             # read by CavityMenu to decide whether "Add Wire" belongs on the
             # menu, and by render_selected_overlay below to decide which
             # side to highlight.
@@ -200,14 +213,9 @@ class Cavity(_base_3d.Base3D):
 
         super().render(shaders)
 
-        housing_3d = self._housing_3d
-        if housing_3d is None:
-            return
-
-        default_color = (0.85, 0.85, 0.85, 0.35)
-        for marker in (self._terminal_marker, self._wire_marker):
-            if marker is not None:
-                housing_3d.render_marker_overlay(shaders, marker, default_color)
+        for surface in (self.terminal_surface, self.wire_surface):
+            if surface.is_marker:
+                surface.render(shaders)
 
     @_check_types.do
     def render_selected_overlay(self, shaders: "_shaders.ShaderProgram") -> None:
@@ -245,18 +253,11 @@ class Cavity(_base_3d.Base3D):
         r, g, b, a = picker.overlay_color
         color = (r / 255.0, g / 255.0, b / 255.0, a / 255.0)
 
-        if self._selected_is_wire_side:
-            if self.wire_surf_idx >= 0:
-                housing_3d.render_surface_overlay(shaders, self.wire_surf_idx, color)
-                return
-            if self._wire_marker is not None:
-                housing_3d.render_marker_overlay(shaders, self._wire_marker, color)
-                return
+        if self._selected_is_wire_side and self.wire_surface.has_mesh:
+            self.wire_surface.render(shaders, color)
+            return
 
-        if self.surf_idx >= 0:
-            housing_3d.render_surface_overlay(shaders, self.surf_idx, color)
-        elif self._terminal_marker is not None:
-            housing_3d.render_marker_overlay(shaders, self._terminal_marker, color)
+        self.terminal_surface.render(shaders, color)
 
     @_check_types.do
     def wire_surface_center(self) -> _point.Point | None:

@@ -10,6 +10,7 @@ from PySide6 import QtCore
 from PySide6 import QtWidgets
 
 from .. import dock_base as _dock_base
+from . import object_header as _object_header
 from ... import app as _app
 from ... import check_types as _check_types
 
@@ -84,6 +85,7 @@ class EditorObjPanel(QtWidgets.QWidget):
 
     * mainframe: Main application window.
     * control: The property control now shown, or ``None``.
+    * header: The header naming the object the control edits.
     * sizer: The layout the control is placed in.
     """
 
@@ -101,8 +103,10 @@ class EditorObjPanel(QtWidgets.QWidget):
         self.control = None
 
         vsizer = QtWidgets.QVBoxLayout(self)
+        self.header = _object_header.ObjectHeader(self)
+        vsizer.addWidget(self.header)
         hsizer = QtWidgets.QHBoxLayout()
-        vsizer.addLayout(hsizer)
+        vsizer.addLayout(hsizer, 1)
 
         self.sizer = hsizer
         self._selected = None
@@ -126,6 +130,8 @@ class EditorObjPanel(QtWidgets.QWidget):
         """
 
         if obj is None:
+            self.header.set_object(None)
+
             if self.control is not None:
                 self.control.hide()
                 self.sizer.removeWidget(self.control)
@@ -150,6 +156,8 @@ class EditorObjPanel(QtWidgets.QWidget):
             table = obj.db_obj.table
             control = None if table is None else table.control
             if control is None:
+                self.header.set_object(None)
+
                 if self.control is not None:
                     self.control.hide()
                     self.sizer.removeWidget(self.control)
@@ -174,6 +182,7 @@ class EditorObjPanel(QtWidgets.QWidget):
             self.sizer.setContentsMargins(10, 10, 10, 10)
             self.control = control
             control.show()
+            self.header.set_object(obj)
 
         self.updateGeometry()
         self.update()

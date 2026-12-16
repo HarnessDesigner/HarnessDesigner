@@ -24,6 +24,10 @@ No imports found -- a plain empty package marker, no re-exports.
 
 `CADDatasheetCtrl`/`CADDatasheetPreviewCtrl` plus private helpers `_ImageView` (a `QGraphicsView` image pan/zoom) and `_PDFPanFilter` -- renders a part's CAD/datasheet preview image or PDF page; backs `ui/prop_ctrls/datasheet_cad_prop.py`.
 
+#### check_choice_ctrl.py
+
+`CheckChoiceCtrl` -- a generic label plus drop-down whose items are ticked on and off; the list stays open while ticking and the closed control shows the ticked labels ("None" when nothing is), cut off with an ellipsis and a full-text tooltip when too narrow. Items are `CheckChoiceItem` objects (`add_item`/`add_items` return them): `get_label()` (no setter), `get_checked()`/`set_checked()`, and a per-item `changed(item)` signal. Each item also carries generic user data, anything the caller wants kept with it (a database row, a constant): `add_item(..., user_data=)`, `get_user_data`/`set_user_data`, `None` by default. The control never looks at it: combining or matching values is the job of whatever made the control. The control's `itemChanged(item)` fires for any item. Both fire on every state change, from a click or from `set_checked`, not on add/remove. Labels are unique (`ValueError`). Used by the circuit table's severity filter.
+
 #### checkbox_ctrl.py
 
 `CheckboxCtrl` -- a thin `QWidget` pairing a native Qt checkbox with this app's signal/validation conventions.
@@ -60,17 +64,13 @@ No imports found -- a plain empty package marker, no re-exports.
 
 `FloatCtrl` -- a thin `QWidget` wrapper pairing a native Qt float spin box with this app's signal/validation conventions; backs `ui/prop_ctrls/float_prop.py`.
 
-#### foldpanelbar.py
-
-`FoldPanelBar` and its supporting classes (`CaptionBarStyle`, `CaptionBar`, `FoldWindowItem`, `FoldPanelItem`) -- a collapsible accordion-panel container.
-
 #### int_ctrl.py
 
 `IntCtrl` -- a thin `QWidget` wrapper pairing a native Qt int spin box with this app's signal/validation conventions; backs `ui/prop_ctrls/int_prop.py`.
 
 #### list_ctrl.py
 
-`ListCtrl` -- a general-purpose list widget wrapper.
+`ListCtrl` -- a general-purpose list widget wrapper. `set_items` refills it silently and drops an add or edit in progress, for a list that is shared between several objects.
 
 #### search_db.py
 

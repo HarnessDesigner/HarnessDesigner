@@ -589,6 +589,24 @@ class ConfigDB(type):
             ConfigDB.__callbacks__[cls][setting_name].append(ref)
 
     @_check_types.do
+    def unbind(cls, callback: Callable, setting_name: str) -> None:
+        """
+        Remove a callback registered with :meth:`bind`.
+
+        Does nothing when the callback is not registered.
+
+        :param callback: Bound method to stop notifying.
+        :type callback: collections.abc.Callable
+
+        :param setting_name: Setting it was bound to.
+        :type setting_name: str
+        """
+
+        for ref in ConfigDB.__callbacks__[cls].get(setting_name, [])[:]:
+            if ref() == callback:
+                ConfigDB.__callbacks__[cls][setting_name].remove(ref)
+
+    @_check_types.do
     def _remove_ref(cls, ref: weakref.ReferenceType) -> None:
         """
         Remove a dead callback weak reference.
@@ -1310,12 +1328,16 @@ class Config(metaclass=ConfigDB):
 
         * ``background_color``: RGBA background colour of the view.
         * ``selected_color``: RGBA colour of the selection highlight.
+        * ``wire_hover_info``: Show a popup with a wire's details when the pointer
+                               rests on it and nothing is selected.
         """
 
         # Selection highlight material color -- mirrors
         # Config.editor_3d.selected_color's role exactly.
         background_color = [0.60, 0.60, 0.60, 1.0]
         selected_color = [0.2, 0.6, 0.2, 0.25]
+
+        wire_hover_info = True
 
         class lighting(_ConfigEditorBase.lighting):
             """

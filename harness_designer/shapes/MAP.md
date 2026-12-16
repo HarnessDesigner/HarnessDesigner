@@ -70,19 +70,6 @@ The twist stripe of a straight wire segment: `create(radius, length, pitch)` ret
 `create_vbo()` holds the one shared pooled VBO. A stripe longer than a quarter turn is built there
 as copies of a quarter-turn sweep.
 
-#### line.py
-
-**Not a procedural mesh generator**, and not listed correctly by CODEBASE_MAP.md's flat
-`shapes/` listing, which groups it alongside the procedural primitives ("box / sphere / cylinder /
-cone / torus / helix / cylinder_helix / arrow / circle / rectangle / line") as if it followed the
-same `create()`/`create_vbo()` pattern — it does not. This is a stateful `Line` class for 2D
-plot/schematic rendering (`add_to_plot(axes)` takes an `Editor2D`), backed by a Qt `QPixmap`
-texture (`_get_pixmap`/`_make_qcolor`) rather than a VBO, with `p1`/`p2`/`width`/`color`/
-`stripe_color` properties bound to `geometry.point.Point`/a `Color` type. It is architecturally
-unrelated to every other file in this directory and distinct from `geometry/line.py`'s own `Line`
-class (a pure numeric two-point segment) — **flag this prominently and never use it as a template
-for a new primitive shape**, and don't confuse the two `Line` classes when both are in scope.
-
 #### mesh_cache.py
 
 On-disk cache for generated primitive mesh data — `path(name)`, `load(name, version)`,

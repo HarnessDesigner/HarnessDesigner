@@ -20,9 +20,13 @@ The `.hdm` ("harness designer model") file format: how every numpy file the appl
 
 `Surface` — a mesh-surface value type (likely one planar/curved region of a picked/analyzed mesh, consumed by `mesh_surface_picker.py` and the housing-editor connector analysis — see `ui/dialogs/housing_editor/MAP.md`).
 
+Also `extrude_to_z()` (a surface made into a solid: the surface, a flattened copy at `end_z`, walls along the outline) and `nearest_triangle_distance()` (every triangle in one array pass).
+
 #### mesh_surface_picker.py
 
 Mesh surface picking (ray/triangle hit testing). `split_into_components()`'s vectorization history is a real lesson: a scipy-based rewrite (`scipy.sparse.csgraph.connected_components`) caused a 24.6s → 72s regression because real housing meshes have many small raw groups and scipy's per-call overhead multiplied across them — the fix keeps one cheap vectorized global vertex-weld pass (`np.unique`) but does per-group connected-components as a plain Python BFS over the pre-welded ids. General lesson: when a hot path is called many times with small/variable-size inputs rather than once over one huge array, don't reach for numpy/scipy vectorization by default — benchmark against plain Python first, and remember the Cython-compiled release build doesn't make a vectorized approach's per-call overhead disappear. Separately, `_refresh_transform_cache`/`_on_angle` get the forward-vs-inverse transform right by convention: when building a matrix-based ray/point transform cache from `Angle.as_matrix_numpy`, store `rot = angle.as_matrix_numpy`; forward (local→world) uses `rot.T`; inverse (world→local) uses `rot` (unrotated/plain) — easy to get backwards, and picking then silently misses or hits the wrong geometry rather than raising.
+
+`MeshSurfacePicker.hit_distance()` moves a world ray into the mesh's space and gives the nearest hit on any triangle list in world units, with no vertex transform; `pick_surface_at_ray` walks surfaces one at a time and is only quick for a short candidate list or an early hit.
 
 #### model_utils.py
 

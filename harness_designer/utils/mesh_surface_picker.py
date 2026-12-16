@@ -726,6 +726,38 @@ class MeshSurfacePicker:
         return o, d / d_mag
 
     @_check_types.do
+    def hit_distance(self, ray_origin: np.ndarray, ray_dir: np.ndarray,
+                     vertices: np.ndarray) -> float:
+        """
+        Find how far along a world ray triangles given in the mesh's space are hit.
+
+        The ray is moved into the mesh's local space, so the triangles are used as
+        they are. The local direction is not normalized, which leaves the distance
+        in world units.
+
+        :param ray_origin: Start of the ray in world space.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Unit direction of the ray in world space.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :param vertices: ``(N * 3, 3)`` triangle corners in the mesh's local space.
+        :type vertices: :class:`numpy.ndarray`
+
+        :returns: Distance to the nearest hit, or ``inf`` when the ray misses.
+        :rtype: float
+        """
+
+        scale = self._scale_arr
+        if np.any(np.abs(scale) < 1e-10):
+            return float('inf')
+
+        origin = ((ray_origin - self._pos_arr) @ self._inv_rot) / scale
+        direction = (ray_dir @ self._inv_rot) / scale
+
+        return _mesh_surface.nearest_triangle_distance(origin, direction, vertices)
+
+    @_check_types.do
     def pick_surface_at(
         self, px: int, py: int, candidate_indices: _Iterable[int] | None = None
     ) -> tuple[int, np.ndarray | None]:

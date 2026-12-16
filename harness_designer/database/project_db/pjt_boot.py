@@ -76,22 +76,6 @@ class PJTBootsTable(PJTTableBase):
         cls._control.hide()
 
     @_check_types.do
-    def get_from_position3d_id(self, position3d_id: bytes) -> "PJTBoot":
-        """
-        Return the boot placed at a 3D point.
-
-        :param position3d_id: Row id of the 3D point.
-        :type position3d_id: bytes
-
-        :returns: The first boot using that point, or ``None``.
-        :rtype: :class:`PJTBoot` | None
-        """
-
-        rows = self.select('id', position3d_id=position3d_id)
-        if rows:
-            return self[rows[0][0]]
-
-    @_check_types.do
     def _table_needs_update(self) -> bool:
         """
         Return whether the ``pjt_boots`` table lacks any field of its schema.

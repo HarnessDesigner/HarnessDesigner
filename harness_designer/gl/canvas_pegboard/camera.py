@@ -14,6 +14,7 @@ import numpy as np
 
 from ...geometry import point as _point
 from ... import check_types as _check_types
+from .. import events as _events
 from ..canvas_base import camera_base as _camera_base
 
 if TYPE_CHECKING:
@@ -102,6 +103,8 @@ class Camera(_camera_base.CameraBase):
 
         self._focal_position.x += move_x
         self._focal_position.z += move_z
+
+        self._send_event(_events.EVT_GL_CAMERA_WALK)
 
     @property
     @_check_types.do
@@ -197,6 +200,8 @@ class Camera(_camera_base.CameraBase):
 
         self.distance = self.distance - delta
 
+        self._send_event(_events.EVT_GL_CAMERA_ZOOM)
+
     @_check_types.do
     def zoom_at_point(self, screen_pos: _point.Point, delta: float) -> None:
         """
@@ -248,6 +253,8 @@ class Camera(_camera_base.CameraBase):
             self._position += focal_delta
 
         self._focal_position += focal_delta
+
+        self._send_event(_events.EVT_GL_CAMERA_ZOOM)
 
     @_check_types.do
     def screen_to_world(self, screen_pos: _point.Point) -> _point.Point:
@@ -392,3 +399,5 @@ class Camera(_camera_base.CameraBase):
                 self._position.y = max(self._min_distance, min(self._max_distance, required_distance))
 
             self._focal_position += focal_delta
+
+        self._send_event(_events.EVT_GL_CAMERA_ZOOM)

@@ -393,6 +393,22 @@ class Wire(_editor_3d.DragHandler3D, _wire_drag_base.WireDragMixin):
         self._disarm_drag()
         _editor_3d.DragHandler3D.delete(self)
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The end being dragged (on its snap target while snapped), or the
+        spot the wire was grabbed by when two of its points move together.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if len(self.moving) == 1:
+            return self.moving[0]
+
+        return self.anchor
+
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:
         """

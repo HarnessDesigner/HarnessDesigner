@@ -223,6 +223,18 @@ class Bundle(_base.AddHandlerBase):
     # Entry point
     # ------------------------------------------------------------------
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The end being placed, the snap location while snapped.
+
+        :returns: The point, bound to the preview object.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        return self._growing_point
+
     @_check_types.do
     def __call__(
         self,

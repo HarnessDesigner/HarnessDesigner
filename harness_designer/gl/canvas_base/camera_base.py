@@ -517,9 +517,10 @@ class CameraBase:
         if event is None:
             return
 
-        self.canvas.event_signal(event.GetType()).emit(event)
-
+        # the armed handler moves its preview first, so the listeners read where it ended up
         self._refresh_active_hover()
+
+        self.canvas.event_signal(event.GetType()).emit(event)
 
     @_check_types.do
     def _refresh_active_hover(self) -> None:

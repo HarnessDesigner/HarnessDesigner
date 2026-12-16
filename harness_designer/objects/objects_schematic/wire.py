@@ -29,6 +29,7 @@ from ...shapes import helix as _helix
 from ...shapes import taper as _taper
 from ... import check_types as _check_types
 from ...crash_dump import Attr, capturable
+from ...utils import mesh_surface as _mesh_surface
 
 
 if TYPE_CHECKING:
@@ -646,6 +647,45 @@ class Wire(_base_schematic.BaseSchematic):
         aabb = _utils.adjust_aabb(corners)
 
         self._aabb[:] = aabb
+
+    @_check_types.do
+    def hit_distance(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> float:
+        """
+        Find how far along a ray the wire is hit, over all of its segments.
+
+        :param ray_origin: Start of the ray in world space.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: Unit direction of the ray in world space.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: Distance to the nearest hit, or ``inf`` when the ray misses.
+        :rtype: float
+        """
+
+        nearest = float('inf')
+
+        if self._vbo is None:
+            return nearest
+
+        vertices_local = self._vbo.vertices.reshape(-1, 3)
+        diameter = float(self._scale.x)
+
+        for seg_p1, seg_p2 in self._segments():
+            dx = seg_p2[0] - seg_p1[0]
+            dz = seg_p2[2] - seg_p1[2]
+            seg_len = math.sqrt(dx * dx + dz * dz)
+            if seg_len < 1e-6:
+                continue
+
+            scale = np.array([diameter, diameter, seg_len], dtype=np.float32)
+            matrix = _yaw_matrix(math.degrees(math.atan2(dx, dz)))
+            vertices = (vertices_local * scale) @ matrix
+
+            nearest = min(nearest, _mesh_surface.nearest_triangle_distance(
+                ray_origin - seg_p1, ray_dir, vertices))
+
+        return nearest
 
     @_check_types.do
     def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:

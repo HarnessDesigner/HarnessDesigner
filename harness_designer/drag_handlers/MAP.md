@@ -8,6 +8,8 @@ No module docstring; empty/package marker only.
 
 `DragHandlerBase` — the shared construct/call/destroy lifecycle every drag handler follows: a concrete handler is constructed fresh the moment a drag is armed (one instance per drag, never reused across drags), called once per mouse-move via `__call__(delta, mouse_pos)` for the drag's duration, and torn down via `delete()` the moment the drag ends (commit or abort) — the same lifecycle `add_handlers.base.AddHandlerBase` and `rotation_handlers`' gizmos follow. Holds only what's genuinely identical regardless of editor/object type (a reference to the canvas and the dragged object); everything that differs by *view* (screen<->world projection, axis locking, whether a move-arrows gizmo exists at all) belongs on that editor's own intermediate base (`editor_3d`/`editor_schematic`/`editor_pegboard`), not here.
 
+**`placement_position` (status bar coordinates):** a concrete handler overrides it with the point it is moving: the object's position; for a wire or cable the dragged end (on its snap target while snapped), or the grabbed spot when two points move together; the grabbed spot for a bundle; for a schematic wire segment the point of the segment level with the pointer. `None` (the default) shows the pointer. A new handler must override it.
+
 #### move_arrows.py
 
 `MoveArrows` — the axis-aligned directional-arrows gizmo (`Arrows3D`/`ArrowsSchematic`/`ArrowsPegboard` per-view facades) shown once a 3D drag's axis lock engages. Deliberately NOT registered via `mainframe.add_object` — not a real scene object, so `delete()` is a no-op.

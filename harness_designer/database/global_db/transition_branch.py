@@ -887,7 +887,7 @@ class TransitionBranchControl(_prop_ctrls.Category):
 
         size_group = _prop_ctrls.Property(bulb_group, 'Diameter', orientation='vertical')
 
-        self.addWidget(size_group)
+        bulb_group.addWidget(size_group)
 
         self.min_dia_ctrl = _prop_ctrls.FloatProperty(
             size_group, 'Minimum',

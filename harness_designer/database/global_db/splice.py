@@ -832,7 +832,7 @@ class SpliceControl(QtWidgets.QTabWidget, LazyTabMixin):
             max_value=99.9, increment=0.01, units='mm')
 
         self.max_dia_ctrl = _prop_ctrls.FloatProperty(
-            general_page, 'Maximum', min_value=0.00,
+            diameter_page, 'Maximum', min_value=0.00,
             max_value=99.9, increment=0.01, units='mm')
 
         diameter_page.addWidget(self.min_dia_ctrl)

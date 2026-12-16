@@ -16,6 +16,7 @@ from ....gl import materials as _materials
 from .... import color as _color
 from ....geometry.decimal import Decimal as _d
 from ....shapes import cylinder as _cylinder
+from ....geometry import point as _point
 from .... import check_types as _check_types
 
 
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
     from ....gl import vbo as _vbo
     from . import housing_editor as _housing_editor
     from ....database.global_db import cavity as _cavity
-    from ....database.global_db import terminal as _terminal
 
 
 class Cavity(_objects.ObjectBase):
@@ -62,8 +62,10 @@ class Cavity3D(_base_3d.Base3D):
     """
     The box or cylinder that shows a cavity in the 3D preview.
 
-    It uses the catalog cavity's own angle, position and scale objects, and gives
-    the cavity panel read and write access to the catalog cavity's values.
+    It uses the catalog cavity's own angle and position objects, and gives the
+    cavity panel read and write access to the catalog cavity's values. Its scale
+    point is its own: a round shape is scaled by the radius, which must never be
+    written back as the cavity's width.
     """
 
     db_obj: "_cavity.Cavity" = None
@@ -85,7 +87,10 @@ class Cavity3D(_base_3d.Base3D):
         self.db_obj = db_obj
 
         self._angle = db_obj.angle3d
-        self._scale = db_obj.scale
+        # reading the catalog scale replaces and saves dimensions of zero or less.
+        # Its values are not used: it does not follow the width and height setters
+        db_obj.scale  # NOQA
+        self._scale = _point.Point(float(db_obj.width), float(db_obj.height), float(db_obj.length))
         self._position = db_obj.position3d
 
         material = _materials.Plastic(
@@ -135,27 +140,47 @@ class Cavity3D(_base_3d.Base3D):
 
     @property
     @_check_types.do
-    def compat_terminals(self) -> list["_terminal.Terminal"]:
+    def compat_part_numbers(self) -> list[str]:
         """
-        The terminals compatible with the cavity.
+        Part numbers of the terminals set for the cavity.
 
-        :returns: The catalog cavity's compatible terminals.
-        :rtype: list[:class:`~harness_designer.database.global_db.terminal.Terminal`]
+        :returns: The part numbers, in their stored order.
+        :rtype: list[str]
         """
 
-        return self.db_obj.compat_terminals
+        return [part_number for part_number in self.db_obj.compat_terminals_array if part_number]
 
-    @compat_terminals.setter
+    @compat_part_numbers.setter
     @_check_types.do
-    def compat_terminals(self, value: list[str]) -> None:
+    def compat_part_numbers(self, value: list[str]) -> None:
         """
-        Ignore the value, nothing is stored.
+        Save the part numbers of the terminals set for the cavity.
 
-        :param value: Not used.
+        :param value: The part numbers, in the order to keep them.
         :type value: list[str]
         """
 
-        pass
+        self.db_obj.compat_terminals_array = list(value)
+
+    @_check_types.do
+    def _sync_catalog_scale(self) -> None:
+        """
+        Bring the catalog cavity's shared scale point in step with its dimensions.
+
+        Other views scale the cavity by that point, and the dimension setters do
+        not move it.
+        """
+
+        width = float(self.db_obj.width)
+        height = float(self.db_obj.height)
+        length = float(self.db_obj.length)
+        scale = self.db_obj.scale
+
+        with scale:
+            scale.x = width
+            scale.y = height
+
+        scale.z = length
 
     @property
     @_check_types.do
@@ -180,7 +205,13 @@ class Cavity3D(_base_3d.Base3D):
         """
 
         self.db_obj.width = value
-        self._scale.x = value
+        self._sync_catalog_scale()
+
+        if self.is_round:
+            self._scale.x = value / 2.0
+            self._scale.y = value / 2.0
+        else:
+            self._scale.x = value
 
     @property
     @_check_types.do
@@ -205,7 +236,13 @@ class Cavity3D(_base_3d.Base3D):
         """
 
         self.db_obj.height = value
-        self._scale.y = value
+        self._sync_catalog_scale()
+
+        if self.is_round:
+            self._scale.x = value / 2.0
+            self._scale.y = value / 2.0
+        else:
+            self._scale.y = value
 
     @property
     @_check_types.do
@@ -230,6 +267,7 @@ class Cavity3D(_base_3d.Base3D):
         """
 
         self.db_obj.length = value
+        self._sync_catalog_scale()
         self._scale.z = value
 
     @property
@@ -362,6 +400,7 @@ class Cavity3D(_base_3d.Base3D):
             height = float(params['half_h']) * 2.0
 
         self.db_obj.size = (width, height, length)
+        self._sync_catalog_scale()
 
         n = np.array(params['normal'], dtype=np.float64)
         n /= np.linalg.norm(n) + 1e-12

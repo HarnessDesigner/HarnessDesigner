@@ -15,6 +15,8 @@ MAP.md) that the pegboard editor was NOT folded into this package; it stayed a s
 `Camera(CameraBase)`, `is_top_down = True` — locked top-down orthographic 2D camera. Near-identical
 twin of `canvas_pegboard.Camera` (same mechanics, same docstring); see that file's MAP.md entry.
 
+**Camera events:** every move these cameras override (`CenterOn`, `Zoom`, `zoom_at_point`, `zoom_to_fit`, `Dolly`) ends with `_send_event`, as the `CameraBase` moves do; a new override must send one too, or the status bar and any armed handler miss the move. `Zoom` sends a zoom event and `Dolly` a dolly event.
+
 #### canvas.py
 
 `Canvas(CanvasBase)` — the schematic editor's GL surface. Per MEMORY.md's design note for this
@@ -44,7 +46,7 @@ docstring — see that file's entry for the still-open duplication this represen
 
 #### mouse_handler.py
 
-`MouseHandler(MouseHandlerBase)` — the only override is `_get_view_object`, returning
-`obj.objschematic`. Every other behavior (dispatch to `CanvasBase.active_handler_obj`, selection,
-wheel easing) is inherited unchanged from the shared base, exactly as it is for the 3D and
-pegboard editors.
+`MouseHandler(MouseHandlerBase)` — overrides `_get_view_object`, returning
+`obj.objschematic`. Dispatch to `CanvasBase.active_handler_obj`, selection and wheel easing are inherited unchanged from the shared base, exactly as for the 3D and pegboard editors.
+
+**Wire popup:** every wire is drawn at one size, so the popup is where its real size is read (name, AWG and mm², colour, circuit, part number, length; `wire_details`). `_create_popup_timer` arms it when `Config.editor_schematic.wire_hover_info` is on; the timer callback passes only the wires in view (`canvas.objects_in_view` among `project.schematic_wires`) to `object_picker.find_object_in_list`, and only with nothing selected or being placed. Camera events also cancel it, for views moved without the mouse.

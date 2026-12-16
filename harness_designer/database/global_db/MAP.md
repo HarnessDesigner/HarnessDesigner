@@ -40,7 +40,7 @@ callbacks are held strongly (the caller passes a local function) until the file 
 
 #### cavity.py
 
-`Cavity` row/table class for the `cavities` global-catalog table.
+`Cavity` row/table class for the `cavities` global-catalog table. The terminals set for a cavity are stored in its `compat_terminals` column (`CompatTerminalsMixin`: `compat_terminals` gives the rows, `compat_terminals_array` the part numbers); they are not derived from the housing's list, so a cavity nobody has set up has none. The housing editor's cavity tree edits them. Note this class overrides `width`, `height` and `scale`: a round cavity keeps width equal to height.
 
 #### cavity_lock.py
 
@@ -99,7 +99,7 @@ callbacks are held strongly (the caller passes a local function) until the file 
 
 #### housing.py
 
-`Housing` row/table class for the `housings` global-catalog table, the largest/most-referenced catalog table. **NIL-id convention (added 2026-09-24):** its `NOT NULL` lookup FK columns (`direction_id`, `gender_id`, `family_id`, `series_id`, `cavity_lock_id`, `mfg_id`, `color_id`, ...) default to `X'00000000000000000000000000000000'` (`id_generator.NIL_UUID`) when the source seed data had no value, and the referenced lookup table has NO row for that id. Verified against the live `harness_designer.db`: e.g. 3,400 of 46,665 housings have a NIL `direction_id`, 65 a NIL `gender_id`, 8,466 a NIL `family_id`, 16,069 a NIL `series_id`, 40,712 a NIL `cavity_lock_id`. Building an entry for one of these and reading `.name` used to crash with `IndexError` in `NameMixin.name`. The reference-mixin property now returns `None` for a NIL id (`mixins/base.py`'s `NIL_ID`) and the matching `*Control.set_obj` shows blanks for `None`. Converted so far: direction, gender, cavity_lock, family, series, manufacturer, min_temp/max_temp. NOT yet converted (same pattern, just not hit yet): material, protection, color, and the `cpa_lock_type`/`ip_rating`/`stripe_color`-style references outside `mixins/`.
+`Housing` row/table class for the `housings` global-catalog table, the largest/most-referenced catalog table. **NIL-id convention (added 2026-09-24):** its `NOT NULL` lookup FK columns (`direction_id`, `gender_id`, `family_id`, `series_id`, `cavity_lock_id`, `mfg_id`, `color_id`, ...) default to `X'00000000000000000000000000000000'` (`id_generator.NIL_UUID`) when the source seed data had no value, and the referenced lookup table has NO row for that id. Verified against the live `harness_designer.db`: e.g. 3,400 of 46,665 housings have a NIL `direction_id`, 65 a NIL `gender_id`, 8,466 a NIL `family_id`, 16,069 a NIL `series_id`, 40,712 a NIL `cavity_lock_id`. Building an entry for one of these and reading `.name` used to crash with `IndexError` in `NameMixin.name`. The reference-mixin property now returns `None` for a NIL id (`mixins/base.py`'s `NIL_ID`) and the matching `*Control.set_obj` shows blanks for `None`. Converted so far: direction, gender, cavity_lock, family, series, manufacturer, min_temp/max_temp. NOT yet converted (same pattern, just not hit yet): material, protection, color, and the `cpa_lock_type`/`ip_rating`/`stripe_color`-style references outside `mixins/`. `cavities` is returned in `idx` order: the housing editor reorders cavities by rewriting `idx`, and `PJTHousing.add_cavity` indexes the list by position.
 
 #### image.py
 

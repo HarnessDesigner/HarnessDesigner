@@ -113,6 +113,19 @@ class Bundle(_editor_3d.DragHandler3D):
             # write app-wide until something else closes it.
             self.canvas.mainframe.project.end_gesture()
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _point.Point | None:
+        """
+        The spot the bundle was grabbed by: it moves as one piece, so no end
+        is the one being placed.
+
+        :returns: The point.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        return self._anchor
+
     @_debug.logfunc
     @_check_types.do
     def __call__(self, delta: _point.Point, mouse_pos: _point.Point) -> None:

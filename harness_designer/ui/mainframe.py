@@ -39,6 +39,7 @@ from .. import memory_diagnostics as _memory_diagnostics
 
 if TYPE_CHECKING:
     from .. import splash as _splash
+    from ..geometry import point as _point
     from .. import bounds as _bounds
     from ..handlers import handler_base as _handler_base
     from ..database.db_connectors import SQLConnector as _SQLConnector
@@ -912,6 +913,14 @@ class MainFrame(QtWidgets.QMainWindow):
         self.editor2d.bind(_gl.EVT_GL_AUX2_DOWN, self._on_aux2_down_2d)
         self.editor2d.bind(_gl.EVT_GL_AUX2_UP, self._on_aux2_up_2d)
         self.editor2d.bind(_gl.EVT_GL_AUX2_DCLICK, self._on_aux2_dclick_2d)
+        self.editor2d.bind(_gl.EVT_GL_OBJECT_RIGHT_DCLICK, self._on_obj_right_dclick_2d)
+        self.editor2d.bind(_gl.EVT_GL_CAMERA_ZOOM, self._on_camera_moved_2d)
+        self.editor2d.bind(_gl.EVT_GL_CAMERA_ORBIT, self._on_camera_moved_2d)
+        self.editor2d.bind(_gl.EVT_GL_CAMERA_WALK, self._on_camera_moved_2d)
+        self.editor2d.bind(_gl.EVT_GL_CAMERA_TRUCKPEDISTAL, self._on_camera_moved_2d)
+        self.editor2d.bind(_gl.EVT_GL_CAMERA_ROTATE, self._on_camera_moved_2d)
+        self.editor2d.bind(_gl.EVT_GL_CAMERA_RESET, self._on_camera_moved_2d)
+        self.editor2d.bind(_gl.EVT_GL_CAMERA_DOLLY, self._on_camera_moved_2d)
 
     @_check_types.do
     def _connect_editor_pegboard_signals(self) -> None:
@@ -950,6 +959,14 @@ class MainFrame(QtWidgets.QMainWindow):
         self.editor_pegboard.bind(_gl.EVT_GL_AUX2_DOWN, self._on_aux2_down_pegboard)
         self.editor_pegboard.bind(_gl.EVT_GL_AUX2_UP, self._on_aux2_up_pegboard)
         self.editor_pegboard.bind(_gl.EVT_GL_AUX2_DCLICK, self._on_aux2_dclick_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_OBJECT_RIGHT_DCLICK, self._on_obj_right_dclick_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_CAMERA_ZOOM, self._on_camera_moved_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_CAMERA_ORBIT, self._on_camera_moved_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_CAMERA_WALK, self._on_camera_moved_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_CAMERA_TRUCKPEDISTAL, self._on_camera_moved_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_CAMERA_ROTATE, self._on_camera_moved_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_CAMERA_RESET, self._on_camera_moved_pegboard)
+        self.editor_pegboard.bind(_gl.EVT_GL_CAMERA_DOLLY, self._on_camera_moved_pegboard)
 
     # ------------------------------------------------------------------
     # QMainWindow event overrides (replace wx.EVT_* bindings)
@@ -1306,24 +1323,54 @@ class MainFrame(QtWidgets.QMainWindow):
         self.status_bar.clearMessage()
 
     @_check_types.do
-    def Set3DCoordinates(self, evt: _gl.GLEvent | _gl.GLCameraEvent) -> None:
+    def _placement_position(self, evt: _gl.GLEvent | _gl.GLCameraEvent | _gl.GLObjectEvent) -> _Union["_point.Point", None]:
         """
-        Show the 3D position of an event in the status bar.
-
-        For an object event the position is read from the event object; for other
-        events it is the mouse position projected onto the camera's focal plane.
+        The point being placed or dragged on the canvas an event came from.
 
         :param evt: A canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent` or
-                   :class:`~harness_designer.gl.events.GLCameraEvent`
+                   :class:`~harness_designer.gl.events.GLCameraEvent` or
+                   :class:`~harness_designer.gl.events.GLObjectEvent`
+
+        :returns: The point, or ``None`` when nothing is being placed or dragged on
+                  that canvas.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
         """
 
-        if isinstance(evt, _gl.GLObjectEvent):
-            obj = evt.GetEventObject()
-            position = obj.position
-        else:
-            mouse_pos = evt.GetPosition()
-            position = self.editor3d.camera.get_position_on_focal_plane(mouse_pos)
+        view_obj = evt.GetEventObject().active_handler_obj
+
+        if view_obj is None:
+            return None
+
+        return view_obj.placement_position
+
+    @_check_types.do
+    def Set3DCoordinates(self, evt: _gl.GLEvent | _gl.GLCameraEvent | _gl.GLObjectEvent) -> None:
+        """
+        Show the 3D position of an event in the status bar.
+
+        While something is being placed or dragged it is the point being moved
+        (the object, or the end of a wire or bundle; the snap location while
+        snapped).
+        Otherwise, for an object event it is the 3D position of the object that was
+        hit, and for other events the mouse position projected onto the camera's
+        focal plane.
+
+        :param evt: A canvas event.
+        :type evt: :class:`~harness_designer.gl.events.GLEvent` or
+                   :class:`~harness_designer.gl.events.GLCameraEvent` or
+                   :class:`~harness_designer.gl.events.GLObjectEvent`
+        """
+
+        position = self._placement_position(evt)
+
+        if position is None:
+            if isinstance(evt, _gl.GLObjectEvent):
+                obj = evt.GetGLObject()
+                position = obj.obj3d.position
+            else:
+                mouse_pos = evt.GetPosition()
+                position = self.editor3d.camera.get_position_on_focal_plane(mouse_pos)
 
         x, y, z = position.as_float
         self._set_status_coordinates(
@@ -1382,7 +1429,14 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def Set2DCoordinates(self, evt: _gl.GLEvent | _gl.GLCameraEvent | _gl.GLObjectEvent) -> None:
         """
-        Show an event's world X and Y in the status bar; the Z label is blanked.
+        Show an event's world X and Z in the status bar; the Y label is blanked.
+
+        The schematic and the peg board lie in the X/Z plane. Y is internal and is
+        not shown. While something is being placed or dragged it is the point being
+        moved (the object, or the end of a wire; the snap location while snapped).
+        Otherwise it is the position under the cursor; a camera event carries no
+        world position, so it is worked out from the cursor position and the camera
+        that moved.
 
         :param evt: A canvas event that has a world position.
         :type evt: :class:`~harness_designer.gl.events.GLEvent` or
@@ -1390,15 +1444,17 @@ class MainFrame(QtWidgets.QMainWindow):
                    :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
-        # if isinstance(evt, _gl.GLObjectEvent):
-        position = evt.GetWorldPosition()
-        # else:
-        #     mouse_pos = evt.GetPosition()
-        #     position = self.editor_pegboard.camera.get_position_on_focal_plane(mouse_pos)
+        position = self._placement_position(evt)
 
-        x, y, _ = position.as_float
+        if position is None:
+            if isinstance(evt, _gl.GLCameraEvent):
+                position = evt.GetCamera().screen_to_world(evt.GetPosition())
+            else:
+                position = evt.GetWorldPosition()
+
+        x, _, z = position.as_float
         self._set_status_coordinates(
-            f'X: {round(float(x), 4)}', f'Y: {round(float(y), 4)}', '')
+            f'X: {round(float(x), 4)}', '', f'Z: {round(float(z), 4)}')
 
     @_check_types.do
     def showEvent(self, event: QtGui.QShowEvent) -> None:
@@ -1672,11 +1728,14 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Show the empty space menu of the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is only stopped.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -1693,6 +1752,8 @@ class MainFrame(QtWidgets.QMainWindow):
     def _on_empty_right_click_pegboard(self, evt: _gl.GLEvent) -> None:
         """
         Show the empty space menu of the peg board editor.
+
+        :meth:`Set2DCoordinates` is called with the event first.
 
         The status bar coordinates are updated first. While a placement handler is
         active the event is only stopped.
@@ -2308,16 +2369,32 @@ class MainFrame(QtWidgets.QMainWindow):
     # ------------------------------------------------------------------
 
     @_check_types.do
+    def _on_camera_moved_2d(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after the schematic camera moved.
+
+        Bound to every camera event of the schematic editor.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
+        self.Set2DCoordinates(evt)
+
+    @_check_types.do
     def _on_obj_selected_2d(self, evt: _gl.GLObjectEvent) -> None:
         """
         React to an object being selected in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2329,12 +2406,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to an object being unselected in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2346,12 +2426,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to an object being activated in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2363,6 +2446,7 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Show an object's context menu in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is only stopped. Otherwise the
         active plugins add their entries to the object's schematic context menu and the
         menu is shown at the click.
@@ -2370,6 +2454,8 @@ class MainFrame(QtWidgets.QMainWindow):
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2392,12 +2478,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a right double click on an object in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2409,12 +2498,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a middle click on an object in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2426,12 +2518,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a middle double click on an object in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2443,12 +2538,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a first extra button click on an object in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2460,12 +2558,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a first extra button double click on an object in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2477,12 +2578,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a second extra button click on an object in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2494,12 +2598,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a second extra button double click on an object in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2511,12 +2618,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to an object being dragged in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLObjectEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2587,12 +2697,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to mouse motion in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2629,12 +2742,16 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Handle a left button press in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
+
         With a placement handler active the press position is given to it and the
         canvas grabs the mouse.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             position = evt.GetPosition()
@@ -2712,12 +2829,16 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Handle a left button release in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
+
         With a placement handler active its capture is released and it is dropped once
         finalized.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             self._obj_handler.release_capture()
@@ -2734,12 +2855,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a left double click in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2751,12 +2875,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a right button press in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2768,12 +2895,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a right button release in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2785,12 +2915,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a right double click in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2802,12 +2935,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a middle button press in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2819,12 +2955,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a middle button release in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2836,12 +2975,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a middle double click in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2853,12 +2995,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a first extra button press in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2870,12 +3015,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a first extra button release in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2887,12 +3035,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a first extra button double click in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2904,12 +3055,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a second extra button press in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2921,12 +3075,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a second extra button release in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2938,12 +3095,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a second extra button double click in the schematic editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()
@@ -2958,6 +3118,19 @@ class MainFrame(QtWidgets.QMainWindow):
     # only need to exist and behave generically (same _obj_handler gate as
     # every other editor) -- no new logic beyond that gate.
     # ------------------------------------------------------------------
+
+    @_check_types.do
+    def _on_camera_moved_pegboard(self, evt: _gl.GLCameraEvent) -> None:
+        """
+        Update the status bar coordinates after the peg board camera moved.
+
+        Bound to every camera event of the peg board editor.
+
+        :param evt: The camera event.
+        :type evt: :class:`~harness_designer.gl.events.GLCameraEvent`
+        """
+
+        self.Set2DCoordinates(evt)
 
     @_check_types.do
     def _on_obj_selected_pegboard(self, evt: _gl.GLObjectEvent) -> None:
@@ -3023,6 +3196,8 @@ class MainFrame(QtWidgets.QMainWindow):
     def _on_obj_right_click_pegboard(self, evt: _gl.GLObjectEvent) -> None:
         """
         Show an object's context menu in the peg board editor.
+
+        :meth:`Set2DCoordinates` is called with the event first.
 
         The status bar coordinates are updated first. While a placement handler is
         active the event is only stopped. Otherwise the click position is stored on the
@@ -3276,6 +3451,8 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Update the coordinates and hover the placement handler on the peg board.
 
+        :meth:`Set2DCoordinates` is called with the event first.
+
         The event is stopped while a placement handler is active and skipped otherwise.
 
         :param evt: The canvas event.
@@ -3312,6 +3489,8 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         Handle a left button press in the peg board editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
+
         With a placement handler active the press position is given to it and the
         canvas grabs the mouse.
 
@@ -3333,6 +3512,8 @@ class MainFrame(QtWidgets.QMainWindow):
     def _on_left_up_pegboard(self, evt: _gl.GLEvent) -> None:
         """
         Handle a left button release in the peg board editor.
+
+        :meth:`Set2DCoordinates` is called with the event first.
 
         With a placement handler active its capture is released and it is dropped once
         finalized.
@@ -3438,12 +3619,15 @@ class MainFrame(QtWidgets.QMainWindow):
         """
         React to a middle button press in the peg board editor.
 
+        :meth:`Set2DCoordinates` is called with the event first.
         While a placement handler is active the event is stopped from
         propagating; otherwise it is skipped, so other processing carries on.
 
         :param evt: The canvas event.
         :type evt: :class:`~harness_designer.gl.events.GLEvent`
         """
+
+        self.Set2DCoordinates(evt)
 
         if self._obj_handler is not None:
             evt.StopPropagation()

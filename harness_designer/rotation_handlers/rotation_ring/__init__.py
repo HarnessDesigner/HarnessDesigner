@@ -355,6 +355,48 @@ class RotationRing:
             self.outer.on_object_angle_changed()
 
     @_check_types.do
+    def set_colors(self, color: _color.Color, outer_color: _color.Color) -> None:
+        """
+        Recolor the torus and both protractors.
+
+        The protractor rings draw with the materials kept here, so ones already
+        built change too.
+
+        :param color: This axis's ring color.
+        :type color: :class:`~harness_designer.color.Color`
+
+        :param outer_color: Color of the outer protractor.
+        :type outer_color: :class:`~harness_designer.color.Color`
+        """
+
+        cr, cg, cb = color.rgb
+        self._inner_material.set_color(_color.Color(cr, cg, cb, 40))
+
+        ocr, ocg, ocb = outer_color.rgb
+        self._outer_material.set_color(_color.Color(ocr, ocg, ocb, 40))
+
+        if self.torus is not None:
+            self.torus.material.set_color(color)
+
+            if self._dimmed:
+                self.torus.material.diffuse[3] = _DIMMED_ALPHA
+
+    @_check_types.do
+    def set_tube_diameter_scale(self, tube_diameter_scale: float) -> None:
+        """
+        Rebuild the torus with a new tube thickness.
+
+        The protractors are spaced around the tube, so follow this with
+        :meth:`on_object_scale_changed`. Only for rings that have a torus.
+
+        :param tube_diameter_scale: Tube diameter as a multiple of the ring radius.
+        :type tube_diameter_scale: float
+        """
+
+        self._tube_diameter_scale = tube_diameter_scale
+        self.torus.rebuild(tube_diameter_scale, self._context)
+
+    @_check_types.do
     def on_object_scale_changed(self, radius: float,
                                 object_radius: float) -> None:
 

@@ -88,6 +88,21 @@ class AddHandlerBase:
 
         return True
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _Union["_point.Point", None]:
+        """
+        The point this session is placing, shown as the status bar coordinates.
+
+        ``None`` while nothing of the placement is on screen, and the pointer's
+        position is shown instead. A session that moves a preview overrides it.
+
+        :returns: The point, or ``None``.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        return None
+
     @_check_types.do
     def __call__(
         self,

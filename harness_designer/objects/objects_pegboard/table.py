@@ -421,6 +421,8 @@ class Table(_base_pegboard.BasePegboard):
         # cursor override, so hovering off the border zone knows to
         # release it rather than leaving a stale resize cursor behind.
         self._resize_zone: tuple[str | None, str | None] | None = None
+        # set once a press on the table has moved it, for the status bar
+        self._window_dragged = False
         self._resize_fixed_x: float | None = None
         self._resize_fixed_z: float | None = None
         self._resize_cursor_active = False
@@ -653,6 +655,8 @@ class Table(_base_pegboard.BasePegboard):
 
         delta = self._host.sub_window_moved()
         if delta.x() or delta.y():
+            self._window_dragged = True
+
             # delta is in the HOST's own logical pixels (see
             # PegboardTableHost.sub_window_moved) -- world units here are
             # millimeters, so it has to come back down through the same
@@ -1345,6 +1349,21 @@ class Table(_base_pegboard.BasePegboard):
             self._resize_fixed_x = None
             self._resize_fixed_z = None
 
+    @property
+    @_check_types.do
+    def placement_position(self) -> _Union["_point.Point", None]:
+        """
+        The table's position while it is being moved or resized.
+
+        :returns: The point, or ``None`` when there is none to show.
+        :rtype: :class:`~harness_designer.geometry.point.Point` or None
+        """
+
+        if self._resize_zone is not None or (self._window_dragged and self._press_target is not None):
+            return self._position
+
+        return None
+
     @_check_types.do
     def handle_interaction(
         self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
@@ -1383,6 +1402,7 @@ class Table(_base_pegboard.BasePegboard):
         Interaction = _interaction.MouseInteraction
 
         if interaction_type == Interaction.LEFT_DOWN:
+            self._window_dragged = False
             zone = self._resize_zone_at(current_pos)
             if zone is not None:
                 self._host.table.close_column_picker()
