@@ -2,10 +2,13 @@
 
 [build-system]
 requires = [
-    "Cython==3.2.4",
+    "Cython==3.2.9",
     "numpy==2.5.5",
     "wheel==0.46.3",
     "packaging",
+    # Not the build backend. Cython's cythonize() imports distutils, which
+    # Python 3.12 removed and only setuptools still provides.
+    "setuptools==84.2.1",
     "pyMSVC@git+https://github.com/kdschlosser/python_msvc ; sys_platform=='win32'",
 ]
 build-backend = "builder._backend"
