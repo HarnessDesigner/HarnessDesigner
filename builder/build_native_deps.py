@@ -76,7 +76,7 @@ def main():
 
     p_cmd = (
         'cd libs/assimp&&'
-        f'cmake -G Ninja -DASSIMP_BUILD_TESTS=off -DASSIMP_INSTALL=off{cmake_build_type} -S . -B build&&'
+        f'cmake -G Ninja -DASSIMP_BUILD_TESTS=off -DASSIMP_INSTALL=off -DASSIMP_WARNINGS_AS_ERRORS=off{cmake_build_type} -S . -B build&&'
         'cd build&&'
         'ninja')
 

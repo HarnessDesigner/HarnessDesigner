@@ -30,6 +30,7 @@ Only the stdlib and ``packaging`` are used, so setuptools is not needed.
 import functools
 import importlib.metadata
 import importlib.util
+import inspect
 import logging
 import os
 
@@ -56,6 +57,59 @@ from packaging.utils import canonicalize_name
 _EXCLUDED_DISTRIBUTIONS = frozenset({
     'pyside6', 'pyside6-essentials', 'pyside6-addons', 'shiboken6',
     'apple-smi'})
+
+# Folder and module names that mark test code, which is not bundled.
+_TEST_COMPONENTS = frozenset(['test', 'tests', '_test', '_tests', 'testing'])
+
+
+def _modules_on_disk(name):
+    """
+    List every module of an installed package without importing any of it.
+
+    ``--collect-all`` finds a package's modules by importing it, so it leaves out
+    everything below a package whose import raises: each plugin of the application
+    (``RegisterPlugin`` only works inside the plugin loader), and a binding that
+    probes for a driver the build machine does not have. Test code is skipped.
+
+    :param name: Import name of the package.
+    :type name: str
+
+    :returns: The dotted names below ``name``, sorted. Empty when ``name`` is not a
+              package.
+    :rtype: list[str]
+    """
+
+    spec = importlib.util.find_spec(name)
+    if spec is None or not spec.submodule_search_locations:
+        return []
+
+    modules = set()
+    folders = [(path, name + '.') for path in spec.submodule_search_locations]
+
+    while folders:
+        folder, prefix = folders.pop()
+
+        for entry in os.scandir(folder):
+            if entry.is_dir(follow_symlinks=False):
+                module = entry.name
+                if not os.path.isfile(os.path.join(entry.path, '__init__.py')):
+                    continue
+            else:
+                # None for anything that is not a source or compiled module
+                module = inspect.getmodulename(entry.name)
+
+            if module is None or not module.isidentifier():
+                continue
+
+            if module in _TEST_COMPONENTS or module in ('__init__', '__main__'):
+                continue
+
+            modules.add(prefix + module)
+
+            if entry.is_dir(follow_symlinks=False):
+                folders.append((entry.path, prefix + module + '.'))
+
+    return sorted(modules)
 
 
 def _distribution_to_import_names():
@@ -242,6 +296,12 @@ def get_modules():
     finally:
         logging.disable(logging.NOTSET)
 
+    # the application itself, for its plugins, and whatever raised above
+    for name in sorted({'harness_designer', *load_failed}):
+        modules = _modules_on_disk(name)
+        res.extend(f'--hidden-import={module}' for module in modules)
+        print(f'{len(modules)} modules of {name} listed from disk')
+
     print(f'Resolved {len(import_names)} import name(s) from the installed dependency graph:')
     for name in sorted(import_names):
         print(f'  {name}')
@@ -284,8 +344,6 @@ def get_test_excludes():
     :returns: The flags, sorted by module name.
     :rtype: list[str]
     """
-
-    _TEST_COMPONENTS = frozenset(['test', 'tests', '_test', '_tests', 'testing'])
 
     excludes = set()
 

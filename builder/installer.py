@@ -384,6 +384,9 @@ _DEB_ARCH = {
 # .github/workflows/unix.yml), minus the -dev/build-only ones. Best-effort:
 # not verified against a clean target VM.
 _DEB_DEPENDS = [
+    # the app is built on Ubuntu 24.04 (see unix.yml): without this an older
+    # system would install the package and then fail to start it
+    'libc6 (>= 2.39)',
     'libgl1',
     'libglu1-mesa',
     'libxcb-cursor0',

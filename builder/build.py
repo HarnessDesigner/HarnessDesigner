@@ -363,10 +363,12 @@ def build_installer():
         'OpenGL.Tk',
         # GLES3 is a mobile/embedded-only API — unavailable on all desktop platforms
         'OpenGL.raw.GLES3',
-        # distutils sub-modules that do not exist in Python 3.11 but are
-        # referenced by pip's metadata, causing spurious ERROR log lines
+        # distutils sub-modules that no longer exist but are referenced by
+        # pip's metadata, causing spurious ERROR log lines. Only list names that
+        # setuptools/_distutils does NOT have: PyInstaller aliases each module
+        # there to distutils.*, and raises ValueError when that name is already
+        # excluded (distutils._macos_compat stopped the build that way).
         'distutils._collections',
-        'distutils._macos_compat',
         'distutils.command.bdist_msi',
         'distutils.command.bdist_wininst',
         'distutils.command.py37compat',

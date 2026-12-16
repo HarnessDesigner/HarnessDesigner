@@ -14,7 +14,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    # 24.04, not older: our OCP wheel is built with a compiler whose C++ library
+    # (CXXABI_1.3.15) 22.04 does not have. The built app therefore needs 24.04 or newer.
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v7.0.0
@@ -115,7 +117,7 @@ jobs:
         uses: actions/cache/restore@v6.1.0
         with:
           path: libs/assimp/build/bin
-          key: assimp-ubuntu-22.04-${{ steps.assimp.outputs.commit }}-${{ hashFiles('builder/build_native_deps.py') }}
+          key: assimp-ubuntu-24.04-${{ steps.assimp.outputs.commit }}-${{ hashFiles('builder/build_native_deps.py') }}
 
       - name: Build native dependencies (assimp + pyassimp)
         env:
