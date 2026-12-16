@@ -4,8 +4,9 @@
 The header across the top of the object editor.
 
 It is the compact form of the dialogs' header
-(:class:`~harness_designer.ui.dialogs.header.Header`): the same image and italic
-title, with the type of the selected object and its name under it.
+(:class:`~harness_designer.ui.dialogs.header.Header`): the same italic title over
+a strip of the 1200 wide header image (``header_1200x80.png``; the dialogs draw
+``header.png``), with the type of the selected object and its name under it.
 """
 
 import re
@@ -30,6 +31,20 @@ if TYPE_CHECKING:
 _HEIGHT = 46
 _MARGIN = 10
 
+# the widest the name is drawn; past this the picture gets busy, so a longer name
+# scrolls inside it
+_NAME_WIDTH = 180
+
+# the ticker: a step of one pixel every _TICK_MS, a rest of _HOLD_TICKS steps each
+# time the start of the name comes round, and this much space before it does
+_TICK_MS = 30
+_HOLD_TICKS = 60
+_TICKER_GAP = 40
+
+# the pixel of the header image shown in the header's top left corner
+_PICTURE_X = 480
+_PICTURE_Y = 0
+
 # where one word of a class name ends and the next starts: WireServiceLoop,
 # CPALock
 _WORD_BOUNDARY = re.compile(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])')
@@ -42,6 +57,7 @@ class ObjectHeader(QtWidgets.QFrame):
     The name follows the object's database row: a callback is bound to the row's
     ``name`` and unbound when the header is given another object. A row with no
     name column shows only the type. The header is hidden while there is no object.
+    A name too wide for its space scrolls through it as a ticker tape.
 
     Public attributes:
 
@@ -65,7 +81,14 @@ class ObjectHeader(QtWidgets.QFrame):
 
         self._row: _Union["_name_mixin.NameMixin", None] = None
         self._callback: _Union["_callback.Callback", None] = None
-        self._picture = QtGui.QPixmap(_image.images.header.pixmap)
+        self._picture = QtGui.QPixmap(_image.images.header_1200x80.pixmap)
+
+        self._name_width = 0
+        self._offset = 0
+        self._hold = 0
+        self._timer = QtCore.QTimer(self)
+        self._timer.setInterval(_TICK_MS)
+        self._timer.timeout.connect(self._tick)
 
         self.setFixedHeight(_HEIGHT)
 
@@ -102,6 +125,7 @@ class ObjectHeader(QtWidgets.QFrame):
             self.type_name = ''
             self.setToolTip('')
             self.hide()
+            self._restart_ticker()
             return
 
         self.type_name = _WORD_BOUNDARY.sub(' ', type(obj).__name__)
@@ -114,7 +138,7 @@ class ObjectHeader(QtWidgets.QFrame):
 
         self.setToolTip(self.name)
         self.show()
-        self.update()
+        self._restart_ticker()
 
     @_app.call_on_main_now
     @_check_types.do
@@ -134,16 +158,110 @@ class ObjectHeader(QtWidgets.QFrame):
 
         self.name = self._row.name
         self.setToolTip(self.name)
+        self._restart_ticker()
+
+    @_check_types.do
+    def _name_font(self) -> QtGui.QFont:
+        """
+        Give the font the name is drawn in.
+
+        :returns: The font.
+        :rtype: QtGui.QFont
+        """
+
+        font = QtGui.QFont(self.font())
+        font.setItalic(True)
+        font.setPointSize(8)
+
+        return font
+
+    @_check_types.do
+    def _name_space(self) -> int:
+        """
+        Give the width the name is drawn in.
+
+        :returns: Width in pixels.
+        :rtype: int
+        """
+
+        return min(self.width() - 2 * _MARGIN, _NAME_WIDTH)
+
+    @_check_types.do
+    def _restart_ticker(self) -> None:
+        """
+        Put the name back at its start and scroll it if it does not fit.
+
+        Nothing runs while the header is not on screen.
+        """
+
+        metrics = QtGui.QFontMetrics(self._name_font())
+        self._name_width = metrics.horizontalAdvance(self.name)
+        self._offset = 0
+        self._hold = _HOLD_TICKS
+
+        if self.isVisible() and self._name_width > self._name_space():
+            self._timer.start()
+        else:
+            self._timer.stop()
+
         self.update()
+
+    @_check_types.do
+    def _tick(self) -> None:
+        """
+        Move a scrolling name on by one step, or stop once off screen.
+        """
+
+        if not self.isVisible():
+            self._timer.stop()
+            return
+
+        if self._hold:
+            self._hold -= 1
+            return
+
+        self._offset += 1
+
+        # the second copy has arrived where the first one started
+        if self._offset >= self._name_width + _TICKER_GAP:
+            self._offset = 0
+            self._hold = _HOLD_TICKS
+
+        self.update()
+
+    @_check_types.do
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:
+        """
+        Start the name again for the new width.
+
+        :param event: The resize event.
+        :type event: QtGui.QResizeEvent
+        """
+
+        QtWidgets.QFrame.resizeEvent(self, event)
+        self._restart_ticker()
+
+    @_check_types.do
+    def showEvent(self, event: QtGui.QShowEvent) -> None:
+        """
+        Start the ticker again when the header comes back on screen.
+
+        :param event: The show event.
+        :type event: QtGui.QShowEvent
+        """
+
+        QtWidgets.QFrame.showEvent(self, event)
+        self._restart_ticker()
 
     @_check_types.do
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:
         """
         Draw the header image, the type, the name and then the frame.
 
-        The image keeps its size, is clipped to the header and is washed out toward
-        white behind the text. A name too long for the width ends in an
-        ellipsis.
+        The image keeps its size; the header shows the part of it that starts at
+        (``_PICTURE_X``, ``_PICTURE_Y``), as it is. A name wider than its space
+        is drawn twice, a gap apart, and clipped to it, so it comes round again as
+        it scrolls.
 
         :param event: The paint event.
         :type event: QtGui.QPaintEvent
@@ -153,31 +271,32 @@ class ObjectHeader(QtWidgets.QFrame):
         font.setItalic(True)
 
         painter = QtGui.QPainter(self)
-        painter.drawPixmap(0, 0, self._picture)
+        painter.drawPixmap(-_PICTURE_X, -_PICTURE_Y, self._picture)
 
-        # wash the image out, most where the text is, so that dark parts of the
-        # picture do not hide it
-        wash = QtGui.QLinearGradient(0.0, 0.0, float(self.width()), 0.0)
-        wash.setColorAt(0.0, QtGui.QColor(255, 255, 255, 180))
-        wash.setColorAt(1.0, QtGui.QColor(255, 255, 255, 100))
-        painter.fillRect(self.rect(), wash)
         painter.setPen(QtGui.QColor(0, 0, 0))
 
         width = self.width() - 2 * _MARGIN
         align = (QtCore.Qt.AlignmentFlag.AlignLeft |
                  QtCore.Qt.AlignmentFlag.AlignVCenter)
 
-        font.setPointSize(12)
+        font.setPointSize(11)
         font.setBold(True)
         painter.setFont(font)
-        painter.drawText(QtCore.QRect(_MARGIN, 3, width, 22), align, self.type_name)
+        painter.drawText(QtCore.QRect(_MARGIN, 3, width, 19), align, self.type_name)
 
-        font.setPointSize(10)
-        font.setBold(False)
-        painter.setFont(font)
-        name = QtGui.QFontMetrics(font).elidedText(
-            self.name, QtCore.Qt.TextElideMode.ElideRight, width)
-        painter.drawText(QtCore.QRect(_MARGIN, 24, width, 19), align, name)
+        space = self._name_space()
+        left = _MARGIN - self._offset
+        # an italic letter leans out past its advance width
+        drawn = self._name_width + 4
+
+        painter.setFont(self._name_font())
+        painter.setClipRect(QtCore.QRect(_MARGIN, 20, space, 15))
+        painter.drawText(QtCore.QRect(left, 20, drawn, 15), align, self.name)
+
+        if self._name_width > space:
+            painter.drawText(QtCore.QRect(left + self._name_width + _TICKER_GAP, 20, drawn, 15),
+                             align, self.name)
+
         painter.end()
 
         QtWidgets.QFrame.paintEvent(self, event)
