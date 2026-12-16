@@ -60,6 +60,11 @@ def main():
     _base_norm = _norm(base_path)
     sys.path[:] = [p for p in sys.path if _norm(p) != _base_norm]
 
+    # the app's logger takes over sys.stdout/sys.stderr and writes to the user's
+    # log folder; a build wants neither. Set before the import, which creates it,
+    # and inherited by the processes PyInstaller starts.
+    os.environ['HARNESS_DESIGNER_NO_LOGGING'] = '1'
+
     import harness_designer
 
     hd_path = os.path.join(os.path.dirname(harness_designer.__file__), '..')

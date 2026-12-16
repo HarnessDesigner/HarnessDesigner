@@ -10,7 +10,7 @@
 # on pyassimp being importable.
 #
 # Usage:
-#   python -m builder.build_native_deps [--debug]
+#   python -m builder.build_native_deps [--debug] [--skip-assimp-build]
 
 """
 Build assimp from source and install pyassimp against it.
@@ -41,7 +41,8 @@ def main():
     Compile assimp, pip install PyAssimp and vendor the assimp library into it.
 
     ``--debug`` on the command line builds assimp in Debug mode; the default is
-    Release.
+    Release. ``--skip-assimp-build`` leaves assimp alone and uses the library
+    already in ``libs/assimp/build/bin``.
 
     While pip runs, PyAssimp's ``pyproject.toml`` is renamed away (and restored
     afterwards) so that pip uses the legacy ``setup.py`` path and does not make
@@ -57,6 +58,10 @@ def main():
     parser.add_argument(
         '--debug', action='store_true',
         help='Build assimp in Debug mode instead of Release (for local debugging).')
+    parser.add_argument(
+        '--skip-assimp-build', action='store_true',
+        help='Use the library already in libs/assimp/build/bin (CI restores it from its '
+             'cache) and only install pyassimp.')
     args = parser.parse_args()
 
     # cmake/ninja need the MSVC toolchain on PATH to find cl.exe; no-op on
@@ -80,10 +85,13 @@ def main():
         os.environ['CFLAGS'] = '-Wno-error=maybe-uninitialized'
         os.environ['CXXFLAGS'] = '-Wno-error=maybe-uninitialized'
 
-    start = time.perf_counter()
-    spawn.spawn(p_cmd)
-    print(f'[build time] built the assimp library: {time.perf_counter() - start:.1f} s '
-          f'({os.cpu_count()} processors)', flush=True)
+    if args.skip_assimp_build:
+        print('using the assimp library already in libs/assimp/build/bin', flush=True)
+    else:
+        start = time.perf_counter()
+        spawn.spawn(p_cmd)
+        print(f'[build time] built the assimp library: {time.perf_counter() - start:.1f} s '
+              f'({os.cpu_count()} processors)', flush=True)
 
     base_path = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 

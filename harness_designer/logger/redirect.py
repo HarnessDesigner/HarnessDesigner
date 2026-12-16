@@ -9,7 +9,7 @@ exists, and the passthrough methods needed so code elsewhere still sees a
 normal file-like object. Which real stream gets wrapped and which logger
 method a completed line goes to is written directly in each subclass as a
 plain, fixed call (``self._logger.info_block(text)`` /
-``self._logger.error_block(text)``) - the ``Log`` instance is handed to
+``self._logger.stderr_block(text)``) - the ``Log`` instance is handed to
 the constructor instead of looked up by import on every write, and the
 method name is never resolved through getattr. Easy to trace by reading,
 and something Cython can see and type at compile time.
@@ -481,4 +481,6 @@ class StdErr(_StreamRedirector):
         if not text:
             return
 
-        self._logger.error_block(text)
+        # not error_block: it waits for the writer thread, which deadlocks when the
+        # text is a warning (see Log.stderr_block)
+        self._logger.stderr_block(text)

@@ -65,13 +65,37 @@ jobs:
           pip install "keyring==25.7.0" "pyopencl==2026.1.2" "pandas==3.0.3" "PyMySQL[rsa]==1.2.4"
           pip install "nvapi @ git+https://github.com/kdschlosser/nvapi.git" "pyamd_adl @ git+https://github.com/kdschlosser/ati_radeon.git"
 
+      # The assimp library only changes with its submodule, so the built files are
+      # cached. restore and save are separate steps so that it is saved even when a
+      # later step of the job fails.
+      - name: Identify the assimp version
+        id: assimp
+        shell: bash
+        run: echo "commit=$(git rev-parse HEAD:libs/assimp)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the built assimp library
+        id: assimp-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: libs/assimp/build/bin
+          key: assimp-windows-${{ steps.assimp.outputs.commit }}-${{ hashFiles('builder/build_native_deps.py') }}
+
       - name: Build native dependencies (assimp + pyassimp)
         env:
           PYTHONPATH: ${{ github.workspace }}
+          ASSIMP_CACHED: ${{ steps.assimp-cache.outputs.cache-hit }}
         shell: bash
         run: |
           set -o pipefail
-          python -m builder.build_native_deps 2>&1 | tee build.log
+          if [ "$ASSIMP_CACHED" = "true" ]; then skip=--skip-assimp-build; fi
+          python -m builder.build_native_deps $skip 2>&1 | tee build.log
+
+      - name: Save the built assimp library
+        if: steps.assimp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: libs/assimp/build/bin
+          key: ${{ steps.assimp-cache.outputs.cache-primary-key }}
 
       - name: Build harness_designer wheel
         shell: bash

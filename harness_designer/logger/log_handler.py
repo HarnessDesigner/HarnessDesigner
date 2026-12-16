@@ -80,6 +80,9 @@ LOG_COLUMNS = ['timestamp', 'level', 'thread', 'message']
 # Queued to tell the writer thread to finish (see LogHandler.run).
 _STOP = object()
 
+#: Environment variable that turns logging off when it is set to anything.
+NO_LOGGING_VARIABLE = 'HARNESS_DESIGNER_NO_LOGGING'
+
 
 def build_message(msg_type: int, msg: str) -> dict[str, typing.Any]:
     """
@@ -722,6 +725,36 @@ class NullLogHandler(object):
 
         pass
 
+    def get_current_log_path(self) -> str:
+        """
+        There is no log file.
+
+        :returns: An empty path.
+        :rtype: str
+        """
+
+        return ''
+
+    def list_logfiles(self) -> list[str]:
+        """
+        There are no log files to show.
+
+        :returns: An empty list.
+        :rtype: list[str]
+        """
+
+        return []
+
+    def list_archives(self) -> list[str]:
+        """
+        There are no archives to show.
+
+        :returns: An empty list.
+        :rtype: list[str]
+        """
+
+        return []
+
 
 class Log(object):
     """
@@ -742,16 +775,20 @@ class Log(object):
         """
         Start the log writer and redirect the standard streams.
 
-        In PyCharm's skeleton generator worker (see ``utils.SKELETON_WORKER_NAME``) a
+        In PyCharm's skeleton generator worker (see ``utils.SKELETON_WORKER_NAME``), or
+        when the ``HARNESS_DESIGNER_NO_LOGGING`` environment variable is set, a
         :class:`NullLogHandler` is used and ``sys.stdout`` and ``sys.stderr`` are left
-        alone, because the generator reports through them.
+        alone.
         """
 
         # PyCharm builds stubs for compiled modules by importing each one in a
         # worker process (see ``utils.SKELETON_WORKER_NAME``). Don't write to
         # the application's log files there, and leave sys.stdout/sys.stderr
         # alone (the generator reports through them).
-        if multiprocessing.current_process().name == _utils.SKELETON_WORKER_NAME:
+        # NO_LOGGING_VARIABLE does the same on request; the build sets it.
+        if (multiprocessing.current_process().name == _utils.SKELETON_WORKER_NAME
+                or os.environ.get(NO_LOGGING_VARIABLE)):
+
             self.log_handler = NullLogHandler()
             self._stdout = None
             self._stderr = None
@@ -1032,6 +1069,21 @@ class Log(object):
         if Config.log_error:
             self._write_block(ERROR, *args)
             self.log_handler.flush()
+
+    def stderr_block(self, *args: typing.Any) -> None:
+        """
+        Log text written to ``sys.stderr`` as a single ERROR entry, without waiting.
+
+        Unlike :meth:`error_block` this does not flush, and must not: Python holds its
+        warnings lock while it prints a warning, and the writer thread takes that lock
+        (pandas does, to write the file), so waiting for the writer here deadlocks.
+
+        :param args: Values to log.
+        :type args: ~typing.Any
+        """
+
+        if Config.log_error:
+            self._write_block(ERROR, *args)
 
     def traceback(self, exception: BaseException, msg: str | None = None) -> None:
         """

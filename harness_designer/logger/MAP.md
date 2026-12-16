@@ -46,5 +46,15 @@ mirror `sys.stdout`/`sys.stderr` into the logger one completed line at a time (b
 `'\n'`, mirrors writes to the real console when one exists, and implements the passthrough methods needed
 so code elsewhere still sees a normal file-like object). Which real stream gets wrapped and which `Log`
 method a completed line goes to is written directly in each subclass as a plain, fixed call
-(`self._logger.info_block(text)` / `self._logger.error_block(text)`) rather than resolved through
+(`self._logger.info_block(text)` / `self._logger.stderr_block(text)`) rather than resolved through
 `getattr` — easy to trace by reading, and something Cython can see and type at compile time.
+
+**Off switch:** when `HARNESS_DESIGNER_NO_LOGGING` is set to anything (`log_handler.NO_LOGGING_VARIABLE`), `Log()`
+uses `NullLogHandler` and leaves `sys.stdout`/`sys.stderr` alone, as in the PyCharm skeleton worker. `python -m builder`
+sets it before importing the app. `NullLogHandler` answers the log viewer with no files.
+
+**`StdErr` must never wait for the writer thread** (found 2026-12-16). Python holds its warnings lock while it
+prints a warning, and the writer takes that lock (pandas, in `to_csv`). `StdErr` used to call `error_block`, which
+flushes, so on 3.14 the first warning anywhere deadlocked the process: CI's "Build installer" step printed one GIL
+warning and then hung for hours, and the app itself would freeze the same way. `Log.stderr_block` queues the entry
+without flushing. Do not call `flush()`, `error()` or `traceback()` from anything a warning can reach.

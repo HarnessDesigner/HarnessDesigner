@@ -6,7 +6,7 @@ Package init.
 
 #### __main__.py
 
-`main()` — lets `builder` run as `python -m builder ...`; `_norm()` is a small path-normalization helper.
+`main()` — lets `builder` run as `python -m builder ...`; `_norm()` is a small path-normalization helper. It sets `HARNESS_DESIGNER_NO_LOGGING` before importing the app, so the app's logger never takes over the build's `stdout`/`stderr` (see `harness_designer/logger/MAP.md`).
 
 #### _backend.py
 
@@ -18,7 +18,7 @@ The actual PEP 517 hook module (`build_wheel`/`build_sdist`/`get_requires_for_bu
 
 #### build_native_deps.py
 
-Builds `assimp` from source (CMake/Ninja against the `libs/assimp` submodule), pip-installs PyAssimp's bindings from that submodule path with `--no-build-isolation`, then manually copies the built assimp shared libraries into wherever pip installed pyassimp. This is a known stopgap: upstream pyassimp doesn't publish to PyPI and isn't cleanly separated from assimp; the plan is to package/publish a custom pyassimp to PyPI using the same PEP-517-backend playbook as this directory. The only reason setuptools is still installed anywhere in this project's CI is that upstream `libs/assimp/port/PyAssimp/setup.py` is genuinely `distutils`-dependent (works today only because setuptools ≥60.x vendors distutils via a shim). Once PyAssimp ships its own build, expect setuptools to be removable from CI and this file's CMake/Ninja vendoring step to collapse to a plain `pip install`.
+Builds `assimp` from source (CMake/Ninja against the `libs/assimp` submodule), pip-installs PyAssimp's bindings from that submodule path with `--no-build-isolation`, then manually copies the built assimp shared libraries into wherever pip installed pyassimp. `--skip-assimp-build` leaves CMake alone and uses what is already in `libs/assimp/build/bin`: the Windows and Linux workflows cache that folder, keyed on the submodule commit and a hash of this script (so editing it rebuilds assimp once), and pass the option on a cache hit. It prints a `[build time]` line for the assimp build. This is a known stopgap: upstream pyassimp doesn't publish to PyPI and isn't cleanly separated from assimp; the plan is to package/publish a custom pyassimp to PyPI using the same PEP-517-backend playbook as this directory. The only reason setuptools is still installed anywhere in this project's CI is that upstream `libs/assimp/port/PyAssimp/setup.py` is genuinely `distutils`-dependent (works today only because setuptools ≥60.x vendors distutils via a shim). Once PyAssimp ships its own build, expect setuptools to be removable from CI and this file's CMake/Ninja vendoring step to collapse to a plain `pip install`.
 
 #### collect_modules.py
 
