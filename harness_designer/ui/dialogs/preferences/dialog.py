@@ -14,6 +14,7 @@ from . import editor_pages as _editor_pages
 from . import general_pages as _general_pages
 from . import input_pages as _input_pages
 from . import page_base as _page_base
+from . import scripting_page as _scripting_page
 from .. import dialog_base as _dialog_base
 from .... import check_types as _check_types
 
@@ -41,6 +42,7 @@ _FACTORIES: dict[str, _PanelFactory] = {
     'editor_schematic': _editor_pages.editor_schematic_page,
     'placement_colors': _general_pages.placement_colors_page,
     'bundles': _general_pages.bundles_page,
+    'scripting': _scripting_page.ScriptingPage,
     'ray_tracing': _general_pages.RayTracingPage
 }
 
@@ -120,6 +122,7 @@ _TREE: list[_Node] = [
     ]),
     _Node('Placement Colors', 'placement_colors'),
     _Node('Bundles', 'bundles'),
+    _Node('Scripting', 'scripting'),
     _Node('Ray Tracing', 'ray_tracing')
 ]
 

@@ -3126,6 +3126,26 @@ class Config(metaclass=ConfigDB):
         # the on-by-default plugins that have been turned on once already
         defaults_applied = []
 
+    class scripting(metaclass=ConfigDB):
+        """
+        Scripts run from the Script Editor.
+
+        Edited in Preferences > Scripting.
+
+        Attributes:
+
+        * ``use_system_packages``: Let scripts import the libraries installed
+                                   in the Pythons on this computer that match
+                                   the application's own (see
+                                   ``scraping/external_python.py``).
+        * ``extra_python_locations``: Folders searched for such a Python (or
+                                      a virtual environment) besides the usual
+                                      places.
+        """
+
+        use_system_packages = False
+        extra_python_locations = []
+
     class model_processing(metaclass=ConfigDB):
         """
         Settings of the STEP / IGES / mesh import pipeline.

@@ -48,6 +48,18 @@ arbitrary third-party page.
 *second* script can end a first script's stuck wait ("Release a stuck script") — the user-facing answer to
 `runner.py`'s own Stop limitation below.
 
+#### external_python.py
+
+Lets scripts import libraries from the Pythons installed on the computer (`Config.scripting.use_system_packages`,
+off by default; Preferences > Scripting). `find_installations()` looks in the Windows registry (PEP 514), the usual
+install folders of each OS, `PATH` and the user's extra folders, then runs each candidate once (`-I`) to ask for its
+extension suffix and `site-packages`; only an exact suffix match (plus processor on macOS) is used. `sync()`, called
+by `ScriptRun` on the script's own thread, adds those folders with `site.addsitedir`. Rules that must hold: added
+entries always go at the END of `sys.path` (a bundled library is never shadowed); it stays Qt-free and does not read
+`Config`; candidates in the Windows Store alias folder are never run. Turning the setting off removes the paths but
+cannot unload modules already imported. A signed macOS build needs
+`installer_scripts/macos/entitlements.plist` (`disable-library-validation`) to load their compiled modules.
+
 #### highlight.py
 
 `highlight_spans()` — one-pass Pygments highlighting (HTML/XML/JSON) returned as plain data, not tied to
@@ -76,7 +88,8 @@ oversight. Handles JSON, urlencoded, and multipart request bodies.
 #### runner.py
 
 `Runner`/`ScriptRun` — a generated/edited script runs in a **daemon thread of this same process** with its
-own namespace and its own `print`. `ScriptRun.request_stop()` raises `SystemExit` in that thread via
+own namespace and its own `print`. Before the script is compiled, the run applies the installed-libraries
+setting (`external_python.sync`). `ScriptRun.request_stop()` raises `SystemExit` in that thread via
 `PyThreadState_SetAsyncExc`, which **cannot reach a thread blocked at the OS level** (`time.sleep`, a socket
 read, `.join()`, a bare `except` swallowing it) — the Stop button then stays pending indefinitely, and a
 catastrophic regex can freeze the whole app. This was the **user's explicit decision** (2026-10-17), taken

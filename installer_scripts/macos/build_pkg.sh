@@ -131,6 +131,7 @@ if [[ -n "$SIGN" ]]; then
     codesign --deep --force --verify --verbose \
         --sign "$DEVELOPER_ID_APP" \
         --options runtime \
+        --entitlements "$SCRIPT_DIR/entitlements.plist" \
         "$INSTALL_APP"
 fi
 

@@ -30,6 +30,8 @@ import threading
 import time
 import traceback
 
+from . import external_python as _external_python
+from .. import config as _config
 from .. import check_types as _check_types
 
 RUNNING = 'running'
@@ -259,6 +261,7 @@ class ScriptRun(threading.Thread):
         linecache.cache[self._code_name] = (len(self.source), None, lines, self._code_name)
 
         try:
+            self._add_system_packages()
             code = compile(self.source, self._code_name, 'exec')
             exec(code, self._namespace())
         except SystemExit as leaving:
@@ -269,6 +272,28 @@ class ScriptRun(threading.Thread):
             self.state = FAILED
         else:
             self.state = FINISHED
+
+    @_check_types.do
+    def _add_system_packages(self) -> None:
+        """
+        Make the installed Python libraries importable, or not, as set.
+
+        It runs on the script's own thread, so the first search does not hold up
+        the application. A failure is reported and the script runs without them.
+        """
+
+        settings = _config.Config.scripting
+
+        try:
+            found = _external_python.sync(bool(settings.use_system_packages),
+                                          list(settings.extra_python_locations))
+        except Exception as problem:  # NOQA
+            self.output.write(f'[Could not add the installed Python libraries: {problem}]\n')
+            return
+
+        if settings.use_system_packages and not found:
+            self.output.write(f'[No Python {_external_python.version_name()} installation with libraries was '
+                              'found. See Preferences > Scripting.]\n')
 
     @_check_types.do
     def _left(self, leaving: SystemExit) -> None:

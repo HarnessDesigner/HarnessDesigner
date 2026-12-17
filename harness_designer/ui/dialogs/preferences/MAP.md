@@ -28,6 +28,12 @@ The Mouse and Keyboard notebooks: `build_mouse_panel`/`build_keyboard_panel` giv
 
 `FieldGroup` (a group box of labelled rows, one per field), `PreferencesPage` (a scrollable column of items that each have `apply() -> list[str]`; call `finish()` last) and `TabbedPanel` (a notebook of pages with `set_tab`). Every `apply()` returns the labels of the changed settings that need a restart.
 
+#### scripting_page.py
+
+`ScriptingPage`: the `Config.scripting.use_system_packages` switch, the extra folders searched for a matching Python
+(`extra_python_locations`, its own list widget since `fields.py` has no list field) and a **Search Now** button that
+runs `scraping/external_python.find_installations` on a thread (a `QTimer` polls it) and lists what would be used.
+
 ## FOLDERS
 
 None.
@@ -36,7 +42,7 @@ None.
 
 #### Where each Config section is shown
 
-General: `mainframe` (theme, dock tabs), `project.model_dir`, `logging`, `resources` + `model_processing`, `database` (SQLite path, monitor duration, point batch size). Graphics: `graphics`, the three `*.virtual_canvas`. Mouse/Keyboard: the three `*.input.*` and `*.keyboard_settings`. Editors: the rest of `editor_3d`/`editor_pegboard`/`editor_schematic`. Placement Colors: `colors.add_object`. Bundles: `bundle`. Ray Tracing: `ray_trace` (through the existing panel). `Config.interface` is shown on Appearance and Pointer and Touch. Left out on purpose: window geometry and dock layout (`mainframe.position/size/ui_perspective`), `project.last_project`, `part_search.history`, `colors.custom_colors`, `database.connector` and the MySQL settings (own dialog), `editor_pegboard.rope_pull.trace` (a debug switch), and everything under `debug` (Debug Settings dialog).
+General: `mainframe` (theme, dock tabs), `project.model_dir`, `logging`, `resources` + `model_processing`, `database` (SQLite path, monitor duration, point batch size). Graphics: `graphics`, the three `*.virtual_canvas`. Mouse/Keyboard: the three `*.input.*` and `*.keyboard_settings`. Editors: the rest of `editor_3d`/`editor_pegboard`/`editor_schematic`. Placement Colors: `colors.add_object`. Bundles: `bundle`. Ray Tracing: `ray_trace` (through the existing panel). Scripting: `scripting`. `Config.interface` is shown on Appearance and Pointer and Touch. Left out on purpose: window geometry and dock layout (`mainframe.position/size/ui_perspective`), `project.last_project`, `part_search.history`, `colors.custom_colors`, `database.connector` and the MySQL settings (own dialog), `editor_pegboard.rope_pull.trace` (a debug switch), and everything under `debug` (Debug Settings dialog).
 
 #### Adding a setting
 
