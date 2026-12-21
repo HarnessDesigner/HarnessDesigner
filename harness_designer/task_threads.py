@@ -35,6 +35,7 @@ from PySide6 import QtGui
 
 from . import logger as _logger
 from . import check_types as _check_types
+from .thread_ident import MAIN_THREAD_ID
 
 
 # a task thread with nothing to do for this long exits
@@ -240,7 +241,7 @@ class Task:
         :type user_input: bool
         """
 
-        if threading.current_thread() is not threading.main_thread():
+        if threading.get_ident() != MAIN_THREAD_ID:
             self._done.wait()
             return
 
@@ -602,7 +603,7 @@ class TaskPool:
 
         _on_main()
         task = Task(func, args, estimate, gl, lane)
-        on_main = threading.current_thread() is threading.main_thread()
+        on_main = threading.get_ident() == MAIN_THREAD_ID
 
         with self.lock:
             if self.stopping:
@@ -762,7 +763,7 @@ class TaskPool:
         :rtype: 
         """
 
-        if threading.current_thread() is threading.main_thread():
+        if threading.get_ident() == MAIN_THREAD_ID:
             return func(*args)
 
         call = _MainCall(func, args)
@@ -939,6 +940,24 @@ def run_on_main(func: Callable, *args: Any) -> object:
     """
 
     return POOL.run_on_main(func, *args)
+
+
+@_check_types.do
+def post_to_main(func: Callable) -> None:
+    """
+    Queue ``func()`` to the main thread and return at once, without waiting.
+
+    Safe from any thread and from inside ``__del__``: it only emits a queued
+    signal, it never blocks and takes no lock of the pool. The call always runs
+    later, on the main thread's event loop, even when this is the main thread.
+    Nothing is returned from it; use :func:`run_on_main` when the result is
+    needed.
+
+    :param func: Function taking no arguments.
+    :type func: collections.abc.Callable
+    """
+
+    _on_main().post(func)
 
 
 @_check_types.do

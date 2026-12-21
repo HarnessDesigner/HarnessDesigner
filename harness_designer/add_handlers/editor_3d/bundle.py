@@ -67,6 +67,7 @@ from ...gl import object_picker as _object_picker
 from ...geometry import point as _point
 from ...handlers import transition_handler as _transition_handler
 from ...handlers import bundle_diameter as _bundle_diameter
+from ...handlers import wire_slack_handler as _wire_slack_handler
 from .. import base as _base
 from ... import check_types as _check_types
 
@@ -172,6 +173,9 @@ class Bundle(_base.AddHandlerBase):
 
         super().__init__(canvas, target)
 
+        # no wire is fitted to the board until this session ends
+        _wire_slack_handler.WireSlackHandler.add_started(self)
+
         self.mainframe = canvas.mainframe
         self.camera = canvas.camera
         self.ptables = self.mainframe.project.ptables
@@ -217,7 +221,13 @@ class Bundle(_base.AddHandlerBase):
         :rtype: bool
         """
 
-        return self._finalized
+        finished = self._finalized
+
+        if finished:
+            # the object drops a finished handler without calling delete(); the fit held off during the session is made here
+            _wire_slack_handler.WireSlackHandler.add_ended(self)
+
+        return finished
 
     # ------------------------------------------------------------------
     # Entry point
@@ -843,11 +853,17 @@ class Bundle(_base.AddHandlerBase):
     def delete(self) -> None:
         """
         End the session, cancelling it if it had not finished.
+
+        The routes of the wires are fitted last, once the session is over (see
+        :meth:`~harness_designer.handlers.wire_slack_handler.WireSlackHandler.add_ended`).
         """
 
-        if not self._finalized:
-            self._finalized = True
-            self.cancel()
+        try:
+            if not self._finalized:
+                self._finalized = True
+                self.cancel()
+        finally:
+            _wire_slack_handler.WireSlackHandler.add_ended(self)
 
     # ------------------------------------------------------------------
     # Peg-board seeding

@@ -195,6 +195,7 @@ from ...geometry import angle as _angle
 from ...geometry import line as _line
 from ... import debug as _debug
 from .. import events as _events
+from .. import scene_gate as _scene_gate
 from . import interaction as _interaction
 from ... import check_types as _check_types
 
@@ -244,6 +245,7 @@ class CameraBase:
 
     is_top_down: bool = False
 
+    @_scene_gate.changes_canvas
     @_check_types.do
     def zoom_at_point(self, screen_pos: _point.Point, delta: float) -> None:
         """
@@ -522,6 +524,34 @@ class CameraBase:
 
         self.canvas.event_signal(event.GetType()).emit(event)
 
+    # How many holds of hold_hover_refresh are open, and whether a refresh was asked for while one was.
+    _hover_hold = 0
+    _hover_pending = False
+
+    @_check_types.do
+    def hold_hover_refresh(self) -> None:
+        """
+        Put off the refresh of the active handler until :meth:`release_hover_refresh`.
+
+        A step that moves the camera more than once (the wheel's zoom and its turn toward the mouse) would otherwise
+        make the armed handler recompute its preview once for each movement, and a preview can cost more than a frame.
+        Holds nest. Main thread.
+        """
+
+        self._hover_hold += 1
+
+    @_check_types.do
+    def release_hover_refresh(self) -> None:
+        """
+        Let go of one hold; the last one makes the refresh that was asked for while it was held, once.
+        """
+
+        self._hover_hold -= 1
+
+        if self._hover_hold == 0 and self._hover_pending:
+            self._hover_pending = False
+            self._refresh_active_hover()
+
     @_check_types.do
     def _refresh_active_hover(self) -> None:
         """
@@ -556,6 +586,11 @@ class CameraBase:
         if mouse_handler is None:
             return
 
+        if self._hover_hold:
+            # inside hold_hover_refresh: one refresh when the hold is let go, not one for every movement
+            self._hover_pending = True
+            return
+
         self.set()
 
 
@@ -580,6 +615,7 @@ class CameraBase:
 
         return float(self._viewport[2]) / float(self._viewport[3])
 
+    @_scene_gate.changes_canvas
     @_check_types.do
     def Reset(self) -> None:
         """
@@ -856,6 +892,7 @@ class CameraBase:
 
         self._is_dirty = False
 
+    @_scene_gate.changes_canvas
     @_debug.logfunc
     @_check_types.do
     def Rotate(self, dx: int | float, dy: int | float) -> None:
@@ -989,6 +1026,7 @@ class CameraBase:
 
         return _point.Point(new_point[0], new_point[1], new_point[2])
 
+    @_scene_gate.changes_canvas
     @_debug.logfunc
     @_check_types.do
     def PanTilt(self, dx: int | float, dy: int | float) -> None:
@@ -1009,6 +1047,7 @@ class CameraBase:
         self._focal_position += focal_point - self._focal_position
         self._send_event(_events.EVT_GL_CAMERA_ROTATE)
 
+    @_scene_gate.changes_canvas
     @_debug.logfunc
     @_check_types.do
     def Zoom(self, delta: float, *_) -> None:
@@ -1052,6 +1091,7 @@ class CameraBase:
 
         self._send_event(_events.EVT_GL_CAMERA_ZOOM)
 
+    @_scene_gate.changes_canvas
     @_debug.logfunc
     @_check_types.do
     def Walk(self, dx: int | float, dy: int | float, speed: float) -> None:
@@ -1100,6 +1140,7 @@ class CameraBase:
 
         self._send_event(_events.EVT_GL_CAMERA_WALK)
 
+    @_scene_gate.changes_canvas
     @_debug.logfunc
     @_check_types.do
     def Dolly(self, distance: int | float) -> None:
@@ -1130,6 +1171,7 @@ class CameraBase:
 
         self._send_event(_events.EVT_GL_CAMERA_DOLLY)
 
+    @_scene_gate.changes_canvas
     @_debug.logfunc
     @_check_types.do
     def TruckPedestal(self, dx: int | float, dy: int | float, speed: float) -> None:
@@ -1172,6 +1214,7 @@ class CameraBase:
 
         self._send_event(_events.EVT_GL_CAMERA_TRUCKPEDISTAL)
 
+    @_scene_gate.changes_canvas
     @_debug.logfunc
     @_check_types.do
     def CenterOn(self, world_position: _point.Point) -> None:

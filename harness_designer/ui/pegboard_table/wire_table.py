@@ -12,6 +12,12 @@ What this subclass adds on top:
 
 * Rows: One per plain wire, cable or cable conductor, worked out in Python and
         written into the query as a VALUES table.
+* Project data: The four project tables the query joins (``pjt_wires``, ``pjt_cable_conductors``,
+                ``pjt_cables``, ``pjt_circuits``) are not read from the database. The query holds a token for
+                each, and :attr:`WireTable._effective_query` replaces it, every time the query is used, with a
+                derived table of the listed rows' columns read from the table caches, so a change that is
+                still waiting to be written is shown. The catalog tables (wires, colors, ...) are still
+                joined from the database.
 * Query: A hand-written :meth:`WireTable._build_query`. The base class's
          generator only supports one-hop FK lookups, but this table's columns
          span two hops (``pjt_wires.part_id -> wires.mfg_id ->
@@ -37,6 +43,8 @@ What this subclass adds on top:
              :meth:`WireTable._select_wire`.
 """
 
+import math
+import re
 import weakref
 from typing import TYPE_CHECKING
 from collections.abc import Callable
@@ -51,6 +59,7 @@ if TYPE_CHECKING:
     from .. import mainframe as _mainframe
     from ...database import project_db as _project_db
     from ...database.project_db.pjt_wire import PJTWiresTable
+    from ...database.project_db import pjt_bases as _pjt_bases
     from ...database.project_db.pjt_pegboard_table import PJTPegboardTable
 
 
@@ -299,6 +308,80 @@ _CABLE_SQL = {
     'is_filler_wire': '0',
     'wire_notes': 'cb.notes',
 }
+
+# The query's four PROJECT tables, by the alias the column SQL uses for them. The query is written with the token in place of the
+# table; every time it is used (`WireTable._effective_query`) the token is replaced with a derived table made from the table's CACHE,
+# so the rows the table shows are the ones the application sees, including a change that is still waiting to be written. The
+# catalog tables (wires, colors, ...) are still joined from the database.
+_PROJECT_SOURCES = (
+    ('t', '@pjt_wires@'),
+    ('cc', '@pjt_cable_conductors@'),
+    ('cb', '@pjt_cables@'),
+    ('circuit', '@pjt_circuits@'),
+)
+
+
+# (_sql_literal and _derived_table run once per value of every row each time the query is built, so they are not wrapped by
+# check_types)
+def _sql_literal(value) -> str:
+    """
+    Write one cached value as an SQL literal.
+
+    :param value: ``None``, ``bool``, ``int``, ``float``, ``bytes`` or ``str`` (anything else is written as its text).
+
+    :returns: ``NULL``, a number, an ``x'..'`` blob or a quoted string with its quotes doubled.
+    :rtype: str
+    """
+
+    if value is None:
+        return 'NULL'
+
+    if isinstance(value, (bytes, bytearray)):
+        return f"x'{bytes(value).hex()}'"
+
+    if isinstance(value, bool):
+        if value:
+            return '1'
+
+        return '0'
+
+    if isinstance(value, int):
+        return str(value)
+
+    if isinstance(value, float):
+        if math.isfinite(value):
+            return repr(value)
+
+        return 'NULL'
+
+    text = str(value).replace("'", "''")
+
+    return f"'{text}'"
+
+
+def _derived_table(columns: list[str], rows: list[tuple]) -> str:
+    """
+    Write rows as a derived table that can stand where a table is joined.
+
+    :param columns: Column names, in the order of the values of each row.
+    :type columns: list[str]
+
+    :param rows: The rows. With none the table is empty but has the columns.
+    :type rows: list[tuple]
+
+    :returns: A parenthesised ``SELECT``.
+    :rtype: str
+    """
+
+    if not rows:
+        names = ', '.join(f'NULL AS {column}' for column in columns)
+
+        return f'(SELECT {names} LIMIT 0)'
+
+    names = ', '.join(f'column{number} AS {column}' for number, column in enumerate(columns, 1))
+    values = ', '.join('(' + ', '.join(_sql_literal(value) for value in row) + ')' for row in rows)
+
+    return f'(SELECT {names} FROM (VALUES {values}))'
 
 
 class _CableBackgroundDelegate(QtWidgets.QStyledItemDelegate):
@@ -803,9 +886,9 @@ class WireTable(_base.EditorList):
             f'WITH wt_rows AS (SELECT {", ".join(select_cols)}, s.grp AS grp, s.depth AS depth, s.kind AS kind, '
             f'COALESCE(s.cable_id, cc.cable_id) AS cable_key '
             f'FROM ({self._scope_sql()}) AS s '
-            f'LEFT JOIN pjt_wires AS t ON t.id = s.wire_id '
-            f'LEFT JOIN pjt_cable_conductors AS cc ON cc.id = s.conductor_id '
-            f'LEFT JOIN pjt_cables AS cb ON cb.id = COALESCE(s.cable_id, cc.cable_id) '
+            f'LEFT JOIN {_PROJECT_SOURCES[0][1]} AS t ON t.id = s.wire_id '
+            f'LEFT JOIN {_PROJECT_SOURCES[1][1]} AS cc ON cc.id = s.conductor_id '
+            f'LEFT JOIN {_PROJECT_SOURCES[2][1]} AS cb ON cb.id = COALESCE(s.cable_id, cc.cable_id) '
             f'LEFT JOIN wire_conductors AS wc ON wc.id = cc.conductor_id '
             f'LEFT JOIN wires AS part ON part.id = CASE WHEN s.kind = {_KIND_WIRE} THEN t.part_id ELSE cb.part_id END '
             f'LEFT JOIN manufacturers AS mfg ON mfg.id = part.mfg_id '
@@ -821,7 +904,7 @@ class WireTable(_base.EditorList):
             f'LEFT JOIN colors AS cstripe ON cstripe.id = wc.stripe_color_id '
             f'LEFT JOIN materials AS cmaterial ON cmaterial.id = wc.material_id '
             f'LEFT JOIN platings AS ccore ON ccore.id = wc.core_material_id '
-            f'LEFT JOIN pjt_circuits AS circuit ON circuit.id = '
+            f'LEFT JOIN {_PROJECT_SOURCES[3][1]} AS circuit ON circuit.id = '
             f'CASE s.kind WHEN {_KIND_WIRE} THEN t.circuit_id WHEN {_KIND_CONDUCTOR} THEN cc.circuit_id END '
             f'{{where_clause}}), '
             f'wt_heads AS (SELECT grp, ROW_NUMBER() OVER (ORDER BY {{sort_clause}}) AS hrank FROM wt_rows WHERE depth = 0) '
@@ -831,6 +914,134 @@ class WireTable(_base.EditorList):
         )
 
         return query
+
+    @property
+    @_check_types.do
+    def _effective_query(self) -> str:
+        """
+        The paginated query with the project tables taken from their caches.
+
+        :meth:`_build_query` writes a token in place of each of the four project tables; here each is
+        replaced by a derived table of the rows the table lists, read from the table's cache at this
+        moment (see :meth:`_project_tables`). The result still has the ``{where_clause}``,
+        ``{sort_clause}``, ``{start_row}`` and ``{end_row}`` fields: braces inside the values are
+        doubled, so the ``str.format`` of the caller leaves them as they are.
+
+        :returns: A format string.
+        :rtype: str
+        """
+
+        query = self._query_template
+
+        for token, sql in self._project_tables(query).items():
+            query = query.replace(token, sql.replace('{', '{{').replace('}', '}}'))
+
+        return query
+
+    @_effective_query.setter
+    @_check_types.do
+    def _effective_query(self, query: str) -> None:
+        """
+        Keep the query as :meth:`_build_query` wrote it (with the project table tokens).
+
+        :param query: The query.
+        :type query: str
+        """
+
+        self._query_template = query
+
+    @_check_types.do
+    def _project_tables(self, query: str) -> dict[str, str]:
+        """
+        Make the derived table of each of the four project tables.
+
+        Only the columns the query names for a table (``t.notes``, ``circuit.name``, ...), and ``id``, are
+        written, and only the rows the table lists: the wires of the rows, the conductors, the cables
+        (the rows' and those of the conductors) and the circuits of the wires and conductors. Each row
+        is read from the table's cache with ``select``, as a row that is not in the cache is not there
+        for the rest of the application either.
+
+        :param query: The query with the tokens.
+        :type query: str
+
+        :returns: Each token with the derived table to put in its place.
+        :rtype: dict[str, str]
+        """
+
+        db = self._wire_db
+        columns = {}
+
+        for alias, token in _PROJECT_SOURCES:
+            named = set(re.findall(rf'\b{alias}\.([a-z_0-9]+)', query))
+            named.discard('id')
+            columns[alias] = ['id'] + sorted(named)
+
+        wire_ids = {}
+        conductor_ids = {}
+        cable_ids = {}
+
+        for spec in self._specs:
+            if spec[2] is not None:
+                wire_ids[spec[2]] = None
+
+            if spec[4] is not None:
+                conductor_ids[spec[4]] = None
+
+            if spec[3] is not None:
+                cable_ids[spec[3]] = None
+
+        wire_rows = self._cached_rows(db.pjt_wires_table, columns['t'], wire_ids)
+        conductor_rows = self._cached_rows(db.pjt_cable_conductors_table, columns['cc'], conductor_ids)
+
+        circuit_ids = {}
+
+        # a wire and a conductor name their circuit, a conductor also its cable
+        for rows, names in ((wire_rows, columns['t']), (conductor_rows, columns['cc'])):
+            if 'circuit_id' in names:
+                position = names.index('circuit_id')
+
+                for row in rows:
+                    if row[position] is not None:
+                        circuit_ids[row[position]] = None
+
+        if 'cable_id' in columns['cc']:
+            position = columns['cc'].index('cable_id')
+
+            for row in conductor_rows:
+                if row[position] is not None:
+                    cable_ids[row[position]] = None
+
+        cable_rows = self._cached_rows(db.pjt_cables_table, columns['cb'], cable_ids)
+        circuit_rows = self._cached_rows(db.pjt_circuits_table, columns['circuit'], circuit_ids)
+
+        rows_of = {'t': wire_rows, 'cc': conductor_rows, 'cb': cable_rows, 'circuit': circuit_rows}
+
+        return {token: _derived_table(columns[alias], rows_of[alias]) for alias, token in _PROJECT_SOURCES}
+
+    @_check_types.do
+    def _cached_rows(self, table: "_pjt_bases.PJTTableBase", columns: list[str], row_ids: dict[bytes, None]) -> list[tuple]:
+        """
+        Read the given columns of the given rows from a project table's cache.
+
+        :param table: The project table.
+        :type table: :class:`~harness_designer.database.project_db.pjt_bases.PJTTableBase`
+
+        :param columns: The columns to read.
+        :type columns: list[str]
+
+        :param row_ids: The row ids (the keys; the values are not used).
+        :type row_ids: dict[bytes, None]
+
+        :returns: One tuple per row that is in the cache.
+        :rtype: list[tuple]
+        """
+
+        rows = []
+
+        for row_id in row_ids:
+            rows.extend(table.select(*columns, id=row_id))
+
+        return rows
 
     @_check_types.do
     def refresh_wire_scope(self) -> None:

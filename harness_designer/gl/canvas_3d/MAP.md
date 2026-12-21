@@ -12,6 +12,8 @@ canvas (cylinder/sphere `shapes` primitives, raw `GLU`, driven by the camera's c
 configured via `Config.editor_3d.axis_overlay`. Optional: `CanvasWindow` only constructs one when
 built with `axis_overlay=True`.
 
+**Main thread only (2026-12-20):** `GLOverlay.set_angle` is decorated `@app.call_on_main_now`, so the gizmo's camera and model are only ever changed on the main thread, where it is painted. The 3D canvas sends the camera's direction from `_on_draw` through the `axis_angle_changed` signal, which is the render thread's call; the decorator makes that safe even if the signal arrives on the render thread. The gizmo still draws with fixed-function OpenGL (`glMatrixMode`, `gluLookAt`, client arrays) on the main thread, not through the editors' shader pipeline.
+
 #### camera.py
 
 `Camera(CameraBase)` — the free-orbit 3D camera. `Reset()` extends `CameraBase.Reset()` via

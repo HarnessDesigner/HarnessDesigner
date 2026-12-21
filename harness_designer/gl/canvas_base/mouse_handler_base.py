@@ -28,7 +28,8 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 
 from .. import object_picker as _object_picker
-from ... import app as _app
+from ... import app as _real_app
+from ... import mouse_log as _mouse_log
 from ... import event_records as _event_records
 from ...geometry import point as _point
 from ... import config as _config
@@ -49,6 +50,10 @@ if TYPE_CHECKING:
     from ...objects.objectsvar import base_var as _base_var
 
 
+# Every CallAfter is timed while the mouse log is on (Config.debug.mouse_log.enabled); the app module itself while it is off
+_app = _mouse_log.MOUSE_LOG.wrap_app(_real_app)
+
+
 MOUSE_NONE = _config.MOUSE_NONE
 MOUSE_LEFT = _config.MOUSE_LEFT
 MOUSE_MIDDLE = _config.MOUSE_MIDDLE
@@ -64,40 +69,9 @@ MOUSE_SWAP_AXIS = _config.MOUSE_SWAP_AXIS
 
 _EPSILON = 1e-6
 
-# Mouse-wheel easing (see on_mouse_wheel/_on_wheel_tick): a physical wheel
-# notch is one discrete hardware event with nothing to interpolate between
-# notches on its own, so applying its full step instantly always reads as
-# a visible "hard step" no matter how small the per-notch step is -- the
-# fix is to ease each notch's contribution in over several frames instead
-# of applying it in one shot, the same way a trackpad/smooth-scroll wheel
-# already feels continuous.
-_WHEEL_TICK_MS = 16          # ~60Hz easing tick rate
-_WHEEL_EASE_RATIO = 0.35     # fraction of the still-pending distance applied per tick
-_WHEEL_STOP_THRESHOLD = 0.01  # pending distance below which the ease-out is done
-
-# Caps how much distance can ever sit in the pending buffer at once --
-# without this, a long/fast scroll burst keeps adding to the same pending
-# total (see on_mouse_wheel) and the ease-out then keeps "coasting" for
-# proportionally longer the more you scrolled, so the camera visibly
-# keeps moving well after you've actually stopped turning the wheel.
-# Capping it bounds the coast-after-stop tail to a short, fixed length
-# (roughly the time to ease out this many notches) regardless of how
-# long or fast the scroll burst was -- it still smooths out a notch (or
-# a couple of notches landing close together), it just can never build
-# into an open-ended glide.
-_WHEEL_MAX_PENDING = 2.0
-
-# Hard stop, tied directly to wheel input specifically (not whatever
-# movement type the wheel happens to be bound to -- a mouse-button+drag
-# rebound onto the same movement doesn't have this discrete-notch problem
-# at all, so it gets none of this wheel-only machinery): reset on every
-# wheel event, and if this much time passes with no new wheel event, the
-# easing timer is stopped outright and any still-pending distance is
-# dropped, rather than left to keep decaying on its own. _WHEEL_MAX_PENDING
-# already keeps the natural decay short, but this guarantees motion never
-# continues past a point genuinely tied to "the user stopped scrolling",
-# not just "the buffer happened to empty out around when they stopped".
-_WHEEL_IDLE_MS = 500
+# The wheel moves the camera once per wheel event, straight away (see on_mouse_wheel/_wheel_apply). There is no easing
+# timer: a timer's ticks came on the main thread's own schedule, each one a separate camera move that a render thread could
+# draw half of. No timer is used for the wheel at all.
 
 
 @_check_types.do
@@ -142,6 +116,64 @@ def _qt_buttons_flag(qt_event: _event_records.MouseEvent | _event_records.WheelE
     if btns & QtCore.Qt.MouseButton.XButton2:
         flags |= _events.BTN_AUX2
     return flags
+
+
+# Wheel events waiting for the worker before every other one that arrives is dropped (see _WheelBacklog)
+_WHEEL_BACKLOG_LIMIT = 4
+
+
+class _WheelBacklog:
+    """
+    Counts the wheel events waiting for the controlling worker and thins them out when they pile up.
+
+    Wheel events are not merged the way moves are. While more than ``_WHEEL_BACKLOG_LIMIT`` of them are waiting, every other
+    one that arrives is dropped (not queued at all); when the worker has caught up they are all kept again. Nothing is dropped
+    below the limit.
+    """
+
+    def __init__(self):
+        """
+        Start with nothing waiting.
+        """
+
+        self._lock = threading.Lock()
+        self._waiting = 0
+        self._drop_next = False
+
+    @_mouse_log.MOUSE_LOG.wheel_arrive
+    def arrive(self) -> bool:
+        """
+        Count a wheel event that reached ``queue_event`` and say whether it is to be queued.
+
+        Main thread.
+
+        :returns: ``False`` if the event is to be dropped.
+        :rtype: bool
+        """
+
+        with self._lock:
+            if self._waiting > _WHEEL_BACKLOG_LIMIT:
+                # every other one: the first that arrives with the pile up is the one dropped
+                self._drop_next = not self._drop_next
+
+                if self._drop_next:
+                    return False
+            else:
+                self._drop_next = False
+
+            self._waiting += 1
+            return True
+
+    def started(self) -> None:
+        """
+        Count a wheel event the worker has taken off the queue.
+
+        Controlling worker.
+        """
+
+        with self._lock:
+            if self._waiting:
+                self._waiting -= 1
 
 
 class _MoveCell:
@@ -217,24 +249,14 @@ class MouseHandlerBase:
         # position even across a plain hover with no button held.
         self._last_dispatch_pos: _point.Point | None = None
 
-        # Wheel easing state -- see on_mouse_wheel/_on_wheel_tick.
-        self._wheel_pending = 0.0
-        self._wheel_timer = QtCore.QTimer()
-        self._wheel_timer.setInterval(_WHEEL_TICK_MS)
-        self._wheel_timer.timeout.connect(self._on_wheel_tick)  # NOQA
-
-        # Idle-stop watchdog -- restarted on every wheel event, fires
-        # (once, see _WHEEL_IDLE_MS's own comment) only once that much
-        # time has passed with no further wheel input.
-        self._wheel_idle_timer = QtCore.QTimer()
-        self._wheel_idle_timer.setInterval(_WHEEL_IDLE_MS)
-        self._wheel_idle_timer.setSingleShot(True)
-        self._wheel_idle_timer.timeout.connect(self._on_wheel_idle)  # NOQA
+        # wheel events waiting for the worker; every other one is dropped while more than a few are
+        self._wheel_backlog = _WheelBacklog()
 
     # ------------------------------------------------------------------
     # Qt event filter entry: copy, then handle on the controlling worker
     # ------------------------------------------------------------------
 
+    @_mouse_log.MOUSE_LOG.input_arrival
     @_check_types.do
     def queue_event(self, event: QtGui.QMouseEvent | QtGui.QWheelEvent) -> None:
         """
@@ -265,6 +287,10 @@ class MouseHandlerBase:
 
         if t == QtCore.QEvent.Type.MouseMove:
             self._queue_move(record)
+            return
+
+        # a pile up of wheel events: every other one is dropped
+        if t == QtCore.QEvent.Type.Wheel and not self._wheel_backlog.arrive():
             return
 
         with self._queue_lock:
@@ -304,6 +330,9 @@ class MouseHandlerBase:
                       :class:`~harness_designer.event_records.WheelEvent`
         """
 
+        if isinstance(record, _event_records.WheelEvent):
+            self._wheel_backlog.started()
+
         self._apply(record)
 
     @_check_types.do
@@ -321,6 +350,7 @@ class MouseHandlerBase:
 
         self._apply(record)
 
+    @_mouse_log.MOUSE_LOG.input_event
     @_check_types.do
     def _apply(self, record: _event_records.MouseEvent | _event_records.WheelEvent) -> None:
         """
@@ -339,7 +369,9 @@ class MouseHandlerBase:
         """
 
         start = time.perf_counter()
+
         self.handle_event(record)
+
         self.canvas._stats_mouse_total += time.perf_counter() - start  # NOQA
         self.canvas._stats_mouse_events += 1  # NOQA
 
@@ -470,6 +502,7 @@ class MouseHandlerBase:
         # (a canvas in a dialog, such as the housing editor, has a dialog for its ``mainframe``, which loads no project)
         return getattr(self.canvas.mainframe, 'project_loading', False)
 
+    @_mouse_log.MOUSE_LOG.timed('pick_object')
     @_check_types.do
     def _pick_object(self, mouse_pos: "_point.Point", current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union["_objects.ObjectBase", None]:
         """
@@ -564,13 +597,14 @@ class MouseHandlerBase:
                     self._apply_move_step, target, last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
 
             # None: the call failed, which has been logged
-            consumed, picture = step if step is not None else (False, None)
+            consumed = False
 
-            if picture is not None:
-                # Lock step: this step's picture is on the screen before the next mouse position is taken, so what is
-                # shown is never more than the one step behind the pointer.
-                self.canvas.wait_for_picture(picture)
-                _app.CallAfter(self.canvas.show_picture)
+            if step is not None:
+                consumed = step[0]
+
+            # The step has asked the render thread for a picture (_apply_move_step) and that is all: the next mouse position
+            # is not held until the picture is drawn. The render thread may drop a request that a newer one makes obsolete,
+            # and it is the render thread that has the canvas painted when a picture is finished (CanvasBase._show_frame).
         else:
             consumed = _app.CallAfter(
                 target.handle_interaction, last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
@@ -627,9 +661,9 @@ class MouseHandlerBase:
         :type clicked_object:
             :class:`~harness_designer.objects.object_base.ObjectBase` | None
 
-        :returns: ``(consumed, picture)``, where *picture* is the number to give
-                  ``CanvasBase.wait_for_picture``, or ``None`` if there is nothing to
-                  wait for.
+        :returns: ``(consumed, picture)``, where *picture* is the number of the
+                  request made to the render thread, or ``None`` if none was made.
+                  Nothing waits for it.
         :rtype: tuple
         """
 
@@ -646,8 +680,7 @@ class MouseHandlerBase:
                 picture = self.canvas.request_picture()
 
             if picture is not None:
-                # show_picture puts it on the screen; the paint posted at the end of one_redraw would only show the old
-                # picture again while this one is being drawn
+                # the render thread has been asked for the picture; a second request from the end of one_redraw is not wanted
                 held.discard(self.canvas)
 
         # a canvas in a dialog draws on this thread
@@ -691,6 +724,7 @@ class MouseHandlerBase:
 
         return _drag_pointer.Pointer(self.canvas, target, handler, float(mouse_pos.x), float(mouse_pos.y), reading)
 
+    @_mouse_log.MOUSE_LOG.timed('wheel.dispatch_to_handler')
     @_check_types.do
     def _dispatch_wheel_to_active_handler(self, mouse_pos: _point.Point,
                                           qt_wheel_event: _event_records.WheelEvent,
@@ -876,27 +910,24 @@ class MouseHandlerBase:
 
                     if dy == 0.0:
                         # dy == 0.0 here means this call came from the
-                        # wheel (see on_mouse_wheel/_on_wheel_tick, which
+                        # wheel (see on_mouse_wheel/_wheel_apply, which
                         # only ever pass (step, 0.0)) -- dolly and walk
                         # are BOTH bound to MOUSE_WHEEL in editor_3d's
                         # config, dolly claims the code first (checked
                         # above walk in this if/elif chain), so this is
                         # where that overlap has to be handled explicitly:
                         # dolly the camera AND turn it, together, on the
-                        # same wheel tick.
+                        # same wheel event.
                         #
                         # Edge-relative turn: driven by where the cursor
                         # CURRENTLY sits relative to the viewport's own
-                        # center, not by dx (the wheel's own eased delta,
-                        # which only drives the dolly amount below) --
-                        # scaled by walk.sensitivity, same as every other
-                        # movement type in this file. No smoothing/timer
-                        # of its own needed here either: since this
-                        # branch is reached once per already-eased wheel
-                        # tick (see _on_wheel_tick), the turn naturally
-                        # arcs in smoothly right along with the dolly
-                        # instead of jumping to the full deflection in
-                        # one step.
+                        # center, not by dx (the wheel's own step, which
+                        # only drives the dolly amount below) -- scaled by
+                        # walk.sensitivity, same as every other movement
+                        # type in this file. This branch is now reached once
+                        # per wheel event (see _wheel_apply), so the turn is
+                        # made in one step per notch, not spread over
+                        # several ticks as it was with the easing timer.
 
                         # QPoint, screen coordinates
                         global_pos = QtGui.QCursor.pos()
@@ -1115,20 +1146,28 @@ class MouseHandlerBase:
 
         return self._gl_mouse_event
 
+    @_mouse_log.MOUSE_LOG.emit_event
     @_check_types.do
     def _emit_event(self, event: _events.GLEvent | _events.GLObjectEvent) -> None:
         """
         Emit a canvas event to its listeners.
 
         Runs on the main thread. The listeners are the editors, the add handlers and
-        the drag handlers.
+        the drag handlers. If the canvas has already been deleted nothing is emitted.
 
         :param event: Event to emit.
         :type event: :class:`~harness_designer.gl.events.GLEvent` |
                      :class:`~harness_designer.gl.events.GLObjectEvent`
         """
 
-        self.canvas.event_signal(event.GetType()).emit(event)
+        try:
+            self.canvas.event_signal(event.GetType()).emit(event)
+
+        except RuntimeError as err:
+            # The canvas was taken down (a project unloaded, the window closing) after this event was queued to the main thread.
+            # There is nobody left to hear it.
+            if 'has been deleted' not in str(err):
+                raise
 
     @_check_types.do
     def _send_event(self, new_event: _events.GLEvent | _events.GLObjectEvent,
@@ -1690,17 +1729,19 @@ class MouseHandlerBase:
 
         delta = 1.0 if evt.angle_delta_y > 0 else -1.0
 
-        # the camera and the easing timers are the main thread's
-        _app.CallAfter(self._wheel_notch, mouse_pos, delta)
+        # the camera is the main thread's; no frame is drawn while it moves, the same as for a drag of the camera
+        with _scene_gate.SCENE.change():
+            _app.CallAfter(self._wheel_apply, mouse_pos, delta)
 
     @_check_types.do
-    def _wheel_notch(self, mouse_pos: _point.Point, delta: float) -> None:
+    def _wheel_apply(self, mouse_pos: _point.Point, delta: float) -> None:
         """
-        Queue one wheel notch for the easing timer.
+        Move the camera for one wheel notch.
 
         Runs on the main thread. If walk is bound to the wheel the camera is first
-        turned towards the pointer. A notch against the direction of what is still
-        pending replaces it.
+        turned towards the pointer, then the wheel's own movement is made. They are
+        done together: the armed handler refreshes once at the end, and one picture is
+        asked for.
 
         :param mouse_pos: Mouse position in the widget.
         :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
@@ -1709,68 +1750,21 @@ class MouseHandlerBase:
         :type delta: float
         """
 
-        if (
-            self.config.walk.mouse is not None and
-            self.config.walk.mouse & MOUSE_WHEEL
-        ):
-            self._orient_to_mouse_on_focal_plane(mouse_pos, delta)
+        camera = self.canvas.camera
+        camera.hold_hover_refresh()
 
-        # Accumulate rather than apply instantly -- _on_wheel_tick eases
-        # this notch's contribution in over several frames instead of
-        # moving the camera the full step in one shot (see the module-
-        # level comment on _WHEEL_TICK_MS/_WHEEL_EASE_RATIO for why).
-        # Clamped to _WHEEL_MAX_PENDING (see its own comment) so a long
-        # scroll burst can't build up an ever-growing tail that keeps
-        # the camera coasting well after the wheel itself stops moving.
-        if (
-            (delta < 0 < self._wheel_pending) or
-            (delta > 0 > self._wheel_pending)
-        ):
-            self._wheel_pending = delta
-        else:
-            self._wheel_pending += delta
+        try:
+            with _scene_gate.one_redraw(), self.canvas:
+                if (
+                    self.config.walk.mouse is not None and
+                    self.config.walk.mouse & MOUSE_WHEEL
+                ):
+                    self._orient_to_mouse_on_focal_plane(mouse_pos, delta)
 
-        if not self._wheel_timer.isActive():
-            self._wheel_timer.start()
+                self._process_mouse(MOUSE_WHEEL)(delta, 0.0)
+        finally:
+            camera.release_hover_refresh()
 
-        # (Re)start the idle watchdog on every wheel event -- calling
-        # start() on an already-running QTimer resets its countdown, so
-        # this only actually fires _WHEEL_IDLE_MS after the LAST wheel
-        # event, not the first.
-        self._wheel_idle_timer.start()
-
-    @_check_types.do
-    def _on_wheel_idle(self) -> None:
-        """
-        Stop the wheel easing once the wheel has been idle.
-
-        Runs when no new wheel event has arrived for ``_WHEEL_IDLE_MS``, and drops
-        whatever movement is still pending, so that motion never continues past the
-        point where the user stopped scrolling.
-        """
-
-        self._wheel_pending = 0.0
-        self._wheel_timer.stop()
-
-    @_check_types.do
-    def _on_wheel_tick(self) -> None:
-        """
-        Apply one eased slice of the pending wheel movement.
-
-        Each tick consumes a fixed fraction of what is still pending, so motion starts
-        at roughly the speed a plain instant apply would have and decays smoothly to a
-        stop instead of cutting off the moment the wheel stops.
-        """
-
-        if abs(self._wheel_pending) < _WHEEL_STOP_THRESHOLD:
-            self._wheel_pending = 0.0
-            self._wheel_timer.stop()
-            return
-
-        step = self._wheel_pending * _WHEEL_EASE_RATIO
-        self._wheel_pending -= step
-
-        self._process_mouse(MOUSE_WHEEL)(step, 0.0)
         self.canvas.repaint()
 
     @_check_types.do

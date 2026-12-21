@@ -859,7 +859,7 @@ class HousingSlots3D:
 
         if len(plan.children) != len(plan.child_ids):
             table = self._db.pjt_points3d_table
-            plan.children = [table[child_id].point for child_id in plan.child_ids]
+            plan.children = [entry.point for entry in table.get_many(plan.child_ids)]
 
         return plan.children
 

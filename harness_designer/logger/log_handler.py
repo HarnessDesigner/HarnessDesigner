@@ -34,6 +34,14 @@ from . import redirect
 Config = _config.Config.logging
 
 
+# The one lock for every use of pandas in the log: the log writer thread builds a frame for each entry while the log viewer joins
+# frames and reads files on the main thread and on loader threads. pandas is not safe to use from two threads at once when the GIL
+# is off (the app runs with ``-X gil=0``): a concat on the main thread crashed the process (access violation in
+# ``find_common_type``) while the writer thread built the next entry's frame. Hold it for each pandas call, and only for that
+# call, never while waiting for another thread.
+PANDAS_LOCK = threading.RLock()
+
+
 class RotationEvent(typing.NamedTuple):
     """
     Sent to the callback bound to :class:`LogHandler` when the active file rotates.
@@ -303,8 +311,10 @@ class LogHandler(threading.Thread):
         start = datetime.datetime.now().strftime(_TS_FMT)
         path = _unique_path(f'{start} - pending.log')
 
-        df = pd.DataFrame(columns=LOG_COLUMNS)
-        df.to_csv(path, index=False, encoding='utf-8', lineterminator='\n')
+        with PANDAS_LOCK:
+            df = pd.DataFrame(columns=LOG_COLUMNS)
+            df.to_csv(path, index=False, encoding='utf-8', lineterminator='\n')
+
         return path
 
     def bind(self, callback: Callable[..., None]) -> None:
@@ -394,8 +404,9 @@ class LogHandler(threading.Thread):
         # assignment - and the assignment raises a spurious
         # ChainedAssignmentError attributed to whatever pure-Python frame
         # is below (harness_designer/__init__.py's MainLoop() call).
-        return pd.read_csv(path, encoding='utf-8',
-                           parse_dates=['timestamp'], date_format='ISO8601')
+        with PANDAS_LOCK:
+            return pd.read_csv(path, encoding='utf-8',
+                               parse_dates=['timestamp'], date_format='ISO8601')
 
     @staticmethod
     def read_archived_log(archive_path: str, member_name: str) -> pd.DataFrame:
@@ -420,8 +431,9 @@ class LogHandler(threading.Thread):
 
         # Same Cython constraint as read_log(): parse in read_csv, no
         # column reassignment afterwards.
-        return pd.read_csv(io.BytesIO(data), encoding='utf-8',
-                           parse_dates=['timestamp'], date_format='ISO8601')
+        with PANDAS_LOCK:
+            return pd.read_csv(io.BytesIO(data), encoding='utf-8',
+                               parse_dates=['timestamp'], date_format='ISO8601')
 
     def _open_next_file(self) -> None:
         """
@@ -580,14 +592,15 @@ class LogHandler(threading.Thread):
         """
 
         try:
-            df = pd.DataFrame([log_entry])
+            with PANDAS_LOCK:
+                df = pd.DataFrame([log_entry])
 
-            # date_format matches datetime.isoformat() so the on-disk
-            # format is unchanged now that 'timestamp' is a real
-            # datetime64 column instead of a pre-stringified one.
-            data = df.to_csv(header=False, index=False, encoding='utf-8',
-                             lineterminator='\n',
-                             date_format='%Y-%m-%dT%H:%M:%S.%f')
+                # date_format matches datetime.isoformat() so the on-disk
+                # format is unchanged now that 'timestamp' is a real
+                # datetime64 column instead of a pre-stringified one.
+                data = df.to_csv(header=False, index=False, encoding='utf-8',
+                                 lineterminator='\n',
+                                 date_format='%Y-%m-%dT%H:%M:%S.%f')
 
             self._logfile.write(data)
             self._current_size += len(data.encode('utf-8'))

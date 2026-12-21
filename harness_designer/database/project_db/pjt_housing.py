@@ -1925,7 +1925,7 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
     @_check_types.do
     def cache_names(self) -> None:
         """
-        Load every cavity's schematic position and terminal in one query.
+        Load every cavity's schematic position and terminal from the table caches.
 
         The results are put straight into the caches of the real (singleton)
         ``PJTCavity`` / ``PJTPoint2D`` / ``PJTTerminal`` instances
@@ -1956,19 +1956,29 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
         terminal_table = self._table.db.pjt_terminals_table
 
         # cavity.name/terminal.name are no longer selected -- NameMixin has
-        # no local cache left to prime (it always reads straight through,
-        # and this join's own rows are already in the row-level cache from
-        # project load, so that read is cheap anyway).
-        self._table.db.connector.execute(
-            'SELECT cavity.id, cavity.point2d_id, point2d.x, point2d.y, point2d.z, '
-            'terminal.id '
-            'FROM pjt_cavities AS cavity '
-            'LEFT JOIN pjt_points2d AS point2d ON point2d.id = cavity.point2d_id '
-            'LEFT JOIN pjt_terminals AS terminal ON terminal.cavity_id = cavity.id '
-            'WHERE cavity.housing_id = ?;',
-            (self._db_id,))
+        # no local cache left to prime (it always reads straight through).
+        # The three tables are read from their caches (the join this replaces went to
+        # the database and so missed a change still waiting to be written), and the
+        # rows are put together as the LEFT JOINs did: a cavity without a point has
+        # no coordinates, and a cavity without a terminal gives one row with no terminal.
+        rows = []
 
-        rows = self._table.db.connector.fetchall()
+        for cavity_id, point2d_id in cavity_table.select('id', 'point2d_id', housing_id=self._db_id):
+            point2d_x = point2d_y = point2d_z = None
+
+            if point2d_id is not None:
+                point_rows = point2d_table.select('x', 'y', 'z', id=point2d_id)
+
+                if point_rows:
+                    point2d_x, point2d_y, point2d_z = point_rows[0]
+
+            terminal_rows = terminal_table.select('id', cavity_id=cavity_id)
+
+            if not terminal_rows:
+                terminal_rows = [(None,)]
+
+            for (terminal_id,) in terminal_rows:
+                rows.append((cavity_id, point2d_id, point2d_x, point2d_y, point2d_z, terminal_id))
 
         cavities = []
         terminals = []
@@ -2699,7 +2709,9 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
         carry those clones along with their parents (see
         ``housing_slots.HousingSlots3D``, which asks once per gesture).
 
-        One batched query is made for the whole set of ids.
+        Read from the points table's cache (one ``select_in`` for all the parents), not
+        from the database, so a clone that was inserted or re-parented and is still waiting
+        to be written is found.
 
         :param parent_ids: ``pjt_points3d`` row ids of the housing's wire-side points.
         :type parent_ids: list[bytes]
@@ -2708,17 +2720,11 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
         :rtype: list[bytes]
         """
 
-        if not parent_ids:
-            return []
-
         table = self._table.db.pjt_points3d_table
-        placeholders = ','.join('?' * len(parent_ids))
 
-        table.execute(
-            f'SELECT id FROM pjt_points3d WHERE parent_point_id IN ({placeholders});',
-            parent_ids)
-
-        return [row[0] for row in table.fetchall()]
+        rows = table.select_in('id', column='parent_point_id', values=[parent_id for parent_id in parent_ids
+                                                                       if parent_id is not None])
+        return [row[0] for row in rows]
 
     @_check_types.do
     def _update_position_pegboard(self, point: _point.Point) -> None:

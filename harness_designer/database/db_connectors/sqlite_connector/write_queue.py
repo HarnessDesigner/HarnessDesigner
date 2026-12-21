@@ -41,12 +41,20 @@ def _callers() -> list[tuple]:
     ``_STACK_DEPTH`` frames. Only the frames' names and line numbers are read:
     ``traceback.extract_stack`` takes 25 times as long, on every write.
 
+    Compiled (Cython) functions make no Python frames, so in a compiled build
+    they are missing from the result, which can be empty.
+
     :returns: One ``(filename, line number, function name, None)`` tuple per
               frame.
     :rtype: list[tuple]
     """
 
-    frame = sys._getframe(3)  # NOQA -- past this, add() and the connector's execute
+    try:
+        frame = sys._getframe(3)  # NOQA -- past this, add() and the connector's execute
+    except ValueError:
+        # a compiled build: there are not even that many Python frames
+        return []
+
     callers = []
 
     while frame is not None and len(callers) < _STACK_DEPTH:

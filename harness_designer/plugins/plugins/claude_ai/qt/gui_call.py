@@ -21,6 +21,7 @@ from PySide6 import QtCore
 from .. import cancel as _cancel
 from .. import errors as _errors
 from ..... import check_types as _check_types
+from .....thread_ident import MAIN_THREAD_ID
 
 # How often a waiting worker looks at its cancel token.
 _POLL_SECONDS = 0.05
@@ -121,7 +122,7 @@ def install() -> None:
     if application is None:
         raise RuntimeError('there is no QApplication')
 
-    if QtCore.QThread.currentThread() is not application.thread():
+    if threading.get_ident() != MAIN_THREAD_ID:
         raise RuntimeError('install() must be called on the GUI thread')
 
     if _invoker is None:
@@ -159,7 +160,7 @@ def call_in_gui(function: Callable[[], Any], cancel: _cancel.CancelToken | None 
     """
 
     application = QtCore.QCoreApplication.instance()
-    if application is not None and QtCore.QThread.currentThread() is application.thread():
+    if application is not None and threading.get_ident() == MAIN_THREAD_ID:
         return function()
 
     if _invoker is None:

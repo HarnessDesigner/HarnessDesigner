@@ -11,11 +11,13 @@ from typing import Union as _Union
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+import time
 import types
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import canvas_base as _canvas_base
+from ... import mouse_log as _mouse_log
 from ...geometry import point as _point
 from ... import check_types as _check_types
 
@@ -371,6 +373,8 @@ class CanvasWindowBase(QtWidgets.QWidget):
     # Forwarded API — identical public interface as before
     # ------------------------------------------------------------------
 
+    @_mouse_log.MOUSE_LOG.widget_event(
+        QtCore.QEvent.Type.KeyPress, QtCore.QEvent.Type.KeyRelease, QtCore.QEvent.Type.ShortcutOverride)
     @_check_types.do
     def event(self, evt: QtCore.QEvent) -> bool:
         """

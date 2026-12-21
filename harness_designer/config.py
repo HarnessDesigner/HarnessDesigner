@@ -2649,6 +2649,19 @@ class Config(metaclass=ConfigDB):
             log_args = False
             log_duration = False
 
+        class mouse_log(metaclass=ConfigDB):
+            """
+            Timing log of the mouse interactions, see :mod:`harness_designer.mouse_log`.
+
+            Attributes:
+
+            * ``enabled``: Time the mouse and wheel events, the calls they make to the main thread and the work they
+                           cause, and log a summary after each run of input. Read once when the application starts: a
+                           change needs a restart. While it is off nothing is wrapped and nothing is timed.
+            """
+
+            enabled = False
+
         class database(metaclass=ConfigDB):
             """
             SQL query profiling.

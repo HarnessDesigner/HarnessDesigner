@@ -33,6 +33,8 @@ from . import qt_settings as _qt_settings
 from . import check_types as _check_types
 from . import controlling_worker as _controlling_worker
 from . import task_threads as _task_threads
+from .thread_ident import MAIN_THREAD_ID
+from . import main_call as _main_call
 
 
 QtWidgets.QApplication.setAttribute(
@@ -50,10 +52,6 @@ QtWidgets.QApplication.setAttribute(
 os.environ.setdefault('QSG_RHI_BACKEND', 'opengl')
 
 _call_on_main = None
-
-# The main thread: the one that imports this module when the application starts.
-# ``call_on_main_now`` compares the calling thread with it.
-_main_thread = threading.current_thread()
 
 # The thread that runs the application's events,
 # in order (controlling_worker.py, THREADING_DESIGN.md section 2).
@@ -144,13 +142,47 @@ def _qt_message_handler(msg_type: QtCore.QtMsgType,
 @_check_types.do
 def CallLater(func: Callable, *args: tuple[Any]) -> None:
     """
-    Run a callable on the main thread after the current handler has returned.
+    Run a callable on the main thread "when there is time": in line, behind the
+    work the controlling worker has already queued.
 
-    Unlike :func:`CallAfter` this always defers, even when called on the main
-    thread, until the event loop has control again. The call also goes behind
-    every job the controlling worker had queued when it was made. Before the
-    worker exists a zero length :class:`~PySide6.QtCore.QTimer` is used. Safe
-    to call from any thread.
+    :func:`CallAfter` means "right after I call this"; ``CallLater`` means "when
+    you have time to". That is why ``CallLater`` keeps a place in the worker's
+    queue and :func:`CallAfter` does not. It always defers, even when called
+    on the main thread.
+
+    How it works, in order:
+
+    1. A zero length :class:`~PySide6.QtCore.QTimer` is started on the main
+       thread (a timer has to be created there), by sending the start to the
+       main thread with :func:`CallAfter`. Reading the code makes the call look
+       blocking, but it is not: the caller waits only if it is the controlling
+       worker, and then only for as long as it takes to create the timer. From
+       any other thread (a download thread, say) nothing is waited for. Called
+       on the main thread this step is different: the timer is created right
+       there, in the caller, with no signal and nothing queued in Qt's event
+       queue (the main thread branch of :func:`CallAfter`). Steps 2 and 3 are
+       the same for every thread.
+    2. When the timer fires, on the main thread, it puts the call at the BACK
+       of the controlling worker's queue. That is what puts it behind every
+       job queued before that moment (mouse events, for example). The moment
+       is when the timer fires, not when ``CallLater`` was called: a job
+       queued in between also runs first.
+    3. When the worker reaches it, the worker hands it to the main thread and
+       runs it there. The worker waits for it, so a slow ``func`` holds up the
+       jobs behind it: keep it short.
+
+    Order: the order of calls is kept ONLY between ``CallLater`` calls (they
+    run in the order they were made). It is not kept against anything else,
+    :func:`CallAfter` included: ``CallLater`` means "when it gets the time to",
+    and when that is depends on timing and on how much is waiting in the two
+    queues (Qt's event queue, which the application does not control, and the
+    worker's queue). Code that needs two things to happen in order sends
+    both with ``CallLater``, or lets the second one cope with the first not
+    having run yet.
+
+    Before the worker exists a zero length ``QTimer.singleShot`` is used from
+    the calling thread (it needs an event loop). Safe to call from any thread.
+    The result of ``func`` is never returned.
 
     :param func: Callable to invoke.
     :type func: collections.abc.Callable
@@ -170,15 +202,34 @@ def CallLater(func: Callable, *args: tuple[Any]) -> None:
 @_check_types.do
 def CallAfter(func: Callable, *args: tuple[Any]) -> object:
     """
-    Run a callable on the Qt main thread as soon as it can.
+    Run a callable on the Qt main thread "right after I call this".
 
-    * Called on the main thread: ``func`` runs at once and its result
-                                 is returned.
-    * Called on the controlling worker: waits until the main thread has run
-                                        ``func`` and returns its result, or
-                                        ``None`` once the worker is stopping.
-    * Called on any other thread: the call is only queued and ``None``
-                                  is returned.
+    No timer and no queue is involved. From another thread the callable is sent
+    to the main thread as a Qt signal, so it runs as soon as the main thread's
+    event loop can take it, ahead of anything the controlling worker has
+    queued. It keeps no place in the worker's queue (that is :func:`CallLater`,
+    which means "when you have time to").
+
+    What the caller does depends on the thread it is called from:
+
+    * Called on the main thread: ``func`` runs at once, inside the call, and
+                                 its result is returned. No signal is emitted,
+                                 so Qt's event queue is left out entirely: the
+                                 call runs even ahead of calls other threads
+                                 have already queued with ``CallAfter`` and
+                                 that the main thread has not yet taken.
+    * Called on the controlling worker: BLOCKS. The worker stops and waits
+                                        until the main thread has run ``func``,
+                                        and returns its result, or ``None``
+                                        once the worker is stopping.
+    * Called on any other thread: does NOT block. The call is only queued to
+                                  the main thread and ``None`` is returned, so
+                                  the result of ``func`` is never available.
+
+    Order: ``CallAfter`` calls made from one other thread run in the order they
+    were made (Qt's event queue keeps it). A call made on the main thread is not
+    in that queue and runs at once, ahead of the queued ones. The order against
+    :func:`CallLater` is not kept: see there.
 
     Before :class:`App` is constructed it does nothing. The package can be
     imported without ever building an application (a CI build, for example),
@@ -273,9 +324,7 @@ def call_on_main_now(func: Callable) -> Callable:
         :rtype: 
         """
 
-        ct = threading.current_thread()
-
-        if ct is _main_thread:
+        if threading.get_ident() == MAIN_THREAD_ID:
             return func(*args, **kwargs)
 
         return CallAfter(functools.partial(func, *args, **kwargs))
@@ -327,6 +376,9 @@ def StopWorker() -> None:
     (THREADING_DESIGN.md section 5), and only when nothing needs
     :func:`CallLater` any more, because the worker runs no further jobs.
     """
+
+    # a thread still waiting for the main thread runs its call itself from here on (main_call.py)
+    _main_call.close()
 
     if _worker is not None:
         _worker.stop()
@@ -410,6 +462,9 @@ class App(QtCore.QObject):
         self._signals.call_on_main.connect(self._dispatch)
 
         _call_on_main = self._signals.call_on_main
+
+        # Changes to the data cache made on another thread are handed to the main thread through CallAfter (main_call.py).
+        _main_call.set_poster(CallAfter)
 
         # Emitted from the worker thread the call is queued to the main thread;
         # the worker waits on it.
@@ -823,6 +878,11 @@ class App(QtCore.QObject):
 
         # every queued database write is finished before anything else is closed
         from .database.db_connectors.sqlite_connector import write_queue as _write_queue
+
+        # the project write thread writes what it holds first: it hands its last batch to the database writer, which flush_all finishes
+        from .database.project_db import write_thread as _write_thread
+
+        _write_thread.stop_all()
 
         config.set_writer(None)
         _write_queue.flush_all()

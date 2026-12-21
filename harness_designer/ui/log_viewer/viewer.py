@@ -21,7 +21,7 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 
 from harness_designer import app as _app
-from ...logger.log_handler import RotationEvent, LOG_COLUMNS
+from ...logger.log_handler import RotationEvent, LOG_COLUMNS, PANDAS_LOCK
 from ... import check_types as _check_types
 
 if TYPE_CHECKING:
@@ -197,7 +197,9 @@ class _LogModel(QtCore.QAbstractTableModel):
         """
 
         super().__init__(parent)
-        self._data = pd.DataFrame(columns=LOG_COLUMNS)
+
+        with PANDAS_LOCK:
+            self._data = pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def rowCount(self, parent: QtCore.QModelIndex = QtCore.QModelIndex()) -> int:
@@ -305,7 +307,8 @@ class _LogModel(QtCore.QAbstractTableModel):
         if not df.empty:
             self._data = df
         else:
-            self._data = pd.DataFrame(columns=LOG_COLUMNS)
+            with PANDAS_LOCK:
+                self._data = pd.DataFrame(columns=LOG_COLUMNS)
 
         self.endResetModel()
 
@@ -324,7 +327,10 @@ class _LogModel(QtCore.QAbstractTableModel):
         first = len(self._data)
         last = first + len(df) - 1
         self.beginInsertRows(QtCore.QModelIndex(), first, last)
-        self._data = pd.concat([self._data, df], ignore_index=True)
+
+        with PANDAS_LOCK:
+            self._data = pd.concat([self._data, df], ignore_index=True)
+
         self.endInsertRows()
 
 
@@ -554,7 +560,9 @@ class ViewerPanel(QtWidgets.QSplitter):
 
         self.logger = logger
         self._is_destroyed = False
-        self.current_data = pd.DataFrame()
+        with PANDAS_LOCK:
+            self.current_data = pd.DataFrame()
+
         self.expanded_items: set = set()
 
         # The full, ever-growing content of the currently-active (still
@@ -564,7 +572,9 @@ class ViewerPanel(QtWidgets.QSplitter):
         # active file's tree node reads from here instead of re-parsing it
         # off disk, and avoids re-reading a file the writer thread might
         # be appending to at that exact moment.
-        self._active_buffer = pd.DataFrame(columns=LOG_COLUMNS)
+        with PANDAS_LOCK:
+            self._active_buffer = pd.DataFrame(columns=LOG_COLUMNS)
+
         # True only when the tree's unfiltered active-file node is what's
         # currently selected - date/hour-filtered views and other files
         # are snapshots and don't live-update.
@@ -640,7 +650,8 @@ class ViewerPanel(QtWidgets.QSplitter):
         lingers in it.
         """
 
-        self._active_buffer = pd.DataFrame(columns=LOG_COLUMNS)
+        with PANDAS_LOCK:
+            self._active_buffer = pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def _extend_active_buffer(self, df: pd.DataFrame) -> None:
@@ -656,8 +667,9 @@ class ViewerPanel(QtWidgets.QSplitter):
         :type df: pandas.DataFrame
         """
 
-        self._active_buffer = pd.concat(
-            [self._active_buffer, df], ignore_index=True)
+        with PANDAS_LOCK:
+            self._active_buffer = pd.concat(
+                [self._active_buffer, df], ignore_index=True)
 
     @_check_types.do
     def _load_current_log_initial(self) -> None:
@@ -1367,7 +1379,9 @@ class ViewerPanel(QtWidgets.QSplitter):
             return self.logger.log_handler.read_log(log_path)
         except Exception as e:
             self.logger.error(f"Failed to read log file {log_path}: {e}")
-            return pd.DataFrame(columns=LOG_COLUMNS)
+
+            with PANDAS_LOCK:
+                return pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def _read_archive_file(self, archive_path: str, filename: str) -> pd.DataFrame:
@@ -1388,7 +1402,9 @@ class ViewerPanel(QtWidgets.QSplitter):
             return self.logger.log_handler.read_archived_log(archive_path, filename)
         except Exception as e:
             self.logger.error(f"Failed to read archive file {filename}: {e}")
-            return pd.DataFrame(columns=LOG_COLUMNS)
+
+            with PANDAS_LOCK:
+                return pd.DataFrame(columns=LOG_COLUMNS)
 
     @_check_types.do
     def _get_dates_in_log(self, log_path: str) -> list[str]:
@@ -1406,7 +1422,9 @@ class ViewerPanel(QtWidgets.QSplitter):
         if df.empty:
             return []
 
-        dates = df['timestamp'].dt.date.unique()
+        with PANDAS_LOCK:
+            dates = df['timestamp'].dt.date.unique()
+
         return sorted([str(d) for d in dates], reverse=True)
 
     @_check_types.do
@@ -1428,7 +1446,9 @@ class ViewerPanel(QtWidgets.QSplitter):
         if df.empty:
             return []
 
-        dates = df['timestamp'].dt.date.unique()
+        with PANDAS_LOCK:
+            dates = df['timestamp'].dt.date.unique()
+
         return sorted([str(d) for d in dates], reverse=True)
 
     @_check_types.do
@@ -1450,12 +1470,16 @@ class ViewerPanel(QtWidgets.QSplitter):
         if df.empty:
             return []
 
-        target_date = pd.to_datetime(date_str).date()
-        df_date = df[df['timestamp'].dt.date == target_date]
-        if df_date.empty:
-            return []
+        with PANDAS_LOCK:
+            target_date = pd.to_datetime(date_str).date()
+            df_date = df[df['timestamp'].dt.date == target_date]
 
-        return sorted(df_date['timestamp'].dt.hour.unique().tolist())
+            if df_date.empty:
+                return []
+
+            hours = df_date['timestamp'].dt.hour.unique().tolist()
+
+        return sorted(hours)
 
     @_check_types.do
     def _get_hours_in_archive_date(self, archive_path: str, filename: str,
@@ -1480,12 +1504,16 @@ class ViewerPanel(QtWidgets.QSplitter):
         if df.empty:
             return []
 
-        target_date = pd.to_datetime(date_str).date()
-        df_date = df[df['timestamp'].dt.date == target_date]
-        if df_date.empty:
-            return []
+        with PANDAS_LOCK:
+            target_date = pd.to_datetime(date_str).date()
+            df_date = df[df['timestamp'].dt.date == target_date]
 
-        return sorted(df_date['timestamp'].dt.hour.unique().tolist())
+            if df_date.empty:
+                return []
+
+            hours = df_date['timestamp'].dt.hour.unique().tolist()
+
+        return sorted(hours)
 
     @staticmethod
     @_check_types.do
@@ -1506,8 +1534,9 @@ class ViewerPanel(QtWidgets.QSplitter):
         if df.empty:
             return df
 
-        target_date = pd.to_datetime(date_str).date()
-        return df[df['timestamp'].dt.date == target_date].copy()
+        with PANDAS_LOCK:
+            target_date = pd.to_datetime(date_str).date()
+            return df[df['timestamp'].dt.date == target_date].copy()
 
     @staticmethod
     @_check_types.do
@@ -1532,9 +1561,10 @@ class ViewerPanel(QtWidgets.QSplitter):
         if df.empty:
             return df
 
-        target_date = pd.to_datetime(date_str).date()
-        return df[(df['timestamp'].dt.date == target_date) &
-                  (df['timestamp'].dt.hour == hour)].copy()
+        with PANDAS_LOCK:
+            target_date = pd.to_datetime(date_str).date()
+            return df[(df['timestamp'].dt.date == target_date) &
+                      (df['timestamp'].dt.hour == hour)].copy()
 
     @_check_types.do
     def load(self) -> None:

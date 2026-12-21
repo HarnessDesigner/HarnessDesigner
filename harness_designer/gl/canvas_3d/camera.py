@@ -12,6 +12,7 @@ from ...geometry import point as _point
 from ... import check_types as _check_types
 from ..canvas_base import camera_base as _camera_base
 from .. import events as _events
+from .. import scene_gate as _scene_gate
 
 
 if TYPE_CHECKING:
@@ -73,6 +74,7 @@ class Camera(_camera_base.CameraBase):
         super().__init__(canvas)
         self._position = _point.Point(0.0, self.canvas.config.floor.ground_height + 100.0, 75.0)
 
+    @_scene_gate.changes_canvas
     @_check_types.do
     def Reset(self) -> None:
         """

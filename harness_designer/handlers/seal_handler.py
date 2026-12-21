@@ -72,13 +72,13 @@ def _find_attached_wire_part(mainframe: "_ui.MainFrame",
     if wire_point3d_id is None:
         return None
 
+    # read from the wires table's cache, a wire that starts at the point first
     pjt_wires_table = pjt_terminal.table.db.pjt_wires_table
-    pjt_wires_table.execute(
-        'SELECT part_id FROM pjt_wires '
-        'WHERE start_point3d_id=? OR stop_point3d_id=? LIMIT 1;',
-        (wire_point3d_id, wire_point3d_id))
+    rows = pjt_wires_table.select('part_id', start_point3d_id=wire_point3d_id)
 
-    rows = pjt_wires_table.fetchall()
+    if not rows:
+        rows = pjt_wires_table.select('part_id', stop_point3d_id=wire_point3d_id)
+
     if not rows:
         return None
 

@@ -18,6 +18,7 @@ from . import config as _config
 from . import utils as _utils
 from . import task_threads as _task_threads
 from . import check_types as _check_types
+from .thread_ident import MAIN_THREAD_ID
 
 
 if TYPE_CHECKING:
@@ -186,7 +187,7 @@ class Splash:
                 self._window.close()
                 self._window.deleteLater()
 
-        if threading.main_thread() == threading.current_thread():
+        if threading.get_ident() == MAIN_THREAD_ID:
             _do()
         else:
             self._signals.refreshRequested.connect(lambda: _do())
@@ -212,7 +213,7 @@ class Splash:
 
         self._status_text = text
 
-        if threading.main_thread() != threading.current_thread():
+        if threading.get_ident() != MAIN_THREAD_ID:
 
             # a QPixmap is drawn on the main thread only; waiting for it keeps
             # the caller from getting ahead of the screen

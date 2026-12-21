@@ -26,6 +26,7 @@ from OpenGL import GL
 from PySide6 import QtGui, QtOpenGL
 
 from ..geometry import point as _point
+from ..gl import scene_gate as _scene_gate
 from ..ui.pegboard_table import mdi_host as _mdi_host
 
 if TYPE_CHECKING:
@@ -218,8 +219,9 @@ def render_tile(canvas: "_canvas.Canvas", left: float, top: float, width_px: int
     selected_view = None if selected is None else canvas._get_view_object(selected)  # NOQA
     ring_patched = selected_view is not None and hasattr(selected_view, '_render_selection_border')
 
-    # the frame lock keeps the canvas's render thread out while the camera and size are borrowed
-    with canvas.frame_lock, canvas.context:
+    # the frame lock keeps the canvas's render thread out while the camera and size are borrowed; the scene gate is taken
+    # before it, because the camera's moves take the gate and a frame waiting for the frame lock would never end
+    with _scene_gate.SCENE.change(), canvas.frame_lock, canvas.context:
         fbo = _make_fbo(width_px, height_px)
 
         try:

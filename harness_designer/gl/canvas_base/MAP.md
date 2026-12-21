@@ -13,6 +13,8 @@ of its own, only the `*Base` classes each editor's own window class extends.
 
 #### camera_base.py
 
+**Moves behind the scene gate (2026-12-20):** `zoom_at_point`, `Reset`, `Rotate`, `PanTilt`, `Zoom`, `Walk`, `Dolly`, `TruckPedestal` and `CenterOn` carry `@_scene_gate.changes_canvas` (the camera's own canvas's gate only) (also their overrides in `canvas_3d`, `canvas_pegboard` and `canvas_schematic`), so a render thread never draws a frame between the two writes of one move. Callers that make several moves in a row (the wheel's `_wheel_apply`, a drag step) hold `SCENE.change()` around them too; it nests.
+
 `CameraBase` — the shared camera engine for all three editors. Splits behavior into genuinely
 per-view-type pieces left abstract (`zoom_at_point` here; `_calculate_camera`/`Rotate`/`PanTilt`/
 `Walk` are also abstract, implemented separately by each editor's locked-orthographic-vs-free-orbit
@@ -32,7 +34,11 @@ firing). A stray comment in this file still says "new_canvas2d is dedicated to t
 schematic/pegboard views" — leftover wording from before the `new_canvas2d`→`canvas_schematic`
 rename; harmless, but a sign the rename was mechanical rather than a full re-read of every comment.
 
+
+**One refresh per wheel tick (2026-12-20):** `hold_hover_refresh()` / `release_hover_refresh()` (nesting) put off `_refresh_active_hover` until the last release, which makes it once. `MouseHandlerBase._on_wheel_tick` wraps its camera movement in them: the wheel's zoom and its turn toward the mouse are two movements, and each ran the armed placement's whole step (a wire's slack reconcile and geometry, about 17 ms; measured in the log with the temporary wheel timing), so a tick cost 2 to 3 steps. The camera event listeners still get one event per movement, sent before the preview has moved. Not run in the app.
 #### canvas_base.py
+
+**Only the render thread asks Qt for a paint (2026-12-20):** for a canvas that has a render thread, `update()` and `repaint()` call `_request_frame()` (mark dirty, wake the thread, with the canvas's size) and ask Qt for nothing; `repaint()` is no longer synchronous there. The paint that swaps a picture in is asked for by `_show_frame` (the thread's `frame_ready`) (`show_picture` is gone: the drag and turn handlers only ask the render thread for a picture, `request_picture`, and never ask the canvas to paint); it only acts when `has_new()`. A canvas without a render thread yet (before its first paint) or without one at all (a dialog's) still goes through Qt's `update` / `repaint`. `paintGL` still starts the thread on the first paint and requests when `_redraw_wanted` or the size differs; its `present()` is what releases the stalled thread. Not run in the app.
 
 **GL surface settings (2026-11-14):** `__init__` calls `setTextureFormat(surface_format.texture_format())` first thing (`Config.graphics.texture_format`/`srgb`); `initializeGL` enables `GL_FRAMEBUFFER_SRGB` when `Config.graphics.srgb` is on and, with `Config.debug.opengl.debug_context` on, `_attach_debug_logger()` starts a `QOpenGLDebugLogger` whose driver messages go to the app log (high severity -> error, medium -> warning, low -> notice, notification -> debug); if the context is not a debug context it logs one warning and carries on. All three need a restart (the format is built once, see `gl/MAP.md` `surface_format.py`).
 
@@ -75,6 +81,8 @@ tried and rejected before landing on this fixed-oversized-canvas-plus-clipping d
 computing the fit, since `required_zoom_scale` returns a meaningless 1.0 while hidden.
 
 #### render_thread.py
+
+**Stall until swapped in (2026-12-20):** after a frame is published the thread waits on `_swapped` until `present()` (called by the canvas's `paintGL`) has copied that picture to the screen; `present()` copies the picture, then resets the swap marker (`_shown = _ready`) and only then sets it (in a `finally`, so a failed copy cannot leave the thread stalled for good); only a NEW picture does that, so a paint Qt makes by itself (window moved, uncovered) copies the shown picture again and releases nothing. `wait_for` is answered before the stall (it was for the drag lock step, which no longer waits; nothing calls it now, and the swap is the paint `frame_ready` asks for). `request()` is the one marker: it marks the canvas dirty and wakes the thread, and several of them during a stall give ONE more frame after the swap. No request, no frame. `stop()` sets `_swapped`, so a stalled thread (or one on a canvas that is not shown, which is not painted and so is never swapped in) ends. `_draw` returns whether it published a picture. While the thread is stalled it reads nothing: that is the moment for changes to what it reads. Stand-in check `D:\harness_designer_tmp\scripts\render_handshake_check.py` (11 checks, Qt and GL stubbed). Not run in the app.
 
 (2026-12-09) `RenderThread(QThread)`, one per canvas of the MAIN window: it draws, the main thread only shows. Its own
 `QOpenGLContext` (shared with the canvas context, made on the main thread inside `paintGL` and moved to the thread -- one made on
@@ -172,8 +180,8 @@ a capped pending-distance buffer and an idle watchdog so a fast scroll burst can
 visibly "coasting" well after the user stopped turning the wheel.
 
 (2026-12-09) A drag or rotation step is **lock step**: the worker has the main thread apply the move (`_apply_move_step`),
-sleeps until that step's picture is drawn (`CanvasBase.wait_for_picture`), has it put on screen (`show_picture`), and only
-then takes the newest mouse move. Before this a finished picture waited behind the next step and the object trailed the
+**(Since 2026-12-20 the worker no longer waits for the picture: `CanvasBase.wait_for_picture` and the `show_picture` that followed are gone. `_apply_move_step` only asks the render thread for a picture, which may drop the request when a newer one makes it obsolete, and the render thread has the canvas painted when it is finished.)** It used to sleep until that step's picture was drawn, and only
+then took the newest mouse move. Before this a finished picture waited behind the next step and the object trailed the
 pointer by 220 ms. ⚠ Do not go back to a posted `update()` for the step's picture.
 
 (2026-12-09) `_apply_move_step` takes its own canvas out of `one_redraw()`'s held set when a render thread will draw it, or the posted
@@ -181,6 +189,14 @@ paint showed the old picture again before the new one. It also sets the drag poi
 
 (2026-12-09) While a project loads (`_is_loading`) nothing can be picked (`_pick_object` returns None; every click pick goes
 through it), the empty-space menu is not shown and tool handlers get no events. Camera movement still works.
+
+
+**Picture wait only off the main thread (2026-12-20):** the lock step in `_dispatch_to_active_handler` (a MOVE used to wait for its picture; it no longer does, see the lock step note above) waited only when the caller was not the main thread (`thread_ident.MAIN_THREAD_ID`). The wheel's easing tick and the keyboard camera moves reach it ON the main thread through `CameraBase._refresh_active_hover` while a placement or drag is armed, and `RenderThread.wait_for` says it must not be called there: each tick held the main thread for a whole frame (up to the 0.5 s limit), which made the wheel very jerky while placing an object. On main the picture is shown when the render thread finishes it (`_show_frame`). Not run in the app. The wheel's easing timer (`_wheel_timer`, 16 ms) is now a `PreciseTimer`; the default coarse timer can fire a tick late on Windows, which shows as an uneven ease (not measured in the app). **Timing log (2026-12-20):** the wheel, queue and call timing that was written inline here is now `mouse_log.py` (decorators, off by default), see that entry in `harness_designer/MAP.md`. **Wheel without the easing timer (2026-12-20):** `_wheel_timer`, `_wheel_pending`, `_on_wheel_tick`, `_wheel_notch` and the `_WHEEL_TICK_MS`/`_WHEEL_EASE_RATIO`/`_WHEEL_STOP_THRESHOLD`/`_WHEEL_MAX_PENDING` constants are gone (and with them the PreciseTimer note above). `on_mouse_wheel` (worker) takes `SCENE.change()` and runs `_wheel_apply` on main once per notch: the walk-turn toward the pointer and the wheel movement together inside `one_redraw()` / `with canvas`, one hover refresh, one repaint, the same as a camera drag (`_move_camera_and_repaint`). A notch moves the full step at once (before it was eased over several ticks), and the wheel's edge-relative walk turn now happens once per notch, not once per tick, so it is much smaller per notch than before. There is no wheel timer of any kind any more: `_wheel_idle_timer` and `_WHEEL_IDLE_MS` are gone too. Not run in the app. **Queue wait:** `mouse_log.MOUSE_LOG.stamp_arrival` on the two `event_records` factories notes when each record was made and `input_event` on `_apply` records `worker.queue.<wheel|move|button>.wait` and `.start_interval` (no `arrived` argument travels through `CallOnWorker` any more, and `_MoveCell` has no `arrived`).
+**No profiling (2026-12-20):** the cProfile uses (the move step and the slow button calls) and `_PROFILE` are gone: cProfile instruments every thread through `sys.monitoring` and was suspected in two access violations on 3.14t with the GIL off. `SLOW CALL` no longer exists either.
+
+**Mouse timing decorators (2026-12-20):** `mouse_handler_base.py` has no timing code of its own. `_app = MOUSE_LOG.wrap_app(...)` (the real `app` module while the log is off), `@MOUSE_LOG.input_arrival` on `queue_event`, `@MOUSE_LOG.input_event` on `_apply`, `@MOUSE_LOG.timed('pick_object')` on `_pick_object`, `@MOUSE_LOG.timed('wheel.dispatch_to_handler')` on `_dispatch_wheel_to_active_handler`, `@MOUSE_LOG.emit_event` on `_emit_event`, `@MOUSE_LOG.wheel_arrive` on `_WheelBacklog.arrive`; `canvas_window_base.event` has `widget_event(KeyPress, KeyRelease, ShortcutOverride)` and `RenderThread.present` / `_draw` have `timed('render.present')` / `timed('render.frame')`. The sub-timings that were taken inside a function (move apply, wheel pick / notch / repaint) are gone: the `CallAfter` timing (`worker.call.<name>.total`, `main.call.<name>.run`) covers them.
+
+**Wheel pile up (2026-12-20):** `_WheelBacklog` counts the wheel events that reached `queue_event` and have not been started by the worker (`started()` in `_handle_queued`). While more than `_WHEEL_BACKLOG_LIMIT` (4) are waiting, every other one that arrives is dropped, not queued and not merged (the first one over the limit is the one dropped); with 4 or fewer all are kept. The mouse log prints how many were dropped. Dropped notches are travel the camera never makes. Not run in the app.
 
 #### scene_light.py
 

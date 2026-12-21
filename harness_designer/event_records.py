@@ -22,6 +22,7 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 
 from . import check_types as _check_types
+from . import mouse_log as _mouse_log
 
 
 class MouseEvent(NamedTuple):
@@ -115,6 +116,7 @@ class WheelEvent(NamedTuple):
         return wheel
 
 
+@_mouse_log.MOUSE_LOG.stamp_arrival
 @_check_types.do
 def mouse_event_from_qt(event: QtGui.QMouseEvent) -> MouseEvent:
     """
@@ -135,6 +137,7 @@ def mouse_event_from_qt(event: QtGui.QMouseEvent) -> MouseEvent:
                       event.buttons(), p.x(), p.y())
 
 
+@_mouse_log.MOUSE_LOG.stamp_arrival
 @_check_types.do
 def wheel_event_from_qt(event: QtGui.QWheelEvent) -> WheelEvent:
     """

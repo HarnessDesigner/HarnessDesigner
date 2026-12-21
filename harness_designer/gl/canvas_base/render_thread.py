@@ -8,14 +8,17 @@ the canvas's context, and draws into its own
 framebuffers. The canvas's context stays on the main thread, whose paint only
 copies the newest finished picture to the screen:
 
-* main thread, ``paintGL``: :meth:`RenderThread.request` when something changed,
-  then :meth:`RenderThread.present`;
-* render thread: wait for a request, draw a picture, emit ``frame_ready``;
-* main thread: ``frame_ready`` asks Qt to paint again, and that paint presents
-  the new picture.
+* anything that changes what the canvas shows marks the canvas dirty and wakes the thread: :meth:`RenderThread.request`
+  (``CanvasBase.update`` does it). Nobody else asks Qt for a paint;
+* render thread: wait for a request, draw a picture, emit ``frame_ready``, then **stall** until the picture has been swapped
+  in;
+* main thread: ``frame_ready`` asks Qt for one paint, and that paint's ``paintGL`` calls :meth:`RenderThread.present`, which
+  copies the new picture to the screen and lets the thread go on. A paint Qt makes by itself (the window was moved or
+  uncovered) finds no new picture, copies the one shown again and lets nothing go.
 
-There are three pictures, so the thread always has one to draw into that is
-neither on screen nor waiting to be shown.
+While the thread is stalled it is not reading the scene, which is the main thread's moment to change what the thread reads.
+Another request made meanwhile only marks the canvas dirty again: the thread draws one more picture after it is let go.
+There are three pictures, so the thread always has one to draw into that is neither on screen nor waiting to be shown.
 
 Dialog canvases do not use this; they draw on the main thread.
 """
@@ -31,8 +34,8 @@ from PySide6 import QtGui
 from PySide6 import QtOpenGL
 
 from .. import context as _context
-from .. import scene_gate as _scene_gate
 from ... import logger as _logger
+from ... import mouse_log as _mouse_log
 from ... import check_types as _check_types
 
 if TYPE_CHECKING:
@@ -103,8 +106,12 @@ class RenderThread(QtCore.QThread):
         self._texture_format = texture_format
         self._samples = samples
 
+        # the canvas is dirty: set by request(), cleared when a picture is started
         self._wake = threading.Event()
         self._stopping = threading.Event()
+        # clear from the moment a picture is published until present() has copied it to the screen (see run)
+        self._swapped = threading.Event()
+        self._swapped.set()
 
         # pictures asked for, and the last request a finished picture answers (see wait_for)
         self._requests = 0
@@ -154,6 +161,7 @@ class RenderThread(QtCore.QThread):
 
         self._requests += 1
         self.requested_size = size
+        # marks the canvas dirty and wakes the thread; while it is stalled this is only the mark
         self._wake.set()
         return self._requests
 
@@ -201,13 +209,16 @@ class RenderThread(QtCore.QThread):
         with self._swap_lock:
             return self._ready is not self._shown
 
+    @_mouse_log.MOUSE_LOG.timed('render.present')
     @_check_types.do
     def present(self, default_fbo: int) -> bool:
         """
         Copy the newest finished picture to the canvas.
 
         Needs the canvas's context to be current (``paintGL``). If no picture has
-        been finished yet the colour buffer is only cleared.
+        been finished yet the colour buffer is only cleared. A picture that is new
+        lets the stalled render thread go on once it has been copied; the one shown
+        again for a paint Qt made by itself does not.
 
         :param default_fbo: Framebuffer object of the canvas that the picture is
                             copied into.
@@ -218,9 +229,8 @@ class RenderThread(QtCore.QThread):
         """
 
         with self._swap_lock:
-            new = self._ready is not self._shown
-            self._shown = self._ready
-            picture = self._shown
+            picture = self._ready
+            new = picture is not self._shown
 
         if picture is None:
             GL.glClear(GL.GL_COLOR_BUFFER_BIT)
@@ -228,14 +238,23 @@ class RenderThread(QtCore.QThread):
 
         _, texture, width, height = picture
 
-        if not self._read_fbo:
-            self._read_fbo = int(GL.glGenFramebuffers(1))
+        try:
+            if not self._read_fbo:
+                self._read_fbo = int(GL.glGenFramebuffers(1))
 
-        GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, self._read_fbo)
-        GL.glFramebufferTexture2D(GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_TEXTURE_2D, texture, 0)
-        GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, default_fbo)
-        GL.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST)
-        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, default_fbo)
+            GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, self._read_fbo)
+            GL.glFramebufferTexture2D(GL.GL_READ_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_TEXTURE_2D, texture, 0)
+            GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, default_fbo)
+            GL.glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL.GL_COLOR_BUFFER_BIT, GL.GL_NEAREST)
+            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, default_fbo)
+        finally:
+            # swapped: the marker that a swap is needed is reset, and then the stalled thread, which draws into a picture
+            # that is not this one, is let go (also if the copy failed, or the thread would never be let go)
+            if new:
+                with self._swap_lock:
+                    self._shown = picture
+
+                self._swapped.set()
 
         return new
 
@@ -249,8 +268,10 @@ class RenderThread(QtCore.QThread):
 
         self._stopping.set()
         self._wake.set()
-        # it may be waiting for a change to the scene to end
-        _scene_gate.SCENE.wake()
+        # it may be stalled until a picture is swapped in
+        self._swapped.set()
+        # it may be waiting for a change to its canvas to end
+        self.canvas.scene_gate.wake()
 
         with self._drawn:
             self._drawn.notify_all()
@@ -292,15 +313,22 @@ class RenderThread(QtCore.QThread):
                         break
 
                     number = self._requests
+                    published = False
 
                     try:
-                        self._draw()
+                        published = self._draw()
                     except Exception as err:  # NOQA
                         _logger.traceback(err, 'render thread: frame failed')
 
+                    # before the stall: a caller waiting for the picture (wait_for) is the one that has it swapped in
                     with self._drawn:
                         self._answered = number
                         self._drawn.notify_all()
+
+                    if published:
+                        # Stall until present() has copied the picture to the screen. A canvas that is not on screen is not
+                        # painted, so the thread then waits until it is shown, which is what it should do.
+                        self._swapped.wait()
             finally:
                 self._multisampled = None
                 self._pictures = [None] * _PICTURES
@@ -339,31 +367,35 @@ class RenderThread(QtCore.QThread):
 
         return QtOpenGL.QOpenGLFramebufferObject(QtCore.QSize(width, height), fbo_format)
 
+    @_mouse_log.MOUSE_LOG.timed('render.frame')
     @_check_types.do
-    def _draw(self) -> None:
+    def _draw(self) -> bool:
         """
         Draw one picture and announce it.
 
-        Runs on the render thread, inside the scene gate so that no drag step is half
+        Runs on the render thread, inside the canvas's scene gate so that no change to it is half
         done while the frame is drawn. The canvas's ``frame_lock`` is held while
         drawing. The frame is drawn into the multisampled framebuffer, resolved into
         a picture framebuffer that is neither waiting nor on screen, and finished on
         the GPU before it is published and :attr:`frame_ready` is emitted. Nothing is
         done if the gate does not admit the frame or no usable size has been
         requested.
+
+        :returns: ``True`` if a picture was published, which the thread then stalls on until it is swapped in.
+        :rtype: bool
         """
 
         # no drag step is half done while this frame is drawn
-        with _scene_gate.SCENE.frame(self._stopping) as admitted:
+        with self.canvas.scene_gate.frame(self._stopping) as admitted:
             if not admitted:
-                return
+                return False
 
             # held while drawing: anything else that draws this canvas (a peg board print) takes it
             with self.canvas.frame_lock:
                 size = self.requested_size
 
                 if size is None or size[0] <= 0 or size[1] <= 0:
-                    return
+                    return False
 
                 width, height = size
                 wanted = QtCore.QSize(width, height)
@@ -392,8 +424,11 @@ class RenderThread(QtCore.QThread):
                 GL.glFinish()
 
                 with self._swap_lock:
+                    # cleared before the picture can be seen by present(), which sets it again
+                    self._swapped.clear()
                     self._ready = (index, int(self._pictures[index].texture()), width, height)
 
                 self.frame_seconds = time.perf_counter() - started
 
         self.frame_ready.emit()
+        return True

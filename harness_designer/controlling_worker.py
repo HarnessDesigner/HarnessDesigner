@@ -14,13 +14,34 @@ a *waited* call.
   next job starts (about 0.07 ms when the main thread has nothing to do). A job
   that has itself waited for the main thread has already given it that turn, so
   no empty call is sent after it.
-* **CallAfter from the worker waits** until the main thread has run the call
-  (:meth:`ControllingWorker.call_after`). From any other thread it only queues
-  the call, as it always did.
-* **CallLater** (:meth:`ControllingWorker.call_later`) starts a zero timer on
-  the main thread; the timer puts the call at the back of the worker's queue;
-  the worker then runs it on the main thread. So it runs after every job that
-  was already queued, from whichever thread it was called.
+* **CallAfter** (:meth:`ControllingWorker.call_after`) means "right after I
+  call this". From another thread it is a Qt signal to the main thread: no
+  timer, no place in the worker's queue, so it runs as soon as the main thread
+  can take it. Called from the worker it BLOCKS until the main thread has run
+  the call. From any other thread it does not block: it only queues the call
+  and returns ``None``. Called ON the main thread no signal is emitted at all:
+  the call runs inside ``CallAfter`` and Qt's event queue is left out, so it runs
+  ahead of calls other threads have queued and the main thread has not yet
+  taken.
+* **CallLater** (:meth:`ControllingWorker.call_later`) means "when you have
+  time to". Its steps: (1) ``CallAfter`` starts a zero timer on the main thread
+  (a timer has to be created there; this is the only wait, and only when the
+  caller is the worker, for as long as creating the timer takes; it only looks
+  blocking when reading the code; called ON the main thread step 1 is not a
+  signal either: ``call_after`` runs it inline and the timer is created in the
+  caller); (2) when the timer fires, it puts the call
+  at the back of the worker's queue; (3) the worker reaches it and runs it on
+  the main thread, waiting for it. So it runs after every job that was queued
+  before the timer fired, from whichever thread it was called, and a slow call
+  holds up the jobs behind it.
+* **Order.** The order of ``CallLater`` calls is kept among themselves, through
+  the timers and the worker's queue, and for nothing else: ``CallLater`` means
+  "when it gets the time to", so it makes no promise about when it runs
+  relative to a ``CallAfter`` (or any other event), whichever was made first.
+  That depends on timing and on how much is waiting in Qt's event queue (not
+  under the application's control) and in the worker's queue. ``CallAfter``
+  calls made from one thread run in the order they were made, through Qt's
+  event queue.
 * **Idle**: the worker is idle once its queue has stayed empty for
   :data:`IDLE_SECONDS`. Each idle callback
   (:meth:`ControllingWorker.call_when_idle`) runs once, on the main thread, one
@@ -46,6 +67,7 @@ from PySide6 import QtCore
 
 from . import check_types as _check_types
 from . import logger as _logger
+from .thread_ident import MAIN_THREAD_ID
 
 # How long the worker's queue has to stay empty before the
 # idle callbacks run (user, 2026-12-02).
@@ -201,7 +223,7 @@ class _LaterCall:
         queued to the worker.
         """
 
-        if threading.current_thread() is self._worker:
+        if threading.get_ident() == self._worker._run_id:
             self._worker.call_on_main_and_wait(self._func, *self._args)
         else:
             # the timer fired on the main thread: join the
@@ -308,7 +330,7 @@ class _IdleStep(_QuietJob):
         it is queued to the worker.
         """
 
-        if threading.current_thread() is self._worker:
+        if threading.get_ident() == self._worker._run_id:
             self._worker.run_idle_step(self)
         else:
             self._worker.enqueue(self)
@@ -362,6 +384,10 @@ class ControllingWorker(threading.Thread):
         self._activity = 0
         self._idle_step_out = False
 
+        # the identifier of this thread, set when it starts running; the
+        # "is this the worker?" check compares it with the caller's
+        self._run_id = 0
+
         # set when a job has waited for the main thread:
         #   it has had its turn, so the hand-over after the job is not needed
         self._waited_in_job = False
@@ -398,11 +424,15 @@ class ControllingWorker(threading.Thread):
     @_check_types.do
     def call_after(self, func: Callable, *args: tuple[Any]) -> object:
         """
-        Run a function on the main thread, as soon as it can.
+        Run a function on the main thread "right after I call this".
 
-        What happens depends on the calling thread:
+        It is sent to the main thread as a signal: no timer and no place in the
+        worker's queue, so it runs ahead of anything queued for the worker.
+        What happens to the caller depends on the calling thread:
 
-        * main thread: The function runs at once.
+        * main thread: The function runs at once, inside this call. No signal
+                       is emitted, so Qt's event queue is bypassed: it runs
+                       ahead of calls other threads have queued.
         * worker thread: The worker waits until the main thread has run it.
         * any other thread: The call is only queued.
 
@@ -418,7 +448,9 @@ class ControllingWorker(threading.Thread):
         :rtype: 
         """
 
-        if threading.current_thread() is threading.main_thread():
+        caller = threading.get_ident()
+
+        if caller == MAIN_THREAD_ID:
             try:
                 return func(*args)
 
@@ -426,7 +458,7 @@ class ControllingWorker(threading.Thread):
                 _logger.traceback(err, 'a call made on the main thread failed')
                 return None
 
-        if threading.current_thread() is self:
+        if caller == self._run_id:
             return self.call_on_main_and_wait(func, *args)
 
         self._call_on_main(_Call(func, args))
@@ -436,10 +468,16 @@ class ControllingWorker(threading.Thread):
     @_check_types.do
     def call_later(self, func: Callable, *args: tuple[Any]) -> None:
         """
-        Run a function on the main thread after the jobs that are queued now.
+        Run a function on the main thread "when there is time": after the jobs
+        that are queued by the time the timer fires.
 
-        A zero timer on the main thread puts the call at the back of the
-        worker's queue, and the worker then runs it on the main thread.
+        Three steps. ``call_after`` starts a zero timer on the main thread (the
+        caller waits for that only when it is the worker, and only while the
+        timer is created). When the timer fires it puts the call at the back of
+        the worker's queue. The worker then runs the call on the main thread
+        and waits for it. Not a blocking call for the caller, even though it
+        goes through :meth:`call_after`. On the main thread ``call_after``
+        runs the timer start inline, so step one emits no signal.
 
         :param func: Function to run.
         :type func: collections.abc.Callable
@@ -490,7 +528,7 @@ class ControllingWorker(threading.Thread):
 
         self._jobs.put(None)
 
-        if threading.current_thread() is self:
+        if threading.get_ident() == self._run_id:
             return
 
         self.join(_STOP_TIMEOUT)
@@ -641,6 +679,8 @@ class ControllingWorker(threading.Thread):
         and waited for, so the main thread gets its turn. A wait that times
         out schedules an idle step.
         """
+
+        self._run_id = threading.get_ident()
 
         while not self._stopping.is_set():
             try:

@@ -90,8 +90,13 @@ def _repoint_all_references(
     """
     Move every project table reference from one 3D point to another.
 
-    The tables and columns that refer to a 3D point come from
-    ``database.project_db.cleanup``. The change is committed.
+    Every column of every project table whose name ends in ``point3d_id`` is looked at, the
+    same rule ``PJTTableBase.find_unreferenced_point3d_ids`` uses, so a table added to the
+    schema is covered without a list here. The rows that hold the old point are found with a
+    read and changed with ``PJTTableBase.batch_update``, which writes through the table's
+    cache, or holds the change in it while a gesture is open (the read does not see a
+    change a gesture is still holding). Raw ``UPDATE`` statements are not used: they would
+    leave the cache pointing at the old point until the project was reloaded.
 
     :param ptables: The project database tables.
     :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
@@ -103,21 +108,29 @@ def _repoint_all_references(
     :type new_point_id: bytes
     """
 
-    from ..database.project_db.cleanup import _POINT3D_REFS
+    for table in ptables.tables:
+        for col in table.field_names:
+            if not col.endswith('point3d_id'):
+                continue
 
-    con = ptables.pjt_wires_table._con  # NOQA
-    for table_name, col in _POINT3D_REFS:
-        con.execute(
-            f'UPDATE {table_name} SET {col} = ? WHERE {col} = ?;',
-            (new_point_id, old_point_id))
+            table.execute(f'SELECT id FROM {table.__table_name__} WHERE {col} = ?;',
+                          (old_point_id,))
 
-    con.commit()
+            row_ids = [row[0] for row in table.fetchall()]
+
+            if not row_ids:
+                continue
+
+            table.batch_update([col], [(new_point_id, row_id) for row_id in row_ids])
 
 
 @_check_types.do
 def _delete_point_if_orphaned(ptables: "_pjt_bases.PJTTables", point_id: int) -> None:
     """
     Delete a 3D point row if nothing refers to it any more.
+
+    The row's own ``is_referenced`` decides, and the delete goes through the row (and so the
+    table and its cache), not a ``DELETE`` statement.
 
     :param ptables: The project database tables.
     :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
@@ -126,19 +139,17 @@ def _delete_point_if_orphaned(ptables: "_pjt_bases.PJTTables", point_id: int) ->
     :type point_id: bytes
     """
 
-    from ..database.project_db.cleanup import _POINT3D_REFS
+    table = ptables.pjt_points3d_table
 
-    con = ptables.pjt_wires_table._con  # NOQA
-    for table_name, col in _POINT3D_REFS:
-        rows = con.execute(
-            f'SELECT id FROM {table_name} WHERE {col} = ? LIMIT 1;',
-            (point_id,)).fetchall()
+    if point_id not in table:
+        return
 
-        if rows:
-            return
+    point = table[point_id]
 
-    con.execute('DELETE FROM pjt_points3d WHERE id = ?;', (point_id,))
-    con.commit()
+    if point.is_referenced():
+        return
+
+    point.delete()
 
 
 @_check_types.do

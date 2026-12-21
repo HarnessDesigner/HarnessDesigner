@@ -94,6 +94,37 @@ class PJTPointsPegboardTable(PJTTableBase):
         raise KeyError(item)
 
     @_check_types.do
+    def get_many(self, db_ids: list[bytes]) -> list["PJTPointPegboard"]:
+        """
+        Return the point rows with the given ids, reading their columns from the cache in one call.
+
+        The same as ``[table[db_id] for db_id in db_ids]``, except that the x, y, z and ``parent_point_id`` of the rows
+        are read together and handed to each row (one that already has its own copy keeps it), so a row does not read
+        them one column at a time when its point is built.
+
+        :param db_ids: The rows' ids.
+        :type db_ids: list[bytes]
+
+        :returns: The rows, in the order of *db_ids*.
+        :rtype: list[:class:`PJTPointPegboard`]
+
+        :raises IndexError: A row does not exist.
+        """
+
+        rows = self.read_many(['x', 'y', 'z', 'parent_point_id'], db_ids)
+        entries = []
+
+        for db_id, row in zip(db_ids, rows):
+            entry = self[db_id]
+
+            if row is not None:
+                entry._prime(*row)  # NOQA
+
+            entries.append(entry)
+
+        return entries
+
+    @_check_types.do
     def insert(self, x: float | int, y: float | int, z: float | int) -> "PJTPointPegboard":
         """
         Add a point row.
@@ -240,6 +271,36 @@ class PJTPointPegboard(PJTEntryBase):
 
         self._stored_z = value
         self._table.update(self._db_id, z=value)
+
+    @_check_types.do
+    def _prime(self, x: float, y: float, z: float, parent_point_id: bytes | None) -> None:
+        """
+        Give the row the values read for it, unless it already holds its own.
+
+        :param x: The X coordinate.
+        :type x: float
+
+        :param y: The Y coordinate.
+        :type y: float
+
+        :param z: The Z coordinate.
+        :type z: float
+
+        :param parent_point_id: The parent point's row id, or ``None``.
+        :type parent_point_id: bytes | None
+        """
+
+        if self._stored_x is DefaultStoredValue:
+            self._stored_x = x
+
+        if self._stored_y is DefaultStoredValue:
+            self._stored_y = y
+
+        if self._stored_z is DefaultStoredValue:
+            self._stored_z = z
+
+        if self._stored_parent_point_id is DefaultStoredValue:
+            self._stored_parent_point_id = parent_point_id
 
     @_check_types.do
     def _update_point(self, point: _point.Point) -> None:

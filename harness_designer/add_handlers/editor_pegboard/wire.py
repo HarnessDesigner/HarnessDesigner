@@ -59,6 +59,7 @@ from ...objects import wire_layout as _wire_layout
 from ...handlers import wire_snap as _wire_snap
 from ...handlers import wire_circuit as _wire_circuit
 from ...handlers import wire_slack as _wire_slack
+from ...handlers import wire_slack_handler as _wire_slack_handler
 from ...wire_routing import reroute as _wire_reroute
 from ...gl import materials as _materials
 from ... import color as _color
@@ -144,6 +145,9 @@ class Wire(_base.AddHandlerBase):
 
         super().__init__(canvas, target)
 
+        # no wire is fitted to the board until this session ends
+        _wire_slack_handler.WireSlackHandler.add_started(self)
+
         self.mainframe: "_ui.MainFrame" = canvas.mainframe
         self.camera = canvas.camera
         self.ptables = canvas.mainframe.project.ptables
@@ -201,7 +205,13 @@ class Wire(_base.AddHandlerBase):
         :rtype: bool
         """
 
-        return self._finalized
+        finished = self._finalized
+
+        if finished:
+            # the object drops a finished handler without calling delete(); the fit held off during the session is made here
+            _wire_slack_handler.WireSlackHandler.add_ended(self)
+
+        return finished
 
     @staticmethod
     @_check_types.do
@@ -932,8 +942,14 @@ class Wire(_base.AddHandlerBase):
     def delete(self) -> None:
         """
         Tear down the session, cancelling it first if it is still running.
+
+        The wire's route is fitted last, once the session is over (see
+        :meth:`~harness_designer.handlers.wire_slack_handler.WireSlackHandler.add_ended`).
         """
 
-        if not self._finalized:
-            self._finalized = True
-            self.cancel()
+        try:
+            if not self._finalized:
+                self._finalized = True
+                self.cancel()
+        finally:
+            _wire_slack_handler.WireSlackHandler.add_ended(self)

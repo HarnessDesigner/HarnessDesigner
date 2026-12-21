@@ -14,6 +14,7 @@
 
 from typing import TYPE_CHECKING
 
+import threading
 import weakref
 from OpenGL import GL
 from PySide6 import QtCore
@@ -22,6 +23,7 @@ from .. import logger as _logger
 from .. import check_types as _check_types
 from . import arena_pool as _arena_pool
 from . import vbo_lock as _vbo_lock
+from ..thread_ident import MAIN_THREAD_ID
 
 if TYPE_CHECKING:
     from ..ui import mainframe as _mainframe
@@ -524,7 +526,7 @@ class ArenaPoolBase:
         # imported here: app.py imports the whole application, and this module is imported long before it
         from .. import app as _app
 
-        if QtCore.QThread.currentThread() != qt_app.thread():
+        if threading.get_ident() != MAIN_THREAD_ID:
             # the last reference to something pooled can be dropped on any thread, and a timer needs the main thread's event loop
             _app.CallAfter(cls._request_maintenance)
             return

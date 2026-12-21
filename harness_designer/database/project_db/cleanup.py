@@ -125,6 +125,11 @@ class ProjectCleanup:
         :rtype: bool
         """
 
+        # The orphan check reads the database, which does not hold what a gesture has changed and not written yet: a
+        # point that a drag has just re-pointed an object to would look unreferenced. Wait for the gesture to end.
+        if self.project.ptables.gesture_depth > 0:
+            return True
+
         if self._phase == '3d':
             self._cursor_3d = self._process_batch(
                 'pjt_points3d', self._tables_3d, self._cursor_3d)
@@ -222,12 +227,16 @@ class ProjectCleanup:
         return new_cursor
 
     @_check_types.do
-    def _delete_batch(self, table_name: str, orphan_ids: list[int]) -> None:
+    def _delete_batch(self, table_name: str, orphan_ids: list[bytes]) -> None:
         """
-        Delete a set of orphaned points with one query and commit.
+        Delete a set of orphaned points through their table.
 
-        The project id range in the query makes sure only points of the open project
-        are deleted, which protects other projects' points in a shared database.
+        Each point is deleted with the row's own ``delete()``, so the cache, the pending
+        data and the slot that holds the point all change with it, and the write reaches
+        the database the way every other delete does. Only the open project's tables are
+        asked, so another project's points in a shared database cannot be touched. An id
+        that is not in the table's cache any more (already deleted, or deleted by
+        something else since the batch was read) is skipped.
 
         :param table_name: Point table to delete from.
         :type table_name: str
@@ -236,11 +245,17 @@ class ProjectCleanup:
         :type orphan_ids: list[bytes]
         """
 
-        con = self.project.connector
-        project_id_low, project_id_high = _project_id_bounds(self.project.project_id)
+        ptables = self.project.ptables
 
-        placeholders = ','.join('?' * len(orphan_ids))
-        con.execute(f'DELETE FROM {table_name} WHERE id >= ? AND id <= ? AND id IN ({placeholders});',
-                    [project_id_low, project_id_high, *orphan_ids])
+        if '3d' in table_name:
+            table = ptables.pjt_points3d_table
+        else:
+            table = ptables.pjt_points2d_table
 
-        con.commit()
+        # one gesture, so the deletes are one write instead of one per point
+        with ptables.gesture():
+            for point_id in orphan_ids:
+                if point_id not in table:
+                    continue
+
+                table[point_id].delete()

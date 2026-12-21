@@ -42,6 +42,7 @@ from . import mouse_handler_base as _mouse_handler_base
 from . import stats_overlay as _stats_overlay
 from . import render_thread as _render_thread
 from .. import scene_gate as _scene_gate
+from ...thread_ident import MAIN_THREAD_ID
 
 
 if TYPE_CHECKING:
@@ -464,6 +465,8 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
         # held while the scene is being drawn into this canvas (its render thread, or a peg board print)
         self.frame_lock = threading.Lock()
+        # this canvas's side of the scene gate: its frames and its camera's moves never overlap (see scene_gate)
+        self.scene_gate = _scene_gate.SceneGate()
         # held for the moment it takes to change the object lists, or to copy them for a frame
         self._scene_lock = threading.RLock()
         self._redraw_wanted = False
@@ -972,7 +975,7 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         if self._ref_count:
             return
 
-        if threading.current_thread() is threading.main_thread():
+        if threading.get_ident() == MAIN_THREAD_ID:
             self.update()
         else:
             _app.CallLater(self.update)
@@ -980,17 +983,20 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def update(self, *args: Any) -> None:
         """
-        ``QWidget.update``, on the main thread whichever thread asks.
+        Ask for a new picture, on the main thread whichever thread asks.
 
         From another thread it goes through ``app.CallAfter``. Inside
         ``scene_gate.one_redraw()`` the redraw is held back and made once when that
-        ends.
+        ends. A canvas with a render thread marks itself dirty and wakes the thread
+        (:meth:`_request_frame`); Qt is asked for no paint, the thread does that
+        when it has a picture. Any other canvas (a dialog's, or one that has not
+        painted yet) asks Qt for the paint.
 
         :param args: Passed to ``QWidget.update``.
         :type args: Any
         """
 
-        if threading.current_thread() is not threading.main_thread():
+        if threading.get_ident() != MAIN_THREAD_ID:
             _app.CallAfter(self.update, *args)
             return
 
@@ -1000,7 +1006,33 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
         # tells the paint this causes that the picture is out of date
         self._redraw_wanted = True
+
+        if self._request_frame():
+            return
+
         super().update(*args)
+
+    @_check_types.do
+    def _request_frame(self) -> bool:
+        """
+        Mark the canvas dirty and wake its render thread.
+
+        Main thread. This is how everything that changes what the canvas shows gets a new picture drawn; the render thread then
+        asks Qt for the one paint that swaps it in.
+
+        :returns: ``False`` if the canvas has no render thread (or no size) yet, in which case nothing was requested.
+        :rtype: bool
+        """
+
+        thread = self._render_thread
+
+        if thread is None or self.size is None:
+            return False
+
+        # the paint that is already posted is not to ask for a second one
+        self._redraw_wanted = False
+        thread.request(self.size)
+        return True
 
     @_check_types.do
     def repaint(self) -> None:
@@ -1008,8 +1040,10 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         ``QWidget.repaint``, timed for the frame rate HUD, on the main thread.
 
         Called from another thread it goes through ``app.CallAfter``; the controlling
-        worker waits there, so it still sees "painted when this returns". Inside
-        ``scene_gate.one_redraw()`` it is held back like :meth:`update`.
+        worker waits there. Inside ``scene_gate.one_redraw()`` it is held back like
+        :meth:`update`. A canvas with a render thread does what :meth:`update` does:
+        it is not painted when this returns, the picture is swapped in when the render
+        thread has drawn it.
 
         A synchronous repaint covers ``paintGL`` plus the FBO resolve and the window
         flush that follow, so ``Repaint`` minus ``Paint`` is the cost of Qt
@@ -1017,15 +1051,19 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         spent outside the repaint (mouse handling, event delivery).
         """
 
-        if threading.current_thread() is not threading.main_thread():
+        if threading.get_ident() != MAIN_THREAD_ID:
             _app.CallAfter(self.repaint)
             return
 
         if _scene_gate.hold(self):
             return
 
-        start = time.perf_counter()
         self._redraw_wanted = True
+
+        if self._request_frame():
+            return
+
+        start = time.perf_counter()
         super().repaint()
         self._stats_repaint_total += time.perf_counter() - start
         self._stats_repaints += 1
@@ -1401,7 +1439,9 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
             self._redraw_wanted = False
             thread.request(self.size)
 
-        if thread.present(self.defaultFramebufferObject()):
+        shown = thread.present(self.defaultFramebufferObject())
+
+        if shown:
             # as if the frame had been painted here: the HUD's "paint" time is the time the thread spent drawing it
             self._update_stats(time.perf_counter() - thread.frame_seconds)
 
@@ -1447,14 +1487,16 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
     @_check_types.do
     def _show_frame(self) -> None:
         """
-        Paint the render thread's new picture, without asking it for another.
+        Ask Qt for the one paint that swaps the render thread's new picture in.
 
-        Nothing happens if :meth:`show_picture` showed it already.
+        Connected to the thread's ``frame_ready`` signal: this is the only place that asks Qt for a paint of a canvas that
+        has a render thread. The thread is stalled until that paint's ``paintGL`` has swapped the picture
+        (:meth:`~harness_designer.gl.canvas_base.render_thread.RenderThread.present`). Nothing happens if a paint has
+        swapped it already.
         """
 
         thread = self._render_thread
 
-        # show_picture may have shown it already
         if thread is not None and thread.has_new():
             super().update()
 
@@ -1465,8 +1507,9 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
 
         Main thread.
 
-        :returns: The number to give :meth:`wait_for_picture`, or ``None`` if this
-                  canvas is not drawn by a render thread.
+        :returns: The request's number, or ``None`` if this canvas is not drawn by a
+                  render thread. Nobody waits for it: a request that a newer one makes
+                  obsolete is drawn by the newer one.
         :rtype: int | None
         """
 
@@ -1478,41 +1521,6 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         # the paint that is already posted is not to ask for a second one
         self._redraw_wanted = False
         return thread.request(self.size)
-
-    @_check_types.do
-    def wait_for_picture(self, number: int) -> None:
-        """
-        Sleep until a requested picture is drawn.
-
-        Controlling worker. It gives up after half a second, so a drag goes on when the
-        render thread is held up (a print being rendered).
-
-        :param number: What :meth:`request_picture` returned.
-        :type number: int
-        """
-
-        thread = self._render_thread
-
-        # the limit is for a render thread that is held up (a print being rendered): the drag goes on without it
-        if thread is not None:
-            thread.wait_for(number, 0.5)
-
-    @_check_types.do
-    def show_picture(self) -> None:
-        """
-        Put the finished picture on the screen now.
-
-        Main thread. A posted paint would wait behind the next drag step. Does nothing
-        if there is no new picture.
-        """
-
-        thread = self._render_thread
-
-        if thread is not None and thread.has_new():
-            start = time.perf_counter()
-            super().repaint()
-            self._stats_repaint_total += time.perf_counter() - start
-            self._stats_repaints += 1
 
     @_check_types.do
     def draw_frame(self) -> None:

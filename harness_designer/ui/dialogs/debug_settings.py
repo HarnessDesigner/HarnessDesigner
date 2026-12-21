@@ -264,6 +264,12 @@ class DebugSettingsDialog(_dialog_base.BaseDialog):
         self.profile_events.SetValue(Config.debug.performance.profile_events)
         visual_lay.addWidget(self.profile_events)
 
+        self.mouse_log = _checkbox_ctrl.CheckboxCtrl(
+            visual_box, 'Log Mouse Interaction Timing (restart needed if changed):')
+
+        self.mouse_log.SetValue(Config.debug.mouse_log.enabled)
+        visual_lay.addWidget(self.mouse_log)
+
         self.debug_context = _checkbox_ctrl.CheckboxCtrl(
             visual_box, 'OpenGL Debug Context (restart needed if changed):')
 
@@ -372,6 +378,7 @@ class DebugSettingsDialog(_dialog_base.BaseDialog):
             self.profile_events.GetValue())
 
         Config.debug.opengl.debug_context = self.debug_context.GetValue()
+        Config.debug.mouse_log.enabled = self.mouse_log.GetValue()
 
         # Start/stop it now rather than at the next canvas paint, so turning
         # it off really stops it collecting.

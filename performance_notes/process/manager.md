@@ -1,8 +1,5 @@
 # harness_designer/process/manager.py
 
-## Line 62-325 (`CredManager`) — keyring round-trips
-Each credential is one keyring call (`set_password`, `get_password`, `delete_password`). Store, retrieve and cleanup run at start-up and when a worker is created, not per frame. Fine.
-
 ## Line 333-741 (`ProcessManager.__init__`, `start`, `run`) — the monitor loop
 `run()` polls the image and model processes. Each pass calls `recv()` and `send()` on the image process, then `recv()` on each model process. If a pass produced no message, it waits up to 50 ms on `_wait_event` (lines 669-670). If a message was processed, the pass continues without waiting, so a busy stream of messages is handled as fast as it arrives. That is an acceptable polling design.
 

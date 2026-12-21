@@ -15,6 +15,7 @@ import numpy as np
 from ...geometry import point as _point
 from ... import check_types as _check_types
 from .. import events as _events
+from .. import scene_gate as _scene_gate
 from ..canvas_base import camera_base as _camera_base
 
 if TYPE_CHECKING:
@@ -78,6 +79,7 @@ class Camera(_camera_base.CameraBase):
 
         self._position.z = self._focal_position.z
 
+    @_scene_gate.changes_canvas
     @_check_types.do
     def CenterOn(self, world_position: _point.Point) -> None:
         """
@@ -158,6 +160,7 @@ class Camera(_camera_base.CameraBase):
 
         self._position.y = max(self._min_distance, min(self._max_distance, float(value)))
 
+    @_scene_gate.changes_canvas
     @_check_types.do
     def Dolly(self, delta: float) -> None:
         """
@@ -181,6 +184,7 @@ class Camera(_camera_base.CameraBase):
 
         self._send_event(_events.EVT_GL_CAMERA_DOLLY)
 
+    @_scene_gate.changes_canvas
     @_check_types.do
     def Zoom(self, delta: float, *_) -> None:
         """
@@ -207,6 +211,7 @@ class Camera(_camera_base.CameraBase):
 
         self._send_event(_events.EVT_GL_CAMERA_ZOOM)
 
+    @_scene_gate.changes_canvas
     @_check_types.do
     def zoom_at_point(self, screen_pos: _point.Point, delta: float) -> None:
         """

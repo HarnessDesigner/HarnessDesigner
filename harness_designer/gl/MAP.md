@@ -144,6 +144,10 @@ single-buffer meshes (e.g. decals, gizmo geometry). `VBOHandlerBase.render_raw(p
 
 #### scene_gate.py
 
+**One gate per canvas (2026-12-20):** every canvas owns a `SceneGate` (`canvas.scene_gate`, made in `CanvasBase.__init__`) that registers itself; its render thread draws inside `canvas.scene_gate.frame(...)`, and `SCENE` is now `AllScenes`, whose `change()` takes every canvas's gate one after the other in the order they were made (and `wake()` wakes them all); it has no `frame`. `@changes_canvas` runs a method of an object with a `.canvas` (a camera) inside that canvas's gate only, so a camera move on one canvas does not hold back the other canvases' frames. `@changes_scene` (below) takes all of them. The old single global gate is saved as `D:\harness_designer_tmp\step3\scene_gate_global.py`.
+
+**`changes_scene`:** a decorator that runs the function inside `SCENE.change()`. Every camera move, with `@changes_canvas` (`Reset`, `Rotate`, `PanTilt`, `Zoom`, `Walk`, `Dolly`, `TruckPedestal`, `CenterOn`, `zoom_at_point`, in `camera_base.py` and the three subclasses that override them) and every change of a project table's read cache (`TableData.change`, `change_many`, `insert`, `delete`, `mirror_*`) is decorated with it, so no render thread is drawing a frame while the camera or the cached rows change, and a frame drawn after sees all of it. Frames of the different canvases still overlap each other (the gate is shared by frames, exclusive for changes), which a single plain lock would not allow. It must not be called from a render thread (a frame in progress would wait for itself). A thread that holds a lock a frame needs (a `TableData` read lock, a canvas's `frame_lock`) must not call a decorated function: the change waits for the frame and the frame waits for the lock. The peg board print takes the gate before `frame_lock` for that reason. Not run in the app.
+
 (2026-12-09) Why a drag does not bounce. The render threads draw while the main thread changes the scene, so a step that moves
 two things one after the other was drawn half done (the two ends of a cable). `SCENE.change()` around such a step: no frame is
 being drawn while it runs, and the frames that waited for it are drawn before the next change is let in (one picture per
@@ -155,7 +159,7 @@ while it waits for the main thread, so the main thread must never wait for a fra
 takes the gate BEFORE `frame_lock` for that reason).
 
 (2026-12-09) `one_redraw()` gives the set of canvases it is holding. The drag step takes its own canvas out when a render
-thread will draw it (`show_picture` puts it on screen), or the posted paint showed the old picture again first.
+thread will draw it (the render thread has been asked for the picture and has the paint done when it is finished), or the posted paint showed the old picture again first.
 
 #### vbo_lock.py
 

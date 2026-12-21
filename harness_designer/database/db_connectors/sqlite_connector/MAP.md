@@ -37,4 +37,7 @@ SQLite-flavored `SQLTable`/`SQLField`/`SQLFieldReference` and field-type subclas
 (`synchronous=NORMAL`), one transaction per commit, a failing statement reported and the rest still written. `drain` is a plain
 event wait (never an event loop: it is called from inside reads). `flush` also takes uncommitted statements; `App.OnExit` calls
 `flush_all()` before stopping the threads. Only the frame names of the caller are kept for error reports:
-`traceback.extract_stack` cost 70 us on every write.
+`traceback.extract_stack` cost 70 us on every write. **Compiled builds (2026-12-17):** Cython functions make no Python
+frames, so `sys._getframe(3)` raised `ValueError: call stack is not deep enough` and the database did not open in the
+installed app. `_callers` returns `[]` then; a write error there is reported with its SQL but without the compiled
+callers.

@@ -28,8 +28,10 @@ import sqlite3
 from ... import logger as _logger
 from ..common_db import callback as _callback
 from ... import check_types as _check_types
+from ... import main_call as _main_call
 from .. import id_generator as _id_generator
 from . import table_data as _table_data
+from . import write_thread as _write_thread
 from . import housing_slots as _housing_slots
 from . import housing_slots_pegboard as _housing_slots_pegboard
 from . import housing_slots_schematic as _housing_slots_schematic
@@ -646,6 +648,7 @@ class PJTTableBase:
         low, high = _project_id_bounds(self.project_id)
         cache = _table_data.TableData(self.__table_name__, self.field_names)
         cache.load(self._con, low, high)
+        cache.set_wake(self.db.writer.wake)
         self._cache = cache
 
     @property
@@ -842,6 +845,33 @@ class PJTTableBase:
 
         return False
 
+    @_main_call.on_main
+    def _record_in_gesture(self, record: Callable[..., None], *args, **kwargs) -> bool:
+        """
+        Record a change in the cache if a write gesture is open.
+
+        Runs on the main thread, whichever thread calls it (see :mod:`~harness_designer.main_call`): the check that a gesture is
+        open and the change are done together there, holding :data:`~harness_designer.database.project_db.table_data.BUFFER_LOCK`.
+        The lock is taken on the main thread only, so a thread that waits for the main thread never holds it while it waits.
+
+        :param record: The cache method that records the change.
+        :type record: collections.abc.Callable[..., None]
+
+        :param args: Positional arguments for *record*.
+
+        :param kwargs: Keyword arguments for *record*.
+
+        :returns: ``True`` when a gesture was open and the change is recorded; ``False`` when not, and nothing was done.
+        :rtype: bool
+        """
+
+        with _table_data.BUFFER_LOCK:
+            if self.db.gesture_depth > 0:
+                record(*args, **kwargs)
+                return True
+
+        return False
+
     @_check_types.do
     def insert(self, **kwargs) -> int | bytes:
         """
@@ -876,10 +906,8 @@ class PJTTableBase:
             # to discover that kwargs doesn't already have). The
             # outermost end_gesture() flushes everything that
             # accumulated in one transaction.
-            with _table_data.BUFFER_LOCK:
-                if self.db.gesture_depth > 0:
-                    cache.insert(id=new_id.bytes, **kwargs)
-                    return new_id.bytes
+            if self._record_in_gesture(cache.insert, id=new_id.bytes, **kwargs):
+                return new_id.bytes
 
             fields = ['id'] + list(kwargs.keys())
             values = ['?'] * len(fields)
@@ -991,6 +1019,47 @@ class PJTTableBase:
         return res
 
     @_check_types.do
+    def read_many(self, fields: list[str], db_ids: list[bytes]) -> list[tuple | None]:
+        """
+        Read the same columns of many rows from the cache in one call.
+
+        :param fields: Names of the columns to return, in order.
+        :type fields: list[str]
+
+        :param db_ids: The rows to read.
+        :type db_ids: list[bytes]
+
+        :returns: One tuple of the columns per id, in the order of *db_ids*; ``None`` for an id that has no row.
+        :rtype: list[tuple | None]
+
+        :raises RuntimeError: The table has no cache.
+        """
+
+        return self._require_cache().read_many(fields, db_ids)
+
+    @_check_types.do
+    def select_in(self, *args: str, column: str, values: list) -> list[tuple]:
+        """
+        Read the rows whose *column* holds any of *values* from the cache in one call.
+
+        :param args: Names of the columns to return, in order.
+        :type args: str
+
+        :param column: The column to match.
+        :type column: str
+
+        :param values: The values to match.
+        :type values: list
+
+        :returns: One tuple of the requested columns per matching row.
+        :rtype: list[tuple]
+
+        :raises RuntimeError: The table has no cache.
+        """
+
+        return self._require_cache().select_in(*args, column=column, values=values)
+
+    @_check_types.do
     def delete(self, db_id: int | bytes) -> None:
         """
         Delete one row.
@@ -1012,10 +1081,8 @@ class PJTTableBase:
         # sees it gone -- WRITE_DESIGN.md section 4.5a); the outermost
         # end_gesture() flushes the real DELETE in one transaction.
         if cache is not None:
-            with _table_data.BUFFER_LOCK:
-                if self.db.gesture_depth > 0:
-                    cache.delete(db_id)
-                    return
+            if self._record_in_gesture(cache.delete, db_id):
+                return
 
         self._con.execute(f'DELETE FROM {self.__table_name__} WHERE id = ?;',
                           (db_id,))
@@ -1047,10 +1114,8 @@ class PJTTableBase:
         # outermost end_gesture() flushes everything that accumulated in one
         # transaction. Outside a gesture, behavior is unchanged.
         if cache is not None:
-            with _table_data.BUFFER_LOCK:
-                if self.db.gesture_depth > 0:
-                    cache.change(db_id, **kwargs)
-                    return
+            if self._record_in_gesture(cache.change, db_id, **kwargs):
+                return
 
         fields = []
         values = []
@@ -1089,11 +1154,8 @@ class PJTTableBase:
 
         # Same deferral as update() above -- see WRITE_DESIGN.md section 4.12.
         if cache is not None:
-            with _table_data.BUFFER_LOCK:
-                if self.db.gesture_depth > 0:
-                    for row in rows:
-                        cache.change(row[-1], **dict(zip(field_names, row[:-1])))
-                    return
+            if self._record_in_gesture(cache.change_many, field_names, rows):
+                return
 
         set_clause = ', '.join(f'{f} = ?' for f in field_names)
         sql = f'UPDATE {self.__table_name__} SET {set_clause} WHERE id = ?'
@@ -1101,8 +1163,7 @@ class PJTTableBase:
         self._con.commit()
 
         if cache is not None:
-            for row in rows:
-                cache.mirror_update(row[-1], **dict(zip(field_names, row[:-1])))
+            cache.mirror_update_many(field_names, rows)
 
     @_check_types.do
     def batch_insert(self, rows: list[dict], commit: bool = True) -> None:
@@ -1177,8 +1238,7 @@ class PJTTableBase:
             self._con.commit()
 
         if cache is not None:
-            for row in rows:
-                cache.mirror_insert(**row)
+            cache.mirror_insert_many(rows)
 
     @property
     @_check_types.do
@@ -1582,6 +1642,35 @@ class PJTTables:
         # lifetime -- never rebuilt per flush.
         self._insert_order_cache: list["PJTTableBase"] | None = None
 
+        # The thread that writes the tables' write caches (write_thread.py). Every table's cache tells it when something is
+        # waiting; it writes while no gesture is open, and the outermost end_gesture() tells it to write what a gesture held.
+        self._writer = _write_thread.WriteThread(self.connector, self._write_stalled)
+        self._writer.start()
+
+    @property
+    def writer(self) -> "_write_thread.WriteThread":
+        """
+        The thread that writes the project tables' write caches.
+
+        :returns: The write thread.
+        :rtype: :class:`~harness_designer.database.project_db.write_thread.WriteThread`
+        """
+
+        return self._writer
+
+    @_check_types.do
+    def _write_stalled(self) -> bool:
+        """
+        Return whether a gesture is open, which keeps the write thread from taking anything.
+
+        Called with ``BUFFER_LOCK`` held.
+
+        :returns: ``True`` while a gesture is open.
+        :rtype: bool
+        """
+
+        return self._gesture_depth > 0
+
     @property
     @_check_types.do
     def tables(self) -> list[PJTTableBase]:
@@ -1609,6 +1698,17 @@ class PJTTables:
         """
 
         self.mainframe.unload()
+
+        # What the project that is closing still has waiting is written before its tables are replaced. A gesture still open
+        # belongs to that project: it is closed here, and what it held is written too.
+        with _table_data.BUFFER_LOCK:
+            if self._gesture_depth:
+                _logger.warning(f'{self._gesture_depth} gesture(s) were still open when a project was loaded; closing them')
+                self._gesture_depth = 0
+
+        self._writer.resume()
+        self._writer.flush()
+
         self.slot_pools3d.reset()
         self.slot_pools_pegboard.reset()
         self.slot_pools_schematic.reset()
@@ -1789,8 +1889,8 @@ class PJTTables:
         """
         Close one gesture.
 
-        The outermost call flushes every table that accumulated a pending write, in one
-        transaction.
+        The outermost call tells the write thread to write what the gesture held, and does not wait for it (a caller that has
+        to wait calls ``writer.flush()``). With no write thread running, the calling thread writes it.
 
         :raises RuntimeError: Called with no gesture open.
         """
@@ -1800,9 +1900,15 @@ class PJTTables:
                 raise RuntimeError('end_gesture() called with no gesture open')
 
             self._gesture_depth -= 1
+            last = self._gesture_depth == 0
 
-            if self._gesture_depth == 0:
-                self._flush_gesture()
+        if not last:
+            return
+
+        if self._writer.running:
+            self._writer.resume()
+        else:
+            self._writer.write_now()
 
     @_check_types.do
     def gesture(self) -> "_GestureContext":
@@ -1817,57 +1923,6 @@ class PJTTables:
         """
 
         return _GestureContext(self)
-
-    @_check_types.do
-    def _flush_gesture(self) -> None:
-        """
-        Write every pending change of every project table in one transaction.
-
-        See WRITE_DESIGN.md section 4.8. Called only by :meth:`end_gesture` on the
-        outermost close.
-
-        Deletes run before inserts (children before the parents they reference go
-        away), and inserts run before updates (a row's own insert must exist before
-        anything can update it, which is a real case since ``insert()`` defers too).
-        Both the delete and insert phases visit tables in
-        :meth:`_insert_safe_project_tables`'s own real dependency order (reversed for
-        delete), NOT :meth:`_ordered_project_tables`'s hand-picked one, which is not a
-        valid insert order in general. The update phase's own order never matters (a
-        plain ``UPDATE`` never depends on another table's row existing).
-        """
-
-        tables = [table for table in self._ordered_project_tables() if table is not None]
-
-        # held until the writes are on their way, so nothing recorded after them can be written before them
-        with _table_data.BUFFER_LOCK:
-            dirty = [table for table in tables if table._cache is not None and table._cache.is_dirty]
-
-            if not dirty:
-                return
-
-            # a copy of everything waiting, taken out of the buffer
-            pending = {table: table._cache.take_pending() for table in dirty}
-
-            dirty_set = set(dirty)
-            insert_order = [table for table in self._insert_safe_project_tables() if table in dirty_set]
-
-            for table in reversed(insert_order):
-                statement = pending[table][0]
-                if statement is not None:
-                    sql, rows = statement
-                    self.connector.executemany(sql, rows)
-
-            for table in insert_order:
-                statement = pending[table][1]
-                if statement is not None:
-                    sql, rows = statement
-                    self.connector.executemany(sql, rows)
-
-            for table in dirty:
-                for sql, rows in pending[table][2]:
-                    self.connector.executemany(sql, rows)
-
-            self.connector.commit()
 
     @property
     @_check_types.do

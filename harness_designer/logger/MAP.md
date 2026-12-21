@@ -13,6 +13,9 @@ builtin at module scope.
 
 #### log_handler.py
 
+**One lock for all pandas (2026-12-20):** `PANDAS_LOCK` (an `RLock` at module level) is held around every pandas call in the log: the writer thread's `DataFrame` and `to_csv` for each entry (not the callback or the file write), `_create_logfile`, `read_log`, `read_archived_log`, and the log viewer's concat, filters and loaders (`ui/log_viewer/viewer.py` imports it). Reason: the app runs with `-X gil=0` and pandas is not safe from two threads at once; the process died with an access violation in `find_common_type` on the main thread (`viewer.py` `append_data` -> `pd.concat`) while the writer thread was building the next entry's frame (`crash_20261220_175726.log`). Hold it for a pandas call only, never while waiting for another thread. It does not nest with the warnings lock in a cycle: whoever prints a warning only queues an entry. Reading a cell (`.iat` in the model's `data()`) is not under it. A stress script (`D:\harness_designer_tmp\scripts\pandas_threads_stress.py`) did not reproduce the crash without the lock, so it does not prove the fix; it ran clean with it.
+
+
 `LogHandler(threading.Thread)` — writes structured log entries to rotating CSV log files, entirely on its
 own worker thread (named `Log Writer`). `Log._write_lines`/`_write_block` build each entry with `build_message()`
 on the *calling* thread, which records `threading.current_thread().name` in the entry's `thread` field; `write()` then

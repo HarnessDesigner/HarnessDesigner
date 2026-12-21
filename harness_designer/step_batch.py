@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterator
 
 from . import check_types as _check_types
 from . import logger as _logger
+from .thread_ident import MAIN_THREAD_ID
 
 
 # (calls, calls that go after them), each a dict used as an ordered set;
@@ -112,7 +113,7 @@ def later(func: Callable[[], object], last: bool = False) -> bool:
 
     if (
         _pending is None or
-        threading.current_thread() is not threading.main_thread()
+        threading.get_ident() != MAIN_THREAD_ID
     ):
         return False
 

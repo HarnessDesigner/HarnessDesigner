@@ -81,8 +81,6 @@ CHUNK_CAVITIES = 100
 POINT_CHUNK_SLOTS = CHUNK_HOUSINGS * (FIXED_POINTS + POINTS_PER_CAVITY * CHUNK_CAVITIES)
 ANGLE_CHUNK_SLOTS = CHUNK_HOUSINGS * (FIXED_ANGLES + ANGLES_PER_CAVITY * CHUNK_CAVITIES)
 
-# How many parent ids one clone query carries (SQLite's older limit is 999 variables).
-_QUERY_CHUNK = 400
 
 # Point-id columns that rebind a slot when they change, by table.
 _HOUSING_POINT_COLUMNS = (
@@ -488,16 +486,12 @@ class HousingSlotsPegboard(_base.SlotsBase):
         """
 
         table = self._pools.points_table()
-        found: list[bytes] = []
 
-        for start in range(0, len(parent_ids), _QUERY_CHUNK):
-            chunk = parent_ids[start:start + _QUERY_CHUNK]
-            placeholders = ','.join('?' * len(chunk))
-
-            table.execute(
-                f'SELECT id FROM pjt_points_pegboard WHERE parent_point_id IN ({placeholders});', chunk)
-
-            found.extend(row[0] for row in table.fetchall())
+        # read from the table's cache, one call for all the parents, so a clone that is still waiting to be
+        # written is found
+        rows = table.select_in('id', column='parent_point_id', values=[parent_id for parent_id in parent_ids
+                                                                       if parent_id is not None])
+        found = [row[0] for row in rows]
 
         # a clone that is itself in a slot moves with its slot
         return [row_id for row_id in found if self._pools.point_slot(row_id) is None]
@@ -516,7 +510,7 @@ class HousingSlotsPegboard(_base.SlotsBase):
 
         if len(plan.children) != len(plan.child_ids):
             table = self._pools.points_table()
-            plan.children = [table[child_id].point for child_id in plan.child_ids]
+            plan.children = [entry.point for entry in table.get_many(plan.child_ids)]
 
         return plan.children
 

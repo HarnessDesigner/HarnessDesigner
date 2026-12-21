@@ -32,8 +32,10 @@ import weakref
 
 from . import rope_pull_handler as _rope_pull_handler
 from .. import check_types as _check_types
+from .. import logger as _logger
 from .. import step_batch as _step_batch
 from .. import debug as _debug
+from .. import mouse_log as _mouse_log
 
 
 if TYPE_CHECKING:
@@ -76,6 +78,59 @@ class WireSlackHandler:
 
     # How many project loads are running (see :meth:`loading`). Shared by every instance: while a project loads nothing is reconciled.
     _loading = 0
+
+    # The add sessions (a wire, cable or bundle being placed) that are running, see :meth:`add_started`. Weak: a session that is
+    # dropped without ending cannot hold reconciling off for good.
+    _adding: "weakref.WeakSet" = weakref.WeakSet()
+
+    # The handlers that were asked to reconcile while an add session was running; they are fitted when the last one ends.
+    _waiting: "weakref.WeakSet" = weakref.WeakSet()
+
+    @classmethod
+    def add_started(cls, session) -> None:
+        """
+        Hold reconciling off while an add session (a wire, cable or bundle being placed) runs.
+
+        Every step of the placement moves the new object's points, and each move would re-fit the wire's board route and run
+        the rope pull, which costs tens of milliseconds a step. Nothing is reconciled until :meth:`add_ended`.
+
+        :param session: The add handler.
+        :type session: :class:`~harness_designer.add_handlers.base.AddHandlerBase`
+        """
+
+        cls._adding.add(session)
+
+    @classmethod
+    @_mouse_log.MOUSE_LOG.timed('wire_slack.add_ended')
+    def add_ended(cls, session) -> None:
+        """
+        End the hold of an add session and, once the last one has ended, reconcile what was asked for meanwhile.
+
+        Called by the add handler when it reports that it is finished (``is_finished``: the object clears the handler
+        without calling ``delete`` when a session finishes) and by its ``delete`` (a cancel from outside); the second call
+        does nothing.
+
+        :param session: The add handler.
+        :type session: :class:`~harness_designer.add_handlers.base.AddHandlerBase`
+        """
+
+        # a session that already ended (is_finished reports it, then delete may follow) is not ended twice
+        if session not in cls._adding:
+            return
+
+        cls._adding.discard(session)
+
+        if cls._adding:
+            return
+
+        waiting = list(cls._waiting)
+        cls._waiting.clear()
+
+        for handler in waiting:
+            try:
+                handler._reconcile()
+            except Exception as err:  # NOQA
+                _logger.traceback(err, 'wire slack: the fit after an add session failed')
 
     @classmethod
     @contextlib.contextmanager
@@ -354,6 +409,7 @@ class WireSlackHandler:
         # must not pull it back while something else can give.
         self._reconcile(point.db_id[:-2])
 
+    @_mouse_log.MOUSE_LOG.timed('wire_slack.reconcile')
     @_debug.logfunc
     @_check_types.do
     def _reconcile(self, held_point_id: bytes | None = None) -> None:
@@ -405,6 +461,11 @@ class WireSlackHandler:
 
         # The wire was deleted (see release): its row is gone, so there is nothing to reconcile and looking it up raises KeyError.
         if self._released or self._suspended or WireSlackHandler._loading:
+            return
+
+        # A wire, cable or bundle is being placed: the fit is made once, when the session ends (add_ended)
+        if WireSlackHandler._adding:
+            WireSlackHandler._waiting.add(self)
             return
 
         # A commit (rope_pull_handler._commit_points) already reconciles

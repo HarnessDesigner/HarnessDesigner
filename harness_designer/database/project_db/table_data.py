@@ -1,18 +1,19 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """Cached data for one project table: one load per project, reads from memory,
-and writes recorded here until the project flushes them in one transaction.
+and writes recorded here until the write side takes them out and sends them to the database.
 
 Only project tables (``pjt_*``) use this. Global tables are not cached here.
 See WRITE_DESIGN.md sections 4.1-4.8 for the flow this implements.
 """
 
-import functools
 import threading
-from collections.abc import Callable
 from typing import Any
+from collections.abc import Callable
 
 from ... import check_types as _check_types
+from ... import main_call as _main_call
+from ...gl import scene_gate as _scene_gate
 from ...crash_dump import Attr, capturable
 
 
@@ -21,51 +22,15 @@ _CellValue = int | float | str | bytes | None
 _Row = dict[str, _CellValue]
 
 
-# Guard for when a deleted row leaves the raw data (WRITE_DESIGN.md 4.5a).
-#   True  -- removed as soon as delete() is called. Reads raise RowDeletedError.
-#   False -- kept until the flush commits. Reads still succeed; changes are ignored.
-RAW_DELETE_IMMEDIATE = True
-
-
 # A table with fewer rows than this is scanned: a scan that short costs about what keeping an index current does.
 _INDEX_MIN_ROWS = 32
 
 # An index entry that holds more than this share of the table narrows nothing, so the table is scanned instead.
 _INDEX_MAX_SHARE = 0.5
 
-# The write buffer is the pending inserts, updates and deletes of every project table. This guards it: one thread at a time
-# records a change in it, or takes it out to be written.
+# Held by a step that changes more than one table and has to stay in one piece (the gesture's begin and end, and the flush that
+# takes every table's pending writes out). The tables themselves no longer take it: each table has its own locks (see TableData).
 BUFFER_LOCK = threading.RLock()
-
-
-@_check_types.do
-def _guarded(func: Callable) -> Callable:
-    """
-    Make a function hold :data:`BUFFER_LOCK` while it runs.
-
-    :param func: The function to wrap.
-    :type func: :class:`~collections.abc.Callable`
-
-    :returns: The wrapping function.
-    :rtype: :class:`~collections.abc.Callable`
-    """
-
-    @functools.wraps(func)
-    def locked(*args, **kwargs):
-        """
-        Call the wrapped function with :data:`BUFFER_LOCK` held.
-
-        :param args: Positional arguments for the wrapped function.
-
-        :param kwargs: Keyword arguments for the wrapped function.
-
-        :returns: Whatever the wrapped function returns.
-        """
-
-        with BUFFER_LOCK:
-            return func(*args, **kwargs)
-
-    return locked
 
 
 class RowDeletedError(Exception):
@@ -147,6 +112,23 @@ class TableData:
     exactly what the scan gave. The index is a shortcut, never the source of
     truth: ``_rows`` is.
 
+    **Two caches, two locks.** The read cache (``_rows`` and its indexes) is guarded by ``_lock``. The write cache is guarded by
+    ``_write_lock``: ``_writes`` maps a row id to the columns that changed (for a row that is waiting to be inserted, to the whole
+    row, with its id in ``_insert_ids``), and ``_deletes`` holds the ids waiting to be deleted. A change takes ``_lock``, changes
+    the read cache and lets go of it, then takes ``_write_lock`` and records the change, so a reader is held up only for the read
+    cache update and the write thread only for the recording. The two are never held together. :meth:`take_pending` takes the write
+    cache out under ``_write_lock`` and builds the statements afterwards, from what it took, without any lock and without looking
+    at the read cache. ``_change_lock`` makes one change at a time per table, so the two steps of one change stay together while
+    more than one thread can change the table; nothing that only reads, and not the write thread, ever takes it.
+
+    **Every change runs on the main thread.** ``change``, ``change_many``, ``insert``, ``delete`` and the ``mirror_*`` calls are
+    decorated with :func:`~harness_designer.main_call.on_main`: on the main thread they are called as they are; from another
+    thread the caller waits while the main thread makes the change, and gets the result or the error back (see ``main_call``).
+    So the read cache is only ever changed by the main thread, and each change runs inside the scene gate
+    (:func:`~harness_designer.gl.scene_gate.changes_scene`): no render thread is drawing a frame while it is made, and a frame
+    drawn after it sees all of it. ``load`` is not routed: it
+    fills a table for a project whose objects do not exist yet.
+
     Public attributes:
 
     * table_name: The SQL table name.
@@ -157,8 +139,8 @@ class TableData:
         Attr('table_name', severity=1),
         Attr('field_names', severity=1),
         Attr('_rows', severity=1),
-        Attr('_inserts', severity=1),
-        Attr('_updates', severity=1),
+        Attr('_writes', severity=1),
+        Attr('_insert_ids', severity=1),
         Attr('_deletes', severity=1),
     )
 
@@ -195,9 +177,43 @@ class TableData:
         # another thread reading through them (the circuit dock reads from a worker thread).
         self._indexes: dict[str, dict[_CellValue, set[bytes]]] = {}
         self._lock = threading.RLock()
-        self._inserts: set[bytes] = set()
-        self._updates: dict[bytes, dict[str, _CellValue]] = {}
+
+        # The write cache: row id -> the columns changed since the last take (the whole row for a row waiting to be inserted),
+        # the ids of the rows in it that are inserts and not updates, and the ids waiting to be deleted. Guarded by _write_lock.
+        self._write_lock = threading.Lock()
+        self._writes: dict[bytes, dict[str, _CellValue]] = {}
+        self._insert_ids: set[bytes] = set()
         self._deletes: set[bytes] = set()
+
+        # One change at a time, so the read cache update and the write cache record of a change are not interleaved with
+        # another thread's change to the same row.
+        self._change_lock = threading.Lock()
+
+        # Called with this table after every change that touches the write cache, to tell the write thread that something is
+        # waiting (see set_wake). None until a write thread is attached.
+        self._wake: Callable[["TableData"], None] | None = None
+
+    @_check_types.do
+    def set_wake(self, wake: Callable[["TableData"], None] | None) -> None:
+        """
+        Say who is told when something is put in the write cache.
+
+        :param wake: Called with this table after a change has been recorded; it must not block (the write thread's
+                     ``wake`` only puts the table on a queue). ``None`` stops the calls.
+        :type wake: :class:`~collections.abc.Callable` | None
+        """
+
+        self._wake = wake
+
+    def _notify(self) -> None:
+        """
+        Tell the write thread, if there is one, that this table has something waiting. Called after the locks are let go.
+        """
+
+        wake = self._wake
+
+        if wake is not None:
+            wake(self)
 
     @_check_types.do
     def load(self, connector: Any, low: bytes, high: bytes) -> None:
@@ -497,6 +513,86 @@ class TableData:
 
         return list(self._rows)
 
+    @_check_types.do
+    def read_many(self, fields: list[str], row_ids: list[bytes]) -> list[tuple[_CellValue, ...] | None]:
+        """
+        Read the same columns of many rows in one hold of the table's lock.
+
+        The same as one ``select(*fields, id=row_id)`` per row, but the lock is taken once, and every row is
+        read while no change can be in the middle of it (a change holds the same lock while it edits a row).
+
+        :param fields: Columns to return, in the order given.
+        :type fields: list[str]
+
+        :param row_ids: The rows to read.
+        :type row_ids: list[bytes]
+
+        :returns: One tuple of *fields* per id, in the order of *row_ids*; ``None`` for an id that is not in the cache.
+        :rtype: list[tuple | None]
+
+        :raises ValueError: No fields were asked for.
+
+        :raises KeyError: A named column does not exist.
+        """
+
+        if not fields:
+            raise ValueError('read_many needs at least one field')
+
+        unknown = set(fields) - self._field_set
+        if unknown:
+            raise KeyError(sorted(unknown)[0])
+
+        found = []
+
+        with self._lock:
+            rows = self._rows
+
+            for row_id in row_ids:
+                row = rows.get(row_id)
+
+                if row is None:
+                    found.append(None)
+                else:
+                    found.append(tuple(row[field] for field in fields))
+
+        return found
+
+    @_check_types.do
+    def select_in(self, *fields: tuple[str], column: str, values: list[_CellValue]) -> list[tuple[_CellValue, ...]]:
+        """
+        Read the rows whose *column* holds any of *values*, in one hold of the table's lock.
+
+        The same as one ``select(*fields, column=value)`` per distinct value, in the order of *values* (a value given
+        twice is looked up once), with the lock taken once.
+
+        :param fields: Columns to return, in the order given.
+        :type fields: str
+
+        :param column: The column to match.
+        :type column: str
+
+        :param values: The values to match. ``None`` matches NULL.
+        :type values: list[int | float | str | bytes | None]
+
+        :returns: One tuple of *fields* per matching row.
+        :rtype: list[tuple]
+
+        :raises ValueError: No fields were asked for.
+
+        :raises KeyError: A named column does not exist.
+        """
+
+        if not fields:
+            raise ValueError('select_in needs at least one field')
+
+        found = []
+
+        with self._lock:
+            for value in dict.fromkeys(values):
+                found.extend(self.select(*fields, **{column: value}))
+
+        return found
+
     @property
     @_check_types.do
     def is_dirty(self) -> bool:
@@ -508,7 +604,7 @@ class TableData:
         :rtype: bool
         """
 
-        return bool(self._inserts or self._updates or self._deletes)
+        return bool(self._writes or self._deletes)
 
     @_check_types.do
     def contains(self, row_id: bytes) -> bool:
@@ -524,15 +620,36 @@ class TableData:
 
         return row_id in self._rows
 
-    @_guarded
+    def _record_changes(self, changes: list[tuple[bytes, dict[str, _CellValue]]]) -> None:
+        """
+        Record changed columns in the write cache, in one hold of the write lock.
+
+        A row that is waiting to be inserted takes the new values into its whole row, so the insert is written with the
+        newest data. The dicts in *changes* become the write cache's own.
+
+        :param changes: ``(row id, {column: new value})`` pairs.
+        :type changes: list[tuple[bytes, dict[str, int | float | str | bytes | None]]]
+        """
+
+        with self._write_lock:
+            writes = self._writes
+
+            for row_id, values in changes:
+                pending = writes.get(row_id)
+
+                if pending is None:
+                    writes[row_id] = values
+                else:
+                    pending.update(values)
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
     @_check_types.do
     def change(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
         """
-        Record new values for a row, to be written by the next flush.
+        Change columns of a row in the read cache and record them in the write cache.
 
-        A change to a row that is pending delete is ignored. A change to a row that
-        is pending insert only updates the cache, because the insert reads the cache
-        when it is written.
+        The read cache is changed and its lock let go of before the write cache is touched.
 
         :param row_id: The row id.
         :type row_id: bytes
@@ -545,33 +662,79 @@ class TableData:
         :raises KeyError: A named column is not a column of this table.
         """
 
-        row = self._rows.get(row_id)
-        if row is None:
-            raise RowDeletedError(self.table_name, row_id)
+        with self._change_lock:
+            row = self._rows.get(row_id)
+            if row is None:
+                raise RowDeletedError(self.table_name, row_id)
 
-        # Keys that are not columns of this table, found by one set difference
-        # against the precomputed field names, so a bad column name fails here
-        # rather than at flush time.
-        unknown = set(values.keys()) - self._field_set
+            # Keys that are not columns of this table, found by one set difference
+            # against the precomputed field names, so a bad column name fails here
+            # rather than when the statements are built.
+            unknown = set(values.keys()) - self._field_set
+            if unknown:
+                raise KeyError(f'{sorted(unknown)} not columns of {self.table_name}')
+
+            self._revalue(row_id, row, values)
+
+            if values:
+                self._record_changes([(row_id, values)])
+
+        self._notify()
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
+    @_check_types.do
+    def change_many(self, columns: list[str], rows: list[tuple]) -> None:
+        """
+        Change many rows with one hold of the read lock and one of the write lock.
+
+        The same as calling :meth:`change` once for each row, except that nothing is changed unless every row is in the
+        cache (a missing row raises before the first row is touched).
+
+        :param columns: The columns every row of *rows* has new values for.
+        :type columns: list[str]
+
+        :param rows: One ``(value of each column in *columns*, ..., row id)`` tuple per row; the row id is the last
+                     element.
+        :type rows: list[tuple]
+
+        :raises RowDeletedError: A row is not in the cache. Nothing was changed.
+
+        :raises KeyError: A named column is not a column of this table. Nothing was changed.
+        """
+
+        unknown = set(columns) - self._field_set
         if unknown:
             raise KeyError(f'{sorted(unknown)} not columns of {self.table_name}')
 
-        if row_id in self._deletes:
-            return
+        changes = [(row[-1], dict(zip(columns, row))) for row in rows]
 
-        self._revalue(row_id, row, values)
+        with self._change_lock:
+            with self._lock:
+                cached = self._rows
 
-        if row_id not in self._inserts:
-            self._updates.setdefault(row_id, dict()).update(values)
+                for row_id, _ in changes:
+                    if row_id not in cached:
+                        raise RowDeletedError(self.table_name, row_id)
 
-    @_guarded
+                for row_id, values in changes:
+                    self._revalue(row_id, cached[row_id], values)
+
+            if columns and changes:
+                self._record_changes(changes)
+
+        self._notify()
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
     @_check_types.do
     def insert(self, **values: dict[str, _CellValue]) -> None:
         """
-        Add a new row. Nothing is written until the flush.
+        Add a new row to the read cache and put the whole row in the write cache, flagged as an insert.
 
         The record must be complete: every column, including ``id`` (already
-        generated by ``id_generator``) and each column's default value.
+        generated by ``id_generator``) and each column's default value. The write cache gets a copy of the row, so a change made
+        before the insert is written lands in the row that is written.
 
         :param values: Every column of the table, ``id`` included.
         :type values: int | float | str | bytes | None
@@ -585,22 +748,28 @@ class TableData:
             raise ValueError(f'{self.table_name} insert needs exactly {sorted(self._field_set)}')
 
         row_id = values['id']
-        if row_id in self._rows:
-            raise KeyError(f'{self.table_name} already has row {row_id!r}')
 
-        self._store(row_id, dict(values))
-        self._inserts.add(row_id)
+        with self._change_lock:
+            if row_id in self._rows:
+                raise KeyError(f'{self.table_name} already has row {row_id!r}')
 
-    @_guarded
+            self._store(row_id, dict(values))
+
+            with self._write_lock:
+                self._writes[row_id] = dict(values)
+                self._insert_ids.add(row_id)
+
+        self._notify()
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
     @_check_types.do
     def delete(self, row_id: bytes) -> None:
         """
-        Mark a row for deletion.
+        Remove a row from the read cache and queue its deletion.
 
-        A row that was never written is cancelled: it leaves the cache and nothing
-        reaches the database. Otherwise its pending changes are dropped and its id is
-        queued for a batched ``DELETE``; the row leaves the cache at once when
-        :data:`RAW_DELETE_IMMEDIATE` is set.
+        The row also leaves the write cache. A row that was never written (still flagged as an insert) is simply dropped:
+        nothing reaches the database. Any other row has its id put in the delete cache.
 
         :param row_id: The row id.
         :type row_id: bytes
@@ -608,61 +777,77 @@ class TableData:
         :raises RowDeletedError: The row is not in the cache.
         """
 
-        if row_id not in self._rows:
-            raise RowDeletedError(self.table_name, row_id)
+        with self._change_lock:
+            if row_id not in self._rows:
+                raise RowDeletedError(self.table_name, row_id)
 
-        if row_id in self._deletes:
-            return
-
-        if row_id in self._inserts:
-            self._inserts.discard(row_id)
-            self._remove(row_id)
-            return
-
-        self._updates.pop(row_id, None)
-        self._deletes.add(row_id)
-
-        if RAW_DELETE_IMMEDIATE:
             self._remove(row_id)
 
-    @_check_types.do
-    def delete_statement(self) -> tuple[str, list[tuple[_CellValue, ...]]] | None:
+            with self._write_lock:
+                self._writes.pop(row_id, None)
+
+                if row_id in self._insert_ids:
+                    self._insert_ids.discard(row_id)
+                else:
+                    self._deletes.add(row_id)
+
+        self._notify()
+
+    def _delete_statement(self, deletes: set[bytes]) -> tuple[str, list[tuple[_CellValue, ...]]] | None:
         """
-        The pending ``DELETE`` for this table.
+        The ``DELETE`` for ids taken out of the write cache.
 
-        :returns: The SQL and its parameter rows, or ``None`` when nothing is queued.
+        :param deletes: The ids.
+        :type deletes: set[bytes]
+
+        :returns: The SQL and its parameter rows, or ``None`` when there is nothing to delete.
         :rtype: tuple[str, list[tuple]] | None
         """
 
-        if not self._deletes:
+        if not deletes:
             return None
 
         return (f'DELETE FROM {self.table_name} WHERE id = ?;',
-                [(row_id,) for row_id in self._deletes])
+                [(row_id,) for row_id in deletes])
 
-    @_check_types.do
-    def insert_statement(self) -> tuple[str, list[tuple[_CellValue, ...]]] | None:
+    def _insert_statement(self, writes: dict[bytes, dict[str, _CellValue]],
+                          insert_ids: set[bytes]) -> tuple[str, list[tuple[_CellValue, ...]]] | None:
         """
-        The pending ``INSERT`` for this table, built from the cached rows.
+        The ``INSERT`` for the rows taken out of the write cache, built from the whole rows kept there.
 
-        :returns: The SQL and its parameter rows, or ``None`` when nothing is queued.
+        :param writes: The write cache that was taken.
+        :type writes: dict[bytes, dict[str, int | float | str | bytes | None]]
+
+        :param insert_ids: The ids in *writes* that are inserts.
+        :type insert_ids: set[bytes]
+
+        :returns: The SQL and its parameter rows, or ``None`` when there is nothing to insert.
         :rtype: tuple[str, list[tuple]] | None
         """
 
-        if not self._inserts:
+        if not insert_ids:
             return None
 
-        columns = ', '.join(self.field_names)
-        placeholders = ', '.join(['?'] * len(self.field_names))
-        rows = [tuple(self._rows[row_id][field] for field in self.field_names)
-                for row_id in self._inserts]
+        fields = self.field_names
+        columns = ', '.join(fields)
+        placeholders = ', '.join(['?'] * len(fields))
+        rows = [tuple(row[field] for field in fields)
+                for row_id, row in writes.items() if row_id in insert_ids]
 
         return (f'INSERT INTO {self.table_name} ({columns}) VALUES ({placeholders});', rows)
 
-    @_check_types.do
-    def update_statements(self) -> list[tuple[str, list[tuple[_CellValue, ...]]]]:
+    def _update_statements(self, writes: dict[bytes, dict[str, _CellValue]],
+                           insert_ids: set[bytes]) -> list[tuple[str, list[tuple[_CellValue, ...]]]]:
         """
-        Pending ``UPDATE`` statements, one per distinct set of changed columns.
+        The ``UPDATE`` statements for the changes taken out of the write cache, one per distinct set of changed columns.
+
+        Rows that changed the same columns are written together; only the columns that changed are written.
+
+        :param writes: The write cache that was taken.
+        :type writes: dict[bytes, dict[str, int | float | str | bytes | None]]
+
+        :param insert_ids: The ids in *writes* that are inserts, which are left out here.
+        :type insert_ids: set[bytes]
 
         :returns: One ``(sql, parameter rows)`` pair per column set.
         :rtype: list[tuple[str, list[tuple]]]
@@ -670,7 +855,10 @@ class TableData:
 
         groups: dict[tuple[str, ...], list[tuple[_CellValue, ...]]] = {}
 
-        for row_id, changed in self._updates.items():
+        for row_id, changed in writes.items():
+            if not changed or row_id in insert_ids:
+                continue
+
             columns = tuple(sorted(changed))
             values = tuple(changed[column] for column in columns) + (row_id,)
             groups.setdefault(columns, []).append(values)
@@ -683,33 +871,60 @@ class TableData:
 
         return statements
 
-    @_guarded
     @_check_types.do
-    def take_pending(self) -> tuple:
+    def take_writes(self) -> tuple:
         """
-        Take everything waiting to be written out of the buffer, in one step.
+        Take everything waiting to be written out of the write cache, and nothing else.
 
-        A change made after this goes into the buffer again, so it is written by the
-        next flush instead of being lost.
+        The write cache is replaced by an empty one in one hold of the write lock that lasts for the swap. No statement is
+        built here, so a caller that has to hold a lock of its own while it takes several tables (the write thread, which holds
+        :data:`BUFFER_LOCK`) holds it for the swaps only. A change made after this goes into the new write cache, so it is
+        written by the next take instead of being lost.
 
-        :returns: The results of :meth:`delete_statement`, :meth:`insert_statement`
-                  and :meth:`update_statements`, in that order.
+        :returns: The taken write cache: ``(writes, insert ids, delete ids)``. Pass it to :meth:`statements`.
         :rtype: tuple
         """
 
-        pending = (self.delete_statement(), self.insert_statement(), self.update_statements())
+        with self._write_lock:
+            taken = (self._writes, self._insert_ids, self._deletes)
 
-        if not RAW_DELETE_IMMEDIATE:
-            for row_id in self._deletes:
-                self._remove(row_id)
+            self._writes = {}
+            self._insert_ids = set()
+            self._deletes = set()
 
-        self._inserts.clear()
-        self._updates.clear()
-        self._deletes.clear()
+        return taken
 
-        return pending
+    def statements(self, taken: tuple) -> tuple:
+        """
+        Build the statements for what :meth:`take_writes` took. No lock is held and the read cache is not looked at.
 
-    @_guarded
+        :param taken: What :meth:`take_writes` returned.
+        :type taken: tuple
+
+        :returns: The ``DELETE``, the ``INSERT`` and the ``UPDATE`` statements, in the order they have to run.
+        :rtype: tuple
+        """
+
+        writes, insert_ids, deletes = taken
+
+        return (self._delete_statement(deletes),
+                self._insert_statement(writes, insert_ids),
+                self._update_statements(writes, insert_ids))
+
+    def take_pending(self) -> tuple:
+        """
+        Take everything waiting to be written out of the write cache, and build the statements from it.
+
+        :meth:`take_writes` and :meth:`statements` one after the other.
+
+        :returns: The ``DELETE``, the ``INSERT`` and the ``UPDATE`` statements, in the order they have to run.
+        :rtype: tuple
+        """
+
+        return self.statements(self.take_writes())
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
     @_check_types.do
     def mirror_insert(self, **values: dict[str, _CellValue]) -> None:
         """
@@ -735,7 +950,8 @@ class TableData:
 
         self._store(row_id, dict(values))
 
-    @_guarded
+    @_main_call.on_main
+    @_scene_gate.changes_scene
     @_check_types.do
     def mirror_update(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
         """
@@ -764,7 +980,8 @@ class TableData:
 
         self._revalue(row_id, row, values)
 
-    @_guarded
+    @_main_call.on_main
+    @_scene_gate.changes_scene
     @_check_types.do
     def mirror_delete(self, row_id: bytes) -> None:
         """
@@ -782,3 +999,73 @@ class TableData:
             raise RowDeletedError(self.table_name, row_id)
 
         self._remove(row_id)
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
+    @_check_types.do
+    def mirror_insert_many(self, rows: list[dict]) -> None:
+        """
+        Store many rows that were just written to the database, in one hold of the lock.
+
+        The same as calling :meth:`mirror_insert` once for each row, except that nothing is stored unless
+        every row is good (a bad row raises before the first row is stored).
+
+        :param rows: One dict per row, every column of the table, ``id`` included.
+        :type rows: list[dict]
+
+        :raises ValueError: A row's columns are not exactly the table's columns.
+
+        :raises KeyError: A row has an id that is already in the cache, or that an earlier row of *rows* has.
+        """
+
+        seen = set()
+
+        with self._lock:
+            for values in rows:
+                if set(values) != self._field_set:
+                    raise ValueError(f'{self.table_name} insert needs exactly {sorted(self._field_set)}')
+
+                row_id = values['id']
+                if row_id in self._rows or row_id in seen:
+                    raise KeyError(f'{self.table_name} already has row {row_id!r}')
+
+                seen.add(row_id)
+
+            for values in rows:
+                self._store(values['id'], dict(values))
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
+    @_check_types.do
+    def mirror_update_many(self, columns: list[str], rows: list[tuple]) -> None:
+        """
+        Apply changes that were just written to the database, in one hold of the lock.
+
+        The same as calling :meth:`mirror_update` once for each row, except that nothing is changed unless
+        every row is in the cache. No pending write is recorded.
+
+        :param columns: The columns every row of *rows* has new values for.
+        :type columns: list[str]
+
+        :param rows: One ``(value of each column in *columns*, ..., row id)`` tuple per row; the row id is the last
+                     element.
+        :type rows: list[tuple]
+
+        :raises RowDeletedError: A row is not in the cache. Nothing was changed.
+
+        :raises KeyError: A named column is not a column of this table. Nothing was changed.
+        """
+
+        unknown = set(columns) - self._field_set
+        if unknown:
+            raise KeyError(f'{sorted(unknown)} not columns of {self.table_name}')
+
+        with self._lock:
+            cached = self._rows
+
+            for row in rows:
+                if row[-1] not in cached:
+                    raise RowDeletedError(self.table_name, row[-1])
+
+            for row in rows:
+                self._revalue(row[-1], cached[row[-1]], dict(zip(columns, row)))

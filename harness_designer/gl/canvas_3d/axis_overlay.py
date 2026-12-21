@@ -24,6 +24,7 @@ from ...shapes import sphere as _sphere
 from ...gl import materials as _materials
 from ... import config as _config
 from ... import check_types as _check_types
+from ... import app as _app
 
 _UP_PARALLEL_DOT_THRESHOLD = 0.999
 
@@ -587,12 +588,18 @@ class GLOverlay(QtOpenGLWidgets.QOpenGLWidget):
             [z_tris, z_smooth_nrmls, z_face_nrmls, z_count, z_material]
         ]
 
+    @_app.call_on_main_now
     @_check_types.do
     def set_angle(self, point: _point.Point) -> None:
         """
         Move the gizmo's camera so it looks along a direction, and repaint.
 
         A direction of (nearly) zero length keeps the current one.
+
+        Only the main thread changes the gizmo: it is a widget painted on the main thread, and
+        its camera and model are read there while a paint runs. A call from another thread (the
+        render thread of the 3D editor sends the camera's direction every frame) is handed to the
+        main thread and does not wait.
 
         :param point: Viewing direction, as a vector.
         :type point: :class:`~harness_designer.geometry.point.Point`

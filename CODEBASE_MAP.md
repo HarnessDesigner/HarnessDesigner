@@ -98,7 +98,6 @@ editors, a multi-process DB/model/image back end, and Cython-compiled release bu
       - gemini_plugin/ — the Gemini AI plugin (an AIBase adapter on google-genai, its key store, settings and Preferences page)
         - qt/ — Qt-facing layer (job runner, API-key dialog)
   - process/ — worker thread pools that download images, datasheets, CAD files and models
-    - clean_creds/ — Windows credential-store cleanup
   - ray_tracing/ — offline BVH-based ray tracer
   - rope_pull/ — peg-board rope-pull length solver
   - rotation_handlers/ — protractor-style rotation gizmos per view
