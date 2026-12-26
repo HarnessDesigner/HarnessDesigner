@@ -82,10 +82,8 @@ Custom Qt cursor PNGs (move/rotate/resize handles, pointer, grab/hand, etc.) loa
 `ImageLoader` and converted to `QCursor` through `utils.pil_image_2_qcursor`.
 
 #### electrical/
-
-Schematic symbol icons for electronic components (diode variants, transistors, relays, LED, photoresistor,
-solar cell, data latch, etc.) — not referenced anywhere in `CODEBASE_MAP.md`'s `image/` section, so likely
-feeds the schematic editor's component palette. See its own `MAP.md` for specifics.
+The supplied schematic symbols: an SVG (drawn) and a 600x360 PNG (selection icon) per symbol, same file
+name, and `symbols.json` with their order and connection points. See `electrical/MAP.md`.
 
 #### icons/
 

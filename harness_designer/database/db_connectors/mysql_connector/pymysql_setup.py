@@ -4,7 +4,7 @@
 How this application talks to a MySQL server through :mod:`pymysql`.
 
 Shared by the application's connector (``connector.py``) and by the worker
-processes' connection (``process/db_broker.py``), so nothing here uses Qt.
+threads' connection (``resource_downloader/db_broker.py``), so nothing here uses Qt.
 """
 
 from collections.abc import Callable as _Callable

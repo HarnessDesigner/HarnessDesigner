@@ -127,3 +127,10 @@ objects do not hold them), then `super().delete()` (render), `project.delete_hou
 * **Owned rows:** the point and position rows an object owns are in the entry because they were inserted in the same update; undoing
   the insert removes them with it. Rows an object leaves behind when it is deleted today (the unreferenced point rows noted for loops
   and splices) are a separate question.
+
+## Delete key and copy/paste (user, 2026-12-25), not built
+
+To be added application wide, in every view: the Delete key deletes what is selected, and objects can be
+copied and pasted. In the schematic that includes symbols, lines and boxes. Undo is planned at the database
+level, so both should go through the same insert and delete paths that undo records.
+

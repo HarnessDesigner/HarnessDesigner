@@ -236,6 +236,35 @@ class EditorToolbar(QtWidgets.QToolBar):
         return self._mode
 
     @_check_types.do
+    def select_mode_select(self) -> None:
+        """
+        Go back to the select button.
+
+        ``modeChanged`` is emitted, which cancels whatever is being placed.
+        """
+
+        self._select.setChecked(True)
+        self._on_mode(ID_SELECT)
+
+    @_check_types.do
+    def deselect_mode(self) -> None:
+        """
+        Leave no mode button down, for a tool of another toolbar.
+
+        ``modeChanged`` is not emitted.
+        """
+
+        checked = self._mode_group.checkedAction()
+
+        if checked is not None:
+            # an exclusive group does not let its checked button be released
+            self._mode_group.setExclusive(False)
+            checked.setChecked(False)
+            self._mode_group.setExclusive(True)
+
+        self._mode = None
+
+    @_check_types.do
     def _on_mode(self, id_: int) -> None:
         """
         Record the picked mode and emit ``modeChanged``.

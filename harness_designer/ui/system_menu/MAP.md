@@ -7,6 +7,7 @@ Re-exports the module as `_system_menu` only; no public symbols of its own.
 #### database.py
 
 `DatabaseMenu(QMenu)` -- Database menu (catalog/global-DB actions, e.g. opening the transition/housing editors).
+"Add Schematic Symbol..." calls `handlers/electrical_symbol_handler.add_symbol`.
 
 #### edit.py
 

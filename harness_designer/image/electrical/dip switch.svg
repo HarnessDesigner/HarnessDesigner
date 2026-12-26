@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>DIP switch symbol</title>
+<path fill="#111" d="M43 12L50 12L50 20L43 20L43 12ZM50 26L57 26L57 34L50 34L50 26ZM43 40L50 40L50 48L43 48L43 40Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M36 7L64 7L64 53L36 53L36 7ZM18 16L36 16M64 16L82 16M18 30L36 30M64 30L82 30M18 44L36 44M64 44L82 44M43 12L57 12L57 20L43 20L43 12ZM43 26L57 26L57 34L43 34L43 26ZM43 40L57 40L57 48L43 48L43 40Z"/>
+</svg>

@@ -8,7 +8,7 @@ submodule) at the top level. Every OCP-driven operation the application
 needs lives here as one function, wrapped in
 :func:`~harness_designer.ocp_threadworker.ocp_thread` so it always runs
 on the single dedicated OCP-access thread regardless of which thread
-calls it. (``process/model_process.py`` and ``exporter/exporter.py``
+calls it. (``resource_downloader/model_convert.py`` and ``exporter/exporter.py``
 still import OCP themselves.)
 
 Each public function's boundary is plain Python/numpy in, plain

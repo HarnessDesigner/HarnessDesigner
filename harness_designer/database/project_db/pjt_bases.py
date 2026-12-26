@@ -28,9 +28,9 @@ import sqlite3
 from ... import logger as _logger
 from ..common_db import callback as _callback
 from ... import check_types as _check_types
-from ... import main_call as _main_call
 from .. import id_generator as _id_generator
 from . import table_data as _table_data
+from . import column_defaults as _column_defaults
 from . import write_thread as _write_thread
 from . import housing_slots as _housing_slots
 from . import housing_slots_pegboard as _housing_slots_pegboard
@@ -39,6 +39,37 @@ from ...crash_dump import Attr, capturable, dump_property
 
 
 _dependency_order_cache: list[str] | None = None
+_schema_tables_cache: dict | None = None
+
+
+@_check_types.do
+def _schema_tables() -> dict:
+    """
+    Return the schema definition of every project table, by SQL table name.
+
+    Every ``create_database`` module that defines a ``pjt_table`` is imported once and the
+    result is kept.
+
+    :returns: The ``SQLTable`` objects of the project tables, keyed by table name.
+    :rtype: dict[str, :class:`~harness_designer.database.db_connectors.sqlite_connector.sql_table.SQLTable`]
+    """
+
+    global _schema_tables_cache
+    if _schema_tables_cache is not None:
+        return _schema_tables_cache
+
+    from .. import create_database as _create_database
+
+    schema_tables = {}
+    for module_info in pkgutil.iter_modules(_create_database.__path__):
+        module = importlib.import_module(
+            f'{_create_database.__name__}.{module_info.name}')
+        pjt_table = getattr(module, 'pjt_table', None)
+        if pjt_table is not None:
+            schema_tables[pjt_table.name] = pjt_table
+
+    _schema_tables_cache = schema_tables
+    return schema_tables
 
 
 @_check_types.do
@@ -73,15 +104,7 @@ def _schema_dependency_order() -> list[str]:
     if _dependency_order_cache is not None:
         return _dependency_order_cache
 
-    from .. import create_database as _create_database
-
-    schema_tables = {}
-    for module_info in pkgutil.iter_modules(_create_database.__path__):
-        module = importlib.import_module(
-            f'{_create_database.__name__}.{module_info.name}')
-        pjt_table = getattr(module, 'pjt_table', None)
-        if pjt_table is not None:
-            schema_tables[pjt_table.name] = pjt_table
+    schema_tables = _schema_tables()
 
     graph: dict[str, set[str]] = {}
     for name, table in schema_tables.items():
@@ -601,6 +624,7 @@ class PJTTableBase:
         self.db = db
         self._con = db.connector
         self.__field_names__ = None
+        self.__column_defaults__ = None
         self._cache: _table_data.TableData | None = None
 
         if self.__table_name__ not in table_names:
@@ -616,6 +640,15 @@ class PJTTableBase:
         splash.SetText(f'Loading {self.__table_name__.replace("_", " ")} database table...')
 
         self.project_id = project_id
+
+    @_check_types.do
+    def discard_writes(self) -> None:
+        """
+        Throw away what is waiting in this table's write cache.
+        """
+
+        if self._cache is not None:
+            self._cache.take_writes()
 
     @_check_types.do
     def _require_cache(self) -> _table_data.TableData:
@@ -690,6 +723,92 @@ class PJTTableBase:
             self.__field_names__ = field_names
 
         return self.__field_names__
+
+    @_check_types.do
+    def _column_defaults(self) -> dict:
+        """
+        The value every column takes when an inserted row does not give one.
+
+        Built once from the schema definition of the table: each column's default literal is read into a Python value (see
+        :mod:`~harness_designer.database.project_db.column_defaults`). A column with no default that accepts ``NULL`` gets
+        ``None``. A column with no default that does not accept ``NULL`` keeps
+        :data:`~harness_designer.database.project_db.column_defaults.NO_DEFAULT`, which an insert has to replace. A column of
+        the database file that the schema no longer defines (kept from an earlier revision) gets ``None`` and is named once in
+        the log.
+
+        :returns: The default of every column of the table, by column name.
+        :rtype: dict[str, Any]
+
+        :raises RuntimeError: The schema has no definition for this table.
+        """
+
+        if self.__column_defaults__ is None:
+            schema = _schema_tables().get(self.__table_name__)
+
+            if schema is None:
+                raise RuntimeError(f'{self.__table_name__} has no schema definition')
+
+            fields = {field.name: field for field in schema.fields}
+            defaults = {}
+            not_in_schema = []
+
+            for name in self.field_names:
+                field = fields.get(name)
+
+                if field is None:
+                    defaults[name] = None
+                    not_in_schema.append(name)
+                    continue
+
+                value = _column_defaults.python_default(field.default, field.type)
+
+                if value is _column_defaults.NO_DEFAULT and not field.no_null:
+                    value = None
+
+                defaults[name] = value
+
+            if not_in_schema:
+                _logger.warning(f'{self.__table_name__} has columns the schema does not define: {not_in_schema}; '
+                                f'new rows get NULL there')
+
+            self.__column_defaults__ = defaults
+
+        return self.__column_defaults__
+
+    @_check_types.do
+    def _complete_row(self, given: dict) -> dict:
+        """
+        Fill in every column that a new row does not give.
+
+        The default of a column is set here, in Python, so the row that goes into the cache and then into the INSERT already
+        carries a value for every column. The database is never asked to fill in a blank.
+
+        :param given: The column values the caller gave, by column name.
+        :type given: dict[str, Any]
+
+        :returns: A new dict with a value for every column of the table.
+        :rtype: dict[str, Any]
+
+        :raises ValueError: *given* names a column the table does not have, or leaves out a column that has no default and does
+                            not accept ``NULL``.
+        """
+
+        defaults = self._column_defaults()
+
+        unknown = sorted(set(given) - set(defaults))
+
+        if unknown:
+            raise ValueError(f'{self.__table_name__} has no column {unknown}')
+
+        row = dict(defaults)
+        row.update(given)
+
+        missing = [name for name in self.field_names if row[name] is _column_defaults.NO_DEFAULT]
+
+        if missing:
+            raise ValueError(f'{self.__table_name__} insert needs a value for {missing}: the column has no default')
+
+        return row
 
     @_check_types.do
     def get_records(self, project_id: int) -> list[tuple]:
@@ -845,94 +964,31 @@ class PJTTableBase:
 
         return False
 
-    @_main_call.on_main
-    def _record_in_gesture(self, record: Callable[..., None], *args, **kwargs) -> bool:
-        """
-        Record a change in the cache if a write gesture is open.
-
-        Runs on the main thread, whichever thread calls it (see :mod:`~harness_designer.main_call`): the check that a gesture is
-        open and the change are done together there, holding :data:`~harness_designer.database.project_db.table_data.BUFFER_LOCK`.
-        The lock is taken on the main thread only, so a thread that waits for the main thread never holds it while it waits.
-
-        :param record: The cache method that records the change.
-        :type record: collections.abc.Callable[..., None]
-
-        :param args: Positional arguments for *record*.
-
-        :param kwargs: Keyword arguments for *record*.
-
-        :returns: ``True`` when a gesture was open and the change is recorded; ``False`` when not, and nothing was done.
-        :rtype: bool
-        """
-
-        with _table_data.BUFFER_LOCK:
-            if self.db.gesture_depth > 0:
-                record(*args, **kwargs)
-                return True
-
-        return False
-
     @_check_types.do
     def insert(self, **kwargs) -> int | bytes:
         """
         Insert one row.
 
-        For a table with client-generated ids the id is made here. While a gesture is
-        open the row only goes into the cache and is written when the gesture ends;
-        otherwise it is written and committed at once.
+        For a table with client-generated ids the id is made here and the row goes into the cache; the write thread writes it
+        (at once, or when the gesture that is open ends). Nothing waits for the database. A column that is not given takes its
+        default from the schema, set here in Python (see :meth:`_complete_row`), so the row always carries every column.
 
-        :param kwargs: Column values of the new row, by column name, without ``id``.
+        :param kwargs: Column values of the new row, by column name, without ``id``. A column left out takes its default.
         :type kwargs: Any
 
         :returns: The new row's id: ``bytes`` for every project table, or a plain
                   ``int`` for ``ProjectsTable`` (still AUTO_INCREMENT).
         :rtype: int | bytes
+
+        :raises ValueError: A column the table does not have is given, or a column with no default that does not accept ``NULL``
+                            is left out.
         """
 
         if self.__uses_uuid_id__:
             cache = self._require_cache()
             new_id = _id_generator.generate_project_row_id(self._con, self.project_id)
 
-            # A gesture (drag/rotate in progress -- WRITE_DESIGN.md
-            # section 4.12) defers this into the cache instead of
-            # touching the database, same as update()/batch_update()
-            # already do. Safe here (unlike a plain AUTO_INCREMENT
-            # table) because the row's own id is already fully known --
-            # generated in Python, never read back from the database --
-            # and every insert() override in this codebase already
-            # supplies every column explicitly (confirmed 2026-10-13: no
-            # caller relies on a schema-level DEFAULT for a column it
-            # silently omits, so there is nothing left for a real INSERT
-            # to discover that kwargs doesn't already have). The
-            # outermost end_gesture() flushes everything that
-            # accumulated in one transaction.
-            if self._record_in_gesture(cache.insert, id=new_id.bytes, **kwargs):
-                return new_id.bytes
-
-            fields = ['id'] + list(kwargs.keys())
-            values = ['?'] * len(fields)
-            args = [new_id.bytes] + list(kwargs.values())
-
-            fields_sql = ', '.join(fields)
-            values_sql = ', '.join(values)
-            self._con.execute(
-                f'INSERT INTO {self.__table_name__} ({fields_sql}) VALUES ({values_sql});', args)
-            self._con.commit()
-
-            given = dict(kwargs, id=new_id.bytes)
-
-            if set(given) == set(self.field_names):
-                # every column is known, so there is no need to wait for the write and read the row back
-                cache.mirror_insert(**given)
-                return new_id.bytes
-
-            # Read the row back rather than assembling it from kwargs, since
-            # kwargs can omit columns that the database fills with a default.
-            self._con.execute(
-                f'SELECT {", ".join(self.field_names)} FROM {self.__table_name__} WHERE id = ?;',
-                (new_id.bytes,))
-            row = self._con.fetchall()[0]
-            cache.mirror_insert(**dict(zip(self.field_names, row)))
+            cache.insert(**self._complete_row(dict(kwargs, id=new_id.bytes)))
             return new_id.bytes
 
         # ProjectsTable only -- no cache, never gesture-deferred, still
@@ -1064,41 +1120,29 @@ class PJTTableBase:
         """
         Delete one row.
 
-        While a gesture is open the row is only marked deleted in the cache, so reads
-        made during the gesture already see it that way, and the real ``DELETE`` runs
-        when the gesture ends.
+        For a cached table the row leaves the cache at once, so reads already see it gone, and the write thread runs the
+        ``DELETE`` (at once, or when the gesture that is open ends).
 
         :param db_id: Row id.
         :type db_id: int | bytes
         """
 
-        cache = self._require_cache() if self.__uses_uuid_id__ else None
-
-        # A gesture defers this into the cache instead of touching the
-        # database, same as insert()/update() -- see insert()'s own
-        # comment on why that's safe here. The row is marked for deletion
-        # now (so anything that reads this table during the same gesture
-        # sees it gone -- WRITE_DESIGN.md section 4.5a); the outermost
-        # end_gesture() flushes the real DELETE in one transaction.
-        if cache is not None:
-            if self._record_in_gesture(cache.delete, db_id):
-                return
+        if self.__uses_uuid_id__:
+            self._require_cache().delete(db_id)
+            return
 
         self._con.execute(f'DELETE FROM {self.__table_name__} WHERE id = ?;',
                           (db_id,))
 
         self._con.commit()
 
-        if cache is not None:
-            cache.mirror_delete(db_id)
-
     @_check_types.do
     def update(self, db_id: int | bytes, **kwargs) -> None:
         """
         Change columns of one row.
 
-        While a gesture is open the change is held in the cache and written when the
-        gesture ends; otherwise it is written and committed at once.
+        For a cached table the cache changes at once and the write thread writes the change (at once, or when the gesture that
+        is open ends).
 
         :param db_id: Row id.
         :type db_id: int | bytes
@@ -1107,15 +1151,9 @@ class PJTTableBase:
         :type kwargs: Any
         """
 
-        cache = self._require_cache() if self.__uses_uuid_id__ else None
-
-        # A gesture (drag/rotate in progress -- WRITE_DESIGN.md section 4.12)
-        # defers this into the cache instead of touching the database. The
-        # outermost end_gesture() flushes everything that accumulated in one
-        # transaction. Outside a gesture, behavior is unchanged.
-        if cache is not None:
-            if self._record_in_gesture(cache.change, db_id, **kwargs):
-                return
+        if self.__uses_uuid_id__:
+            self._require_cache().change(db_id, **kwargs)
+            return
 
         fields = []
         values = []
@@ -1129,15 +1167,10 @@ class PJTTableBase:
         self._con.execute(f'UPDATE {self.__table_name__} SET {fields_sql} WHERE id = ?;', values)
         self._con.commit()
 
-        if cache is not None:
-            cache.mirror_update(db_id, **kwargs)
-
     @_check_types.do
     def batch_update(self, field_names: list, rows: list) -> None:
         """
-        Update multiple rows in one transaction.
-
-        Deferred into the cache during a gesture, like :meth:`update`.
+        Update multiple rows in one call, like :meth:`update` for each of them.
 
         :param field_names: Column names to update, e.g. ``['x', 'y', 'z']``.
         :type field_names: list
@@ -1150,20 +1183,14 @@ class PJTTableBase:
         if not rows:
             return
 
-        cache = self._require_cache() if self.__uses_uuid_id__ else None
-
-        # Same deferral as update() above -- see WRITE_DESIGN.md section 4.12.
-        if cache is not None:
-            if self._record_in_gesture(cache.change_many, field_names, rows):
-                return
+        if self.__uses_uuid_id__:
+            self._require_cache().change_many(field_names, rows)
+            return
 
         set_clause = ', '.join(f'{f} = ?' for f in field_names)
         sql = f'UPDATE {self.__table_name__} SET {set_clause} WHERE id = ?'
         self._con.executemany(sql, rows)
         self._con.commit()
-
-        if cache is not None:
-            cache.mirror_update_many(field_names, rows)
 
     @_check_types.do
     def batch_insert(self, rows: list[dict], commit: bool = True) -> None:
@@ -1188,35 +1215,30 @@ class PJTTableBase:
         table in the same change, or the next call raises (see below) rather than
         silently drifting.
 
-        Always immediate: this never defers into the cache during an open gesture,
-        unlike :meth:`update` and :meth:`batch_update`. A cross-table insert batch's
-        statement order has to match real foreign-key dependency order (every point row
-        before the cavity row that references it, etc.), and that order is this
-        method's CALLER's job, not something to hand off to the gesture flush's own
-        table order. That order is not a valid dependency order for inserts in general
-        (``pjt_bundles`` references ``pjt_points3d`` but is visited before it there),
-        so :meth:`batch_insert` deliberately doesn't ride on it. See WRITE_DESIGN.md
-        section 4.12 for the gesture mechanism this intentionally stays outside of.
+        For a cached table the rows go into the cache in one call and the write thread writes them (at once, or when the
+        gesture that is open ends). The write thread writes each table on its own and does not order tables by foreign key (the
+        database does not enforce them), so a caller no longer has to insert the tables in dependency order or share one
+        commit.
 
-        :param rows: Every row to insert, each a dict covering every column of this
-                     table (id included) with its real intended value.
+        :param rows: Every row to insert, each a dict of column values (id included). For a cached table a column left out
+                     takes its default (see :meth:`_complete_row`); a table with no cache needs every column.
         :type rows: list[dict]
 
-        :param commit: Commit after this table's insert. ``False`` lets a caller
-                       inserting into several tables at once (e.g. points then the
-                       cavity row referencing them) share ONE commit at the end,
-                       instead of one per table. That matters because a failure partway
-                       through must not leave an earlier table's rows committed with
-                       nothing yet referencing them.
+        :param commit: Only used by a table with no cache, where it commits after the insert. A cached table ignores it: the
+                       write thread decides when to commit.
         :type commit: bool
 
-        :raises ValueError: A row's keys don't match this table's columns exactly.
+        :raises ValueError: A cached table: a row names a column the table does not have, or leaves out a column with no
+                            default that does not accept ``NULL``. A table with no cache: a row's keys don't match its columns
+                            exactly.
         """
 
         if not rows:
             return
 
-        cache = self._require_cache() if self.__uses_uuid_id__ else None
+        if self.__uses_uuid_id__:
+            self._require_cache().insert_many([self._complete_row(row) for row in rows])
+            return
 
         fields = self.field_names
         field_set = frozenset(fields)
@@ -1236,9 +1258,6 @@ class PJTTableBase:
 
         if commit:
             self._con.commit()
-
-        if cache is not None:
-            cache.mirror_insert_many(rows)
 
     @property
     @_check_types.do
@@ -1477,6 +1496,11 @@ from .pjt_note import PJTNotesTable  # NOQA
 from .pjt_concentric import PJTConcentricsTable  # NOQA
 from .pjt_concentric_layer import PJTConcentricLayersTable  # NOQA
 from .pjt_concentric_wire import PJTConcentricWiresTable  # NOQA
+from .pjt_electrical_symbol import PJTElectricalSymbolsTable  # NOQA
+from .pjt_electrical_symbol_pin import PJTElectricalSymbolPinsTable  # NOQA
+from .pjt_electrical_shape import PJTElectricalShapesTable  # NOQA
+from .pjt_electrical_trace import PJTElectricalTracesTable  # NOQA
+from .pjt_electrical_trace_path import PJTElectricalTracePathsTable  # NOQA
 from .pjt_transition_branch import PJTTransitionBranchesTable  # NOQA
 from .pjt_point_pegboard import PJTPointsPegboardTable  # NOQA
 from .pjt_pegboard_table import PJTPegboardTablesTable  # NOQA
@@ -1599,6 +1623,11 @@ class PJTTables:
         self._pjt_concentrics_table = None
         self._pjt_concentric_layers_table = None
         self._pjt_concentric_wires_table = None
+        self._pjt_electrical_symbols_table = None
+        self._pjt_electrical_symbol_pins_table = None
+        self._pjt_electrical_shapes_table = None
+        self._pjt_electrical_traces_table = None
+        self._pjt_electrical_trace_paths_table = None
         self._pjt_transition_branches_table = None
         self._pjt_points_pegboard_table = None
         self._pjt_pegboard_tables_table = None
@@ -1645,6 +1674,7 @@ class PJTTables:
         # The thread that writes the tables' write caches (write_thread.py). Every table's cache tells it when something is
         # waiting; it writes while no gesture is open, and the outermost end_gesture() tells it to write what a gesture held.
         self._writer = _write_thread.WriteThread(self.connector, self._write_stalled)
+        self._writer.on_failure = self._on_write_failure
         self._writer.start()
 
     @property
@@ -1657,6 +1687,40 @@ class PJTTables:
         """
 
         return self._writer
+
+    @_check_types.do
+    def _on_write_failure(self, number: int, error: BaseException) -> None:
+        """
+        Pass a failed batch on to the main window, which asks the user what to do.
+
+        Runs on the write thread, so it only hands the report over and never waits for the main thread: the dialog is modal and
+        the write thread must stay free.
+
+        :param number: The number of the batch that failed.
+        :type number: int
+
+        :param error: The error that was raised.
+        :type error: BaseException
+        """
+
+        from ... import app as _app
+
+        _app.CallAfter(self.mainframe.write_failed, number, error)
+
+    @_check_types.do
+    def discard_pending(self) -> None:
+        """
+        Throw away every change that has not been written: the batches that failed, what the write thread holds and what is waiting
+        in the tables' write caches.
+
+        The read caches are not touched, so the program still shows the changes until the project is loaded again.
+        """
+
+        self._writer.discard()
+
+        for table in self.tables:
+            if table is not None:
+                table.discard_writes()
 
     @_check_types.do
     def _write_stalled(self) -> bool:
@@ -1768,6 +1832,11 @@ class PJTTables:
         self._pjt_cable_paths_table = PJTCablePathsTable(self, project_id, tables, Splash)
         self._pjt_cable_conductors_table = PJTCableConductorsTable(self, project_id, tables, Splash)
         self._pjt_project_plugins_table = PJTProjectPluginsTable(self, project_id, tables, Splash)
+        self._pjt_electrical_symbols_table = PJTElectricalSymbolsTable(self, project_id, tables, Splash)
+        self._pjt_electrical_symbol_pins_table = PJTElectricalSymbolPinsTable(self, project_id, tables, Splash)
+        self._pjt_electrical_shapes_table = PJTElectricalShapesTable(self, project_id, tables, Splash)
+        self._pjt_electrical_traces_table = PJTElectricalTracesTable(self, project_id, tables, Splash)
+        self._pjt_electrical_trace_paths_table = PJTElectricalTracePathsTable(self, project_id, tables, Splash)
 
         for table in self._ordered_project_tables():
             table.load_cache()
@@ -1805,7 +1874,9 @@ class PJTTables:
             self._pjt_concentric_wires_table, self._pjt_transition_branches_table,
             self._pjt_points_pegboard_table, self._pjt_pegboard_tables_table,
             self._pjt_pegboard_sections_table, self._pjt_cables_table, self._pjt_cable_conductors_table,
-            self._pjt_cable_paths_table, self._pjt_project_plugins_table,
+            self._pjt_cable_paths_table, self._pjt_project_plugins_table, self._pjt_electrical_symbols_table,
+            self._pjt_electrical_symbol_pins_table, self._pjt_electrical_traces_table,
+            self._pjt_electrical_trace_paths_table, self._pjt_electrical_shapes_table,
         ]
 
     @_check_types.do
@@ -2199,6 +2270,66 @@ class PJTTables:
         """
 
         return self._pjt_notes_table
+
+    @property
+    @_check_types.do
+    def pjt_electrical_symbols_table(self) -> PJTElectricalSymbolsTable:
+        """
+        The table of schematic symbols placed in the project.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_electrical_symbol.PJTElectricalSymbolsTable`
+        """
+
+        return self._pjt_electrical_symbols_table
+
+    @property
+    @_check_types.do
+    def pjt_electrical_symbol_pins_table(self) -> PJTElectricalSymbolPinsTable:
+        """
+        The table of the pins of the placed schematic symbols.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_electrical_symbol_pin.PJTElectricalSymbolPinsTable`
+        """
+
+        return self._pjt_electrical_symbol_pins_table
+
+    @property
+    @_check_types.do
+    def pjt_electrical_shapes_table(self) -> PJTElectricalShapesTable:
+        """
+        The table of the schematic boxes and lines.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_electrical_shape.PJTElectricalShapesTable`
+        """
+
+        return self._pjt_electrical_shapes_table
+
+    @property
+    @_check_types.do
+    def pjt_electrical_traces_table(self) -> PJTElectricalTracesTable:
+        """
+        The table of the schematic traces.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_electrical_trace.PJTElectricalTracesTable`
+        """
+
+        return self._pjt_electrical_traces_table
+
+    @property
+    @_check_types.do
+    def pjt_electrical_trace_paths_table(self) -> PJTElectricalTracePathsTable:
+        """
+        The table of the waypoints of the schematic traces.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_electrical_trace_path.PJTElectricalTracePathsTable`
+        """
+
+        return self._pjt_electrical_trace_paths_table
 
     @property
     @_check_types.do

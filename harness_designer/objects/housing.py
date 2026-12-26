@@ -212,6 +212,12 @@ class Housing(_ObjectBase):
         _delete_child(self.db_obj.cover)
         _delete_child(self.db_obj.boot)
 
+        project = self.mainframe.project
+
+        for obj in project.electrical_symbols + project.electrical_shapes + project.electrical_traces:
+            if obj.db_obj.housing_id == self.db_obj.db_id:
+                obj.delete()
+
         super().delete()
 
         self.mainframe.project.delete_housing(self.db_obj.db_id)

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Variable resistor (rheostat) symbol</title>
+<path fill="#111" d="M70 7.6L67.49 15.43L62.47 10.92L70 7.6Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 30L26 30L30 20L38 40L46 20L54 40L62 20L70 40L74 30L94 30M30 52L66 12"/>
+</svg>

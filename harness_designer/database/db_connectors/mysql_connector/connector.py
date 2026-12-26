@@ -193,7 +193,7 @@ class SQLConnector(_base.ConnectorBase):
 
         Failures are logged. On success the user name is moved to the front of
         the recent users (at most five are kept), the server side row id
-        functions are created and the process manager is started with the
+        functions are created and the download manager is started with the
         connection details, since the download threads open connections of their
         own.
 
@@ -245,7 +245,7 @@ class SQLConnector(_base.ConnectorBase):
         self._ensure_row_id_functions()
 
         # the download threads open connections of their own
-        self.mainframe.process_manager.start(
+        self.mainframe.download_manager.start(
             dict(type=CONNECTOR_MYSQL, host=Config.host, port=Config.port,
                  user=username, password=password, database=self.db_name))
 

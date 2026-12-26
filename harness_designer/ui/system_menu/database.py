@@ -58,6 +58,18 @@ class DatabaseMenu(QtWidgets.QMenu):
 
         self.addSeparator()
 
+        self.addAction('Add Schematic Symbol...').triggered.connect(self.on_add_schematic_symbol)
+
+    @_check_types.do
+    def on_add_schematic_symbol(self, *_: object) -> None:
+        """
+        Add a schematic symbol of the user's own.
+        """
+
+        from ...handlers import electrical_symbol_handler as _symbol_handler
+
+        _symbol_handler.add_symbol(self.mainframe, self.mainframe)
+
     @_check_types.do
     def on_sqlite_settings(self) -> None:
         """

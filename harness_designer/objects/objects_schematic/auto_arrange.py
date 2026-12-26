@@ -381,9 +381,18 @@ def _apply_positions(positions: dict) -> None:
 
     for node, (x, z) in positions.items():
         position = node.db_obj.position2d
+
+        # the layout works with the middle of each footprint, which a resized housing has off its position
+        offset_x, offset_z = node.objschematic.centre_offset()
+        x -= offset_x
+        z -= offset_z
+
         with position:
             position.x = x
             position.z = z
+
+        # leaving the "with" block tells no one (see Housing.move_to)
+        position._process_callbacks()  # NOQA
 
 
 @_check_types.do

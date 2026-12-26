@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Union as _Union
 import math
 
 import numpy as np
+from PySide6 import QtCore
 
 from .. import objectsvar as _objectsvar
 
@@ -219,6 +220,49 @@ class BaseSchematic(_objectsvar.BaseVar):
             self._compute_aabb()
 
     @_check_types.do
+    def centre_offset(self) -> tuple[float, float]:
+        """
+        How far the middle of the object's footprint is from its position.
+
+        :returns: X and z; nothing for an object centred on its position.
+        :rtype: tuple[float, float]
+        """
+
+        return 0.0, 0.0
+
+    @_check_types.do
+    def handle_at(self, _x: float, _z: float) -> int | None:
+        """
+        The resize handle under a position. Objects with handles override this.
+
+        :returns: ``None``.
+        :rtype: int | None
+        """
+
+        return None
+
+    @_check_types.do
+    def drag_cursor(self, _x: float, _z: float) -> "QtCore.Qt.CursorShape | None":
+        """
+        The pointer shown where a press here would move this object. Objects that
+        resize, or move only along one axis, override this.
+
+        :param _x: X of the pointer.
+        :type _x: float
+
+        :param _z: Z of the pointer.
+        :type _z: float
+
+        :returns: The pointer, or ``None`` for the usual one.
+        :rtype: :class:`~PySide6.QtCore.Qt.CursorShape` | None
+        """
+
+        if self.mainframe.get_selected() is self.parent and self.can_drag():
+            return QtCore.Qt.CursorShape.SizeAllCursor
+
+        return None
+
+    @_check_types.do
     def handle_interaction(
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
@@ -305,7 +349,7 @@ class BaseSchematic(_objectsvar.BaseVar):
         ):
             from ...drag_handlers.editor_schematic import generic as _drag_generic
 
-            self._active_handler = _drag_generic.Generic(self.editor2d.editor, self.parent)
+            self._active_handler = _drag_generic.Generic(self.editor2d.editor, self.parent, current_pos)
             return True
 
         return False

@@ -83,6 +83,11 @@ One file per harness part, same `Base3D(parent, db_obj)` shape.
 
 One file per harness part, same `Base3D(parent, db_obj)` shape.
 
+#### electrical.py
+
+Inert view of a schematic symbol or trace, so this editor can hold one as its selected object. Never drawn
+or picked.
+
 #### generic.py
 
 One file per harness part, same `Base3D(parent, db_obj)` shape — the catch-all for part types without dedicated geometry handling.

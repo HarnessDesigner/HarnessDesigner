@@ -418,7 +418,7 @@ class SQLConnector(_base.ConnectorBase):
         ``00`` to ``ff`` subfolders) are created.
 
         The connection is opened with no statement cache, WAL journaling is turned on
-        where possible (with a write queue when it is), and the process manager that
+        where possible (with a write queue when it is), and the download manager that
         downloads resources is started.
 
         :param splash: Splash screen that shows the download progress.
@@ -624,7 +624,7 @@ class SQLConnector(_base.ConnectorBase):
         from .. import CONNECTOR_SQLITE
 
         # the download threads open connections of their own to this file
-        self.mainframe.process_manager.start(
+        self.mainframe.download_manager.start(
             dict(type=CONNECTOR_SQLITE, database_path=self.db_name))
 
         return True
@@ -711,7 +711,7 @@ class SQLConnector(_base.ConnectorBase):
 
         The dialog is marshaled through :func:`harness_designer.app.CallAfter` since
         ``execute``/``executemany`` can be reached from background threads (see
-        ``process/manager.py`` for the same dialog-from-worker-thread pattern) --
+        ``resource_downloader/manager.py`` for the same dialog-from-worker-thread pattern) --
         constructing a ``QDialog`` off the main Qt thread is not safe.
 
         :param err: The exception that was caught.

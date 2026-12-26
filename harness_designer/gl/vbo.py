@@ -854,7 +854,7 @@ class VBOHandlerBase:
         return None
 
     @_check_types.do
-    def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.TextureProgram"],
+    def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.TextureProgram", "_shader_program.InkProgram"],
                position: _point.Point, angle: _angle.Angle, scale: _point.Point,
                smooth: bool | None) -> None:
         """
@@ -919,7 +919,7 @@ class VBOHandlerBase:
             GL.glBindVertexArray(0)
 
     @_check_types.do
-    def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
+    def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.InkProgram"],
                    position: tuple[float, float, float], rotation: list[float], scale: tuple[float, float, float],
                    smooth: bool | None, first: int = 0, count: int | None = None) -> None:
         """
@@ -1238,7 +1238,7 @@ class NonPooledVBOHandler(VBOHandlerBase):
         return self._dirty_vaos.get(ctx_id, True)
 
     @_check_types.do
-    def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
+    def render(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.InkProgram"],
                position: _point.Point, angle: _angle.Angle, scale: _point.Point,
                smooth: bool | None) -> None:
         """
@@ -1269,7 +1269,7 @@ class NonPooledVBOHandler(VBOHandlerBase):
             super().render(program, position, angle, scale, smooth)
 
     @_check_types.do
-    def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram"],
+    def render_raw(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.InkProgram"],
                    position: tuple[float, float, float], rotation: list[float], scale: tuple[float, float, float],
                    smooth: bool | None, first: int = 0, count: int | None = None) -> None:
         """

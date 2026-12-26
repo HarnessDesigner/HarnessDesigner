@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Buffer symbol</title>
+<path fill="#111" d="M51.848 36L49.652 36L49.652 27.727C48.85 28.477 47.905 29.032 46.816 29.391L46.816 27.398C47.389 27.211 48.012 26.855 48.684 26.332C49.355 25.809 49.816 25.198 50.066 24.5L51.848 24.5L51.848 36Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M34 9L66 9L66 51L34 51L34 9ZM10 30L34 30M66 30L90 30"/>
+</svg>

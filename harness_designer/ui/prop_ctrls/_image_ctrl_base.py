@@ -15,7 +15,7 @@ from PIL import Image
 from PySide6 import QtCore, QtGui, QtPdf, QtWidgets
 
 from ... import image as _image
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ... import check_types as _check_types
 
 
@@ -217,7 +217,7 @@ class ImageCtrl(QtWidgets.QWidget):
         if path.startswith('http'):
             time.sleep(0.01)
             try:
-                response, content_type = _resources.requests_get(path, timeout=1000)
+                response, content_type = _resource_downloader.requests_get(path, timeout=1000)
             except Exception:  # NOQA
                 self._set_pixmap(_no_image_pixmap())
                 return False

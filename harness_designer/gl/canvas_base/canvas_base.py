@@ -473,6 +473,8 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         # drawn into the picture while an object is dragged or turned; the system pointer is then hidden
         self._drag_pointer: _drag_pointer.Pointer | None = None
         self._pointer_hidden = False
+        # what set_hover_cursor last asked for
+        self.hover_cursor: "QtCore.Qt.CursorShape | None" = None
         self._render_thread: _render_thread.RenderThread | None = None
         # set when this canvas's thread could not be started, so that every paint does not try (and log) again
         self._render_thread_failed = False
@@ -1570,6 +1572,33 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         return self._drag_pointer is not None
 
     @_check_types.do
+    def set_hover_cursor(self, shape: "QtCore.Qt.CursorShape | None") -> None:
+        """
+        Set the pointer shown for what is under the mouse.
+
+        The pointer of a drag hides it; it comes back when the drag ends.
+
+        :param shape: The pointer, or ``None`` for the usual one.
+        :type shape: :class:`~PySide6.QtCore.Qt.CursorShape` | None
+        """
+
+        self.hover_cursor = shape
+
+        if not self._pointer_hidden:
+            self._apply_hover_cursor()
+
+    @_check_types.do
+    def _apply_hover_cursor(self) -> None:
+        """
+        Give the widget the hover pointer.
+        """
+
+        if self.hover_cursor is None:
+            self.unsetCursor()
+        else:
+            self.setCursor(self.hover_cursor)
+
+    @_check_types.do
     def set_drag_pointer(self, pointer: _Union[_drag_pointer.Pointer, None]) -> None:
         """
         Set the pointer drawn into the pictures while dragging.
@@ -1593,7 +1622,7 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
             if hide:
                 self.setCursor(QtCore.Qt.CursorShape.BlankCursor)
             else:
-                self.unsetCursor()
+                self._apply_hover_cursor()
 
         # a picture without it
         if pointer is None and previous is not None:
@@ -1806,6 +1835,14 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         with self._shaders.texture:
             self._shaders.texture.projection = projection_matrix
             self._shaders.texture.view = view_matrix
+
+        # ---------- Box program (the schematic's boxes)
+        with self._shaders.box:
+            self._shaders.box.set_camera(projection_matrix, view_matrix)
+
+        # ---------- Ink program (the schematic's symbols, traces and lines)
+        with self._shaders.ink:
+            self._shaders.ink.set_camera(projection_matrix, view_matrix)
 
     @_check_types.do
     def _flush_wire_batch(self) -> None:

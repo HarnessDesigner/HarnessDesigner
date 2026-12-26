@@ -37,6 +37,8 @@ Config = _config.Config.editor_pegboard
 _HOUSING_OFFSET_MM = 25.0
 
 
+# TODO: update this along with the 3D wire service loop to the new style of wire rendering.
+#       It still loads the old loop mesh (shapes/cylinder_helix.py), though it never draws it.
 @capturable()
 class WireServiceLoop(_base_pegboard.BasePegboard):
     """

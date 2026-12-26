@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Potentiometer symbol</title>
+<path fill="#111" d="M50 32L53.38 39.5L46.62 39.5L50 32Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 22L28 22M72 22L94 22M28 13L72 13L72 31L28 31L28 13ZM50 39L50 56"/>
+</svg>

@@ -300,6 +300,9 @@ class _MoveSession:
     loop_search: _loop_search.LoopSearch | None = None
 
 
+# TODO: update this to the new style of wire rendering (objects/mixins/tube.py). The loop
+#       and its stripe (WireServiceLoopStripe below) are still separate prebuilt meshes
+#       from shapes/cylinder_helix.py.
 @capturable()
 class WireServiceLoop(_base_3d.Base3D):
     """

@@ -10,7 +10,7 @@ Package init; no real logic of its own.
 
 #### pymysql_setup.py
 
-The PyMySQL setup shared by `connector.py` and the worker threads' connection (`process/db_broker.py`), so it must stay free of Qt. `open_connection` builds the connection from the `database.mysql` settings. `to_format_style` rewrites the app's `?` placeholders to `%s` and doubles literal `%`; use it only with list or tuple parameters (dict parameters use `%(name)s` as they are). `_conversions` adds the numpy scalar types, which PyMySQL can't escape by itself. `_tls_arguments`: TLS is used when the server offers it; selecting only one TLS version makes TLS required.
+The PyMySQL setup shared by `connector.py` and the worker threads' connection (`resource_downloader/db_broker.py`), so it must stay free of Qt. `open_connection` builds the connection from the `database.mysql` settings. `to_format_style` rewrites the app's `?` placeholders to `%s` and doubles literal `%`; use it only with list or tuple parameters (dict parameters use `%(name)s` as they are). `_conversions` adds the numpy scalar types, which PyMySQL can't escape by itself. `_tls_arguments`: TLS is used when the server offers it; selecting only one TLS version makes TLS required.
 
 #### row_id_functions.py
 

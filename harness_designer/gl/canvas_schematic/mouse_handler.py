@@ -12,6 +12,10 @@ from ..canvas_base import mouse_handler_base as _mouse_handler_base
 from .. import events as _events
 from .. import object_picker as _object_picker
 from ... import app as _app
+from ...objects import electrical_shape as _shape
+from ...objects import electrical_symbol as _symbol
+from ...objects import electrical_trace as _trace
+from ...objects import housing as _housing
 from ...geometry import point as _point
 from ... import check_types as _check_types
 
@@ -20,6 +24,7 @@ if TYPE_CHECKING:
     from . import canvas as _canvas
     from ... import objects as _objects
     from ...objects.objectsvar import base_var as _base_var
+    from ... import event_records as _event_records
 
 
 # how long the pointer has to rest before the wires are tested
@@ -29,6 +34,10 @@ _CAMERA_EVENTS = (
     _events.EVT_GL_CAMERA_ZOOM, _events.EVT_GL_CAMERA_ORBIT, _events.EVT_GL_CAMERA_WALK,
     _events.EVT_GL_CAMERA_TRUCKPEDISTAL, _events.EVT_GL_CAMERA_ROTATE, _events.EVT_GL_CAMERA_RESET,
     _events.EVT_GL_CAMERA_DOLLY)
+
+
+# pixels the pointer may move during a press that is still a click
+_CLICK_SLACK = 4
 
 
 @_check_types.do
@@ -89,6 +98,9 @@ class MouseHandler(_mouse_handler_base.MouseHandlerBase):
     this is where the real conductor size is read.
     """
 
+    # set while a left release is being handled
+    _releasing_left: bool = False
+
     @_check_types.do
     def __init__(self, canvas: "_canvas.Canvas"):
         """
@@ -120,6 +132,122 @@ class MouseHandler(_mouse_handler_base.MouseHandlerBase):
         """
 
         return obj.objschematic
+
+    @_check_types.do
+    def _pick_object(self, mouse_pos: _point.Point,
+                     current_selection: "_objects.ObjectBase | None" = None) -> "_objects.ObjectBase | None":
+        """
+        Pick as the base does, but give the selected object's resize handles first
+        say: they reach past its bounds.
+
+        :param mouse_pos: Mouse position in the widget.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_selection: Object that is selected now, passed on to the picker.
+        :type current_selection: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: The object under the mouse, or ``None``.
+        :rtype: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+        """
+
+        selected = self.canvas.get_selected()
+
+        if selected is not None:
+            view = self._get_view_object(selected)
+
+            # not every selectable thing has a view with handles
+            if getattr(view, 'handle_at', None) is not None:
+                world = self.canvas.camera.screen_to_world(mouse_pos)
+
+                if view.handle_at(float(world.x), float(world.z)) is not None:
+                    return selected
+
+        # no cycling to what lies underneath: a click on the selected object only deselects it
+        picked = super()._pick_object(mouse_pos)
+
+        # nor does a click that just misses something drawn in a housing select the housing
+        if (current_selection is not None and self._releasing_left and picked is not None and
+                isinstance(current_selection, (_symbol.ElectricalSymbol, _trace.ElectricalTrace, _shape.ElectricalShape)) and
+                isinstance(picked, _housing.Housing) and
+                current_selection.db_obj.housing_id == picked.db_obj.db_id):
+            return current_selection
+
+        return picked
+
+    @_check_types.do
+    def on_mouse_motion(self, evt: "_event_records.MouseEvent") -> None:
+        """
+        Handle a move as the base does, then set the pointer for what it is over.
+
+        :param evt: Copy of the Qt mouse event.
+        :type evt: :class:`~harness_designer.event_records.MouseEvent`
+        """
+
+        # a hand that wobbles during a click is not dragging yet
+        if (evt.buttons == QtCore.Qt.MouseButton.LeftButton and not self._is_motion and
+                self._mouse_pos is not None and
+                abs(evt.x - float(self._mouse_pos.x)) + abs(evt.y - float(self._mouse_pos.y)) < _CLICK_SLACK):
+            return
+
+        super().on_mouse_motion(evt)
+
+        # with a button held, whatever the press started keeps its pointer
+        if evt.buttons == QtCore.Qt.MouseButton.NoButton:
+            self._update_hover_cursor(_point.Point(evt.x, evt.y))
+
+    @_check_types.do
+    def on_left_up(self, evt: "_event_records.MouseEvent") -> None:
+        """
+        Handle a release as the base does; it may have changed the selection.
+
+        :param evt: Copy of the Qt mouse event.
+        :type evt: :class:`~harness_designer.event_records.MouseEvent`
+        """
+
+        self._releasing_left = True
+
+        try:
+            super().on_left_up(evt)
+        finally:
+            self._releasing_left = False
+
+        self._update_hover_cursor(_point.Point(evt.x, evt.y))
+
+    @_check_types.do
+    def on_mouse_wheel(self, evt: "_event_records.WheelEvent") -> None:
+        """
+        Handle the wheel as the base does; a zoom moves things under the pointer.
+
+        :param evt: Copy of the Qt wheel event.
+        :type evt: :class:`~harness_designer.event_records.WheelEvent`
+        """
+
+        super().on_mouse_wheel(evt)
+        self._update_hover_cursor(_point.Point(evt.x, evt.y))
+
+    @_check_types.do
+    def _update_hover_cursor(self, mouse_pos: _point.Point) -> None:
+        """
+        Show resize or move arrows where a press and drag would do that.
+
+        Nothing but the usual pointer while a tool, a placement or the rotation
+        gizmo is armed.
+
+        :param mouse_pos: Mouse position in the widget.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        shape = None
+
+        if self.canvas.active_handler_obj is None:
+            obj = self._pick_object(mouse_pos)
+
+            if obj is not None:
+                world = self.canvas.camera.screen_to_world(mouse_pos)
+                shape = self._get_view_object(obj).drag_cursor(float(world.x), float(world.z))
+
+        if shape != self.canvas.hover_cursor:
+            _app.CallAfter(self.canvas.set_hover_cursor, shape)
 
     @_check_types.do
     def _create_popup_timer(self, mouse_pos: _point.Point) -> None:

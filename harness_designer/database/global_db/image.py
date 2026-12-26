@@ -15,7 +15,7 @@ import os
 from PySide6 import QtGui
 import weakref
 
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ..create_database import images as _images
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
 from ... import check_types as _check_types
@@ -164,7 +164,7 @@ class Image(EntryBase):
         if self.db_id not in self._download_callbacks:
             return
 
-        # The download ran in a child process on a separate DB connection,
+        # The download ran on a pool thread with a DB connection of its own,
         # so uuid/path/file_type_id may already be cached stale (None) on
         # this instance from a pre-download read (e.g. `load()`'s
         # `self.data_path` check), and in the table's row cache too, which
@@ -223,7 +223,7 @@ class Image(EntryBase):
         When the file is already on disk the callbacks are registered and run
         right away. Otherwise the ``resource_state`` row of this image is looked
         up or created: if a retry is allowed the callbacks are registered and a
-        download is queued with the process manager, if not *progress_callback*
+        download is queued with the download manager, if not *progress_callback*
         is called with ``-1``.
 
         Both callbacks are held through :class:`weakref.WeakMethod`, so they must
@@ -248,10 +248,10 @@ class Image(EntryBase):
         file = self.data_path
 
         if file is None:
-            if (_resources.RESOURCE_TYPE_IMAGE, self.db_id) in self._table.db.resource_state_table:
-                resource_state = self._table.db.resource_state_table[(_resources.RESOURCE_TYPE_IMAGE, self.db_id)]
+            if (_resource_downloader.RESOURCE_TYPE_IMAGE, self.db_id) in self._table.db.resource_state_table:
+                resource_state = self._table.db.resource_state_table[(_resource_downloader.RESOURCE_TYPE_IMAGE, self.db_id)]
             else:
-                resource_state = self._table.db.resource_state_table.insert(_resources.RESOURCE_TYPE_IMAGE, self.db_id)
+                resource_state = self._table.db.resource_state_table.insert(_resource_downloader.RESOURCE_TYPE_IMAGE, self.db_id)
 
             if resource_state.allow_retry:
                 if resource_state.progress == -1:
@@ -266,7 +266,7 @@ class Image(EntryBase):
 
                 image_path = self._table.db.settings_table['image_path']
 
-                self._table.db.mainframe.process_manager.get_image(
+                self._table.db.mainframe.download_manager.get_image(
                     10, self, resource_state, mfg, part_number, image_path)
             else:
                 progress_callback(self, -1)

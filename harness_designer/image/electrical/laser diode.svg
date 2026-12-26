@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Laser diode symbol</title>
+<path fill="#111" d="M44 3L47.4 10.5L40.6 10.5L44 3Z"/>
+<path fill="#111" d="M53 3L56.4 10.5L49.6 10.5L53 3Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 36L38 36M60 36L94 36M38 24L38 48L60 36L38 24ZM60 24L60 48M66 24L66 48M44 20L44 9M53 20L53 9"/>
+</svg>

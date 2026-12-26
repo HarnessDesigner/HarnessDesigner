@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>LED (light emitting diode) symbol</title>
+<path fill="#111" d="M63 5L60.08 12.69L55.31 7.92L63 5Z"/>
+<path fill="#111" d="M74 8L71.08 15.69L66.31 10.92L74 8Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 34L38 34M60 34L94 34M38 21L38 47L60 34L38 21ZM60 21L60 47M52 16L58 10M63 19L69 13"/>
+</svg>

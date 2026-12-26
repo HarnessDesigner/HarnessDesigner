@@ -37,7 +37,7 @@ class AngleMeta(type):
 
     _instances: dict[bytes, weakref.ReferenceType] = {}
     # Guards `_instances` against concurrent mutation from multiple threads
-    # (main thread, ProcessManager background thread) and from weakref
+    # (main thread, DownloadManager background thread) and from weakref
     # callbacks that CPython can fire on an arbitrary thread. See the same
     # fix in geometry/point.py and database/global_db/bases.py.
     _instances_lock = threading.RLock()

@@ -15,7 +15,7 @@ import shutil
 
 from .. import db_connectors as _con
 from . import file_types as _file_types
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ... import logger as _logger
 from ... import check_types as _check_types
 from .. import id_generator as _id_generator
@@ -32,7 +32,7 @@ def get_cad_id(con: "_connector_base.ConnectorBase", path: str) -> bytes | None:
 
     A URL (a path starting with ``http``) is stored as it is. A local file is
     collected into the folder named by the ``cad_path`` setting (see
-    :func:`~harness_designer.resources.collect_resource`), moved into a sub folder
+    :func:`~harness_designer.resource_downloader.collect.collect_resource`), moved into a sub folder
     named by the first two characters of its generated name, and the row records
     that name and the file type. A new row is committed.
 
@@ -62,8 +62,8 @@ def get_cad_id(con: "_connector_base.ConnectorBase", path: str) -> bytes | None:
             con.execute('INSERT INTO cads (id, path) VALUES (?, ?);',
                         (db_id, path))
         else:
-            values = _resources.collect_resource(
-                con, _resources.RESOURCE_TYPE_CAD, path)
+            values = _resource_downloader.collect_resource(
+                con, _resource_downloader.RESOURCE_TYPE_CAD, path)
 
             if values is None:
                 return None

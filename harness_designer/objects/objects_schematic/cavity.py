@@ -410,6 +410,28 @@ class Cavity(_base_schematic.BaseSchematic):
         self._aabb[:] = _utils.adjust_aabb(corners)
 
     @_check_types.do
+    def can_drag(self) -> bool:
+        """
+        A cavity stays where its housing puts it.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
+        return False
+
+    @_check_types.do
+    def can_rotate(self) -> bool:
+        """
+        A cavity turns only with its housing.
+
+        :returns: ``False``.
+        :rtype: bool
+        """
+
+        return False
+
+    @_check_types.do
     def hit_test_step2(self, ray_origin: np.ndarray, ray_direction: np.ndarray) -> bool:
         """
         Hit test the label's oriented box; nothing else is tested.

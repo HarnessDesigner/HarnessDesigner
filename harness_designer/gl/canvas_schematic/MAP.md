@@ -47,6 +47,8 @@ docstring — see that file's entry for the still-open duplication this represen
 #### mouse_handler.py
 
 `MouseHandler(MouseHandlerBase)` — overrides `_get_view_object`, returning
-`obj.objschematic`. Dispatch to `CanvasBase.active_handler_obj`, selection and wheel easing are inherited unchanged from the shared base, exactly as for the 3D and pegboard editors.
+`obj.objschematic`. Dispatch to `CanvasBase.active_handler_obj`, selection and wheel easing are inherited unchanged from the shared base, exactly as for the 3D and pegboard editors. `_pick_object` is overridden so the selected object's resize handles (`handle_at`) win over the bounds test.
+
+**Hover pointers (2026-12-26):** after a move with no button held (and after a left release or wheel notch) `_update_hover_cursor` picks the object under the mouse and asks its view's `drag_cursor(x, z)`: resize or move arrows where a press and drag would do that, else the usual pointer. Nothing while a tool, placement or rotation gizmo is armed. `CanvasBase.set_hover_cursor` holds it, so it comes back after the drag pointer. A view whose press behaviour changes must change its `drag_cursor` with it. Tried only off screen.
 
 **Wire popup:** every wire is drawn at one size, so the popup is where its real size is read (name, AWG and mm², colour, circuit, part number, length; `wire_details`). `_create_popup_timer` arms it when `Config.editor_schematic.wire_hover_info` is on; the timer callback passes only the wires in view (`canvas.objects_in_view` among `project.schematic_wires`) to `object_picker.find_object_in_list`, and only with nothing selected or being placed. Camera events also cancel it, for views moved without the mouse.

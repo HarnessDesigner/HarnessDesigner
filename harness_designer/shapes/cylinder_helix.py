@@ -64,6 +64,8 @@ _SEGMENT2_STRIPE_OFFSET_DEG = -90.0 + _STRIPE_ARC_WIDTH_DEG + 1.0
 _LOOP_STRIPE_OFFSET_DEG = 180.0
 
 
+# TODO: old style wire meshes. The wire service loop needs to be updated to the new style
+#       of rendering (objects/mixins/tube.py).
 @_check_types.do
 def create_vbo() -> "_vbo_handler.VBOHandlerBase":
     """

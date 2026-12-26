@@ -13,7 +13,7 @@ from PySide6 import QtPdf
 from PySide6 import QtSvg
 import ezdxf
 
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ..create_database import cads as _cads
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
 from ... import check_types as _check_types
@@ -206,7 +206,7 @@ class CAD(EntryBase):
 
         When the file is already on disk it is opened and *callback* is called right
         away, along with any callbacks still waiting for it. Otherwise the download is
-        queued with the process manager, if the resource state still allows a try, and
+        queued with the download manager, if the resource state still allows a try, and
         the callback is held until the file arrives or the download fails.
         Downloading in the background is done for multi-seat environments, so that
         downloads are not duplicated, and so that failed downloads can be audited and
@@ -233,10 +233,10 @@ class CAD(EntryBase):
 
         if file is None:
 
-            if (_resources.RESOURCE_TYPE_CAD, self.db_id) in self._table.db.resource_state_table:
-                resource_state = self._table.db.resource_state_table[(_resources.RESOURCE_TYPE_CAD, self.db_id)]
+            if (_resource_downloader.RESOURCE_TYPE_CAD, self.db_id) in self._table.db.resource_state_table:
+                resource_state = self._table.db.resource_state_table[(_resource_downloader.RESOURCE_TYPE_CAD, self.db_id)]
             else:
-                resource_state = self._table.db.resource_state_table.insert(_resources.RESOURCE_TYPE_CAD, self.db_id)
+                resource_state = self._table.db.resource_state_table.insert(_resource_downloader.RESOURCE_TYPE_CAD, self.db_id)
 
             if resource_state.allow_retry:
                 if resource_state.progress == -1:
@@ -249,7 +249,7 @@ class CAD(EntryBase):
 
                 cad_path = self._table.db.settings_table['cad_path']
 
-                self._table.db.mainframe.process_manager.get_cad(
+                self._table.db.mainframe.download_manager.get_cad(
                     10, self, resource_state, mfg, part_number, cad_path)
         else:
             document = _open_document(file)

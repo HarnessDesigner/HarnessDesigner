@@ -80,6 +80,10 @@ No imports found -- a plain empty package marker, no re-exports.
 
 `StippleEditor`/`StippleCtrl` -- edits a bit-pattern line-stipple value, used for dashed/dotted line rendering styles.
 
+#### symbol_search.py
+
+`SymbolSearch` (NEW 2026-12-25): a search field over a list of schematic symbol images and names, used in the schematic toolbar's drop down. A real search, not a completer (user's choice): case ignored, every typed word must be somewhere in the name. Enter picks the highlighted entry, the closest match. `image_size(height)` is the 5:3 size symbol images are shown at. Emits `chosen(bytes)`.
+
 #### text_ctrl.py
 
 `TextCtrl` -- a thin `QWidget` wrapper pairing a native Qt line edit with this app's signal/validation conventions; backs `ui/prop_ctrls/string_prop.py`.
@@ -123,3 +127,5 @@ For list-style widgets: `itemSelected(row)` fires on any selection or selection 
 - Free-standing (cavity-less) terminals: `objects_3d/terminal.py` `Terminal._create_free` (shared by `add_at_wire_end` and `add_free`); a 3D-placed one gets pegboard (x, 0, z) and vice versa, like housings. `PJTTerminal.sync_free_wire_points(view)` re-derives its crimp/back-face points (+ `parent_point_id` children) from position/angle, called from `_update_position`/`_update_angle` overrides; a no-op for seated terminals (cached `self.cavity` guard).
 - Schematic free terminal: the existing `objects_schematic/terminal.py` `Terminal` handles it (user's explicit wish; every view's terminal `__init__` must cope with `cavity is None`). `free: bool` (the facade passes `free or (project_load and db_obj.cavity is None)`) is the discriminator, because a cavity-less terminal built without `free` is just a hidden placement preview. Free = one shared flat ring VBO (`shapes/torus.py` `create_flat_ring_vbo`, scaled by `Config.editor_schematic.object_sizes.free_terminal.diameter`, colour `colors.free_terminal`), `wire_position2d` on the ring centre (reconnect matching only), each attached wire on its own 2D point at one of four ring-edge slots (`attach_wire_point`; a 5th shares), no `_detach_wire_2d` cut. No type-based glyphs (the terminals table has no type column) and no name label yet.
 - Project model: `Project.model_id`/`color_id` only, no position/scale/angle columns, so "Add/Edit Project Model" (`ui/dialogs/project_model_dialog.py`, `objects/project.py` `set_project_model`) sets file + colour but the model stays at the origin (`objects_3d/project_model.py` hardcodes the transform). Placing it at the click needs new columns in BOTH `harness_designer/database/create_database/` and the sibling repo's `builder\create_database\`; asked, not done.
+
+`symbol_search.symbol_icon(path, widget)` recolours the black symbol PNGs light gray when the widget's background is dark; the picker dialog and the toolbar button use it.

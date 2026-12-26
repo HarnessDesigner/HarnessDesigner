@@ -398,7 +398,7 @@ class BaseVar:
 
         local_obb = self._vbo.local_obb * self._scale
         local_obb @= self._angle
-        obb = local_obb + self._position
+        obb = local_obb + self._draw_position()
 
         # The very first real computation still has to create the array
         # (see __init__'s own comment -- None is a real sentinel meaning
@@ -459,7 +459,7 @@ class BaseVar:
 
         corners *= self._scale.as_numpy
         corners @= self._angle
-        corners += self._position.as_numpy
+        corners += self._draw_position().as_numpy
 
         aabb = _utils.adjust_aabb(corners)
         self._aabb[:] = aabb
@@ -587,7 +587,7 @@ class BaseVar:
         if isinstance(self._vbo, _text.Text) or self._vbo.vertex_count == 0:
             return True
 
-        ray_object = ray_origin - self._position
+        ray_object = ray_origin - self._draw_position()
 
         vertices = (self._vbo.vertices.reshape(-1, 3) * self._scale) @ self._angle
 
@@ -1322,7 +1322,22 @@ class BaseVar:
         return None
 
     @_check_types.do
-    def _render_geometry(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.TextureProgram"]) -> None:
+    def _draw_position(self) -> _point.Point:
+        """
+        Where the mesh is drawn, picked and bounded.
+
+        A view whose mesh is not centred on its position overrides this. It must not
+        change ``_position`` to do the same: drawing and picking run on different
+        threads.
+
+        :returns: The position.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        return self._position
+
+    @_check_types.do
+    def _render_geometry(self, program: _Union["_shader_program.FacesProgram", "_shader_program.EdgesProgram", "_shader_program.VerticesProgram", "_shader_program.TextureProgram", "_shader_program.InkProgram"]) -> None:
         """
         Draw the object's mesh with the given shader program.
 
@@ -1346,7 +1361,7 @@ class BaseVar:
         angle = self._vbo.render_angle(self._angle)
 
         self._vbo.render(
-            program, self._position, angle, self._scale, self.smooth)
+            program, self._draw_position(), angle, self._scale, self.smooth)
 
     @_check_types.do
     def render_selected_overlay(self, shaders: "_shaders.ShaderProgram") -> None:

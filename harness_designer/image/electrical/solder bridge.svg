@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Solder bridge symbol</title>
+<path fill="#111" d="M48 21C43.029 21 39 25.029 39 30C39 34.971 43.029 39 48 39L48 21Z"/>
+<path fill="#111" d="M52 21C56.971 21 61 25.029 61 30C61 34.971 56.971 39 52 39L52 21Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 30L40 30M60 30L94 30"/>
+</svg>

@@ -86,6 +86,11 @@ _NO_ROTATION = _angle.Angle()
 # Terminal.render. A different color from Config.colors.splice on purpose:
 # this is not a real splice, just where several of one terminal's own wires
 # fan out from (see objects.terminal.Terminal._make_room_for_second_wire).
+# how far the name is raised, as a part of the height it has to fit in, and how much
+# smaller than the largest size that fits it is written
+_NAME_RAISE = 0.4
+_NAME_SHRINK = 0.75
+
 _WIRE_JUNCTION_MATERIAL = _materials.Generic(_color.Color(*Config.colors.wire_junction))
 
 
@@ -132,6 +137,7 @@ class Terminal(_base_schematic.BaseSchematic):
     # lifted so the label sits ON the housing's top surface (y = 0) rather than
     # half-buried in it -- see _lift_name.
     _name_position: _point.Point | None = None
+    _name_height: float = 0.0
 
     # Cached housing-local geometry (see geometry.cavity_layout.
     # CavityGeometry) -- mirrors
@@ -241,7 +247,7 @@ class Terminal(_base_schematic.BaseSchematic):
             if total_height > avail_height > 0.0:
                 height_scale = avail_height / total_height
 
-            name_font_size = max_font_size * min(width_scale, height_scale, 1.0)
+            name_font_size = max_font_size * min(width_scale, height_scale, 1.0) * _NAME_SHRINK
 
             # Stashed so _update_angle can rebuild this same Text (at
             # this same shrink-to-fit size) with a different h_align,
@@ -374,8 +380,10 @@ class Terminal(_base_schematic.BaseSchematic):
             scale = _point.Point(1.0, 1.0, 1.0)
             material = _materials.Generic(_color.Color(*Config.colors.label))
 
-            self._name_position = _point.Point(
-                float(position.x), self._lift_name(vbo), float(position.z))
+            self._name_height = vbo.height
+            x, z = self._name_place(position, angle if housing is None else housing.angle2d)
+            self._name_position = _point.Point(x, self._lift_name(vbo), z)
+            db_obj.place_trace_point2d(float(cylinder_start.x), float(cylinder_start.z))
 
             with parent.mainframe.editor2d.editor.context:
                 super().__init__(parent, db_obj, vbo, angle,
@@ -640,6 +648,33 @@ class Terminal(_base_schematic.BaseSchematic):
             housing.position.y + float(wy),
             housing.position.z + float(wz))
 
+    @_check_types.do
+    def _name_place(self, position: _point.Point, turn: _angle.Angle) -> tuple[float, float]:
+        """
+        Where the name is drawn: a little above the middle of the cavity, clear of the
+        trace that comes in level with the wire stub.
+
+        :param position: The terminal's position.
+        :type position: :class:`~harness_designer.geometry.point.Point`
+
+        :param turn: The housing's angle.
+        :type turn: :class:`~harness_designer.geometry.angle.angle.Angle`
+
+        :returns: X and z.
+        :rtype: tuple[float, float]
+        """
+
+        # raised, but never past the top of the cavity (two thirds of the text box above its middle)
+        room = self._geometry.term_text_height
+        rise = max(0.0, min(_NAME_RAISE * room, (2.0 * room - 1.5 * self._name_height) / 3.0))
+        offset = _point.Point(0.0, 0.0, -rise)
+
+        # at 180 degrees the labels are not turned, and up stays up
+        if not _is_180(turn.y):
+            offset @= turn
+
+        return float(position.x) + float(offset.x), float(position.z) + float(offset.z)
+
     @staticmethod
     @_check_types.do
     def _lift_name(vbo: _text.Text) -> float:
@@ -720,9 +755,13 @@ class Terminal(_base_schematic.BaseSchematic):
         cylinder_length = line.length()
         self._cylinder_scale = _point.Point(1.0, 1.0, cylinder_length)
 
+        x, z = self._name_place(position, self._label_angle())
+
         with self._name_position:
-            self._name_position.x = float(position.x)
-            self._name_position.z = float(position.z)
+            self._name_position.x = x
+            self._name_position.z = z
+
+        self.db_obj.place_trace_point2d(float(self._cylinder_start.x), float(self._cylinder_start.z))
 
         super()._update_position(position)
 
@@ -1164,6 +1203,29 @@ class Terminal(_base_schematic.BaseSchematic):
         canvas.active_handler_obj = facade.objschematic
 
         return facade
+
+    @_check_types.do
+    def can_drag(self) -> bool:
+        """
+        A terminal in a cavity stays where its housing puts it; a loose one can be moved.
+
+        :returns: ``True`` for a loose terminal that has a position.
+        :rtype: bool
+        """
+
+        return self.db_obj.cavity is None and self._position is not None
+
+    @_check_types.do
+    def can_rotate(self) -> bool:
+        """
+        A terminal in a cavity turns only with its housing; a loose one can be turned,
+        in the same steps as a housing.
+
+        :returns: ``True`` for a loose terminal that has an angle.
+        :rtype: bool
+        """
+
+        return self.db_obj.cavity is None and self._angle is not None
 
     @_check_types.do
     def handle_interaction(

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Photodiode symbol</title>
+<path fill="#111" d="M53 15L55.92 7.31L60.69 12.08L53 15Z"/>
+<path fill="#111" d="M64 18L66.92 10.31L71.69 15.08L64 18Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 34L38 34M60 34L94 34M38 21L38 47L60 34L38 21ZM60 21L60 47M64 4L58 10M75 7L69 13"/>
+</svg>

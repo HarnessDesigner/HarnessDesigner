@@ -12,10 +12,12 @@ import types
 import numpy as np
 from OpenGL import GL
 
+from . import box as _box
 from . import edges as _edges
 from . import faces as _faces
 from . import floor as _floor
 from . import grid2d as _grid2d
+from . import ink as _ink
 from . import texture as _texture
 from . import vertices as _vertices
 from ... import check_types as _check_types
@@ -1684,6 +1686,212 @@ class VerticesProgram(Program):
         """
 
         GL.glUniform1f(self._stripe_clip_stop, value)
+
+
+class BoxProgram(Program):
+    """
+    Program that draws a box with rounded corners from a few uniforms.
+    """
+
+    @_check_types.do
+    def __init__(self):
+        """
+        Compile the program and look up its uniform locations.
+
+        A GL context must be current.
+
+        :raises RuntimeError: A shader does not compile or the program does not link.
+        """
+
+        program = _box.compile_program()
+        super().__init__(program)
+
+        # the program takes no vertex data, but drawing still needs an array bound
+        self._vertex_array = 0
+
+        with self:
+            self._locations = {name: GL.glGetUniformLocation(program, name) for name in (
+                'projection', 'view', 'uCenter', 'uHalf', 'uRotation', 'uWidth', 'uCornerPart',
+                'uBorderColor', 'uFillColor', 'uDash', 'uRelief', 'uBevel', 'uMultiply')}
+
+    @_check_types.do
+    def set_camera(self, projection: np.ndarray, view: np.ndarray) -> None:
+        """
+        Set the camera matrices.
+
+        :param projection: Row major projection matrix.
+        :type projection: numpy.ndarray
+
+        :param view: Row major view matrix.
+        :type view: numpy.ndarray
+        """
+
+        GL.glUniformMatrix4fv(self._locations['projection'], 1, GL.GL_TRUE, projection)
+        GL.glUniformMatrix4fv(self._locations['view'], 1, GL.GL_TRUE, view)
+
+    @_check_types.do
+    def draw(self, center: tuple[float, float, float], size: tuple[float, float], rotation: float,
+             width: float, corner_part: float, border_color: tuple[float, float, float, float],
+             fill_color: tuple[float, float, float, float], dash: tuple[float, float],
+             relief: float = 0.0, bevel: float = 0.0, multiply: bool = False) -> None:
+        """
+        Draw one box. The program must be in use.
+
+        :param center: World position of the middle of the box.
+        :type center: tuple[float, float, float]
+
+        :param size: Width along x and height along z.
+        :type size: tuple[float, float]
+
+        :param rotation: Radians about +Y.
+        :type rotation: float
+
+        :param width: Width of the border.
+        :type width: float
+
+        :param corner_part: Corner radius as a part of the shorter side.
+        :type corner_part: float
+
+        :param border_color: Red, green, blue and alpha; alpha 0 draws no border.
+        :type border_color: tuple[float, float, float, float]
+
+        :param fill_color: Red, green, blue and alpha; alpha 0 draws no fill.
+        :type fill_color: tuple[float, float, float, float]
+
+        :param dash: Dash and gap lengths of the border; (0, 0) is a solid line.
+        :type dash: tuple[float, float]
+
+        :param relief: 1 the box looks raised, -1 recessed, 0 flat.
+        :type relief: float
+
+        :param bevel: Width of each shaded band, inside and outside the border.
+        :type bevel: float
+
+        :param multiply: Multiply the fill color, at its alpha, into what is under the box.
+                         Only the fill is drawn then.
+        :type multiply: bool
+        """
+
+        if not self._vertex_array:
+            self._vertex_array = GL.glGenVertexArrays(1)
+
+        locations = self._locations
+        GL.glUniform3f(locations['uCenter'], *center)
+        GL.glUniform2f(locations['uHalf'], size[0] / 2.0, size[1] / 2.0)
+        GL.glUniform1f(locations['uRotation'], rotation)
+        GL.glUniform1f(locations['uWidth'], width)
+        GL.glUniform1f(locations['uCornerPart'], corner_part)
+        GL.glUniform4f(locations['uBorderColor'], *border_color)
+        GL.glUniform4f(locations['uFillColor'], *fill_color)
+        GL.glUniform2f(locations['uDash'], *dash)
+        GL.glUniform1f(locations['uRelief'], relief)
+        GL.glUniform1f(locations['uBevel'], bevel)
+        GL.glUniform1i(locations['uMultiply'], int(multiply))
+
+        GL.glEnable(GL.GL_BLEND)
+        # the color blends, the window's own alpha is left alone: lowered, what is
+        # behind the widget shows through every soft edge and see through fill
+        if multiply:
+            GL.glBlendFuncSeparate(GL.GL_DST_COLOR, GL.GL_ZERO, GL.GL_ZERO, GL.GL_ONE)
+        else:
+            GL.glBlendFuncSeparate(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA, GL.GL_ZERO, GL.GL_ONE)
+
+        GL.glBindVertexArray(self._vertex_array)
+        GL.glDrawArrays(GL.GL_TRIANGLE_STRIP, 0, 4)
+        GL.glBindVertexArray(0)
+        # back to what the canvas draws with
+        GL.glBlendFunc(GL.GL_SRC_ALPHA, GL.GL_ONE_MINUS_SRC_ALPHA)
+
+
+class InkProgram(Program):
+    """
+    Program that draws what lies on the schematic's boxes, lightened where they are dark.
+
+    It takes the meshes and the transform uniforms of :class:`FacesProgram`.
+    """
+
+    # box fills the shader takes into account
+    MAX_BOXES: int = 64
+
+    @_check_types.do
+    def __init__(self):
+        """
+        Compile the program and look up its uniform locations.
+
+        A GL context must be current.
+
+        :raises RuntimeError: A shader does not compile or the program does not link.
+        """
+
+        program = _ink.compile_program()
+        super().__init__(program)
+
+        with self:
+            self._locations = {name: GL.glGetUniformLocation(program, name) for name in (
+                'projection', 'view', 'objectPosition', 'objectRotation', 'objectScale', 'uColor',
+                'uUnder', 'uTint', 'uBoxCount', 'uBoxes', 'uFills')}
+
+    @_check_types.do
+    def set_camera(self, projection: np.ndarray, view: np.ndarray) -> None:
+        """
+        Set the camera matrices.
+
+        :param projection: Row major projection matrix.
+        :type projection: numpy.ndarray
+
+        :param view: Row major view matrix.
+        :type view: numpy.ndarray
+        """
+
+        GL.glUniformMatrix4fv(self._locations['projection'], 1, GL.GL_TRUE, projection)
+        GL.glUniformMatrix4fv(self._locations['view'], 1, GL.GL_TRUE, view)
+
+    @_check_types.do
+    def set_ink(self, color: tuple[float, float, float, float], under: tuple[float, float, float],
+                tint: tuple[float, float, float], boxes: list, fills: list) -> None:
+        """
+        Set what is drawn next and what lies under it. The program must be in use.
+
+        :param color: Red, green, blue and alpha.
+        :type color: tuple[float, float, float, float]
+
+        :param under: The background color where there is no box.
+        :type under: tuple[float, float, float]
+
+        :param tint: The color box fills multiply by.
+        :type tint: tuple[float, float, float]
+
+        :param boxes: Lowest x, lowest z, highest x and highest z of each filled box.
+        :type boxes: list
+
+        :param fills: How opaque each of those fills is, 0 to 1.
+        :type fills: list
+        """
+
+        locations = self._locations
+        count = min(len(boxes), self.MAX_BOXES)
+        GL.glUniform4f(locations['uColor'], *color)
+        GL.glUniform3f(locations['uUnder'], *under)
+        GL.glUniform3f(locations['uTint'], *tint)
+        GL.glUniform1i(locations['uBoxCount'], count)
+
+        if count:
+            GL.glUniform4fv(locations['uBoxes'], count, np.array(boxes[:count], dtype=np.float32))
+            GL.glUniform1fv(locations['uFills'], count, np.array(fills[:count], dtype=np.float32))
+
+    def _set_position(self, value: tuple[float, float, float]) -> None:
+        GL.glUniform3f(self._locations['objectPosition'], *value)
+
+    def _set_rotation(self, value: list[float, float, float, float]) -> None:
+        GL.glUniform4f(self._locations['objectRotation'], *value)
+
+    def _set_scale(self, value: tuple[float, float, float]) -> None:
+        GL.glUniform3f(self._locations['objectScale'], *value)
+
+    # write only, as a mesh sets them when it is drawn
+    position = property(None, _set_position)
+    rotation = property(None, _set_rotation)
+    scale = property(None, _set_scale)
 
 
 class GridProgram(Program):

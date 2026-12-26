@@ -51,7 +51,7 @@ for round-pin sizes) and, if a file by that exact name exists in this directory,
 `model3d` when the part itself has no specific vendor-supplied 3D model — i.e. this whole directory
 (`_GENERIC_MODEL_PATH`, also referenced the same way from `handlers/terminal_handler.py`) is a last-resort,
 size-matched placeholder shape library, not real manufacturer models. Not Python source; `.stp` is a STEP
-3D geometry file read by the app's model-loading pipeline (`resources.py`/`model_process.py`), not by
+3D geometry file read by the app's model-loading pipeline (`resource_downloader/collect.py`/`model_convert.py`), not by
 anything in this directory itself.
 
 **Size is rounded to one decimal (2026-11-19):** `terminal._generic_blade_size` rounds the part's `blade_size` (half up) before

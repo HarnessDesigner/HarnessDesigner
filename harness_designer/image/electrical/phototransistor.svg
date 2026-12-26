@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Phototransistor symbol</title>
+<path fill="#111" d="M57.5 43.2L48.9 41.49L53.08 35.62L57.5 43.2Z"/>
+<path fill="#111" d="M27 20L19.31 17.08L24.08 12.31L27 20Z"/>
+<path fill="#111" d="M37 12L29.31 9.08L34.08 4.31L37 12Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M46 17L46 43M46 25L60 15L60 2M46 35L60 45L60 58M16 9L23 16M26 1L33 8M32 30C32 41.046 40.954 50 52 50C63.046 50 72 41.046 72 30C72 18.954 63.046 10 52 10C40.954 10 32 18.954 32 30Z"/>
+</svg>

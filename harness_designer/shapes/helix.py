@@ -53,6 +53,9 @@ _vbo: _vbo_handler.PooledVBOHandler = None
 _current_length: float = 0.0
 
 
+# TODO: old style wire stripe mesh. Only the schematic wire (objects/objects_schematic/wire.py)
+#       still draws it; update that to the new style of rendering (objects/mixins/tube.py).
+#       PITCH_MM above is also used by the new style, so it has to stay.
 @_check_types.do
 def create_vbo(min_length: float | int) -> _vbo_handler.PooledVBOHandler:
     """

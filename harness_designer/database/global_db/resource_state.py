@@ -20,7 +20,7 @@ import socket
 import datetime
 
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ..create_database import resource_state as _resource_state
 from ... import check_types as _check_types
 
@@ -58,10 +58,10 @@ def _now_iso() -> str:
 
 
 _TYPE_TO_FIELD = {
-    _resources.RESOURCE_TYPE_CAD: 'cad_id',
-    _resources.RESOURCE_TYPE_DATASHEET: 'datasheet_id',
-    _resources.RESOURCE_TYPE_IMAGE: 'image_id',
-    _resources.RESOURCE_TYPE_MODEL: 'model3d_id'
+    _resource_downloader.RESOURCE_TYPE_CAD: 'cad_id',
+    _resource_downloader.RESOURCE_TYPE_DATASHEET: 'datasheet_id',
+    _resource_downloader.RESOURCE_TYPE_IMAGE: 'image_id',
+    _resource_downloader.RESOURCE_TYPE_MODEL: 'model3d_id'
 }
 
 
@@ -112,7 +112,7 @@ class ResourceStateTable(TableBase):
 
         :param item: ``(resource_type, resource_id)``: one of the
                      ``RESOURCE_TYPE_*`` constants of
-                     :mod:`harness_designer.resources` and the row id of that
+                     :mod:`harness_designer.resource_downloader` and the row id of that
                      resource.
         :type item: tuple[int, bytes]
 
@@ -139,7 +139,7 @@ class ResourceStateTable(TableBase):
 
         :param item: ``(resource_type, resource_id)``: one of the
                      ``RESOURCE_TYPE_*`` constants of
-                     :mod:`harness_designer.resources` and the row id of that
+                     :mod:`harness_designer.resource_downloader` and the row id of that
                      resource.
         :type item: tuple[int, bytes]
 

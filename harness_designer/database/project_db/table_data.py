@@ -764,6 +764,54 @@ class TableData:
     @_main_call.on_main
     @_scene_gate.changes_scene
     @_check_types.do
+    def insert_many(self, rows: list[dict]) -> None:
+        """
+        Add many new rows to the read cache and the write cache, in one hold of each lock.
+
+        The same as calling :meth:`insert` once for each row, except that nothing is added unless every row is good (a bad
+        row raises before the first row is stored) and the write thread is told once.
+
+        :param rows: One dict per row, every column of the table, ``id`` included.
+        :type rows: list[dict]
+
+        :raises ValueError: A row's columns are not exactly the table's columns.
+
+        :raises KeyError: A row has an id that is already in the cache, or that an earlier row of *rows* has.
+        """
+
+        if not rows:
+            return
+
+        with self._change_lock:
+            seen = set()
+
+            with self._lock:
+                for values in rows:
+                    if set(values) != self._field_set:
+                        raise ValueError(f'{self.table_name} insert needs exactly {sorted(self._field_set)}')
+
+                    row_id = values['id']
+                    if row_id in self._rows or row_id in seen:
+                        raise KeyError(f'{self.table_name} already has row {row_id!r}')
+
+                    seen.add(row_id)
+
+                for values in rows:
+                    self._store(values['id'], dict(values))
+
+            with self._write_lock:
+                writes = self._writes
+
+                for values in rows:
+                    writes[values['id']] = dict(values)
+
+                self._insert_ids.update(seen)
+
+        self._notify()
+
+    @_main_call.on_main
+    @_scene_gate.changes_scene
+    @_check_types.do
     def delete(self, row_id: bytes) -> None:
         """
         Remove a row from the read cache and queue its deletion.

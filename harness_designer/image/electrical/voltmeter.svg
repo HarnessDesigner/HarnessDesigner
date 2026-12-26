@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Voltmeter symbol</title>
+<path fill="#111" d="M48.594 36.5L43.988 23.615L46.81 23.615L50.07 33.151L53.226 23.615L55.985 23.615L51.371 36.5L48.594 36.5Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M34 30C34 38.837 41.163 46 50 46C58.837 46 66 38.837 66 30C66 21.163 58.837 14 50 14C41.163 14 34 21.163 34 30ZM6 30L34 30M66 30L94 30"/>
+</svg>

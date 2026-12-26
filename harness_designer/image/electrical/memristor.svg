@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Memristor symbol</title>
+<path fill="#111" d="M69 20L76 20L76 40L69 40L69 20Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M24 20L76 20L76 40L24 40L24 20ZM6 30L38 30L38 24L48 24L48 36L60 36L60 30L94 30"/>
+</svg>

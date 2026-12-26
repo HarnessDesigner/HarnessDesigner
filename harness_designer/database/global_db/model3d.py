@@ -21,7 +21,7 @@ from ..create_database import models3d as _models3d
 from ...geometry import angle as _angle
 from ...geometry import point as _point
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ... import utils as _utils
 from ... import logger as _logger
 from ... import check_types as _check_types
@@ -124,7 +124,7 @@ class Models3DTable(TableBase):
         that behavior must stay exactly as it is there), this runtime insert
         leaves *path* exactly as given: no move, no copy, no rename. The file
         itself is only ever read, never relocated, later and on demand by
-        :func:`~harness_designer.resources.collect_resource` when the model
+        :func:`~harness_designer.resource_downloader.collect.collect_resource` when the model
         actually gets processed/converted -- see
         ``objects.objects_3d.terminal.Terminal``'s generic-model fallback, the
         caller this exists for, which needs to be able to point many different
@@ -898,7 +898,7 @@ class Model3D(EntryBase):
         if self.db_id not in self._download_callbacks:
             return
 
-        # The conversion ran in a child process on a separate DB connection,
+        # The conversion ran on a pool thread with a DB connection of its own,
         # so uuid/path/vertex_count/file_type_id may already be cached stale
         # (None) on this instance from a pre-conversion read (e.g. `load()`'s
         # `self.data_path` check), and in the table's row cache too, which
@@ -997,10 +997,10 @@ class Model3D(EntryBase):
         file = self.data_path
 
         if file is None:
-            if (_resources.RESOURCE_TYPE_MODEL, self.db_id) in self._table.db.resource_state_table:
-                resource_state = self._table.db.resource_state_table[(_resources.RESOURCE_TYPE_MODEL, self.db_id)]
+            if (_resource_downloader.RESOURCE_TYPE_MODEL, self.db_id) in self._table.db.resource_state_table:
+                resource_state = self._table.db.resource_state_table[(_resource_downloader.RESOURCE_TYPE_MODEL, self.db_id)]
             else:
-                resource_state = self._table.db.resource_state_table.insert(_resources.RESOURCE_TYPE_MODEL, self.db_id)
+                resource_state = self._table.db.resource_state_table.insert(_resource_downloader.RESOURCE_TYPE_MODEL, self.db_id)
 
             if resource_state.allow_retry:
                 if resource_state.progress == -1:
@@ -1019,7 +1019,7 @@ class Model3D(EntryBase):
                 if not already_downloading:
                     model_dir = self._table.db.settings_table['model_path']
 
-                    self._table.db.mainframe.process_manager.get_model(
+                    self._table.db.mainframe.download_manager.get_model(
                         self, resource_state, mfg, part_number, model_dir)
         else:
             # Loader threads load models side by side: this one is handed over without going through the list of the callbacks

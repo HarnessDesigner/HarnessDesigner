@@ -333,7 +333,7 @@ Row ids are generated in Python on SQLite, so an insert needs no round trip.
    `_delete_point_if_orphaned`. Use the table's `delete`.
 5. The cache path needs every column on insert. `insert()`'s comment says every override supplies them (checked
    2026-10-13); re-check newer tables.
-6. The writer does not make the app the only writer: `process/model_process.py` and `process/image_process.py` also
+6. The writer does not make the app the only writer: `resource_downloader/model_handler.py` and `resource_downloader/image_handler.py` also
    contain `UPDATE` statements. Keep a busy timeout and handle "database is locked".
 7. Global-table writes are read back right away: submit them to the writer and wait.
 8. Drain before closing a project, switching projects or exiting.
@@ -606,8 +606,8 @@ been tried on 3.14t.
 **Updating.** Computation (rope pull, concentric packing, routing) can use the pool. SQLite allows one writer at a
 time, so threads do not make writes faster; the writer thread takes them off the main thread (section 6).
 
-**Replacing the child processes** (`ProcessManager`: models, images, CAD files, datasheets). **Done 2026-12-06:** two
-thread pools (`process/pool.py`, rules in `process/MAP.md`), each thread with its own database connection and queue. The
+**Replacing the child processes** (`DownloadManager`: models, images, CAD files, datasheets). **Done 2026-12-06:** two
+thread pools (`resource_downloader/pool.py`, rules in `resource_downloader/MAP.md`), each thread with its own database connection and queue. The
 notes below were written before it and still describe the trade-offs.
 
 - Gains: one database writer instead of extra connections, no stale-row-cache workaround (`reload_row`), no passing
@@ -619,7 +619,7 @@ notes below were written before it and still describe the trade-offs.
   can run side by side is not verified; convert one at a time until it is.
 - Downloads mostly wait on the network. Give them a few threads of their own so they do not occupy pool threads.
 - Dialogs that follow a download (part orientation, housing editor) stay on the main thread.
-- `resources.py` (`collect_resource`, now called from several threads) has not been read: a privacy plugin refused it.
+- `resource_downloader/collect.py` (`collect_resource`, now called from several threads) has not been read: a privacy plugin refused it.
 
 ## 11. Not verified
 

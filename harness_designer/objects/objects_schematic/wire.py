@@ -16,6 +16,7 @@ import math
 import numpy as np
 
 from PySide6 import QtWidgets
+from PySide6 import QtCore
 
 from . import base_schematic as _base_schematic
 from ...geometry import angle as _angle
@@ -138,6 +139,10 @@ def _yaw_matrix(degrees: float) -> np.ndarray:
 THIN_POINTS: set[int] = set()
 
 
+# TODO: update this to the new style of wire rendering used by the 3D and peg board
+#       editors (objects/mixins/tube.py). Wires here are still drawn as one cylinder per
+#       segment with the helix stripe mesh (shapes/helix.py) clipped over it, and shield
+#       wires as a taper. CableConductor (cable_conductor.py) inherits this drawing.
 @capturable()
 class Wire(_base_schematic.BaseSchematic):
     """
@@ -1246,6 +1251,36 @@ class Wire(_base_schematic.BaseSchematic):
         canvas.active_handler_obj = facade.objschematic
 
         return facade
+
+    @_check_types.do
+    def drag_cursor(self, x: float, z: float) -> "QtCore.Qt.CursorShape | None":
+        """
+        A selected wire's pieces move across themselves.
+
+        :param x: X of the pointer.
+        :type x: float
+
+        :param z: Z of the pointer.
+        :type z: float
+
+        :returns: The pointer, or ``None`` for the usual one.
+        :rtype: :class:`~PySide6.QtCore.Qt.CursorShape` | None
+        """
+
+        if self.mainframe.get_selected() is not self.parent:
+            return None
+
+        from ...drag_handlers.editor_schematic import wire as _drag_wire
+
+        horizontal = _drag_wire.segment_is_horizontal(self.parent, (x, z))
+
+        if horizontal is None:
+            return None
+
+        if horizontal:
+            return QtCore.Qt.CursorShape.SizeVerCursor
+
+        return QtCore.Qt.CursorShape.SizeHorCursor
 
     @_check_types.do
     def handle_interaction(

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Connector mated symbol</title>
+<path fill="#111" d="M38 26.5L62 26.5L62 33.5L38 33.5L38 26.5Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 30L38 30M50 19C43.373 19 38 23.925 38 30C38 36.075 43.373 41 50 41M62 30L94 30"/>
+</svg>

@@ -27,6 +27,8 @@ class ShaderProgram:
     * vertices: :class:`~harness_designer.gl.shaders.program.VerticesProgram`
     * floor: :class:`~harness_designer.gl.shaders.program.FloorProgram`
     * texture: :class:`~harness_designer.gl.shaders.program.TextureProgram`
+    * box: :class:`~harness_designer.gl.shaders.program.BoxProgram`
+    * ink: :class:`~harness_designer.gl.shaders.program.InkProgram`
     """
 
     @_check_types.do
@@ -45,3 +47,5 @@ class ShaderProgram:
         self.vertices = _program.VerticesProgram()
         self.floor = _program.FloorProgram()
         self.texture = _program.TextureProgram()
+        self.box = _program.BoxProgram()
+        self.ink = _program.InkProgram()

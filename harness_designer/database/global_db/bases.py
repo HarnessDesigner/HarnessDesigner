@@ -90,7 +90,7 @@ class _EntrySingleton(type):
         super().__init__(name, bases, dct)
         cls._instances = {}
         # _instances is read/written from __call__ (main thread and every
-        # ProcessManager/worker-message thread that looks up or constructs
+        # DownloadManager/worker-message thread that looks up or constructs
         # an entry) and mutated from __remove_ref, which runs as a weakref
         # callback -- fired on whatever thread happens to drop the last
         # reference or whose GC pass collects it, with no relation to
@@ -683,7 +683,7 @@ class TableBase:
         Re-read one row from the database into the row cache.
 
         For a row that something other than this table wrote to -- e.g. an image/model
-        worker process updating ``uuid`` on its own database connection -- so the
+        worker thread updating ``uuid`` on its own database connection -- so the
         cached copy is stale and :meth:`select` would keep serving the old values.
 
         :param db_id: The row id.
@@ -1067,6 +1067,8 @@ from .datasheet import DatasheetsTable  # NOQA
 from .cpa_lock_type import CPALockTypesTable  # NOQA
 from .resource_state import ResourceStateTable  # NOQA
 from .concentric_decision import ConcentricDecisionsTable  # NOQA
+from .electrical_symbol import ElectricalSymbolsTable  # NOQA
+from .electrical_symbol_pin import ElectricalSymbolPinsTable  # NOQA
 from .used_part import UsedPartsTable  # NOQA
 from .derating import DeratingsTable  # NOQA
 from .wire_conductor import WireConductorsTable  # NOQA
@@ -1154,6 +1156,8 @@ class GLBTables:
         self._wire_conductors_table = WireConductorsTable(self, tables, splash, load_database)
         self._wire_markers_table = WireMarkersTable(self, tables, splash, load_database)
         self._app_users_table = AppUsersTable(self, tables, splash, load_database)
+        self._electrical_symbols_table = ElectricalSymbolsTable(self, tables, splash, load_database)
+        self._electrical_symbol_pins_table = ElectricalSymbolPinsTable(self, tables, splash, load_database)
 
     @property
     @_check_types.do
@@ -1192,6 +1196,30 @@ class GLBTables:
         """
 
         return self._concentric_decisions_table
+
+    @property
+    @_check_types.do
+    def electrical_symbols_table(self) -> ElectricalSymbolsTable:
+        """
+        The schematic symbols table.
+
+        :returns: The schematic symbols table.
+        :rtype: :class:`~harness_designer.database.global_db.electrical_symbol.ElectricalSymbolsTable`
+        """
+
+        return self._electrical_symbols_table
+
+    @property
+    @_check_types.do
+    def electrical_symbol_pins_table(self) -> ElectricalSymbolPinsTable:
+        """
+        The connection points of the schematic symbols.
+
+        :returns: The symbol pins table.
+        :rtype: :class:`~harness_designer.database.global_db.electrical_symbol_pin.ElectricalSymbolPinsTable`
+        """
+
+        return self._electrical_symbol_pins_table
 
     @property
     @_check_types.do

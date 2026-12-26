@@ -18,7 +18,7 @@ Unused.
 
 #### bases.py
 
-(~1300 lines) Table base classes — `EntryBase`/`TableBase`/`GLBTables`, plus `_EntrySingleton` (the per-row singleton metaclass) and `DefaultStoredValue`/`DefaultStoredValueType`. `TableBase._row_cache` is a per-row read/write-through cache (`db_id -> {column: value}`), NOT a per-table bulk load (see `WRITE_DESIGN.md` section 4.9 at the repo root for the full design) — populated once in `EntryBase.__init__` (every row is an `_EntrySingleton`, so this only runs once per row) and evicted by `_EntrySingleton`'s existing weakref cleanup once nothing references that row's wrapper anymore. `select()`/`update()`/`delete()`/`insert()` all read or write through it. **Pitfall:** a write made on another database connection (the image/model worker processes' `UPDATE ... SET uuid=...`) bypasses the cache, so `select()` keeps returning the old value for as long as that row's wrapper is alive -- resetting an entry's own `_stored_*` fields is not enough. Call `TableBase.reload_row(db_id)` first (what `Image.download_complete` and `Model3D.download_complete` do); without it a freshly downloaded image never appeared until the app restarted, and a freshly converted model's `uuid`, `file_type_id`, `vertex_count`, `aabb` and `obb` (the columns its worker's `UPDATE` writes, `model_process.py`) would be served stale from the row cache -- `aabb`/`obb` included, since `Model3D` re-reads those through `select()` instead of caching them on the instance. `GLBTables` also creates the `deratings` table (`deratings_table`) right after the wires table.
+(~1300 lines) Table base classes — `EntryBase`/`TableBase`/`GLBTables`, plus `_EntrySingleton` (the per-row singleton metaclass) and `DefaultStoredValue`/`DefaultStoredValueType`. `TableBase._row_cache` is a per-row read/write-through cache (`db_id -> {column: value}`), NOT a per-table bulk load (see `WRITE_DESIGN.md` section 4.9 at the repo root for the full design) — populated once in `EntryBase.__init__` (every row is an `_EntrySingleton`, so this only runs once per row) and evicted by `_EntrySingleton`'s existing weakref cleanup once nothing references that row's wrapper anymore. `select()`/`update()`/`delete()`/`insert()` all read or write through it. **Pitfall:** a write made on another database connection (the image/model worker processes' `UPDATE ... SET uuid=...`) bypasses the cache, so `select()` keeps returning the old value for as long as that row's wrapper is alive -- resetting an entry's own `_stored_*` fields is not enough. Call `TableBase.reload_row(db_id)` first (what `Image.download_complete` and `Model3D.download_complete` do); without it a freshly downloaded image never appeared until the app restarted, and a freshly converted model's `uuid`, `file_type_id`, `vertex_count`, `aabb` and `obb` (the columns its worker's `UPDATE` writes, `resource_downloader/model_handler.py`) would be served stale from the row cache -- `aabb`/`obb` included, since `Model3D` re-reads those through `select()` instead of caching them on the instance. `GLBTables` also creates the `deratings` table (`deratings_table`) right after the wires table.
 
 (2026-12-09) The row-instance metaclass's `__contains__` reads the weak reference once: testing and then reading raised
 `KeyError` when another thread's collection removed it in between.
@@ -183,6 +183,16 @@ Row/table class backing a settings entity (distinct from `database/config_db.py`
 #### transition_branch.py
 
 `TransitionBranch` row/table class for the `transition_branches` global-catalog table (no `name` column). `offset`/`bulb_offset`/`angle` are all literal world-space values per branch, not rotated with the branch (confirmed against `build123d.Plane.rotated()`'s real behavior) — see `TRANSITION_DESIGN.md`.
+
+#### electrical_symbol.py
+`ElectricalSymbolsTable` / `ElectricalSymbol` (`electrical_symbols`): the schematic symbols. `guid` names a
+symbol's files (the file name for a supplied one). `pins` returns its `electrical_symbol_pins` rows; `delete`
+removes them too. `sync_supplied()` is run by `MainFrame._open_project` when the symbol cache was out of date.
+
+#### electrical_symbol_pin.py
+`ElectricalSymbolPinsTable` / `ElectricalSymbolPin` (`electrical_symbol_pins`): connection points, one row
+each, found by the symbol's row id (`for_symbol`). `x`, `y`, `z` follow the schematic points: `y` is 0.0 and
+`z` runs like the SVG's `y`, both in view box units from the centre of the view box. `position` is a cached `Point`; change the pin through it. Must be constructed after `ElectricalSymbolsTable`.
 
 #### used_part.py
 

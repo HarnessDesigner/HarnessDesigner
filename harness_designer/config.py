@@ -1636,6 +1636,9 @@ class Config(metaclass=ConfigDB):
             housing = [0.55, 0.75, 0.95, 1.0]
             housing_outline = [0.15, 0.25, 0.45, 1.0]
 
+            # fill of a drawn box: see through, so boxes darken what they lie on and each other
+            box_fill = [0.27, 0.37, 0.47, 0.18]
+
             # Selection highlight -- mirrors
             # Config.editor_pegboard.selected_color's role.
             selected = [0.2, 0.6, 0.2, 0.25]
@@ -2916,6 +2919,18 @@ class Config(metaclass=ConfigDB):
 
         model_watchdog_timeout = 120
 
+    class symbols(metaclass=ConfigDB):
+        """
+        Settings for the schematic symbols.
+
+        Attributes:
+
+        * ``user_path``: Folder that holds the files of the symbols the user adds.
+          A network share when several seats use one database.
+        """
+
+        user_path = os.path.join(_utils.get_appdata(), 'user_symbols')
+
     class database(metaclass=ConfigDB):
         """
         Database backend selection and connection defaults.
@@ -3163,7 +3178,7 @@ class Config(metaclass=ConfigDB):
         """
         Settings of the STEP / IGES / mesh import pipeline.
 
-        See ``process/model_process.py``.
+        See ``resource_downloader/model_handler.py``.
 
         Attributes:
 

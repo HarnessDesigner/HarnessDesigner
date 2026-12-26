@@ -25,6 +25,9 @@ from . import cavity as _cavity
 from . import cpa_lock as _cpa_lock
 from . import housing as _housing
 from . import note as _note
+from . import electrical_symbol as _electrical_symbol
+from . import electrical_shape as _electrical_shape
+from . import electrical_trace as _electrical_trace
 from . import project_model as _project_model
 from . import seal as _seal
 from . import splice as _splice
@@ -587,6 +590,9 @@ class Project:
         self._cpa_locks = {}
         self._housings = {}
         self._notes = {}
+        self._electrical_symbols = {}
+        self._electrical_shapes = {}
+        self._electrical_traces = {}
         self._seals = {}
         self._splices = {}
         self._terminals = {}
@@ -701,6 +707,13 @@ class Project:
                           _bundle_layout.BundleLayout, self._bundle_layouts)
         transitions = (list(ptables.pjt_transitions_table), 'Transition', _transition.Transition, self._transitions)
 
+        symbols = (list(ptables.pjt_electrical_symbols_table), 'Schematic Symbol',
+                   _electrical_symbol.ElectricalSymbol, self._electrical_symbols)
+        shapes = (list(ptables.pjt_electrical_shapes_table), 'Schematic Box or Line',
+                  _electrical_shape.ElectricalShape, self._electrical_shapes)
+        traces = (list(ptables.pjt_electrical_traces_table), 'Schematic Trace',
+                  _electrical_trace.ElectricalTrace, self._electrical_traces)
+
         with _wire_slack_handler.WireSlackHandler.loading():
             # Cavities before their housings: a housing whose model is already cached matches its surfaces to its cavities
             # while it is built (match_cavity_surfaces), and a cavity not there yet would stay unclickable. Terminals after
@@ -709,7 +722,7 @@ class Project:
                 mainframe, progress,
                 (cavities, housings, terminals),
                 (wires, cables),
-                (notes,), (circuits,), (covers,), (cpa_locks,), (tpa_locks,), (boots,), (seals,))
+                (symbols, shapes, traces), (notes,), (circuits,), (covers,), (cpa_locks,), (tpa_locks,), (boots,), (seals,))
 
             # A loop's and a splice's board points are the board ends of the wires beside them (see the function); before they are built.
             _link_junction_board_points(self)
@@ -911,6 +924,9 @@ class Project:
         self._cpa_locks.clear()
         self._housings.clear()
         self._notes.clear()
+        self._electrical_symbols.clear()
+        self._electrical_shapes.clear()
+        self._electrical_traces.clear()
         self._seals.clear()
         self._splices.clear()
         self._terminals.clear()
@@ -1110,6 +1126,127 @@ class Project:
         Config.last_project = project_name
 
         return cls(mainframe, db_obj, project_name, project_id)
+
+    @_check_types.do
+    def add_electrical_symbol(self, obj: _electrical_symbol.ElectricalSymbol) -> None:
+        """
+        Put a symbol in the project's registry and count it.
+
+        :param obj: The symbol object.
+        :type obj: :class:`~harness_designer.objects.electrical_symbol.ElectricalSymbol`
+        """
+
+        self._electrical_symbols[obj.db_obj.db_id] = obj
+        self.obj_count += 1
+
+    @_check_types.do
+    def delete_electrical_symbol(self, db_id: bytes) -> None:
+        """
+        Take a symbol out of the project's registry.
+
+        :param db_id: Row id of the symbol.
+        :type db_id: bytes
+        """
+
+        if self._electrical_symbols.pop(db_id, None) is not None:
+            self.obj_count -= 1
+
+    @property
+    @_check_types.do
+    def electrical_symbols(self) -> list[_electrical_symbol.ElectricalSymbol]:
+        """
+        Every registered symbol of the project.
+
+        :returns: A new list of them.
+        :rtype: list[:class:`~harness_designer.objects.electrical_symbol.ElectricalSymbol`]
+        """
+
+        return list(self._electrical_symbols.values())
+
+    @_check_types.do
+    def add_electrical_shape(self, obj: _electrical_shape.ElectricalShape) -> None:
+        """
+        Put a box or line in the project's registry and count it.
+
+        :param obj: The shape object.
+        :type obj: :class:`~harness_designer.objects.electrical_shape.ElectricalShape`
+        """
+
+        self._electrical_shapes[obj.db_obj.db_id] = obj
+        self.obj_count += 1
+
+    @_check_types.do
+    def delete_electrical_shape(self, db_id: bytes) -> None:
+        """
+        Take a box or line out of the project's registry.
+
+        :param db_id: Row id of the shape.
+        :type db_id: bytes
+        """
+
+        if self._electrical_shapes.pop(db_id, None) is not None:
+            self.obj_count -= 1
+
+    @property
+    @_check_types.do
+    def electrical_shapes(self) -> list[_electrical_shape.ElectricalShape]:
+        """
+        Every registered box and line of the project.
+
+        :returns: A new list of them.
+        :rtype: list[:class:`~harness_designer.objects.electrical_shape.ElectricalShape`]
+        """
+
+        return list(self._electrical_shapes.values())
+
+    @_check_types.do
+    def add_electrical_trace(self, obj: _electrical_trace.ElectricalTrace) -> None:
+        """
+        Put a trace in the project's registry and count it.
+
+        :param obj: The trace object.
+        :type obj: :class:`~harness_designer.objects.electrical_trace.ElectricalTrace`
+        """
+
+        self._electrical_traces[obj.db_obj.db_id] = obj
+        self.obj_count += 1
+
+    @_check_types.do
+    def delete_electrical_trace(self, db_id: bytes) -> None:
+        """
+        Take a trace out of the project's registry.
+
+        :param db_id: Row id of the trace.
+        :type db_id: bytes
+        """
+
+        if self._electrical_traces.pop(db_id, None) is not None:
+            self.obj_count -= 1
+
+    @property
+    @_check_types.do
+    def electrical_traces(self) -> list[_electrical_trace.ElectricalTrace]:
+        """
+        Every registered trace of the project.
+
+        :returns: A new list of them.
+        :rtype: list[:class:`~harness_designer.objects.electrical_trace.ElectricalTrace`]
+        """
+
+        return list(self._electrical_traces.values())
+
+    @_check_types.do
+    def refresh_electrical_traces(self, housing_id: bytes) -> None:
+        """
+        Redraw the traces of one housing, after one was added, changed or removed.
+
+        :param housing_id: The project housing's row id.
+        :type housing_id: bytes
+        """
+
+        for obj in list(self._electrical_traces.values()):
+            if obj.db_obj.housing_id == housing_id:
+                obj.objschematic.refresh()
 
     @_check_types.do
     def delete_note(self, db_id: bytes) -> None:

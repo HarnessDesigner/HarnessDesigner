@@ -66,6 +66,12 @@ One-file-per-part wrapper, same `ObjectBase(parent, db_obj)`-fanout shape as `bo
 
 One-file-per-part wrapper, same shape as `cover.py`/`tpa_lock.py`.
 
+#### electrical_symbol.py / electrical_trace.py
+`ElectricalSymbol` / `ElectricalTrace`: a placed schematic symbol and a connection line. Drawn in the schematic
+only; `obj3d` / `objpegboard` are inert placeholders (every selectable object needs a view in each canvas).
+`Housing.delete()` deletes a housing's. `Project.refresh_electrical_traces(housing_id)` must follow any change
+to which traces share a point. Neither follows its housing when the housing is moved.
+
 #### generic.py
 
 Catch-all one-file-per-part wrapper shape, used for part types without a dedicated file of their own.
@@ -210,3 +216,7 @@ Deleting a terminal cuts every attached wire free in all three views (`objects/t
 **A conductor run has views everywhere (2026-11-13):** `cable_conductor.ConductorRun` builds inert placeholder views `obj3d` / `objpegboard` (`objects_3d/conductor_run.py`, `objects_pegboard/conductor_run.py`) so it can be the selected object in every canvas.
 
 **A sleeve made again keeps its shield ring (2026-11-12):** `_sync_shield_sleeve` carries `ring_size` / `ring_dir` / `ring_hard` to the new row and calls `objschematic.reload_ring()`.
+
+`electrical_shape.py` (NEW 2026-12-25, boxes and plain lines in the schematic; tried only off screen): facade of a box or line; `delete` also removes its two points.
+
+`electrical_symbol.py`: on project load it remakes any missing symbol pin rows (`create_pins` only makes what is missing); traces can only snap to pins that have a row (2026-12-26, a saved symbol had lost both).

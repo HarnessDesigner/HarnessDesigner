@@ -1,39 +1,13 @@
 ## FILES
 
-#### darlington_pair_transistor.png
+#### symbols.json
+`{"view_box", "y_axis", "symbols": [{"name", "pins": [{"name", "x", "y"}]}]}`. The list order is the order
+in the built cache: append new symbols at the end. Coordinates are SVG view box units (100 x 60, y down).
 
-#### data_latch.png
+#### *.svg, *.png
+One pair per entry of `symbols.json`, named `<name>.svg` and `<name>.png`. The SVGs hold only `<title>` and
+`<path>` elements, which is all `shapes/symbols.py` reads. They are not listed here one by one.
 
-#### diode.png
+## FOLDERS
 
-#### dpdt_relay.png
-
-#### dpst_relay.png
-
-#### indicator_lamp.png
-
-#### led.png
-
-#### n_jfet.png
-
-#### n_mosfet.png
-
-#### npn.png
-
-#### p_jfet.png
-
-#### photodiode.png
-
-#### photoresistor.png
-
-#### pnp.png
-
-#### schottky_diode.png
-
-#### solar_cell.png
-
-#### spdt_relay.png
-
-#### spst_relay.png
-
-#### zener_diode.png
+None.

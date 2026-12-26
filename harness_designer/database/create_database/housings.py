@@ -591,6 +591,7 @@ pjt_table = _con.SQLTable(
     _con.TextField('notes', default='""', no_null=True),
     _con.TextField('quat2d', default='"[1.0, 0.0, 0.0, 0.0]"', no_null=True),
     _con.TextField('angle2d', default='"[0.0, 0.0, 0.0]"', no_null=True),
+    _con.TextField('size2d', default='"[0.0, 0.0, 0.0]"', no_null=True),
     _con.TextField('quat3d', default='"[1.0, 0.0, 0.0, 0.0]"', no_null=True),
     _con.TextField('angle3d', default='"[0.0, 0.0, 0.0]"', no_null=True),
     _con.IntField('is_visible2d', default='1', no_null=True),

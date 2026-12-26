@@ -122,7 +122,8 @@ class Generic(_editor_schematic.DragHandlerSchematic):
     """
 
     @_check_types.do
-    def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase"):
+    def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_objects.ObjectBase",
+                 grab_pos: _point.Point | None = None):
         """
         Arm the drag and work out which wires it will affect.
 
@@ -142,9 +143,23 @@ class Generic(_editor_schematic.DragHandlerSchematic):
 
         :param target: The object being dragged.
         :type target: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+        :param grab_pos: Mouse position the drag was started at. The object keeps its place
+                         under the pointer from there; without it, its position follows the pointer.
+        :type grab_pos: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         super().__init__(canvas, target)
+
+        # from the pointer to the object's position, which is not where a resized object was grabbed
+        self._grab_x = 0.0
+        self._grab_z = 0.0
+
+        if grab_pos is not None:
+            grabbed = self._world_xz(grab_pos)
+            position = target.objschematic.position
+            self._grab_x = float(position.x) - float(grabbed.x)
+            self._grab_z = float(position.z) - float(grabbed.z)
 
         self._deadlocked = False
 
@@ -267,7 +282,8 @@ class Generic(_editor_schematic.DragHandlerSchematic):
         world_pos = self._world_xz(mouse_pos)
         current = objschematic.position
         world_delta = _point.Point(
-            float(world_pos.x) - float(current.x), 0.0, float(world_pos.z) - float(current.z))
+            float(world_pos.x) + self._grab_x - float(current.x), 0.0,
+            float(world_pos.z) + self._grab_z - float(current.z))
 
         t_start = time.perf_counter()
         objschematic.drag(world_delta)

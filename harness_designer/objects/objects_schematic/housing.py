@@ -4,6 +4,7 @@
 Schematic view of a connector housing and its right click menu.
 """
 
+import numpy as np
 from typing import TYPE_CHECKING, Any, Union as _Union
 
 from PySide6 import QtWidgets
@@ -16,7 +17,9 @@ from ... import ocp_ops as _ocp_ops
 from ... import check_types as _check_types
 from ... import bounds as _bounds
 from ...crash_dump import Attr, capturable
+from . import resize_handles as _handles
 from ...geometry import point as _point
+from . import electrical_symbol as _electrical_symbol_view
 from ...geometry import angle as _angle
 from ...shapes import rectangle as _rectangle
 from ...shapes import text as _text
@@ -24,6 +27,8 @@ from ...ui.widgets import context_menus as _context_menus
 from ...gl import materials as _materials
 from ...gl.canvas_base import interaction as _interaction
 from ..objects_3d import menu_ops as _menu_ops
+from ...handlers import electrical_trace_handler as _traces
+from . import electrical_shape as _electrical_shape
 
 
 if TYPE_CHECKING:
@@ -43,6 +48,7 @@ Config = _config.Config.editor_schematic
 # instead; the surface stays at y = 0 and whatever sits on the housing (a
 # terminal's name, see objects_schematic/terminal.py) sits on top of it.
 HOUSING_DEPTH = 0.1
+
 
 
 @_check_types.do
@@ -120,6 +126,9 @@ class Housing(_base_schematic.BaseSchematic):
 
         self._part = db_obj.part
 
+        # how far the right, top and bottom edges are pulled out; needed before the first bounds are computed
+        self._grow = db_obj.size2d
+
         position = db_obj.position2d
         angle = db_obj.angle2d
         material = _materials.Generic(_color.Color(*Config.colors.housing))
@@ -143,8 +152,9 @@ class Housing(_base_schematic.BaseSchematic):
             cavity_extent = stack_geometry.cavity_extent
             housing_width = stack_geometry.housing_width
 
-            x = (housing_width / 2.0) - (padding * 2) - (width / 2.0)
-            z = (cavity_extent / 2.0) - (padding * 2) - (height / 2.0)
+            # the lower right corner, wherever the edges have been pulled to
+            x = (housing_width / 2.0) + self._grow[0] - (padding * 2) - (width / 2.0)
+            z = (cavity_extent / 2.0) + self._grow[2] - (padding * 2) - (height / 2.0)
 
             self._text_position = _point.Point(x, 0.0, z)
 
@@ -155,8 +165,8 @@ class Housing(_base_schematic.BaseSchematic):
             self._text_material = _materials.Generic(
                 _color.Color(*Config.colors.label))
 
-            scale = _point.Point(stack_geometry.housing_width,
-                                 1.0, stack_geometry.cavity_extent)
+            scale = _point.Point(stack_geometry.housing_width + self._grow[0],
+                                 1.0, stack_geometry.cavity_extent + self._grow[1] + self._grow[2])
 
             super().__init__(parent, db_obj, vbo, angle,
                              position, scale, material)
@@ -191,18 +201,31 @@ class Housing(_base_schematic.BaseSchematic):
 
         stack_geometry = self.db_obj.stack_geometry
 
-        padding = stack_geometry.text_padding
         cavity_extent = stack_geometry.cavity_extent
         housing_width = stack_geometry.housing_width
 
-        # the scale is a point the view is bound to: changing it recomputes the housing's OBB / AABB
+        # The scale is a point the view is bound to: changing it recomputes the housing's OBB / AABB. Leaving a "with"
+        # block tells no one, so the second change is outside it and the boxes are redone once, with both values.
         with self._scale:
-            self._scale.x = housing_width
-            self._scale.z = cavity_extent
+            self._scale.x = housing_width + self._grow[0]
 
-        # the corner label, placed the way __init__ places it (housing-local, then turned with the housing, then to its position)
-        x = (housing_width / 2.0) - (padding * 2) - (self._text_vbo.width / 2.0)
-        z = (cavity_extent / 2.0) - (padding * 2) - (self._text_vbo.height / 2.0)
+        self._scale.z = cavity_extent + self._grow[1] + self._grow[2]
+
+        self._place_label()
+        self.editor.Refresh(False)
+
+    @_check_types.do
+    def _place_label(self) -> None:
+        """
+        Put the corner label in the lower right corner, as :meth:`__init__` does.
+        """
+
+        stack_geometry = self.db_obj.stack_geometry
+        padding = stack_geometry.text_padding
+
+        # housing-local, then turned with the housing, then to its position
+        x = (stack_geometry.housing_width / 2.0) + self._grow[0] - (padding * 2) - (self._text_vbo.width / 2.0)
+        z = (stack_geometry.cavity_extent / 2.0) + self._grow[2] - (padding * 2) - (self._text_vbo.height / 2.0)
 
         text_position = _point.Point(x, 0.0, z)
         text_position @= self.angle
@@ -211,8 +234,6 @@ class Housing(_base_schematic.BaseSchematic):
         self._text_position.x = text_position.x
         self._text_position.y = text_position.y
         self._text_position.z = text_position.z
-
-        self.editor.Refresh(False)
 
     @property
     @_check_types.do
@@ -237,6 +258,51 @@ class Housing(_base_schematic.BaseSchematic):
         """
 
         pass
+
+    @_check_types.do
+    def _centre(self) -> _point.Point:
+        """
+        The middle of the rectangle.
+
+        The housing's position stays the middle of its cavity stack, so that nothing
+        in it moves when an edge is dragged; the rectangle is what moves off it.
+
+        :returns: A new point, or the position itself when no edge has been pulled out.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        right, top, bottom = self._grow
+
+        if not right and top == bottom:
+            return self._position
+
+        offset = _point.Point(right / 2.0, 0.0, (bottom - top) / 2.0)
+        offset @= self._angle
+        offset += self._position
+        return offset
+
+    @_check_types.do
+    def centre_offset(self) -> tuple[float, float]:
+        """
+        How far the middle of the rectangle is from the housing's position.
+
+        :returns: X and z.
+        :rtype: tuple[float, float]
+        """
+
+        centre = self._centre()
+        return float(centre.x) - float(self._position.x), float(centre.z) - float(self._position.z)
+
+    @_check_types.do
+    def _draw_position(self) -> _point.Point:
+        """
+        The rectangle is drawn, picked and bounded about its own middle.
+
+        :returns: The middle of the rectangle.
+        :rtype: :class:`~harness_designer.geometry.point.Point`
+        """
+
+        return self._centre()
 
     @_check_types.do
     def _compute_obb(self) -> None:
@@ -274,7 +340,6 @@ class Housing(_base_schematic.BaseSchematic):
             return
 
         super()._compute_aabb()
-
         self._aabb[0, 1] = self._aabb[1, 1] - HOUSING_DEPTH
 
     @_check_types.do
@@ -296,6 +361,8 @@ class Housing(_base_schematic.BaseSchematic):
         self._text_position += delta
 
         super()._update_position(position)
+
+        _traces.carry_move(self.mainframe, self.db_obj.db_id, float(delta.x), float(delta.z))
 
     @_check_types.do
     def _update_angle(self, angle: _angle.Angle) -> None:
@@ -330,7 +397,16 @@ class Housing(_base_schematic.BaseSchematic):
             with self.parent.mainframe.editor2d.editor.context:
                 self._text_vbo = self._build_corner_label(self.db_obj, angle.y)
 
+        # where the turn takes the x axis; read before the base class forgets the old angle
+        axis = _point.Point(1.0, 0.0, 0.0)
+        axis @= inverse
+        axis @= angle
+
         super()._update_angle(angle)
+
+        _traces.carry_turn(self.mainframe, self.db_obj.db_id,
+                           float(self._position.x), float(self._position.z),
+                           round(float(axis.x)), round(float(axis.z)))
 
     @_check_types.do
     def _build_corner_label(self, db_obj: "_pjt_housing.PJTHousing", degrees: float) -> _text.Text:
@@ -376,11 +452,9 @@ class Housing(_base_schematic.BaseSchematic):
         """
         Draw the rectangle, then the corner label.
 
-        For the label the object's vbo, materials, angle, scale and position are
-        swapped for the label's, the inherited render is called again and everything is
-        restored (the swap, call, restore idiom the 3D wire uses for its segments). The
-        label turns with the housing except at 180 degrees, where it is drawn upright.
-        Cavity and terminal names are drawn by their own objects.
+        The label turns with the housing except at 180 degrees, where it is drawn
+        upright. Cavity and terminal names are drawn by their own objects. Nothing of
+        the view's own state is changed: picking reads it on another thread.
 
         :param shaders: The canvas's compiled shader programs.
         :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
@@ -397,33 +471,236 @@ class Housing(_base_schematic.BaseSchematic):
 
         super().render(shaders)
 
-        real_vbo, real_material, real_selected_material, real_angle, real_scale, real_position = (
-            self._vbo, self._material, self._selected_material,
-            self._angle, self._scale, self._position)
+        # over the rectangle, under the label and everything in the box
+        _electrical_shape.render_fills(self.db_obj.db_id, shaders)
 
-        self._material = self._text_material
-        self._selected_material = self._text_material
+        _electrical_symbol_view.render_preview(self.db_obj.db_id, shaders)
 
-        # Follows the housing's own rotation at 0/90/270, exactly like
-        # the rectangle body just drawn above -- except at 180, where a
-        # full half-turn would render the glyphs upside-down, so the
-        # angle is forced back to identity instead (see _is_180's own
-        # docstring -- _build_corner_label already flipped this same
-        # Text's own h_align to compensate, whenever this last crossed
-        # into/out of 180).
-        if _is_180(real_angle.y):
-            self._angle = _angle.Angle()
-        else:
-            self._angle = real_angle
-        self._scale = self._text_scale
-        self._position = self._text_position
-        self._vbo = self._text_vbo
+        # Follows the housing's own rotation at 0/90/270, like the rectangle --
+        # except at 180, where a full half-turn would render the glyphs
+        # upside-down, so the angle is forced back to identity instead (see
+        # _is_180's own docstring -- _build_corner_label already flipped this
+        # same Text's own h_align to compensate).
+        if self._is_selected:
+            _handles.render_at(shaders, [(x, z) for _, x, z in self._handle_places()])
 
-        super().render(shaders)
+        angle = self._angle
 
-        self._vbo, self._material, self._selected_material, self._angle, self._scale, self._position = (
-            real_vbo, real_material, real_selected_material,
-            real_angle, real_scale, real_position)
+        if _is_180(angle.y):
+            angle = _angle.Angle()
+
+        label = self._text_vbo
+
+        with shaders.faces:
+            self._text_material.set(shaders.faces)
+            label.render(shaders.faces, self._text_position, label.render_angle(angle), self._text_scale, self.smooth)
+
+    @_check_types.do
+    def hit_test_step3(self, ray_origin: np.ndarray, ray_dir: np.ndarray) -> bool:
+        """
+        Test a ray against the rectangle.
+
+        :param ray_origin: ``(3,)`` world space start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: ``(3,)`` world space direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :returns: True when the ray hits the housing.
+        :rtype: bool
+        """
+
+        self._pick_priority = 0
+
+        # a selected housing's edges win over whatever touches them
+        if self.mainframe.get_selected() is self.parent and ray_dir[1]:
+            distance = -ray_origin[1] / ray_dir[1]
+            x = float(ray_origin[0] + ray_dir[0] * distance)
+            z = float(ray_origin[2] + ray_dir[2] * distance)
+
+            if self.handle_at(x, z) is not None:
+                self._pick_priority = 3
+                return True
+
+        return super().hit_test_step3(ray_origin, ray_dir)
+
+    @_check_types.do
+    def _axis(self) -> tuple[int, int]:
+        """
+        Where the housing's turn takes the x axis.
+
+        :returns: X and z, each -1, 0 or 1.
+        :rtype: tuple[int, int]
+        """
+
+        axis = _point.Point(1.0, 0.0, 0.0)
+        axis @= self._angle
+        return round(float(axis.x)), round(float(axis.z))
+
+    @_check_types.do
+    def to_local(self, x: float, z: float) -> tuple[float, float]:
+        """
+        A schematic position as seen by the unturned housing, from its position.
+
+        :param x: X coordinate.
+        :type x: float
+
+        :param z: Z coordinate.
+        :type z: float
+
+        :returns: Local x and z.
+        :rtype: tuple[float, float]
+        """
+
+        cos, sin = self._axis()
+        dx, dz = x - float(self._position.x), z - float(self._position.z)
+        return cos * dx + sin * dz, cos * dz - sin * dx
+
+    @property
+    @_check_types.do
+    def grow(self) -> tuple[float, float, float]:
+        """
+        How far the right, top and bottom edges are pulled out.
+
+        :returns: Right, top and bottom.
+        :rtype: tuple[float, float, float]
+        """
+
+        return self._grow
+
+    @_check_types.do
+    def _base_half(self) -> tuple[float, float]:
+        """
+        Half the width and height the cavities give the housing: its smallest size.
+
+        :returns: Half width and half height.
+        :rtype: tuple[float, float]
+        """
+
+        stack_geometry = self.db_obj.stack_geometry
+        return stack_geometry.housing_width / 2.0, stack_geometry.cavity_extent / 2.0
+
+    @_check_types.do
+    def _handle_places(self) -> list[tuple[int, float, float]]:
+        """
+        Where the handles are: the middle, which moves the housing, and the two corners
+        away from the terminals, which size it.
+
+        :returns: Handle number, x and z of each. The corners are numbered as
+                  :func:`~harness_designer.objects.objects_schematic.resize_handles.corners`
+                  numbers them on the unturned housing: 1 top right, 2 bottom right.
+        :rtype: list[tuple[int, float, float]]
+        """
+
+        half_width, half_height = self._base_half()
+        right, top, bottom = self._grow
+
+        places = []
+        for handle, lx, lz in ((_handles.MIDDLE, right / 2.0, (bottom - top) / 2.0),
+                               (1, half_width + right, -(half_height + top)),
+                               (2, half_width + right, half_height + bottom)):
+            place = _point.Point(lx, 0.0, lz)
+            place @= self._angle
+            place += self._position
+            places.append((handle, float(place.x), float(place.z)))
+
+        return places
+
+    @_check_types.do
+    def handle_at(self, x: float, z: float) -> int | None:
+        """
+        The handle under a position; only a selected housing has handles.
+
+        :param x: X coordinate.
+        :type x: float
+
+        :param z: Z coordinate.
+        :type z: float
+
+        :returns: The handle's number, or ``None``.
+        :rtype: int | None
+        """
+
+        if self._position is None or self.mainframe.get_selected() is not self.parent:
+            return None
+
+        half = _handles.PICK / 2.0
+
+        for handle, hx, hz in self._handle_places():
+            if abs(x - hx) <= half and abs(z - hz) <= half:
+                return handle
+
+        return None
+
+    @_check_types.do
+    def content_limits(self) -> tuple[float, float, float]:
+        """
+        How far in each edge can be pushed without leaving something outside.
+
+        Symbols, boxes, lines, traces and the notes lying on the housing count. They are
+        kept as far from an edge as the first and last cavities are: half a cavity.
+
+        :returns: The lowest right, top and bottom figures allowed now.
+        :rtype: tuple[float, float, float]
+        """
+
+        ptables = self.mainframe.project.ptables
+        housing_id = self.db_obj.db_id
+        points = _traces.content_points(ptables, housing_id)
+
+        half_width, half_height = self._base_half()
+        right, top, bottom = self._grow
+
+        for note in self.mainframe.project.notes:
+            view = note.objschematic
+
+            if view is None or note.db_obj.position2d_id is None:
+                continue
+
+            min_x, min_z, max_x, max_z = view.get_bounds()
+            lx, lz = self.to_local((min_x + max_x) / 2.0, (min_z + max_z) / 2.0)
+
+            # on this housing when its middle is
+            if -half_width <= lx <= half_width + right and -half_height - top <= lz <= half_height + bottom:
+                points.extend(((min_x, min_z), (max_x, max_z)))
+
+        local = [self.to_local(x, z) for x, z in points]
+
+        if not local:
+            return 0.0, 0.0, 0.0
+
+        pad = self.db_obj.stack_geometry.cavity_height * 0.5
+        needed = (max(lx for lx, _ in local) - half_width + pad,
+                  -min(lz for _, lz in local) - half_height + pad,
+                  max(lz for _, lz in local) - half_height + pad)
+
+        # what already sticks out does not push an edge further out
+        return tuple(min(max(0.0, value), now) for value, now in zip(needed, self._grow))
+
+    @_check_types.do
+    def resize(self, grow: tuple[float, float, float]) -> None:
+        """
+        Pull the edges out to new figures. Nothing in the housing moves.
+
+        :param grow: Right, top and bottom.
+        :type grow: tuple[float, float, float]
+        """
+
+        if self._position is None or grow == self._grow:
+            return
+
+        self._grow = grow
+        self.db_obj.size2d = grow
+
+        stack_geometry = self.db_obj.stack_geometry
+
+        # as in refresh_size: the bounds are redone by the change outside the "with" block
+        with self._scale:
+            self._scale.x = stack_geometry.housing_width + grow[0]
+
+        self._scale.z = stack_geometry.cavity_extent + grow[1] + grow[2]
+        self._place_label()
+        self.editor.Refresh(False)
 
     @_check_types.do
     def move_to(self, world_x: float, world_y: float) -> None:
@@ -447,6 +724,9 @@ class Housing(_base_schematic.BaseSchematic):
         with self._position:
             self._position.x = world_x
             self._position.z = world_y
+
+        # leaving the "with" block tells no one; this is what moves the contents and bounds and saves the position
+        self._position._process_callbacks()  # NOQA
 
     @classmethod
     @_check_types.do
@@ -523,6 +803,36 @@ class Housing(_base_schematic.BaseSchematic):
         return facade
 
     @_check_types.do
+    def drag_cursor(self, x: float, z: float) -> "QtCore.Qt.CursorShape | None":
+        """
+        The move arrows on a selected housing's middle handle and the resize arrows on
+        its corner handles.
+
+        :param x: X of the pointer.
+        :type x: float
+
+        :param z: Z of the pointer.
+        :type z: float
+
+        :returns: The pointer, or ``None`` for the usual one.
+        :rtype: :class:`~PySide6.QtCore.Qt.CursorShape` | None
+        """
+
+        handle = self.handle_at(x, z)
+
+        if handle is None or not self.can_drag():
+            return None
+
+        if handle == _handles.MIDDLE:
+            return QtCore.Qt.CursorShape.SizeAllCursor
+
+        # which way the corner faces once the housing is turned
+        outward = _point.Point(1.0, 0.0, -1.0 if handle == 1 else 1.0)
+        outward @= self._angle
+
+        return _handles.edge_cursor(float(outward.x), float(outward.z))
+
+    @_check_types.do
     def handle_interaction(
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
         interaction_type: _interaction.MouseInteraction, clicked_object: _Union["_ObjectBase", None]
@@ -551,9 +861,10 @@ class Housing(_base_schematic.BaseSchematic):
         """
 
         # avoid a cycle at import time
-        from ...add_handlers.editor_schematic import housing as _add_housing
+        from ...add_handlers import base as _add_base
 
-        if isinstance(self._active_handler, _add_housing.Housing):
+        # its own placement, or a symbol or trace being added inside it
+        if isinstance(self._active_handler, _add_base.AddHandlerBase):
             # A local reference, not another read of self._active_handler
             # below -- a CANCEL can delete this object's own facade,
             # whose generic delete() sees self._active_handler is this
@@ -567,6 +878,28 @@ class Housing(_base_schematic.BaseSchematic):
                 self._active_handler = None
 
             return handled
+
+        if (
+            self._active_handler is None and
+            interaction_type is _interaction.MouseInteraction.LEFT_DOWN and
+            clicked_object is self.parent and
+            self.mainframe.get_selected() is self.parent and
+            self.can_drag()
+        ):
+            world = self.editor2d.editor.camera.screen_to_world(current_pos)
+            handle = self.handle_at(float(world.x), float(world.z))
+
+            # only a handle does anything, so a click that misses moves nothing
+            if handle is None:
+                return False
+
+            if handle != _handles.MIDDLE:
+                from ...drag_handlers.editor_schematic import resize as _resize
+
+                # the right edge with the top or the bottom one, never the terminals'
+                edges = (True, handle == 1, handle == 2)
+                self._active_handler = _resize.HousingResize(self.editor2d.editor, self.parent, edges, current_pos)
+                return True
 
         return super().handle_interaction(
             last_pos, current_pos, had_motion, interaction_type, clicked_object)
@@ -613,6 +946,12 @@ class HousingMenu(QtWidgets.QMenu):
 
         action = self.addAction('Add Terminal')
         action.triggered.connect(self.on_add_terminal)
+
+        action = self.addAction('Add Symbol')
+        action.triggered.connect(self.on_add_symbol)
+
+        action = self.addAction('Add Trace')
+        action.triggered.connect(self.on_add_trace)
 
         action = self.addAction('Add CPA Lock')
         action.triggered.connect(self.on_add_cpa_lock)
@@ -684,6 +1023,48 @@ class HousingMenu(QtWidgets.QMenu):
             """
 
             _terminal_2d.Terminal.start_add(mainframe, housing=housing)
+
+        QtCore.QTimer.singleShot(0, _do)
+
+    @_check_types.do
+    def on_add_symbol(self) -> None:
+        """
+        Start placing a symbol in this housing's box, once the menu has closed.
+        """
+
+        from . import electrical_symbol as _electrical_symbol
+
+        mainframe = self.selected.mainframe
+        housing = self.selected.parent
+
+        @_check_types.do
+        def _do() -> None:
+            """
+            Start the symbol add session for this housing.
+            """
+
+            _electrical_symbol.ElectricalSymbol.start_add(mainframe, housing)
+
+        QtCore.QTimer.singleShot(0, _do)
+
+    @_check_types.do
+    def on_add_trace(self) -> None:
+        """
+        Start drawing a trace in this housing's box, once the menu has closed.
+        """
+
+        from . import electrical_trace as _electrical_trace
+
+        mainframe = self.selected.mainframe
+        housing = self.selected.parent
+
+        @_check_types.do
+        def _do() -> None:
+            """
+            Start the trace add session for this housing.
+            """
+
+            _electrical_trace.ElectricalTrace.start_add(mainframe, housing)
 
         QtCore.QTimer.singleShot(0, _do)
 

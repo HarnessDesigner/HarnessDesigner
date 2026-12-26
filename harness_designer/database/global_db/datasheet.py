@@ -11,7 +11,7 @@ import os
 from PySide6 import QtGui
 from PySide6 import QtPdf
 
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ..create_database import datasheets as _datasheets
 from .bases import EntryBase, TableBase, DefaultStoredValue, DefaultStoredValueType
 from ... import check_types as _check_types
@@ -199,7 +199,7 @@ class Datasheet(EntryBase):
 
         When the file is already on disk it is opened and *callback* is called right
         away, along with any callbacks still waiting for it. Otherwise the download is
-        queued with the process manager, if the resource state still allows a try, and
+        queued with the download manager, if the resource state still allows a try, and
         the callback is held until the file arrives or the download fails.
         Downloading in the background is done for multi-seat environments, so that
         downloads are not duplicated, and so that failed downloads can be audited and
@@ -224,10 +224,10 @@ class Datasheet(EntryBase):
 
         if file is None:
 
-            if (_resources.RESOURCE_TYPE_DATASHEET, self.db_id) in self._table.db.resource_state_table:
-                resource_state = self._table.db.resource_state_table[(_resources.RESOURCE_TYPE_DATASHEET, self.db_id)]
+            if (_resource_downloader.RESOURCE_TYPE_DATASHEET, self.db_id) in self._table.db.resource_state_table:
+                resource_state = self._table.db.resource_state_table[(_resource_downloader.RESOURCE_TYPE_DATASHEET, self.db_id)]
             else:
-                resource_state = self._table.db.resource_state_table.insert(_resources.RESOURCE_TYPE_DATASHEET, self.db_id)
+                resource_state = self._table.db.resource_state_table.insert(_resource_downloader.RESOURCE_TYPE_DATASHEET, self.db_id)
 
             if resource_state.allow_retry:
                 if resource_state.progress == -1:
@@ -240,7 +240,7 @@ class Datasheet(EntryBase):
 
                 datasheet_path = self._table.db.settings_table['datasheet_path']
 
-                self._table.db.mainframe.process_manager.get_datasheet(
+                self._table.db.mainframe.download_manager.get_datasheet(
                     10, self, resource_state, mfg, part_number, datasheet_path)
         else:
             document = _open_document(file)

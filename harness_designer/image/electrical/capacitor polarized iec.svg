@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Polarized capacitor symbol</title>
+<path fill="#111" d="M53 13L58 13L58 47L53 47L53 13Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 30L42 30M42 13L48 13L48 47L42 47L42 13ZM58 30L94 30M31 12L31 22M26 17L36 17"/>
+</svg>

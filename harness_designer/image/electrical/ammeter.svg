@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Ammeter symbol</title>
+<path fill="#111" d="M56.429 36.5L53.599 36.5L52.474 33.573L47.324 33.573L46.26 36.5L43.5 36.5L48.519 23.615L51.27 23.615L56.429 36.5ZM51.639 31.402L49.864 26.621L48.124 31.402L51.639 31.402Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M34 30C34 38.837 41.163 46 50 46C58.837 46 66 38.837 66 30C66 21.163 58.837 14 50 14C41.163 14 34 21.163 34 30ZM6 30L34 30M66 30L94 30"/>
+</svg>

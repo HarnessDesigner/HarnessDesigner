@@ -80,7 +80,7 @@ not in the repository. This one replaces it for the write path.
 |---|---|---|
 | `write_queue.py` `_write` | database writer | normal edits |
 | `sqlite_connector/connector.py` `execute` / `executemany` | the caller's | no writer running, no WAL, schema changes, first-run setup |
-| `process/db_broker.py` (download threads' own connections) | download threads | image and datasheet `uuid` / `file_type_id`, model `uuid`, `file_type_id`, `vertex_count`, `aabb`, `obb` |
+| `resource_downloader/db_broker.py` (download threads' own connections) | download threads | image and datasheet `uuid` / `file_type_id`, model `uuid`, `file_type_id`, `vertex_count`, `aabb`, `obb` |
 
 The settings database (`config.py`, `database/config_db.py`) and the type checker's database (`check_types.py`) are separate
 files with their own connections and are not part of this design.
@@ -89,12 +89,12 @@ files with their own connections and are not part of this design.
 
 (Section 9 replaces all of this with one downloader class. This subsection only records what the code does today.)
 
-* `process/image_process.py`: reads `uuid, path` of one row, writes `file_type_id, uuid` (line ~314), commits.
-* `process/model_process.py`: reads the model's `target_count, aggressiveness, update_rate, iterations, simplify, path` and the
+* `resource_downloader/image_handler.py`: reads `uuid, path` of one row, writes `file_type_id, uuid` (line ~314), commits.
+* `resource_downloader/model_handler.py`: reads the model's `target_count, aggressiveness, update_rate, iterations, simplify, path` and the
   file type's `extension`; writes `file_type_id, uuid, vertex_count, aabb, obb` (line ~855). `aabb` and `obb` are written as
   `str(...)`.
 * Each pool thread opens a connection with `db_broker.connect_to_database(credentials)`. `db_broker.py` is imported only by
-  these two files (as a type hint). The credentials come from the connectors through `ProcessManager.start`.
+  these two files (as a type hint). The credentials come from the connectors through `DownloadManager.start`.
 * After the write, `app.CallAfter` runs `download_complete` on the main thread, which calls `TableBase.reload_row(db_id)`.
 * The keyring code of these threads is already gone. The unused `process/clean_creds/` package was removed on 2026-12-17.
 
@@ -150,7 +150,7 @@ the process). On MySQL project IDs come from the server (`next_project_row_id`),
   methods read the cache, so they keep returning the old point IDs until the project is reloaded. Found by reading; not
   reproduced.
 * **DONE 2026-12-19 (step 2 of section 5): reads that went to the database instead of the cache** on project tables. `PJTTableBase.__getitem__`, `__contains__` and `__iter__` were already answered from the cache for every table with client-made ids (only `projects` and `app_users` still use SQL; the finding was out of date). Moved onto the cache with `select`: `PJTHousing.cache_names` (the three-table join is now three cache reads, same rows, LEFT JOIN behaviour kept), `PJTHousing.find_child_point_ids` (3D), `HousingSlotsPegboard._find_child_ids` (peg board; one indexed select per distinct parent instead of chunked `IN` queries, so `_QUERY_CHUNK` is gone) and `handlers/seal_handler.py` `_find_attached_wire_part`. Checked on the real `TableData` with `D:\harness_designer_tmp\scripts\step2_cache_reads_check.py` (20 checks, incl. a row inserted, re-parented or re-pointed but not yet written, which the SQL versions could not see); not run in the app. **Still raw SQL on project tables, found by listing the `execute` / `fetchall` call sites in the project-side code (2026-12-19; the call sites only, not read in full):** `project_db/cleanup.py` (below), `PJTTableBase._find_unreferenced_point_ids` (one query over the table's point columns; the cleanup pass that calls it has no caller), `PJTTableBase.get_records` (no caller), and `ui/pegboard_table/wire_table.py`. **The wire table was done the same day (2026-12-19):** it runs one SQL query (row number, sort, filter, catalog joins) over `pjt_wires`, `pjt_cable_conductors`, `pjt_cables` and `pjt_circuits`. Rewriting that in Python would have meant re-implementing the filters and sorts, so the query stays and the four project tables in it are replaced, each time the query is used, by derived tables (`VALUES`) built from the table caches: only the columns the query names and only the rows the table lists. Old query and new gave identical rows for every sort, filter and window tried (`D:\harness_designer_tmp\scripts\wire_table_cache_query_check.py`, 13 checks, throw-away SQLite file and the real `TableData`); a pending change, an inserted row and a deleted row show as they should. Building the query takes about 1 ms for 55 rows and 11 ms for 2000. The catalog joins still read the database (step 4). Not run in the app. The same technique would serve any other list that joins project tables in SQL. The other `execute` users found are catalog tables (`global_db`, the housing editor's `cavity_panel`, the colour and editor widgets) or the `projects` table, which is outside the cache by design.
-* **DONE 2026-12-19 (user: "reads and keeping the sql statements are fine, writes would need to be rewritten to use the cache"):** `project_db/cleanup.py` `_delete_batch` deleted orphaned points with raw SQL and bypassed the cache. It now opens one gesture and calls each orphan's own `delete()` (`table[id].delete()`; an id that is no longer in the cache is skipped). `process_chunk` now does nothing while a gesture is open, because its reads (`_process_batch`, `find_unreferenced_point*_ids`) go to the database and cannot see what a gesture has changed and not written: a point a drag has just re-pointed an object to would look unreferenced and be deleted. The reads stay SQL. Nothing calls `process_chunk` at present. Checked with `D:\harness_designer_tmp\scripts\cleanup_delete_check.py` (8 checks, fake tables); not run in the app. **No raw SQL write on a project table is left outside the table methods** (list of every `INSERT` / `UPDATE` / `DELETE` text in the package, catalog code aside): `PJTTableBase.insert` / `update` / `delete` / `batch_update` / `batch_insert` (the table methods themselves, below), `TableData`'s statement builders and `PJTTables._flush_gesture` (the cache's own flush), `PJTPoints2DTable._update_table_in_db` and `Project.resolve_project_id` (next item). **The table methods are still write-through outside a gesture:** they run the SQL and commit, then `mirror_*` the cache, so the cache is not yet the only thing a write touches. Making them cache-first with the write thread taking the pending data is step 3 of section 5 (not started).
+* **DONE 2026-12-19 (user: "reads and keeping the sql statements are fine, writes would need to be rewritten to use the cache"):** `project_db/cleanup.py` `_delete_batch` deleted orphaned points with raw SQL and bypassed the cache. It now opens one gesture and calls each orphan's own `delete()` (`table[id].delete()`; an id that is no longer in the cache is skipped). `process_chunk` now does nothing while a gesture is open, because its reads (`_process_batch`, `find_unreferenced_point*_ids`) go to the database and cannot see what a gesture has changed and not written: a point a drag has just re-pointed an object to would look unreferenced and be deleted. The reads stay SQL. Nothing calls `process_chunk` at present. Checked with `D:\harness_designer_tmp\scripts\cleanup_delete_check.py` (8 checks, fake tables); not run in the app. **No raw SQL write on a project table is left outside the table methods** (list of every `INSERT` / `UPDATE` / `DELETE` text in the package, catalog code aside): `PJTTableBase.insert` / `update` / `delete` / `batch_update` / `batch_insert` (the table methods themselves, below), `TableData`'s statement builders and `PJTTables._flush_gesture` (the cache's own flush), `PJTPoints2DTable._update_table_in_db` and `Project.resolve_project_id` (next item). **DONE 2026-12-21: the table methods are cache-first** (10.13). They used to run the SQL and commit outside a gesture, then `mirror_*` the cache; now they change the cache and the write thread writes. The failure dialog of step 3 is still not built.
 * `project_db/MAP.md` still says the drag write manager is "planned, not built". It is built (gestures).
 * `Project.resolve_project_id` and `PJTPoints2DTable._update_table_in_db` write with raw SQL. The first is the `projects` table
   (no cache); the second is a one-off migration at load.
@@ -164,11 +164,11 @@ the process). On MySQL project IDs come from the server (`next_project_row_id`),
    first: it changes how every reader of the cache works.
 4. Do the same for catalog rows: pending overlay (3.6), one-step multi-column update (3.7), lock (3.8).
 5. Rewrite the downloads as one downloader class (section 9): rows passed in, rows updated directly, callbacks called by the
-   download thread. This deletes `process/` (`manager.py`, `pool.py`, `db_broker.py`, `image_process.py`,
-   `model_process.py`), the per-thread connections, the `credentials` plumbing in `ProcessManager.start` and the connectors,
+   download thread. This deletes `manager.py`, `pool.py`, `db_broker.py`, `image_handler.py` and
+   `model_handler.py` of `resource_downloader/`, the per-thread connections, the `credentials` plumbing in `DownloadManager.start` and the connectors,
    and the `reload_row` calls in the `download_complete` methods. It needs steps 1 to 4 for the row update to be safe, but
    the shape of the class and its callers can be written first.
-6. Wrap "add a part" and similar actions in a gesture, once `batch_insert` can defer (3.11).
+6. ~~Wrap "add a part" and similar actions in a gesture, once `batch_insert` can defer (3.11).~~ Dropped 2026-12-22: the user does not need one transaction across tables (see 10.13, consequence 5).
 7. MySQL writer (3.12).
 8. Undo and redo (section 7), after steps 1 to 3 (every project write through the cache) and 6 (user actions in gestures).
 9. Cancel a drag or rotation with Escape (section 8). It only needs gestures, so it can be done first and on its own.
@@ -356,7 +356,7 @@ anything.
 
 ## 9. Downloads: one downloader class (rewrite)
 
-Added 2026-12-18. Not built. The current code in `process/` was written for child processes and then adapted to threads, so
+Added 2026-12-18. Not built. The current code in `resource_downloader/` (called `process/` until 2026-12-21) was written for child processes and then adapted to threads, so
 it still passes plain data between "sides" that no longer exist. Every layer that exists only for that is a place for bugs to
 sit, so this is a rewrite from scratch, not a patch.
 
@@ -374,18 +374,20 @@ sit, so this is a rewrite from scratch, not a patch.
 
 ### 9.2 What the code does today (read, not run)
 
-* `process/manager.py` `ProcessManager` (created by the main window, started from both connectors' `connect()` with the
+**2026-12-21, no change of behaviour:** `process/` and `resources.py` were merged into the package `resource_downloader/` (`constants.py`, `exceptions.py`, `network.py`, `collect.py` from `resources.py`; `pool.py`, `manager.py`, `db_broker.py`; `image_handler.py` was `image_process.py`; `model_process.py` became `model_convert.py`, the file reading and reducing, and `model_handler.py`, the pool handler and the conversion thread). The `Downloader` class of 9.3 is **not built**: the pools and `DownloadManager` below are what the application still runs. File names in the rest of this section are the new ones.
+
+* `resource_downloader/manager.py` `DownloadManager` (created by the main window, started from both connectors' `connect()` with the
   database credentials) has `get_image`, `get_datasheet`, `get_cad`, `get_model`. Each turns the row into a `Job(row,
   resource_state_row, priority, data)` where `data` is a dict copy of `id`, `type`, `mfg`, `part_number`, `path`, `priority`,
   `step`. Image, datasheet and CAD go to one pool (`image_download`), models to another (`model_download`).
-* `process/pool.py` is a general worker pool (priority queue, idle expiry, `_give_up`) with a `Handler` interface;
-  `image_process.ImageHandler` and `model_process.ModelHandler` implement it. Every worker thread opens its own database
+* `resource_downloader/pool.py` is a general worker pool (priority queue, idle expiry, `_give_up`) with a `Handler` interface;
+  `image_handler.ImageHandler` and `model_handler.ModelHandler` implement it. Every worker thread opens its own database
   connection (`db_broker.py`). The pool is used only by these two.
 * The handler re-reads from the database what the caller already had: `uuid, path` of the row (image), or
   `target_count, aggressiveness, update_rate, iterations, simplify, path` and the file type's `extension` (model). Settings
   paths and file types are read through the connector inside `resources.collect_resource(con, ...)`.
 * Progress and errors travel as step numbers and message dicts: handler -> `app.CallAfter(_show_progress / _show_done /
-  _show_error)` -> the row's `set_progress` / `download_complete`, and for models `ProcessManager.model_step` /
+  _show_error)` -> the row's `set_progress` / `download_complete`, and for models `DownloadManager.model_step` /
   `model_error` with a lock and a `_model_progress` dict that decides when the progress bar starts and ends.
 * The model handler starts a second thread per conversion (`_Conversion`) so a watchdog can give up on it
   (`model_watchdog_timeout`), then retries once with coarser tessellation. A hung native call cannot be killed from Python;
@@ -408,7 +410,7 @@ sit, so this is a rewrite from scratch, not a patch.
 
 ### 9.3 Proposed
 
-1. **One class, `Downloader`**, reached through the main window (replacing `mainframe.process_manager`; no credentials, so it
+1. **One class, `Downloader`**, reached through the main window (replacing `mainframe.download_manager`; no credentials, so it
    can be built with the window instead of in `connect()`). One public call:
 
    `request(row, done, progress=None, failed=None, label=None)` returns at once.
@@ -429,8 +431,8 @@ sit, so this is a rewrite from scratch, not a patch.
    | CAD | fetch -> store | `file_type_id`, `uuid` |
    | model | fetch -> read -> centre -> reduce -> normals -> aabb/obb -> save | `file_type_id`, `uuid`, `vertex_count`, `aabb`, `obb` |
 
-   The pure conversion functions in `model_process.py` (`_ocp_read_shape`, `_load`, `_center_model`, `_reduce_triangles`
-   and so on) and the network and image functions in `resources.py` are kept and moved; they do not touch the database
+   The pure conversion functions in `model_convert.py` (`_ocp_read_shape`, `load_model`, `center_model`, `reduce_triangles`
+   and so on) and the network and image functions in `network.py` and `collect.py` are kept; they do not touch the database
    except through the `con` parameter, which is replaced by values from the cache (settings path, file type rows, the
    model's own simplify settings read from the row).
 3. **The row is updated directly.** The thread writes the columns with the row's own setters in one multi-column update
@@ -454,9 +456,9 @@ sit, so this is a rewrite from scratch, not a patch.
    to start and end the main window's progress bar (replacing `_model_progress` and its lock).
 8. **The placeholder pattern becomes the one way.** A control builds its placeholder and calls `request(...)`. A file that is
    already on disk still takes the same path: the callback is called at once, from the caller's own thread.
-9. **Delete:** `process/` (`manager.py`, `pool.py`, `db_broker.py`, `image_process.py`, `model_process.py`), the
+9. **Delete:** `manager.py`, `pool.py`, `db_broker.py`, `image_handler.py` and `model_handler.py` of `resource_downloader/`, the
    `_download_callbacks` dicts, `download_complete` and `set_progress` on the four row classes, and the credentials plumbing.
-   Keep the conversions and update the `MAP.md` files and `performance_notes/process/` in the same change.
+   Keep the conversions and update the `MAP.md` files and `performance_notes/resource_downloader/` in the same change.
 10. **GUI updates are small decorated methods** (user, 2026-12-18). `app.py` has two decorators: `call_on_main_now` (the call
     goes through `CallAfter`) and `call_on_main_later` (through `CallLater`, never inline, never returns a result). A progress
     callback's GUI part is a method with `call_on_main_now`; the GUI part of done, failed and the error dialog is a method with
@@ -535,7 +537,7 @@ sit, so this is a rewrite from scratch, not a patch.
 
 ### 9.6 Also to settle before building (found 2026-12-18)
 
-1. **How many conversions at once.** Settled for models: one thread (9.3 item 5). The old `process/pool.py` `max_threads()` was
+1. **How many conversions at once.** Settled for models: one thread (9.3 item 5). The old `resource_downloader/pool.py` `max_threads()` was
    the number of logical processors minus one per pool (31 per pool on the development machine), with the image pool and the
    model pool both able to run that many, next to the processing pool of `THREADING_DESIGN.md` section 4. What is left to
    decide is the size of the fetch pool (9.5). The conversion still has its own watchdog thread per model today (9.4).
@@ -543,7 +545,7 @@ sit, so this is a rewrite from scratch, not a patch.
    `MAP.md` says `CallLater` goes nowhere after the worker has stopped. A download's last step is a row update (to the writer)
    and a `CallLater`, so the downloader must stop first: refuse new requests, drop the queued jobs, let a running job finish
    or abandon it at a step, wait for the threads, and only then stop the worker and flush the writer. Today `closeEvent` stops
-   the process manager first, which is the right place; keep it there.
+   the download manager first, which is the right place; keep it there.
 3. **`ImageCtrl.get_image` (checked 2026-12-18).** The control is used in one place only: the **Resources** category of the
    database editor (`database/global_db/mixins/resource.py` `ResourcesControl`, through `ImageProperty` and
    `DatasheetCADProperty`), where the user attaches an image, datasheet or CAD file to a part by typing or choosing a path or
@@ -561,9 +563,9 @@ sit, so this is a rewrite from scratch, not a patch.
    anything on the GUI thread, and the URL is fetched once. **The cost:** the row is created before the file is known to be good
    (today a bad URL never creates a row). Rule needed: when the download fails for good, the control says so and removes the row
    again if nothing else refers to it (and does not leave the part pointing at it). Decide this one with the user.
-4. **The core count check.** `ProcessManager.__init__` ends the application with an error dialog on fewer than 4 processors.
+4. **The core count check.** `DownloadManager.__init__` ends the application with an error dialog on fewer than 4 processors.
    It has nothing to do with downloads. Decide whether to keep it, and move it to the start of the application when
-   `ProcessManager` is deleted.
+   `DownloadManager` is deleted.
 5. **Cancelling.** Nothing cancels a download today except the model watchdog. A project that is closed or an application
    that exits while jobs are queued needs a defined result: the queued jobs are dropped, a running job's callback still
    runs (or is told the target is gone), and a row of a closed project is not updated.
@@ -577,8 +579,8 @@ sit, so this is a rewrite from scratch, not a patch.
    `request(row, done, ...)` means touching all of them; the callbacks that take a pixmap or a document change too. Plan the
    order: datasheet and CAD first (they only fetch and store), then image, then model.
 9. **Other documents to bring in line.** `THREADING_DESIGN.md` still says the model and image downloads "have thread pools of
-   their own (section 10)" and its section 6 lists `process/*.py` writes as a gap; the `MAP.md` of `process/`,
-   `performance_notes/process/` and the `process_manager` mentions in `database/global_db/` change with it.
+   their own (section 10)" and its section 6 lists `resource_downloader/*.py` writes as a gap; the `MAP.md` of `resource_downloader/` (was `process/`),
+   `performance_notes/resource_downloader/` and the `download_manager` mentions in `database/global_db/` change with it.
 10. **How to check it without the application.** As with the other threading work, stand-in scripts under
     `D:\harness_designer_tmp\scripts` with fake rows and a fake network function: one request, two requests for the same
     row, a failure, a request during shutdown, and the order of the GUI calls.
@@ -1712,7 +1714,15 @@ An access violation traced to a Qt object used or dropped off the main thread; a
 5. A batch that raises is logged, kept in `failed` and passed to `on_failure`; the thread goes on. Statement errors never raise (the connector reports them itself, as before).
 6. `PJTTables.load()` closes a gesture left open (warning logged), tells the thread to write and waits for it, then replaces the tables.
 
-**Not built:** the failure dialog with its three choices (1.9) and the retry of a kept batch; batch numbers are counted but nothing waits on a number except through a flush token; the 30 s warning for a gesture left open (10.8 rule 4); cache-first `PJTTableBase.insert/update/delete/batch_*` outside a gesture (they still write through SQL and then mirror, so the thread writes only what a gesture held until that step is done).
+**Not built:** the failure dialog with its three choices (1.9) and the retry of a kept batch; batch numbers are counted but nothing waits on a number except through a flush token; the 30 s warning for a gesture left open (10.8 rule 4).
+
+**Built 2026-12-21 (user: "Make the table methods cache-first outside a gesture", section 5 step 3):** `PJTTableBase.insert`, `update`, `delete`, `batch_update` and `batch_insert` of a cached table call the cache and nothing else (`TableData.insert`, `change`, `delete`, `change_many` and the new `insert_many`); gesture or not, the write thread writes. `_record_in_gesture` is gone. Consequences: (1) a missing row raises `RowDeletedError` before anything is written; (2) a write failure is no longer seen by the caller, it reaches `on_failure` / `failed` of the write thread (the failure dialog, 1.9, is still not built, so a failed batch is only logged and kept); (3) `batch_insert` no longer needs the caller to order tables or share a commit (`commit` is ignored for a cached table); (4) **defaults are set in Python (2026-12-22, user: "I do not want to rely on the actual database filling in the blanks")**: `insert` and `batch_insert` fill every column that is not given from the schema's default (`PJTTableBase._complete_row`, `project_db/column_defaults.py`), so the old write-through-and-read-back path is gone; a column with no default that does not accept NULL must be given, else `ValueError`; (5) the **steps that change several tables are no longer one transaction** unless they are in a gesture, because the write thread takes the tables that woke it (adding a part: housing, points and cavities may be written in different batches). **Accepted by the user, 2026-12-22:** "We can lose the single transaction that covers multiple tables and I am fine with this." The single transaction came from the single-threaded days; with parallel threads and the cache (the data the application actually uses) several transactions for the same work are fine and still faster. What must hold instead is that the cache is updated properly and that everything pending is written before the application closes (see the exit rule below). Step 6 of section 5 (wrapping "add a part" in a gesture to get one transaction) is therefore not needed for this; (6) `WriteThread.wake` writes on the calling thread when the thread has ended, so a change made during exit is not lost. Checked with `cache_first_check.py` (39 checks); not run in the app.
+
+**Audit of direct database writes (2026-12-22, user: "make sure this is not a write that is taking place directly on the database; everything should be passed through the cache and the write thread").** Adding a part and every other change to the project tables goes through `PJTTableBase.insert/update/delete/batch_update/batch_insert`, which only call the cache; no raw `INSERT`/`UPDATE`/`DELETE` against a cached project table is left (the only SQL left in `project_db` is reads, the catalog reads in `pjt_housing.py`, and the one-time `z = y` migration in `pjt_point2d.py`). Writes that still go straight to the database file: (1) the `projects` table (`ProjectsTable`, AUTO_INCREMENT id, no cache) and the new-project dialog in `objects/project.py`, which also inserts the project's `models3d` row; (2) every catalog table (`global_db/bases.py` `TableBase.insert/update/delete`, `app_users.py`, `model3d.py` `Models3DTable.insert`); (3) the download handlers (`image_handler.py`, `model_handler.py`) on their own connections. (2) and (3) are the catalog write cache (section 5 step 4) and the downloader rewrite (step 5); (1) cannot be cached as it is because the database makes the id.
+
+**Write failure dialog (1.9), built 2026-12-22 (user: show everything in a read-only multi line text edit so it scrolls and can be copied into an issue report):** `ui/dialogs/write_failure_dialog.py`. The write thread now holds everything newer behind a failed batch (so an old batch is never written over newer values), `retry()` writes the kept batches in order and then what was held, `discard()` drops them, and `drop` makes the thread throw away what it takes. `MainFrame.write_failed` (reached by `CallAfter` from the write thread, so the thread is never blocked by the modal dialog) offers Try Again (`retry`; a repeated failure shows the dialog again), Reload Project (`discard_pending`, then the open project is constructed again from the database) and Discard and Exit (`discard_pending`, `drop = True`, close). The 30 s gesture warning and the exit-time case of a batch that still fails (it is logged and lost) are still open. Checked with `write_thread_check.py` (39) and `write_failure_dialog_check.py` (16); not seen in the app.
+
+**Exit rule (user, 2026-12-22): everything pending in the write area is written before the application closes.** Built: `MainFrame.closeEvent`'s staged shutdown now runs `write_thread.stop_all` (each thread takes what it holds, even with a gesture open, writes it and commits) as its own step, "Writing pending database changes", after the editors are closed (they can still change rows) and before "Closing Database Connection". Before this the connection was closed in that sequence and `stop_all` ran later in `App.OnExit`, so a change still waiting in the write cache at that moment would have been written to a closed connection. `OnExit` still calls `stop_all` and `write_queue.flush_all()` as a second guard. Still open: a batch that failed is kept in `failed` and lost at exit with only a log line until the failure dialog (1.9) exists.
 
 **Risks for the first run in the app:**
 

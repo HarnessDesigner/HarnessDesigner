@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Battery cell symbol</title>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 30L46 30M54 30L94 30M54 12L54 48M61 17L69 17M65 13L65 21M31 17L39 17"/>
+<path fill="none" stroke="#111" stroke-width="4" stroke-linecap="butt" stroke-linejoin="round" d="M46 22L46 38"/>
+</svg>

@@ -8,9 +8,8 @@ three side lengths and angles, for use by
 :class:`~harness_designer.gl.vbo.PooledVBOHandler` instances -- the 2D-editor
 counterpart to :mod:`harness_designer.shapes.box`. The triangle lies in the XZ
 plane with its centroid at the origin, matching every other flat/ground-plane
-mesh in this codebase (floor, grid, Peg Board strands). Not yet consumed by
-any object type -- reserved for future direction/pointer markers (e.g. wire
-direction indicators).
+mesh in this codebase (floor, grid, Peg Board strands). The
+schematic's line arrow heads use :func:`create_head_vbo`.
 """
 
 import math
@@ -87,6 +86,38 @@ def create_vbo(
             key, packed, count, aabb=aabb, obb=obb,
             arena_kind=_vbo_handler.VBO_TYPE_PRIMITIVE)
         _vbos[key] = vbo
+
+    return vbo
+
+
+@_check_types.do
+def create_head_vbo() -> _vbo_handler.PooledVBOHandler:
+    """
+    Return the VBO of a unit arrow head, building it if there is none yet.
+
+    Its tip is at the origin pointing along +X; it is 1 long and 1 across, so a
+    scale of ``(length, 1, width)`` and the tip's position place it.
+
+    :returns: The cached arrow head VBO.
+    :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
+    """
+
+    vbo = _vbos.get('head')
+
+    if vbo is None:
+        vertices = np.array([[0.0, 0.0, 0.0], [-1.0, 0.0, -0.5], [-1.0, 0.0, 0.5]], dtype=np.float32)
+        faces = np.array([[0, 1, 2]], dtype=np.int32)
+
+        packed, count = _utils.compute_normals(vertices, faces)
+
+        aabb1, aabb2 = _utils.compute_aabb(packed[:count * 3].reshape(-1, 3))
+        aabb = np.array([aabb1.as_float, aabb2.as_float], dtype=np.float32)
+        obb = _utils.compute_obb(aabb1, aabb2)
+
+        vbo = _vbo_handler.PooledVBOHandler(
+            'arrow_head', packed, count, aabb=aabb, obb=obb,
+            arena_kind=_vbo_handler.VBO_TYPE_PRIMITIVE)
+        _vbos['head'] = vbo
 
     return vbo
 

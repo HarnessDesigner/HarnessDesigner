@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ...geometry import point as _point
 from . import base_schematic as _base_schematic
+from . import electrical_shape as _shape_view
 from ...ui.widgets import context_menus as _context_menus
 from ...gl import materials as _materials
 from ...shapes import text as _text
@@ -21,6 +22,7 @@ from ... import ocp_ops as _ocp_ops
 
 if TYPE_CHECKING:
     from ...ui.editor_schematic import editor_schematic as _editor_schematic
+    from ...gl import shaders as _shaders
     from ...database.project_db import pjt_note as _pjt_note
     from .. import note as _note
 
@@ -110,6 +112,63 @@ class Note(_base_schematic.BaseSchematic):
         # wrote it.
         for tag in ('notes', 'size', 'h_align', 'style'):
             db_obj.bind(self._on_label_changed, tag)
+
+    @_check_types.do
+    def render(self, shaders: "_shaders.ShaderProgram") -> None:
+        """
+        Draw the text, lightened where it lies on dark boxes.
+
+        :param shaders: The canvas's shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
+        """
+
+        housing_id = self._housing_under()
+
+        if housing_id is None or not self.is_visible or self._vbo is None:
+            super().render(shaders)
+            return
+
+        self._aabb_manager.mark_visible(self._aabb_index)
+        self._obb_manager.mark_visible(self._obb_index)
+
+        source = self.db_obj.color.ui
+
+        if self._is_selected:
+            source = self._selected_color
+
+        color = (*(float(value) for value in source.rgba_scalar[:3]), 1.0)
+
+        with shaders.ink:
+            _shape_view.set_ink(shaders, housing_id, color)
+            self._render_geometry(shaders.ink)
+
+    @_check_types.do
+    def _housing_under(self) -> bytes | None:
+        """
+        The housing the middle of the text lies on.
+
+        :returns: Its row id, or ``None``.
+        :rtype: bytes | None
+        """
+
+        if self._position is None:
+            return None
+
+        min_x, min_z, max_x, max_z = self.get_bounds()
+        x, z = (min_x + max_x) / 2.0, (min_z + max_z) / 2.0
+
+        for housing in tuple(self.mainframe.project.housings):
+            view = housing.objschematic
+
+            if view is None:
+                continue
+
+            low_x, low_z, high_x, high_z = view.get_bounds()
+
+            if low_x <= x <= high_x and low_z <= z <= high_z:
+                return housing.db_obj.db_id
+
+        return None
 
     @_check_types.do
     def _on_label_changed(self, *_: tuple[Any], **__: dict[str, Any]) -> None:

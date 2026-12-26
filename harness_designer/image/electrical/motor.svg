@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Motor symbol</title>
+<path fill="#111" d="M43.777 36.5L43.777 23.615L47.671 23.615L50.009 32.404L52.32 23.615L56.223 23.615L56.223 36.5L53.806 36.5L53.806 26.357L51.248 36.5L48.743 36.5L46.194 26.357L46.194 36.5L43.777 36.5Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M34 30C34 38.837 41.163 46 50 46C58.837 46 66 38.837 66 30C66 21.163 58.837 14 50 14C41.163 14 34 21.163 34 30ZM6 30L34 30M66 30L94 30"/>
+</svg>

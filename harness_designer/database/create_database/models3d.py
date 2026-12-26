@@ -16,7 +16,7 @@ import shutil
 
 from .. import db_connectors as _con
 from . import file_types as _file_types
-from ... import resources as _resources
+from ... import resource_downloader as _resource_downloader
 from ... import logger as _logger
 from ... import check_types as _check_types
 from .. import id_generator as _id_generator

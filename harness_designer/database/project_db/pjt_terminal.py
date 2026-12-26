@@ -1168,6 +1168,47 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
     @property
     @_check_types.do
+    def trace_position2d_id_raw(self) -> bytes | None:
+        """
+        The ``trace_point2d_id`` column: the point a schematic trace connects to.
+
+        :returns: The ``pjt_points2d`` row id, or ``None`` until the schematic view places it.
+        :rtype: bytes | None
+        """
+
+        return self._table.select('trace_point2d_id', id=self._db_id)[0][0]
+
+    @_check_types.do
+    def place_trace_point2d(self, x: float, z: float) -> None:
+        """
+        Put the point a schematic trace connects to, making it the first time.
+
+        It is the end of the drawn wire stub at the bracket, away from the end the wire
+        attaches to.
+
+        :param x: X coordinate.
+        :type x: float
+
+        :param z: Z coordinate.
+        :type z: float
+        """
+
+        points = self._table.db.pjt_points2d_table
+        point_id = self.trace_position2d_id_raw
+
+        if point_id is None:
+            self._table.update(self._db_id, trace_point2d_id=points.insert(x, 0.0, z).db_id)
+            return
+
+        # the row is held while the point moves: it is what writes the move
+        row = points[point_id]
+        point = row.point
+
+        if abs(float(point.x) - x) > 1e-6 or abs(float(point.z) - z) > 1e-6:
+            point += _point.Point(x - float(point.x), 0.0, z - float(point.z))
+
+    @property
+    @_check_types.do
     def attach_position3d_id(self) -> bytes | None:
         """
         Return the ``pjt_points3d`` row id of the wire attachment (crimp) point.

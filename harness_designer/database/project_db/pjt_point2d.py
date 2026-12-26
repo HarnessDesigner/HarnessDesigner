@@ -345,6 +345,25 @@ class PJTPoint2D(PJTEntryBase):
         if db.pjt_concentric_wires_table.select('id', point2d_id=self.db_id):
             return True
 
+        if db.pjt_electrical_symbols_table.select('id', point2d_id=self.db_id):
+            return True
+
+        if db.pjt_electrical_symbol_pins_table.select('id', point2d_id=self.db_id):
+            return True
+
+        if db.pjt_electrical_traces_table.select(
+            'id', OR=True, start_point2d_id=self.db_id, stop_point2d_id=self.db_id
+        ):
+            return True
+
+        if db.pjt_electrical_shapes_table.select(
+            'id', OR=True, start_point2d_id=self.db_id, stop_point2d_id=self.db_id
+        ):
+            return True
+
+        if db.pjt_electrical_trace_paths_table.select('id', point2d_id=self.db_id):
+            return True
+
         if db.pjt_notes_table.select(
             'id', OR=True, point2d_id=self.db_id, scale2d_id=self.db_id
         ):
@@ -357,7 +376,7 @@ class PJTPoint2D(PJTEntryBase):
             return True
 
         if db.pjt_terminals_table.select(
-            'id', OR=True, point2d_id=self.db_id, wire_point2d_id=self.db_id
+            'id', OR=True, point2d_id=self.db_id, wire_point2d_id=self.db_id, trace_point2d_id=self.db_id
         ):
             return True
 

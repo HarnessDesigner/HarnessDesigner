@@ -15,15 +15,10 @@ import numpy as np
 from .. import utils as _utils
 from .. import ocp_ops as _ocp_ops
 from ..gl import vbo as _vbo_handler
-from . import mesh_cache as _mesh_cache
 from .. import check_types as _check_types
 
 
 _vbo: _vbo_handler.PooledVBOHandler = None
-
-# Bump if this module's own geometry changes -- see
-# shapes/mesh_cache.py's own docstring for why.
-_MESH_CACHE_VERSION = 2
 
 # Inner box's width/depth as a fraction of the outer box's -- controls
 # how thick the frame's border reads relative to its own footprint.
@@ -39,9 +34,8 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
     (``0.9 x 1.2 x 0.9``) box subtracted from its middle -- since the inner box is
     taller than the outer one, the subtraction punches straight through along Y,
     leaving a hollow picture frame. It is built by
-    :func:`~harness_designer.ocp_ops.build_box_frame_mesh` and cached to disk the
-    same way :func:`~harness_designer.shapes.arrow.create_vbo` caches its own
-    mesh.
+    :func:`~harness_designer.ocp_ops.build_box_frame_mesh` on first use and held in
+    memory; it takes a few milliseconds, so it is not saved to disk.
 
     :returns: Cached VBO for a ``1 x 1 x 1`` square outline frame.
     :rtype: :class:`~harness_designer.gl.vbo.PooledVBOHandler`
@@ -50,14 +44,6 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
     global _vbo
 
     if _vbo is not None:
-        return _vbo
-
-    cached = _mesh_cache.load('square_outline', _MESH_CACHE_VERSION)
-    if cached is not None:
-        packed, count, aabb, obb, _extra = cached
-        _vbo = _vbo_handler.PooledVBOHandler(
-            'square_outline', packed, count, aabb=aabb, obb=obb,
-            arena_kind=_vbo_handler.VBO_TYPE_PRIMITIVE)
         return _vbo
 
     vertices, faces = _ocp_ops.build_box_frame_mesh(
@@ -72,7 +58,5 @@ def create_vbo() -> _vbo_handler.PooledVBOHandler:
     _vbo = _vbo_handler.PooledVBOHandler(
         'square_outline', packed, count, aabb=aabb, obb=obb,
         arena_kind=_vbo_handler.VBO_TYPE_PRIMITIVE)
-
-    _mesh_cache.save('square_outline', _MESH_CACHE_VERSION, packed, count, aabb, obb)
 
     return _vbo

@@ -97,8 +97,8 @@ editors, a multi-process DB/model/image back end, and Cython-compiled release bu
       - claude_plugin/ — the Claude AI plugin (a thin AIBase adapter over claude_ai, plus its settings page)
       - gemini_plugin/ — the Gemini AI plugin (an AIBase adapter on google-genai, its key store, settings and Preferences page)
         - qt/ — Qt-facing layer (job runner, API-key dialog)
-  - process/ — worker thread pools that download images, datasheets, CAD files and models
   - ray_tracing/ — offline BVH-based ray tracer
+  - resource_downloader/ — worker thread pools that download images, datasheets, CAD files and models
   - rope_pull/ — peg-board rope-pull length solver
   - rotation_handlers/ — protractor-style rotation gizmos per view
     - editor_3d/ — 3-axis rings

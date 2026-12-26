@@ -374,8 +374,8 @@ housing's own angle, fixed slot 0, is the input and is not recomputed):
        the cavity wire points, the seal points and the terminal seal-position points.
 After the cascade ``_update_angle3d`` calls ``_populate('angle3d')``.
 
-Outside a gesture the same steps run, and ``batch_update`` writes to the database immediately
-(one ``executemany`` and commit per table) instead of recording a change.
+Outside a gesture the same steps run, and ``batch_update`` puts the changes in the table's cache
+like any other change; the write thread writes them straight away, one transaction per batch.
 
 
 10. WHAT IS DIFFERENT FROM THE OLD PER-OBJECT CASCADE
@@ -954,8 +954,8 @@ class PJTHousingsTable(PJTTableBase):
         cavity of the catalog part, the pooled slots for them are taken and the six
         accessory points are created at the housing's 3D position.
 
-        The cavities are written in batches (one query and one ``executemany`` per
-        table), as a housing can have 100+ cavities. Their rows are made here but not
+        The cavities are inserted in batches (one ``batch_insert`` per table, which goes
+        into the cache and is written by the write thread), as a housing can have 100+ cavities. Their rows are made here but not
         their scene objects.
 
         :param part_id: Catalog housing id.
@@ -1142,15 +1142,11 @@ class PJTHousingsTable(PJTTableBase):
                 for _ in range(n)]
 
             # Every row below is built complete (every column, id included)
-            # so PJTTableBase.batch_insert can write it with no read-back --
-            # see that method's own docstring. Points first, cavities last
-            # (commit=False on everything but the last call, so all four
-            # tables land in ONE shared commit): a cavity row stores its own
-            # point rows' ids, so those rows must exist in this same
-            # transaction before the cavity row referencing them is built,
-            # even though nothing here waits on a database-assigned id --
-            # every id is already generated in Python (_id_generator) before
-            # any of these INSERTs run.
+            # so PJTTableBase.batch_insert can put it in the cache with no
+            # read-back -- see that method's own docstring. The write thread
+            # writes each table on its own (no foreign key order, no shared
+            # commit), so the commit=False below changes nothing for a cached
+            # table; every id is already generated in Python (_id_generator).
             points3d_table = self.db.pjt_points3d_table
             points3d_table.batch_insert([
                 {'id': new_point3d_ids[i], 'x': float(position3d_arr[i, 0]),
@@ -1194,7 +1190,7 @@ class PJTHousingsTable(PJTTableBase):
                  'quat_pegboard': '[1.0, 0.0, 0.0, 0.0]', 'angle_pegboard': '[0.0, 0.0, 0.0]',
                  'is_visible2d': 1, 'is_visible3d': 0, 'is_visible_pegboard': 0,
                  'aabb': aabb_str[i], 'obb': obb_str[i]}
-                for i in range(n)])  # commit=True (default): this is the batch's one shared commit
+                for i in range(n)])  # the write thread decides when to commit
 
             # The housing's pooled slots for these cavities, taken now: before
             # anything builds a Point or an Angle for them (see this file's docstring, section 5).
@@ -1320,6 +1316,18 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
             cavity.delete()
 
         self.delete_table_overlay()
+
+        electrical_symbols_table = self._table.db.pjt_electrical_symbols_table
+        for row in electrical_symbols_table.select('id', housing_id=self._db_id):
+            electrical_symbols_table[row[0]].delete()
+
+        shapes_table = self._table.db.pjt_electrical_shapes_table
+        for row in shapes_table.select('id', housing_id=self._db_id):
+            shapes_table[row[0]].delete()
+
+        traces_table = self._table.db.pjt_electrical_traces_table
+        for row in traces_table.select('id', housing_id=self._db_id):
+            traces_table[row[0]].delete()
 
         super().delete()
 
@@ -1474,15 +1482,11 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
                 for _ in range(n)]
 
             # Every row below is built complete (every column, id included)
-            # so PJTTableBase.batch_insert can write it with no read-back --
-            # see that method's own docstring. Points first, cavities last
-            # (commit=False on everything but the last call, so all four
-            # tables land in ONE shared commit): a cavity row stores its own
-            # point rows' ids, so those rows must exist in this same
-            # transaction before the cavity row referencing them is built,
-            # even though nothing here waits on a database-assigned id --
-            # every id is already generated in Python (_id_generator) before
-            # any of these INSERTs run.
+            # so PJTTableBase.batch_insert can put it in the cache with no
+            # read-back -- see that method's own docstring. The write thread
+            # writes each table on its own (no foreign key order, no shared
+            # commit), so the commit=False below changes nothing for a cached
+            # table; every id is already generated in Python (_id_generator).
             points3d_table = self.table.db.pjt_points3d_table
             points3d_table.batch_insert([
                 {'id': new_point3d_ids[i], 'x': float(position3d_arr[i, 0]),
@@ -1531,7 +1535,7 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
                  'quat_pegboard': '[1.0, 0.0, 0.0, 0.0]', 'angle_pegboard': '[0.0, 0.0, 0.0]',
                  'is_visible2d': 1, 'is_visible3d': 0, 'is_visible_pegboard': 0,
                  'aabb': aabb_str[i], 'obb': obb_str[i]}
-                for i in range(n)])  # commit=True (default): this is the batch's one shared commit
+                for i in range(n)])  # the write thread decides when to commit
 
             # The pooled slots for the cavities just created, taken before the
             # Cavity objects below build any Point or Angle (see this file's docstring, section 5).
@@ -2874,6 +2878,35 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
         self._slots_schematic.move(np.array(delta.as_float, dtype=np.float64))
 
     _o_position2d: _point.Point = None
+
+    @property
+    @_check_types.do
+    def size2d(self) -> tuple[float, float, float]:
+        """
+        How far the housing's schematic rectangle has been pulled out past the size its cavities give it.
+
+        The three figures are for the edges that can be dragged, in the housing's own unturned directions: right (away
+        from the terminals), top and bottom. The terminal edge cannot be dragged.
+
+        :returns: Right, top and bottom; all zero for a housing that has not been resized.
+        :rtype: tuple[float, float, float]
+        """
+
+        right, top, bottom = ast.literal_eval(self._table.select('size2d', id=self._db_id)[0][0])
+        return float(right), float(top), float(bottom)
+
+    @size2d.setter
+    @_check_types.do
+    def size2d(self, value: tuple[float, float, float]) -> None:
+        """
+        Store how far the three edges have been pulled out.
+
+        :param value: Right, top and bottom.
+        :type value: tuple[float, float, float]
+        """
+
+        self._table.update(self._db_id, size2d=str(list(value)))
+        self._populate('size2d')
 
     @property
     @_check_types.do

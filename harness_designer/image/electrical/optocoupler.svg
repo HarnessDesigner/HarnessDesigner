@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Optocoupler symbol</title>
+<path fill="#111" d="M55 26L47.5 29.38L47.5 22.62L55 26Z"/>
+<path fill="#111" d="M55 34L47.5 37.38L47.5 30.62L55 34Z"/>
+<path fill="#111" d="M72 41.5L63.98 39.68L68.04 34.29L72 41.5Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 4L84 4L84 56L16 56L16 4ZM4 14L30 14L30 24M22 24L38 24L30 37L22 24ZM22 37L38 37M30 37L30 46L4 46M62 19L62 41M62 26L74 17L74 14L96 14M62 34L74 43L74 46L96 46M42 26L48 26M42 34L48 34"/>
+</svg>

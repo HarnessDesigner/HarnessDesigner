@@ -483,6 +483,39 @@ def _plan_end_segment_drag(wire: "_wire_obj.Wire", points: list[_point.Point],
 
 
 @_check_types.do
+def segment_is_horizontal(wire: "_objects.ObjectBase", world: tuple[float, float]) -> bool | None:
+    """
+    Which way the piece of a wire nearest a position runs. Changes nothing.
+
+    :param wire: The wire.
+    :type wire: :class:`~harness_designer.objects.object_base.ObjectBase`
+
+    :param world: X and z of the position.
+    :type world: tuple[float, float]
+
+    :returns: ``True`` for horizontal, ``False`` for vertical, ``None`` if the wire has no piece.
+    :rtype: bool | None
+    """
+
+    points = _chain_points(wire)[0]
+    positions = [(float(p.x), float(p.z)) for p in points]
+    x, z = world
+
+    result = None
+    best = math.inf
+
+    for (ax, az), (bx, bz) in zip(positions, positions[1:]):
+        # the nearest point of an axis aligned piece is the position held inside its box
+        distance = math.hypot(x - min(max(x, min(ax, bx)), max(ax, bx)), z - min(max(z, min(az, bz)), max(az, bz)))
+
+        if distance < best:
+            best = distance
+            result = abs(az - bz) < 1e-9
+
+    return result
+
+
+@_check_types.do
 def plan_wire_segment_drag(wire: "_wire_obj.Wire", world_click: tuple[float, float]) -> WireSegmentDragPlan | None:
     """
     Work out what a click on a wire's strand should drag.

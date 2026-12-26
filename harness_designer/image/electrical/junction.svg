@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Junction symbol</title>
+<path fill="#111" d="M46.5 30C46.5 31.933 48.067 33.5 50 33.5C51.933 33.5 53.5 31.933 53.5 30C53.5 28.067 51.933 26.5 50 26.5C48.067 26.5 46.5 28.067 46.5 30Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 30L94 30M50 30L50 58"/>
+</svg>

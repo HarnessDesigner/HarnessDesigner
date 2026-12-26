@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Connector pin symbol</title>
+<path fill="#111" d="M60 26.5L84 26.5L84 33.5L60 33.5L60 26.5Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 30L60 30"/>
+</svg>

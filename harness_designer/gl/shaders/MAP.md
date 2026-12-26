@@ -44,6 +44,14 @@ framebuffers and query objects are not). One `ShaderProgram` per canvas is still
 
 ## FOLDERS
 
+#### ink/
+
+Symbols, traces and lines of the schematic (`program.InkProgram`, `ShaderProgram.ink`): flat color, lightened over dark boxes.
+
+#### box/
+
+The rounded box program of the schematic (`program.BoxProgram`, `ShaderProgram.box`): no vertex buffer, unlit.
+
 #### edges/
 
 Compiles the edge-rendering GL program (`vertex.vert` + `geometry.geom` + `fragment.frag`) wrapped

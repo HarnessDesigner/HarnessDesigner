@@ -63,6 +63,7 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> No
     from . import rectangle
     from . import sphere
     from . import sleeve
+    from . import symbols
     from . import text
 
     global _arrow_vbo
@@ -163,6 +164,15 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> No
         _disc_ring_vbo = _timed('disc_ring', disc_ring.create_vbo)
 
         text.build_chars(mainframe, _on_glyph_progress)
+
+        # only the triangles are built here; a symbol's VBO is made when it is first used
+        if symbols.is_stale():
+            splash.SetText('Building schematic symbols...')
+
+            try:
+                symbols.build_cache()
+            except Exception as err:  # NOQA -- start-up goes on without symbols
+                mainframe.logger.traceback(err, 'unable to build the schematic symbols')
 
         # _rectangle_vbo = rectangle.create_vbo()
         # _circle_vbo = circle.create_vbo()

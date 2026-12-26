@@ -50,6 +50,16 @@ One file per harness part, same `BaseSchematic(parent, db_obj)` shape.
 
 One file per harness part, same `BaseSchematic(parent, db_obj)` shape.
 
+#### electrical_symbol.py
+One vertex buffer per kind of symbol, made on first use (`get_vbo`) and shared. `pack_mesh` puts the flat mesh
+at `_HEIGHT` above the housing and reverses its winding so it faces the camera. Picked by its box; turns from its
+menu only. NOT seen in the app.
+
+#### electrical_trace.py
+Draws a trace's horizontal and vertical pieces (`segments`; a slanted pair becomes an elbow), cut to the
+housing's box (`clip`), with a dot where three or more piece ends meet. Meeting counts are read in `refresh()`,
+not per frame. Picked by its lines, ahead of symbols; a press drags it without selecting it first. NOT seen in the app.
+
 #### generic.py
 
 One file per harness part, same `BaseSchematic(parent, db_obj)` shape.
@@ -57,6 +67,8 @@ One file per harness part, same `BaseSchematic(parent, db_obj)` shape.
 #### housing.py
 
 Schematic housing rendering, same `BaseSchematic(parent, db_obj)` shape as the rest of this directory.
+
+`_update_position` / `_update_angle` also carry the housing's drawn symbols and traces along (`handlers/electrical_trace_handler.carry_move` / `carry_turn`); they run after `PJTHousing` has moved the cavities and terminals.
 
 **`refresh_size()` (2026-11-11):** the rectangle's size and the corner label are read from `db_obj.stack_geometry` once, in `__init__`; a housing placed before its part had cavities was a very thin rectangle for good. `PJTHousing._after_cavities_created` calls this after `update_cavities` filled the cavities in: the scale (a bound point, so the OBB / AABB follow) and the label position are set again. NOT run in the app.
 
@@ -144,3 +156,29 @@ Mechanical housing accessories — boot, cover, cpa_lock, tpa_lock, seal — nev
 **How to apply:** `objects/objects2d/boot.py`, `cover.py`, `cpa_lock.py`, `tpa_lock.py`, `seal.py` stay on the inert legacy contract (`Base2D.__init__(..., None, None, None, None, None)`) permanently — not a "not yet done" gap.
 
 Still genuinely open (not yet decided): whether `transition.py`, `bundle.py`, `bundle_layout.py`, `wire_service_loop.py` (routing/grouping, not accessories) and `note.py` (already has real position/angle wired up, needs a VBO — `objects3d/note.py` is a ready-made reference) get real 2D visuals. Ask before building those.
+
+`electrical_symbol.ElectricalSymbol.add_at(mainframe, housing, part_id, x, z)` (2026-12-25) places a symbol at a position with no follow-the-pointer session; the schematic toolbar uses it.
+
+`electrical_shape.py` (NEW 2026-12-25, boxes and plain lines in the schematic; tried only off screen): draws and picks a box or line, and its right click menu (outline style, delete). A box fill is NOT drawn by the box: `Housing.render` calls `render_fills(housing_id)` right after its rectangle, without depth writes, because the canvas draws objects in no fixed order and the fill has to blend over the housing and over other boxes. Fill colour: `Config.editor_schematic.colors.box_fill`, a darker see through shade, since the housing colour over itself would not darken. Picked by its lines only, so a box does not hide cavities from the mouse.
+
+`resize_handles.py`: the five black squares on a selected symbol or box (corners resize, middle moves), centred on the corners, so they reach past the bounds. The canvas's `_pick_object` asks the selected view's `handle_at` first. `ElectricalSymbol.resize(scale, x, z)` sizes a symbol. Pitfall: leaving a `with point:` block fires no callbacks, so change one component inside and the other outside it, or the bounds go stale.
+
+`housing.py` resizing (2026-12-25): right, top and bottom edges drag (never the terminal edge). `position2d` stays the middle of the cavity stack, so nothing inside moves; the rectangle is drawn and bounded about `_centre()`. Code that moves a housing by the middle of its bounds must take off `centre_offset()`. Pitfall: leaving `with point:` fires no callbacks; `move_to` and `auto_arrange._apply_positions` call `_process_callbacks()` afterwards (2026-12-25).
+
+**What can be moved (2026-12-26, user):** cavities and seated terminals cannot (`can_drag` / `can_rotate` False); they move and turn only with their housing. A loose terminal can be moved and turned (rotation steps as a housing's), not resized; its ring is round and the turn is not saved.
+
+**Terminal trace point (2026-12-26):** `pjt_terminals.trace_point2d_id` is where a schematic trace connects: `cylinder_start`, the stub's bracket end, not where the wire attaches. `terminal.py` writes it on build and on every move (`PJTTerminal.place_trace_point2d`). It can lie just outside the housing's rectangle, so traces are bounded by `electrical_trace_handler.trace_box`, not `housing_box`. The name is drawn raised by `_NAME_RAISE`. Traces are `WIDTH_PIXELS` screen pixels wide.\n\n**Handles and clicks (2026-12-26, user):** nothing moves or sizes on a click that misses. A symbol or box acts only on its handles; a housing on its middle handle (move) and the two corner handles away from the terminals (size; its edges no longer drag). A trace or line drags only once selected. A second click on the selected object, or a near miss that lands on its own housing, only deselects (`canvas_schematic/mouse_handler.py`, which also ignores a few pixels of wobble in a click). Every trace piece drags; a connected end stays put and a jog keeps it connected. A shrinking housing keeps half a cavity clear around what is drawn in it, and its label follows the lower right corner.
+
+**Widths (2026-12-26, user):** traces, lines, box outlines, dots and arrow heads are sized in schematic units, never screen pixels, so zoom scales them with the drawing (`electrical_trace.WIDTH`, `electrical_shape.WIDTH_UNIT` per width step).
+
+**Placing a symbol (2026-12-26, user):** while the toolbar's symbol tool is over a housing, a grey preview shows where the click will put it (`electrical_symbol.show_preview`, drawn by the housing's view). The pointer holds the middle of what is drawn (`centre_at`), which for some symbols is not the drawing's origin.
+
+**Symbol line width (2026-12-26, user):** resizing a symbol changes its width and height only; its lines stay as thick as a trace. `get_vbo` builds a mesh per size step with the stroke scaled the other way (`symbols.mesh_at`).
+
+**Rounded boxes (2026-12-26, user):** a box's corner radius is 2% of its shorter side (`electrical_shape.corner_radius`). Boxes are drawn by their own shader (`gl/shaders/box`), which works the corners, dashes and fill out per pixel; no mesh is built. A box's edge can look flat, raised or recessed (`relief` column, the toolbar's Box Edge button): shaded bands beside the border, lit from the top left. Boxes stack in the order they were added, and a fill is multiplied in (`box_fill` color at the fill percentage), so each one darkens what is under it again (2026-12-26, user). Picking still uses the sharp sides. Lines still use the rectangle mesh. Fills and borders are both drawn by the housing, with no depth writes and without lowering the window's alpha; either one left pale lines round boxes (2026-12-26, user).
+
+**Seeing things on dark boxes (2026-12-26, user):** symbols, traces, their dots, lines, arrow heads and the placing preview are drawn by the ink shader (`gl/shaders/ink`), which lightens them per pixel where the box fills under them are dark (`electrical_shape.set_ink`). Box borders and terminal names are not.
+
+**Hover pointers (2026-12-26):** each view's `drag_cursor(x, z)` mirrors what its `handle_interaction` does on a left press (base: move arrows on a selected object; overrides in `housing.py`, `electrical_symbol.py`, `electrical_shape.py`, `electrical_trace.py`, `wire.py`; corner and edge shapes from `resize_handles.py`).
+
+**Pitfall (2026-12-26):** picking (`hit_test_step3`) runs on a different thread from drawing, with nothing between them. Never swap `_position` / `_scale` on a view to draw or test about another point: a resized housing came out detached from its saved position that way. `housing.py` overrides `BaseVar._draw_position` instead and draws its label directly.

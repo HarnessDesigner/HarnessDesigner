@@ -104,8 +104,16 @@ VBO), following this package's shared generator pattern.
 #### square_outline.py
 
 A hollow picture-frame (a unit box with a taller box cut through it along Y):
-`create_vbo()` takes the mesh from `ocp_ops.build_box_frame_mesh`, disk-cached like `arrow.py`'s.
+`create_vbo()` takes the mesh from `ocp_ops.build_box_frame_mesh` on first use and holds it in memory; no disk cache (2026-12-26: it builds in under 25 ms).
 Not listed in CODEBASE_MAP.md's `shapes/` file list (stale).
+
+#### symbols.py
+The schematic symbols' triangles: reads the SVGs listed by `image/electrical/symbols.json` and builds
+them into `<appdata>/electrical_symbols.hdm` (`build_cache`, called from `cache_primitives`), stamped with
+the application version and rebuilt when it differs. `load(guid, is_user)` returns a symbol's `(N, 2)`
+vertices. `build_user_mesh` scales a user's SVG to fit 100x60 and returns its open line ends. Makes no VBOs and needs no GL context. A changed SVG or `symbols.json` with an unchanged version is
+not noticed: delete the cache file. Only `<path>`, `<g>` and `<title>` are understood (`build_mesh` raises on
+anything else).
 
 #### text.py
 
@@ -151,3 +159,7 @@ Hand-written Cython (registered in `builder/cython_build.py`'s `_HAND_WRITTEN_EX
 #### twisted_wire.py
 
 **Any conductor count (2026-11-05):** `profile` packs 2 to any number of equal conductors (ring up to 5; from 6, conductor 0 in the centre and the rest around it on a ring up to 9, else in stranded layers). **Lay length is clamped (2026-11-05):** `rate_for(tpi, outer_diameter)` is the rate a cable is drawn with (`Wire._build_twist` calls it, not `rate_from_tpi`): the lay length is never shorter than `MIN_LAY_DIAMETERS` (8) cable diameters. The catalogue gives most pairs a flat TPI of 1.0 whatever their size, so a thick pair (the 6.3 mm 12 AWG M27500 pair is 4 diameters per turn) was drawn as a steep, swollen, pinched helix; thin pairs are 12+ diameters per turn at 1 TPI and are unchanged. NOT a mesh generator (NEW 2026-11-05): the maths and the draw call of a twisted pair / triple (`TWISTED_WIRE_DESIGN.md` sections 5 and 7). `profile(count, outer_diameter)` gives each conductor's circle in the cable's cross-section; `plan(rotations, lengths, joined, rate, outer_radius)` works out, for the segments of a bent wire, the twist phase carried across each joint (parallel transport) and the mitre that closes the outside of the bend; `ring_count` sizes a segment's tube. There is no draw call here any more: `TwistedTube` (`TUBE.draw`, `TUBE.draw_pooled`) was removed 2026-11-08 with the per-piece and per-wire draws; `gl/wire_batch.py` draws every tube of a frame with one call and `gl/shaders/faces/vertex.vert` makes every vertex from `gl_VertexID`. `SIDES` must equal `TWIST_SIDES` in that shader. Checked 2026-11-05 with throwaway scripts (offscreen GL render through the real `FacesProgram`, and a numeric copy of the shader maths over 2000 random bends of 5-150 degrees: the end ring of a segment and the start ring of the next agree to 1e-13 mm); the app itself was not run. **Ribbon / jacketed (2026-11-06, step 4):** `ribbon_pitch` / `insulated_diameter` (the catalogue gives no pitch: the smallest of `RIBBON_PITCHES` that holds the bare conductor plus `INSULATION_MM`), `ribbon_profile(count, pitch)` (a row of touching circles across X, pin 1 at -X, the web not drawn), `jacket_diameter(count, insulated)` (the diameter that holds the conductors, for a jacketed part with no `od_mm`) and `rolled(rotation, phase)`; `plan` takes a `start_phase` (the ribbon's roll; rate 0). A ribbon goes through the same shader as a twisted pair with rate 0. Checked offscreen (straight and bent, 12 conductors). **Rounded bends (2026-11-07):** `round_bends(starts, directions, lengths, joined, radius)` replaces each corner between joined segments with a tangent arc drawn as chords of `BEND_STEP` (10 degrees) at a radius of `BEND_RADIUS_DIAMETERS` (1 since 2026-11-07, was 4) diameters of the wire or of the whole cable (never of one conductor in it), cutting the neighbouring segments back (a corner takes at most half of each of its two segments, so on short segments the arc is tighter; a U-turn and a corner at a break in the chain stay corners). It returns `BendPiece`s (`source` = the input segment a straight piece is cut from, -1 for a chord) that `plan` then takes in place of the raw segments, so the mitre only ever closes a gap of at most 10 degrees (3 mm fade for a raw 90 degree corner at 3 mm OD, 0.26 mm rounded). Applies to every look but a ribbon's (`_TwistLook.rounded`): a twisted cable, and a single wire drawn through the twist mode; a ribbon is not rounded. The rounding is done by `twisted_path.build_path` now. 
+
+`symbols.display_name(name)` (2026-12-25): the name a symbol is listed under, title cased with the acronyms of the supplied names in capitals (`_ACRONYMS`; add to it when a new supplied symbol brings one). A word typed with a capital is left alone.
+
+`triangle.create_head_vbo()` (2026-12-26): unit arrow head, tip at the origin along +X, used by schematic lines.

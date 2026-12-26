@@ -1927,12 +1927,13 @@ class MouseHandlerBase:
         :type evt: :class:`~harness_designer.event_records.MouseEvent`
         """
 
-        target = self.canvas.active_handler_obj
-        if target is None:
+        # a toolbar's armed tool is a handler that belongs to no object
+        parent = getattr(self.canvas.active_handler_obj, 'parent', None)
+        if parent is None:
             return
 
         event = _events.GLObjectEvent(_events.EVT_GL_OBJECT_DRAG)
-        event.SetGLObject(target.parent)
+        event.SetGLObject(parent)
         self._send_event(event, evt)
 
     @_check_types.do

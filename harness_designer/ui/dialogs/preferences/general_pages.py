@@ -287,7 +287,8 @@ class AppearancePage(_InterfacePage):
             'Widgets that set their own font keep it.')
 
         self.add_live_group('Toolbars', [
-            _fields.integer('interface', 'toolbar_icon_size', 'Icon size (pixels)', 16, 64),
+            _fields.choice('interface', 'toolbar_icon_size', 'Icon size (pixels)',
+                           [('16', 16), ('32', 32), ('64', 64)]),
             _fields.choice('interface', 'toolbar_button_style', 'Button style',
                            _qt_settings.TOOLBAR_STYLE_CHOICES)
         ])

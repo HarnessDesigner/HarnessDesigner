@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Photoresistor (LDR) symbol</title>
+<path fill="#111" d="M24 20L16.31 17.08L21.08 12.31L24 20Z"/>
+<path fill="#111" d="M34 14L26.31 11.08L31.08 6.31L34 14Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 34L31 34M69 34L94 34M31 27L69 27L69 41L31 41L31 27ZM13 9L20 16M23 3L30 10M26 34C26 47.255 36.745 58 50 58C63.255 58 74 47.255 74 34C74 20.745 63.255 10 50 10C36.745 10 26 20.745 26 34Z"/>
+</svg>

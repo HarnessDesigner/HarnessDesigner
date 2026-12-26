@@ -226,6 +226,23 @@ DDL/seed for the `settings` project-row/app-wide table.
 
 DDL/seed for the `shapes` global lookup table.
 
+#### electrical_trace_paths.py
+`pjt_electrical_trace_paths` (`pjt_table`), `add_pjt_electrical_trace_path()`.
+
+#### electrical_traces.py
+`pjt_electrical_traces` (`pjt_table`), `add_pjt_electrical_trace()`.
+
+#### electrical_symbol_pins.py
+`electrical_symbol_pins` (`table`) and `pjt_electrical_symbol_pins` (`pjt_table`): `add_records()` adds the
+pins of supplied symbols that have none, via `add_electrical_symbol_pins()` / `add_electrical_symbol_pin()`;
+`add_pjt_electrical_symbol_pin()`.
+
+#### electrical_symbols.py
+`electrical_symbols` (`table`) and the project table `pjt_electrical_symbols` (`pjt_table`): `add_records()`,
+`add_electrical_symbols()`, `add_electrical_symbol()` (returns the existing row for a known `guid`),
+`get_electrical_symbol_id()`, `add_pjt_electrical_symbol()`. `data_path` is `image/electrical`. Existing rows
+are never changed. The global tables are made by the app and are not part of the catalog build.
+
 #### splice_types.py
 
 DDL/seed for the `splice_types` global lookup table.
@@ -309,3 +326,5 @@ the code. Point-in-time -- verify claims against the current code before relying
 - `add_records` that is dead: body is `raise NotImplementedError` and every line of its signature ends in `# NOQA` (PyCharm's unused-parameter inspection).
 - Table definitions (`_con.SQLTable(...)` and its `*Field(...)` calls): continuation lines line up with the character after the innermost open bracket (the `references=` line and the `SQLFieldReference` arguments below it each needed one more space).
 - NOT part of the rules, though the reference changed them by hand: re-wrapping long `con.execute(...)` calls in bodies, and removing two stray blank lines inside the `accessories` table. Function bodies were not reflowed.
+
+`electrical_shapes.py` (NEW 2026-12-25, boxes and plain lines in the schematic; tried only off screen): the `pjt_electrical_shapes` table. One table for both, told apart by `kind` (0 line, 1 box); `outline` 0 none, 1 dotted, 2 dashed, 3 solid.

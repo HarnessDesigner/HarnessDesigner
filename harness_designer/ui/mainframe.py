@@ -23,6 +23,7 @@ from OpenGL import GL
 from .. import config as _config
 # from .dialogs import closing_dialog as _closing_dialog
 from . import toolbar as _toolbar
+from .toolbar import schematic_toolbar as _schematic_toolbar
 from . import idle_notifier as _idle_notifier
 from .. import gl as _gl
 from ..gl.canvas_base import interaction as _interaction
@@ -156,7 +157,7 @@ class MainFrame(QtWidgets.QMainWindow):
         """
 
         return [self.system_menu, self.general_toolbar, self.editor_toolbar, self.note_toolbar, self.object_toolbar,
-                self.settings3d_toolbar, self.pegboard_toolbar, self.object_browser.dock, self.editor_db.dock,
+                self.settings3d_toolbar, self.pegboard_toolbar, self.schematic_toolbar, self.object_browser.dock, self.editor_db.dock,
                 self.editor_circuit.dock, self.editor_obj.dock, self.editor_assembly.dock]
 
     @property
@@ -221,7 +222,7 @@ class MainFrame(QtWidgets.QMainWindow):
         The saved window position and size are dropped if the title bar would be off
         every display. It then creates the status bar, editor docks, toolbars, menus,
         plugin host and database table controls, restores the saved dock layout,
-        connects the canvas signals and starts the idle notifier and process manager.
+        connects the canvas signals and starts the idle notifier and download manager.
 
         :param splash: Startup splash that shows the progress text; it is kept until
                        :meth:`_open_project` has finished.
@@ -240,6 +241,7 @@ class MainFrame(QtWidgets.QMainWindow):
 
         self.config = _config.Config
         self._is_closing = False
+        self._write_failure_open = False
 
         # The scraper's web browser is created the first time it is opened
         # (show_scraper_browser), not at startup: it pulls in QtWebEngine.
@@ -461,6 +463,7 @@ class MainFrame(QtWidgets.QMainWindow):
         self.object_toolbar = _toolbar.EditorObjectToolbar(self)
         self.settings3d_toolbar = _toolbar.Setting3DToolbar(self)
         self.pegboard_toolbar = _toolbar.PegBoardToolbar(self)
+        self.schematic_toolbar = _schematic_toolbar.SchematicToolbar(self)
 
         splash.SetText('Loading system menu...')
         splash.flush()
@@ -494,6 +497,7 @@ class MainFrame(QtWidgets.QMainWindow):
         self.editor_pegboard.dock.visibilityChanged.connect(
             lambda visible: self._on_canvas_view_activated('editor_pegboard', visible))
         self.editor_toolbar.set_active_view('editor3d')
+        self.schematic_toolbar.set_active_view('editor3d')
 
         # Dock options and the toolbars' icon size / button style, from
         # Config.interface (Preferences > Appearance). The defaults are what
@@ -683,10 +687,10 @@ class MainFrame(QtWidgets.QMainWindow):
         self._idle_notifier = _idle_notifier.IdleNotifier(self, self._on_idle)
         self._splash = splash
 
-        splash.SetText('Loading Process Manager...')
-        from .. import process as _process
+        splash.SetText('Loading Download Manager...')
+        from .. import resource_downloader as _resource_downloader
 
-        self.process_manager: _process.ProcessManager = _process.ProcessManager(self)
+        self.download_manager: _resource_downloader.DownloadManager = _resource_downloader.DownloadManager(self)
 
     # ------------------------------------------------------------------
     # Dock widget factory
@@ -1084,12 +1088,82 @@ class MainFrame(QtWidgets.QMainWindow):
         self.scraper_editor.panel.assistant.set_context(self.scraper_browser.panel.inspector)
 
     @_check_types.do
+    def write_failed(self, number: int, error: BaseException) -> None:
+        """
+        Ask the user what to do about a batch of changes the write thread could not write.
+
+        Runs on the main thread (the project tables hand the report over with ``CallAfter``). While the dialog is open a second
+        report is ignored: it is the same trouble, and the dialog lists every batch that is kept.
+
+        * Try Again: the write thread writes the batches again. If that fails too the dialog comes back.
+        * Reload Project: what was not written is thrown away and the open project is loaded again from the database.
+        * Discard and Exit: what was not written is thrown away, the write thread drops anything more it is given, and the
+          application closes.
+
+        :param number: The number of the batch that failed.
+        :type number: int
+
+        :param error: The error that was raised.
+        :type error: BaseException
+        """
+
+        if self._write_failure_open or self._is_closing:
+            return
+
+        from .dialogs import write_failure_dialog as _write_failure_dialog
+
+        self._write_failure_open = True
+
+        try:
+            writer = self.project_db.writer
+            dlg = _write_failure_dialog.WriteFailureDialog(self, number, error, list(writer.failed))
+            choice = dlg.exec()
+
+        finally:
+            self._write_failure_open = False
+
+        if choice == _write_failure_dialog.CHOICE_RETRY:
+            writer.retry()
+            return
+
+        self.project_db.discard_pending()
+
+        if choice == _write_failure_dialog.CHOICE_RELOAD:
+            self._reload_project()
+            return
+
+        writer.drop = True
+        self.close()
+
+    @_check_types.do
+    def _reload_project(self) -> None:
+        """
+        Load the open project again from what the database holds.
+
+        The project is constructed again the way :meth:`load_project` does it, which unloads the old one and fills the table caches
+        from the database.
+        """
+
+        from ..objects import project as _proj
+
+        old_project = self._project
+
+        if old_project is None:
+            return
+
+        project_id = old_project.project_id
+        project_name = old_project.project_name
+
+        db_obj = self.project_db.projects_table[project_id]
+        self.project = _proj.Project(self, db_obj, project_name, project_id)
+
+    @_check_types.do
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         """
         Run the staged shutdown when the window is asked to close.
 
         A close during a project load is refused and remembered. Otherwise the
-        coordinate thread is stopped, the project unloaded and the process manager
+        coordinate thread is stopped, the project unloaded and the download manager
         stopped; then the UI layout is saved, the editors and database are closed
         through the application worker and the application quits. The event is ignored
         while those queued steps run, and accepted if a close is asked for again.
@@ -1150,10 +1224,10 @@ class MainFrame(QtWidgets.QMainWindow):
 
         _memory_diagnostics.stop()
 
-        self.logger.info('Stopping Process Manager...')
-        # close_dlg.set_message('Stopping Process Manager...')
+        self.logger.info('Stopping Download Manager...')
+        # close_dlg.set_message('Stopping Download Manager...')
 
-        self.process_manager.stop()
+        self.download_manager.stop()
 
         @_check_types.do
         def _finished() -> None:
@@ -1171,9 +1245,9 @@ class MainFrame(QtWidgets.QMainWindow):
         @_check_types.do
         def _do() -> None:
             """
-            Wait for the processes, save the layout and close everything.
+            Wait for the download threads, save the layout and close everything.
 
-            The process manager is given up to 30 seconds to stop. The editor docks, the
+            The download manager is given up to 30 seconds to stop. The editor docks, the
             log viewer, any scraper docks and the database connection are then closed, and
             :func:`_finished` is queued.
             """
@@ -1181,7 +1255,7 @@ class MainFrame(QtWidgets.QMainWindow):
             count = 0
             import time
 
-            while not self.process_manager.is_stopped:
+            while not self.download_manager.is_stopped:
                 if count == 30:
                     break
 
@@ -1189,7 +1263,7 @@ class MainFrame(QtWidgets.QMainWindow):
                 time.sleep(1)
 
             if count == 30:
-                self.logger.error('Process manager did not shut down properly...')
+                self.logger.error('Download manager did not shut down properly...')
 
             # close_dlg.set_step(2)
             QtWidgets.QApplication.processEvents()
@@ -1240,6 +1314,12 @@ class MainFrame(QtWidgets.QMainWindow):
 
             if self.scraper_browser is not None:
                 _run('Closing Web Browser....', self.scraper_browser.Destroy, 10)
+
+            # Every change still waiting in the write cache is written and committed before the connection goes. The editors closed
+            # above can still change rows, so this comes after them.
+            from ..database.project_db import write_thread as _write_thread
+
+            _run('Writing pending database changes....', _write_thread.stop_all, 11)
 
             _run('Closing Database Connection....', self.db_connector.close, 11)
 
@@ -1509,6 +1589,10 @@ class MainFrame(QtWidgets.QMainWindow):
             # the crash investigation this all traces back to.
             from .. import shapes
             from .. import task_threads as _task_threads
+            from ..shapes import symbols as _symbols
+
+            # asked before cache_primitives rebuilds the file
+            symbols_stale = _symbols.is_stale()
 
             # Built on a task thread. The wait runs the event loop, so the window and the splash stay alive; the user's input
             # is held back until it is done.
@@ -1518,6 +1602,14 @@ class MainFrame(QtWidgets.QMainWindow):
                 _task_threads.submit(shapes.cache_primitives, self, self._splash, estimate=5.0, gl=True).wait()
             finally:
                 QtWidgets.QApplication.restoreOverrideCursor()
+
+            if symbols_stale:
+                # a new application version may ship symbols the database has no row for
+                try:
+                    self.global_db.electrical_symbols_table.sync_supplied(self._splash)
+                except Exception as err:  # NOQA
+                    self.logger.traceback(err, 'unable to add the schematic symbols to the database')
+                    _symbols.invalidate()
 
             if self._splash is not None:
                 import time
@@ -3815,6 +3907,7 @@ class MainFrame(QtWidgets.QMainWindow):
 
         self._active_canvas_view = view_key
         self.editor_toolbar.set_active_view(view_key)
+        self.schematic_toolbar.set_active_view(view_key)
 
     # QDockWidget.visibilityChanged / raise_() is the Qt equivalent for
     # focus-tracking; this stub preserves the hook for future use.

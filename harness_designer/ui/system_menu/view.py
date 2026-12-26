@@ -83,6 +83,9 @@ class ViewMenu(QtWidgets.QMenu):
         self.settings3d_toolbar = self.addAction('3D Settings Toolbar')
         self.settings3d_toolbar.triggered.connect(self.on_show_settings3d_toolbar)
 
+        self.schematic_toolbar = self.addAction('Schematic Toolbar')
+        self.schematic_toolbar.triggered.connect(self.on_show_schematic_toolbar)
+
     @_check_types.do
     def on_show_general_toolbar(self) -> None:
         """
@@ -118,6 +121,15 @@ class ViewMenu(QtWidgets.QMenu):
 
         self.mainframe.object_toolbar.show()
         self.mainframe.object_toolbar.raise_()
+
+    @_check_types.do
+    def on_show_schematic_toolbar(self) -> None:
+        """
+        Show the schematic toolbar and bring it to the front.
+        """
+
+        self.mainframe.schematic_toolbar.show()
+        self.mainframe.schematic_toolbar.raise_()
 
     @_check_types.do
     def on_show_settings3d_toolbar(self) -> None:

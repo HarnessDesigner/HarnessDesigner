@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+<title>Variable inductor symbol</title>
+<path fill="#111" d="M68 11.6L65.49 19.43L60.47 14.92L68 11.6Z"/>
+<path fill="none" stroke="#111" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 34L26 34C26 29.582 28.686 26 32 26C35.314 26 38 29.582 38 34C38 29.582 40.686 26 44 26C47.314 26 50 29.582 50 34C50 29.582 52.686 26 56 26C59.314 26 62 29.582 62 34C62 29.582 64.686 26 68 26C71.314 26 74 29.582 74 34L94 34M32 52L64 16"/>
+</svg>

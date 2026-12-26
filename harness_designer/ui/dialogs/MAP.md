@@ -54,6 +54,21 @@ Escape is ignored by `keyPressEvent`. Close-time cleanup belongs in `done()`: OK
 
 `DimensionsDialog` -- prompts for a catalog part's length/width/height when the catalog leaves one or more at 0.0 (a 0.0 dimension collapses that axis in the placeholder VBO, making the object invisible); meant to be called from every `start_add` classmethod right after the user picks a part, before any project row is created.
 
+#### write_failure_dialog.py
+
+(NEW 2026-12-22) `WriteFailureDialog(BaseDialog)` -- shown by `MainFrame.write_failed` when the project write thread could not write a batch (`DATABASE_READ_CACHE_WRITE_THREAD.md` 1.9). Everything it tells the user is in ONE read-only multi line `QPlainTextEdit` (fixed font, no wrapping), so it has scroll bars and the text can be selected and copied into an issue report (the user's rule: data is never in labels). `describe_failure(number, error, failed)` writes the text: what happened, what the three buttons do, the traceback of the error, and every kept batch (table, DELETE/INSERT/UPDATE, the SQL and the first three parameter rows). Three action buttons, no OK/Cancel, no Escape: `exec()` returns `CHOICE_RETRY` (Try Again), `CHOICE_RELOAD` (Reload Project) or `CHOICE_EXIT` (Discard and Exit). Checked offscreen with `D:\harness_designer_tmp\scripts\write_failure_dialog_check.py` (16 checks, `BaseDialog` replaced by a stand-in); not seen in the app.
+
+#### electrical_symbol_pins.py
+
+`ElectricalSymbolPinsDialog` -- place and name the connection points of a user's new symbol on a preview
+(`PinCanvas`) drawn from the renderer's triangles. Click places (snapping to line ends, Alt free), drag moves,
+Remove / Delete removes. Enter in a name must not press OK, so no button is a default one.
+
+#### electrical_symbol_picker.py
+
+`ElectricalSymbolDialog` -- pick the schematic symbol to place, from the database's symbols as named icons.
+Its "New Symbol..." button adds a user's own (`handlers/electrical_symbol_handler.add_symbol`).
+
 #### error.py
 
 `ErrorDialog` -- generic error dialog: an icon, the message, any widgets the caller passes in and OK. A plain `QDialog`, not a `BaseDialog`.
