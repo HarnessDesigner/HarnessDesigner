@@ -4,6 +4,9 @@
 
 # HarnessDesigner
 
+
+**FIRST RELEASE!!!**
+
 Wiring harness design software — currently in active development (WIP).
 
 CAD style software for designing wiring harnesses for just about anything
@@ -82,6 +85,25 @@ raw data and write the script needed to scrape the parts information.
 ---
 
 ## Screenshots
+
+
+Here are some updated screen shots..
+![img.png](img.png)
+</br>
+</br>
+![img_1.png](img_1.png)
+</br>
+</br>
+![img_2.png](img_2.png)
+</br>
+</br>
+![img_3.png](img_3.png)
+</br>
+</br>
+![img_4.png](img_4.png)
+</br>
+</br>
+![img_5.png](img_5.png)
 
 I am woeking on adding support for multi conductor cables/wires. This will support 
 ribbon cables, twisted cables and multi-conductor cables. This includes jacketed and 
