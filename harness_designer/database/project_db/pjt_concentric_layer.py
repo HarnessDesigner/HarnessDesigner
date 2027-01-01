@@ -19,6 +19,7 @@ from ...crash_dump import capturable, dump_property
 if TYPE_CHECKING:
     from . import pjt_concentric as _pjt_concentric
     from . import pjt_concentric_wire as _pjt_concentric_wire
+    from . import pjt_bundle_cable as _pjt_bundle_cable
 
 
 class PJTConcentricLayersTable(PJTTableBase):
@@ -182,6 +183,31 @@ class PJTConcentricLayer(PJTEntryBase, NotesMixin):
             res.append(self._table.db.pjt_concentric_wires_table[db_id[0]])
 
         return res
+
+    @property
+    @_check_types.do
+    def cables(self) -> list["_pjt_bundle_cable.PJTBundleCable"]:
+        """
+        The rows of the cables that sit in this layer.
+
+        :returns: The rows, in the order the table returns them.
+        :rtype: list[PJTBundleCable]
+        """
+
+        return self._table.db.pjt_bundle_cables_table.for_layer(self.db_id)
+
+    @property
+    @_check_types.do
+    def members(self) -> list["_pjt_concentric_wire.PJTConcentricWire | _pjt_bundle_cable.PJTBundleCable"]:
+        """
+        Everything that sits in this layer, wires and cables.
+
+        :returns: The wire rows and then the cable rows; their ``idx`` gives the
+                  order in the layer.
+        :rtype: list
+        """
+
+        return self.wires + self.cables
 
     @property
     @dump_property(severity=2)

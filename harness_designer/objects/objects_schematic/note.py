@@ -4,23 +4,26 @@
 Schematic view of a text note.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Union as _Union
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...geometry import point as _point
 from . import base_schematic as _base_schematic
 from . import electrical_shape as _shape_view
-from ...ui.widgets import context_menus as _context_menus
 from ...gl import materials as _materials
 from ...shapes import text as _text
 from ... import check_types as _check_types
+from ... import plugins as _plugins
+from ...gl.canvas_base import interaction as _interaction
+from ...handlers import electrical_delete as _delete
 from ... import bounds as _bounds
 from ... import config as _config
 from ... import ocp_ops as _ocp_ops
 
 
 if TYPE_CHECKING:
+    from ... import objects as _objects
     from ...ui.editor_schematic import editor_schematic as _editor_schematic
     from ...gl import shaders as _shaders
     from ...database.project_db import pjt_note as _pjt_note
@@ -45,6 +48,9 @@ class Note(_base_schematic.BaseSchematic):
     A note belongs to exactly one view. One that was never placed in the schematic
     is an inert, invisible placeholder here.
     """
+
+    # the Delete key removes it
+    deletable = True
 
     _parent: "_note.Note" = None
     db_obj: "_pjt_note.PJTNote"
@@ -169,6 +175,62 @@ class Note(_base_schematic.BaseSchematic):
                 return housing.db_obj.db_id
 
         return None
+
+    @_check_types.do
+    def handle_interaction(self, last_pos: _point.Point, current_pos: _point.Point, had_motion: bool,
+                           interaction_type: _interaction.MouseInteraction,
+                           clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Show the menu on a right click of the selected text; the canvas asks for the
+        others itself.
+
+        :param last_pos: Where the pointer was.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param current_pos: Where the pointer is.
+        :type current_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the pointer moved while the button was held.
+        :type had_motion: bool
+
+        :param interaction_type: What the mouse did.
+        :type interaction_type: :class:`~harness_designer.gl.canvas_base.interaction.MouseInteraction`
+
+        :param clicked_object: What is under the pointer.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` | None
+
+        :returns: Whether the event was used.
+        :rtype: bool
+        """
+
+        if (self._active_handler is None and clicked_object is self.parent and not had_motion and
+                interaction_type is _interaction.MouseInteraction.RIGHT_UP and
+                self.mainframe.get_selected() is self.parent):
+            QtCore.QTimer.singleShot(0, self._show_menu)
+            return True
+
+        return super().handle_interaction(last_pos, current_pos, had_motion, interaction_type, clicked_object)
+
+    @_check_types.do
+    def _show_menu(self) -> None:
+        """
+        Show the menu at the pointer.
+        """
+
+        menu = self.get_context_menu()
+        self.mainframe.plugin_host.extend_context_menu(menu, self.parent, _plugins.VIEW_SCHEMATIC)
+        menu.exec(QtGui.QCursor.pos())
+
+    @_check_types.do
+    def get_context_menu(self) -> "NoteMenu":
+        """
+        Build the right click menu.
+
+        :returns: The menu.
+        :rtype: :class:`NoteMenu`
+        """
+
+        return NoteMenu(self.editor2d.editor, self)
 
     @_check_types.do
     def _on_label_changed(self, *_: tuple[Any], **__: dict[str, Any]) -> None:
@@ -300,9 +362,6 @@ class Note(_base_schematic.BaseSchematic):
 class NoteMenu(QtWidgets.QMenu):
     """
     Right click menu of a note in the schematic.
-
-    Nothing creates it at present: the schematic ``Note`` does not override
-    ``get_context_menu``.
     """
 
     @_check_types.do
@@ -321,27 +380,12 @@ class NoteMenu(QtWidgets.QMenu):
         self.canvas = canvas
         self.selected = selected
 
-        rotate_menu = _context_menus.Rotate2DMenu(canvas, selected)
-        self.addMenu(rotate_menu)
-
-        mirror_menu = _context_menus.Mirror2DMenu(canvas, selected)
-        self.addMenu(mirror_menu)
-
         action = self.addAction('Set Text')
         action.triggered.connect(self.on_set_text)
 
         self.addSeparator()
-
-        action = self.addAction('Clone')
-        action.triggered.connect(self.on_clone)
-
-        self.addSeparator()
         action = self.addAction('Delete')
         action.triggered.connect(self.on_delete)
-
-        self.addSeparator()
-        action = self.addAction('Properties')
-        action.triggered.connect(self.on_properties)
 
     @_check_types.do
     def on_set_text(self) -> None:
@@ -371,25 +415,9 @@ class NoteMenu(QtWidgets.QMenu):
         QtCore.QTimer.singleShot(0, _do)
 
     @_check_types.do
-    def on_clone(self) -> None:
-        """
-        The "Clone" entry. Not implemented; does nothing.
-        """
-
-        pass
-
-    @_check_types.do
     def on_delete(self) -> None:
         """
-        The "Delete" entry. Not implemented; does nothing.
+        Delete the text.
         """
 
-        pass
-
-    @_check_types.do
-    def on_properties(self) -> None:
-        """
-        The "Properties" entry. Not implemented; does nothing.
-        """
-
-        pass
+        _delete.remove(self.selected)

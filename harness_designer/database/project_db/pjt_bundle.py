@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from . import pjt_concentric as _pjt_concentric
     from . import pjt_bundle_layout as _pjt_bundle_layout
     from . import pjt_wire as _pjt_wire
+    from . import pjt_cable as _pjt_cable
     from . import pjt_point3d as _pjt_point3d
     from . import pjt_point_pegboard as _pjt_point_pegboard
 
@@ -310,19 +311,24 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
     @_check_types.do
     def delete(self) -> None:
         """
-        Delete this bundle row and the layouts on its interior waypoints.
+        Delete this bundle row, the layouts on its interior waypoints and those on a
+        transition branch it was the only cover of.
 
         The waypoint point rows themselves are left alone, deliberately, not an
         oversight; see ``PJTWire.delete``'s own docstring for why (a waypoint point
         isn't necessarily owned exclusively by this bundle, so the same
         shared-anchor-point-reused-as-a-waypoint hazard applies here).
 
+        Its cable-stack layout (``PJTConcentric.delete``) goes with it, unless a
+        transition branch owns it too, and the bundle tag comes off every wire and
+        cable route row. The wires and cables stay placed.
+
         This bundle's own waypoint list rows (``pjt_bundle_paths``) are deleted too, in
         every view. There is no cascade delete to rely on for the bundle layout
         markers, so those are cleaned up here explicitly (through the live object when
-        there is one). Start and stop themselves are never touched: they're owned by
-        whatever transition or other bundle the endpoint is attached to, not by this
-        bundle.
+        there is one). The start and stop points themselves are never touched: they're
+        owned by whatever transition or other bundle the endpoint is attached to, not
+        by this bundle.
 
         Also cascades to this bundle's own peg-board data-table overlay row, if it has
         one (Phase 4 of the point-safety-check rollout, 2026-09-02, see TODO.md and
@@ -350,6 +356,39 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
                     layout_db.delete()
 
         self._table.db.pjt_bundle_paths_table.delete_for_bundle(self.db_id)
+
+        db = self._table.db
+
+        # the cables stay placed; only their being in this bundle goes
+        for row in db.pjt_bundle_cables_table.for_bundle(self.db_id):
+            row.delete()
+
+        concentrics = db.pjt_concentrics_table
+
+        for row in concentrics.select('id', bundle_id=self.db_id):
+            concentric = concentrics[row[0]]
+
+            # one a transition branch owns too stays, as the branch's
+            if concentric.transition_branch_id is None:
+                concentric.delete()
+            else:
+                concentric.bundle_id = None
+
+        # a branch this was the only cover on loses the layouts at its point
+        branches = db.pjt_transition_branches_table
+
+        for point_id in (self.start_position3d_id, self.stop_position3d_id):
+            ending = self._table.select('id', OR=True, start_point3d_id=point_id, stop_point3d_id=point_id)
+            if any(row[0] != self.db_id for row in ending):
+                continue
+
+            for row in branches.select('id', point3d_id=point_id):
+                branches[row[0]].delete_layouts()
+
+        # wires and cables keep their routes; they just no longer run through a bundle there
+        for paths in (db.pjt_wire_paths_table, db.pjt_cable_paths_table):
+            for path in paths.for_bundle(self.db_id):
+                path.bundle_id = None
 
         self.delete_table_overlay()
 
@@ -513,6 +552,21 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
         return res
 
     @property
+    @_check_types.do
+    def cables(self) -> list["_pjt_cable.PJTCable"]:
+        """
+        Every cable that runs through this bundle.
+
+        A cable's membership is its ``pjt_bundle_cables`` row, so unlike
+        :attr:`wires` it does not depend on route tags or on the layout.
+
+        :returns: The cable rows.
+        :rtype: list[PJTCable]
+        """
+
+        return [row.member for row in self._table.db.pjt_bundle_cables_table.for_bundle(self.db_id)]
+
+    @property
     @dump_property(severity=2)
     @_check_types.do
     def concentric(self) -> _Union["_pjt_concentric.PJTConcentric", None]:
@@ -562,7 +616,7 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
 
         That is how it is packed, its outside diameter in metres (the one the bundle
         diameter rule works out from the wires, read without changing anything) and
-        every wire in it.
+        every wire in it, the conductors of its cables included.
 
         :returns: The bundle data.
         :rtype: :class:`~harness_designer.database.project_db.circuit_solver.BundleData`
@@ -572,10 +626,15 @@ class PJTBundle(PJTEntryBase, PartMixin, StartStopPosition3DMixin,
 
         diameter = _bundle_diameter.wires_diameter(self)
 
+        wire_ids = [wire.db_id for wire in self.wires]
+
+        for cable in self.cables:
+            wire_ids.extend(conductor.db_id for conductor in cable.conductors)
+
         return _circuit_solver.BundleData(
             kind=self.bundle_type,
             diameter_m=(diameter or 0.0) / 1000.0,
-            wire_ids=tuple(wire.db_id for wire in self.wires))
+            wire_ids=tuple(wire_ids))
 
     @property
     @_check_types.do

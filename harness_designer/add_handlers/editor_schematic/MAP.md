@@ -14,6 +14,8 @@ waypoints, right click ends). Both are armed on the HOUSING's view, which hands 
 
 `Housing` — single-click placement, mirrors `add_handlers.editor_3d.housing.Housing` — floats freely across the schematic's own flat (Y=0) plane instead of the 3D camera's focal plane.
 
+(2026-12-31) After placing, calls `obj3d.request_model()` so a part with no model gets one built.
+
 #### splice.py
 
 `Splice` — wire-snapping placement. The actual wire-fork cut still goes through the wire's real 3D geometry (`handlers.wire_topology.split_wire_at_point`, same as the 3D editor's version) — the schematic click is mapped onto the wire's 3D chord by fractional arc-length along the wire's full 2D polyline. Also holds `closest_point_on_wire_2d`.

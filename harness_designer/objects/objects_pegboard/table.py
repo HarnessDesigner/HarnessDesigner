@@ -48,6 +48,7 @@ from ...shapes import rectangle as _rectangle
 from ...shapes import cylinder as _cylinder
 from ...geometry import angle as _angle
 from ...geometry import point as _point
+from ...utils import bounding_boxes as _bounding_boxes
 from ...gl import materials as _materials
 from ...gl.canvas_base import interaction as _interaction
 from ...ui.pegboard_table import mdi_host as _mdi_host
@@ -138,6 +139,9 @@ _MIN_TABLE_SIZE_MM = 20.0
 # wire_drop and Table._begin_wire_drag. Smaller than this is still a click.
 _WIRE_DRAG_THRESHOLD_PX = 6.0
 
+# How tall (mm) a floating panel's oriented pick box is made, see PanelPickBoxMixin
+_PICK_BOX_HEIGHT_MM = 1.0
+
 # Cursor shape for each (x_edge, z_edge) resize zone -- see
 # _resize_zone_at's own docstring for what these pairs mean. Diagonal
 # choice (FDiag "\\" vs BDiag "/") follows canvas.py's own documented
@@ -198,8 +202,40 @@ class _TableInteractionHandler:
 _TABLE_HANDLER = _TableInteractionHandler()
 
 
+class PanelPickBoxMixin:
+    """
+    Give the oriented pick box of a flat floating panel a height.
+
+    A table and a concentric section widget are flat quads, and the pooled ray test never hits a box with an edge of no length.
+    The picker falls back to the axis aligned boxes only when no oriented box is hit at all, so a panel lying over anything else
+    was never a candidate and a click on it picked what was under it.
+    """
+
+    @_check_types.do
+    def _compute_obb(self) -> None:
+        """
+        Build the box as any object does, then stretch it up and down.
+        """
+
+        super()._compute_obb()
+
+        if self._is_deleted:
+            return
+
+        low, high = self._vbo.local_aabb
+        half = _PICK_BOX_HEIGHT_MM / 2.0
+        corners = _bounding_boxes.compute_obb(_point.Point(float(low[0]), float(low[1]) - half, float(low[2])),
+                                              _point.Point(float(high[0]), float(high[1]) + half, float(high[2])))
+
+        corners *= self._scale.as_numpy
+        corners @= self._angle
+        corners += self._draw_position().as_numpy
+
+        self._obb[:] = corners
+
+
 @capturable()
-class Table(_base_pegboard.BasePegboard):
+class Table(PanelPickBoxMixin, _base_pegboard.BasePegboard):
     """
     Peg board view of a floating wire table.
 
@@ -725,6 +761,9 @@ class Table(_base_pegboard.BasePegboard):
             with self._scale:
                 self._scale.x = world_w
                 self._scale.z = world_h
+
+            # leaving the block fires none: without this the pick boxes keep the old size
+            self._scale._process_callbacks()  # NOQA
 
             self.db_obj.size = (world_w, world_h)
 

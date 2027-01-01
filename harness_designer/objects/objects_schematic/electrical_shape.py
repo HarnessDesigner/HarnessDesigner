@@ -22,6 +22,7 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 
 from . import base_schematic as _base_schematic
+from ...handlers import electrical_delete as _delete
 from . import resize_handles as _handles
 from ...geometry import point as _point
 from ...geometry import angle as _angle
@@ -70,7 +71,6 @@ _ARROW_COVER = 0.7
 _CORNER = 0.02
 
 # the least width of the shaded bands of a raised or recessed box, and which way each look is lit
-_BEVEL = 0.5
 
 # how much of its set color a housing shows once lit; measured on screen
 _HOUSING_LIT = 0.55
@@ -190,6 +190,9 @@ class ElectricalShape(_base_schematic.BaseSchematic):
     """
     Draws one box or line, which the mouse selects, drags and deletes.
     """
+
+    # the Delete key removes it
+    deletable = True
 
     _parent: "_electrical_shape.ElectricalShape" = None
     db_obj: "_pjt_shape.PJTElectricalShape"
@@ -460,7 +463,7 @@ class ElectricalShape(_base_schematic.BaseSchematic):
 
         width = self._width * WIDTH_UNIT
         self._draw_box(shaders, _HEIGHT, width, color, (0.0, 0.0, 0.0, 0.0), _PATTERNS.get(outline, (0.0, 0.0)),
-                       _RELIEF_SIGN[self._relief], max(width * 1.5, _BEVEL))
+                       _RELIEF_SIGN[self._relief], width)
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
@@ -776,4 +779,4 @@ class ElectricalShapeMenu(QtWidgets.QMenu):
         Delete the box or line.
         """
 
-        self.selected.parent.delete()
+        _delete.remove(self.selected)

@@ -25,6 +25,12 @@ object itself, never a raw location int) is meant to remain the only place in th
 (canvases, `vbo.py`, `materials/material.py`, drag/rotation handlers, floor renderers) gets handed
 a `Program` instance and sets uniforms only through its properties.
 
+**Repeats are not sent:** the transform (`position`, `rotation`, `scale`), `normal_mode` and material
+setters of `FacesProgram` / `EdgesProgram` / `VerticesProgram` send nothing when the program already
+holds the value (`Program._sent`, by uniform name). A raw `glUniform*` write to one of those uniforms
+would leave that record wrong. `forget_sent()` empties it; `CanvasBase._draw_scene` calls it (through
+`ShaderProgram.forget_sent`) at the start of each frame.
+
 #### shader_program.py
 
 `ShaderProgram` — owns one instance each of the 6 `Program` subclasses (`.grid`/`.faces`/

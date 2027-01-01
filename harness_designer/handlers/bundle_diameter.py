@@ -5,25 +5,10 @@
 per-view rendering choice, so both read it from here rather than each
 deriving its own).
 
-**The rule (user, 2026-10-01).** A bundle's diameter is the larger of
-two things: the diameter its own wires actually need, and -- when
-either of its ends is plugged into a transition branch -- that branch's
-own catalog minimum hole size (``part.min_dia``; the bundle can never be
-rendered thinner than a hole it has to pass through). When the
-wire-driven diameter is ITSELF bigger than that floor, the bundle is not
-squeezed down to fit -- instead the branch's own *project-level*
-``diameter`` (the value it's actually set to right now, within its
-catalog ``min_dia``/``max_dia`` range -- not the catalog range itself)
-grows to meet the bundle: "If the diameter of the bundle [is] not able
-to shrink down small enough to align with the smallest diameter of the
-transition branch then the bundle diameter should be set to its
-minimum and the transition branch[']s diameter should increase to meet
-the minimum size of the bundle." This is symmetric, not a one-way
-ratchet: :func:`effective_diameter` keeps every attached branch's own
-``diameter`` equal to ``max(wire-driven diameter, branch's own
-min_dia)`` every time it runs, so a branch that was previously grown by
-a bigger bundle shrinks back down again once the wires no longer need
-the room, same as it grows.
+**The rule (user, 2026-12-28; replaces the branch floor of 2026-10-01).** A bundle cover is as big as the loose pack or
+concentric twist pack of the wires in it. Every transition branch it is plugged into takes that size (the branch row's own
+``diameter``; its catalog range does not limit it), and so does the bundle layout on the branch point. A cover with nothing
+in it has no pack to match: it takes the largest ``part.min_dia`` of its branches, or its own part's when it is on none.
 
 **Wire-driven diameter.** Uses the bundle's own concentric
 (organized-twist) packing layer diameter when it has one -- an exact,
@@ -32,9 +17,10 @@ diameter from the wires' own OD alone: the diameter of the circle whose
 area equals the sum of the wires' own cross-sectional areas
 (``sqrt(sum(od**2))`` -- the gap-free, perfect-packing minimum), scaled
 up by :data:`Config.unorganized_pack_fudge_factor` to account for the
-real gaps a loose, unorganized bundle of wires actually has (deferred by
-the user, 2026-09-30/2026-10-01, until the branch-floor rule above was
-ready; this is that formula).
+real gaps a loose, unorganized bundle of wires actually has.
+
+**Cables (2026-12-27).** A cable that runs through the bundle counts as one
+round member of its own outside diameter, whatever it holds.
 """
 
 from typing import TYPE_CHECKING
@@ -68,9 +54,9 @@ def _wires_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float | None:
     :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
 
     :returns: The diameter in millimetres, or ``None`` if the bundle has no
-              concentric layer and no wires. Such an empty (skeleton) bundle has
-              no wire-driven floor, only whatever an attached branch's own minimum
-              dictates (see :func:`effective_diameter`).
+              concentric layer, no wires and no cables. Such an empty (skeleton)
+              bundle has no wire-driven floor, only whatever an attached branch's
+              own minimum dictates (see :func:`effective_diameter`).
     :rtype: float | None
     """
 
@@ -80,11 +66,11 @@ def _wires_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float | None:
         if layers:
             return layers[-1].diameter
 
-    wires = bundle_db_obj.wires
-    if not wires:
+    members = bundle_db_obj.wires + bundle_db_obj.cables
+    if not members:
         return None
 
-    area_equivalent = math.sqrt(sum(wire.part.od_mm ** 2 for wire in wires))
+    area_equivalent = math.sqrt(sum(member.part.od_mm ** 2 for member in members))
     return area_equivalent * Config.unorganized_pack_fudge_factor
 
 
@@ -102,7 +88,7 @@ def wires_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float | None:
     :type bundle_db_obj: :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
 
     :returns: The diameter in millimetres, or ``None`` if the bundle has no
-              concentric layer and no wires.
+              concentric layer, no wires and no cables.
     :rtype: float | None
     """
 
@@ -172,7 +158,7 @@ def _wires_diameter_including(bundle_db_obj: "_pjt_bundle.PJTBundle", extra_od: 
     :rtype: float
     """
 
-    ods = [wire.part.od_mm for wire in bundle_db_obj.wires]
+    ods = [member.part.od_mm for member in bundle_db_obj.wires + bundle_db_obj.cables]
     if extra_od is not None:
         ods.append(extra_od)
 
@@ -257,13 +243,10 @@ def effective_diameter(bundle_db_obj: "_pjt_bundle.PJTBundle") -> float:
     """
 
     branches = _attached_branches(bundle_db_obj)
-    branch_floor = max((branch.part.min_dia for branch in branches), default=0.0)
 
-    wires_diameter = _wires_diameter(bundle_db_obj)
-    if wires_diameter is None:
-        diameter = branch_floor if branches else bundle_db_obj.part.min_dia
-    else:
-        diameter = max(wires_diameter, branch_floor)
+    diameter = _wires_diameter(bundle_db_obj)
+    if diameter is None:
+        diameter = max((branch.part.min_dia for branch in branches), default=bundle_db_obj.part.min_dia)
 
     for branch in branches:
         if diameter != branch.diameter:
@@ -284,7 +267,8 @@ def refresh_diameter(bundle_obj: "_bundle_obj.Bundle") -> None:
 
     Each view's own ``refresh_diameter()`` independently calls
     :func:`effective_diameter` (a harmless, idempotent re-run of the same
-    branch-growth side effect) and recomputes its geometry. This mirrors the other
+    branch-sizing side effect) and recomputes its geometry. The layouts at the
+    bundle's two ends take the new size too. This mirrors the other
     view-pair refreshes in the codebase (e.g. ``refresh_waypoints()``), which have
     no single cross-view entry point either.
 
@@ -294,3 +278,10 @@ def refresh_diameter(bundle_obj: "_bundle_obj.Bundle") -> None:
 
     bundle_obj.obj3d.refresh_diameter()
     bundle_obj.objpegboard.refresh_diameter()
+
+    # a layout keeps the size it was made with; the peg board's keeps none
+    diameter = bundle_obj.db_obj.diameter
+
+    for layout_db in (bundle_obj.db_obj.start_layout, bundle_obj.db_obj.stop_layout):
+        if layout_db is not None:
+            layout_db.get_object().obj3d.set_diameter(diameter)

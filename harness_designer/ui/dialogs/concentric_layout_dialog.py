@@ -10,12 +10,9 @@ similar question comes up as the preselected option.
 
 from typing import TYPE_CHECKING, Any
 
-import threading
-from PySide6 import QtCore
 from PySide6 import QtWidgets
 
 from . import dialog_base as _dialog_base
-from ... import app as _app
 from ... import check_types as _check_types
 from ... import plugins as _plugins
 from ...plugins import ai as _ai
@@ -181,12 +178,12 @@ def repack_concentric(mainframe: "_ui.MainFrame", concentric: "_pjt_concentric.P
     if not done:
         return False
 
-    _refresh_section(concentric)
+    refresh_section(concentric)
     return True
 
 
 @_check_types.do
-def _refresh_section(concentric: "_pjt_concentric.PJTConcentric") -> None:
+def refresh_section(concentric: "_pjt_concentric.PJTConcentric") -> None:
     """
     Reload the concentric section widget when it is showing.
 
@@ -210,8 +207,6 @@ _APP_SETTINGS = 'application'
 _AI_KEY = 'ai_plugin'
 
 # the recommendations in flight: the Session's worker thread calls back into closures that must not be collected
-_pending: list[dict[str, Any]] = []
-
 
 @_check_types.do
 def active_ai_plugins(mainframe: "_ui.MainFrame") -> list[tuple[str, str, Any]]:
@@ -293,235 +288,25 @@ def choose_ai_plugin(mainframe: "_ui.MainFrame", change: bool = False) -> tuple[
 
 
 @_check_types.do
-def _call_in_gui(function: Any) -> Any:
-    """
-    Run a function on the GUI thread and wait for what it returns.
-
-    This is called from a Session's worker thread.
-
-    :param function: Callable that takes no arguments.
-    :type function: Any
-
-    :returns: What the function returned.
-    :rtype: Any
-
-    :raises BaseException: Whatever the function raised, raised again on the
-                           waiting thread.
-    """
-
-    done = threading.Event()
-    box: dict[str, Any] = {}
-
-    def run() -> None:
-        """
-        Call the function, keep its result or error and wake the waiting thread.
-        """
-
-        try:
-            box['result'] = function()
-        except BaseException as error:  # NOQA -- handed back to the waiting thread
-            box['error'] = error
-        finally:
-            done.set()
-
-    _app.CallAfter(run)
-    done.wait()
-
-    if 'error' in box:
-        raise box['error']
-
-    return box.get('result')
-
-
-@_check_types.do
-def _ask_the_user(mainframe: "_ui.MainFrame", question: str, options: list[str]) -> tuple[str, str] | None:
-    """
-    Show what the AI's ``ask_user`` tool asks.
-
-    The options are shown with a reason field, or a text box is shown when the AI
-    gave no options.
-
-    :param mainframe: The main window.
-    :type mainframe: :class:`~harness_designer.ui.MainFrame`
-
-    :param question: The AI's question.
-    :type question: str
-
-    :param options: The choices the AI offered, may be empty.
-    :type options: list[str]
-
-    :returns: The answer and the reason, or ``None`` when the user cancels or types
-              nothing.
-    :rtype: tuple[str, str] | None
-    """
-
-    if options:
-        answer = ask(mainframe, 'The AI asks', question, options, None)
-        return None if answer is None else (options[answer[0]], answer[1])
-
-    text, ok = QtWidgets.QInputDialog.getText(mainframe, 'The AI asks', question)
-    return (text.strip(), '') if ok and text.strip() else None
-
-
-@_check_types.do
 def repack_concentric_with_ai(mainframe: "_ui.MainFrame", concentric: "_pjt_concentric.PJTConcentric") -> None:
     """
-    Run the "Re-pack Concentric with AI..." action.
-
-    The AI recommends one of the layouts the rules allow and the user decides. With
-    only one possible layout there is nothing to recommend and it is written at
-    once. A failure of the AI (no key, no network, an unusable answer) is reported
-    and the user chooses without it. Closing the progress box with Cancel stops the
-    AI and changes nothing.
+    Open the AI re-pack dialog for the section a cable belongs to.
 
     :param mainframe: The main window.
-    :type mainframe: :class:`~harness_designer.ui.MainFrame`
+    :type mainframe:  :class:`~harness_designer.ui.mainframe.MainFrame`
 
-    :param concentric: The concentric to lay out.
-    :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+    :param concentric: The cable to re-pack.
+    :type concentric:  :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
     """
 
-    from ...handlers import concentric_handler as _concentric_handler  # NOQA -- avoid a cycle at import time
-    from ...concentric import ai as _concentric_ai  # NOQA
+    from . import concentric_repack_dialog as _repack_dialog  # NOQA -- it imports this module
 
-    def asker(title: str, text: str, options: list[str], default: int | None) -> tuple[int, str] | None:
-        """
-        Put a question of the packer to the user with :func:`ask`.
+    bundle = concentric.bundle
 
-        :param title: Dialog title.
-        :type title: str
-
-        :param text: The question.
-        :type text: str
-
-        :param options: The choices.
-        :type options: list[str]
-
-        :param default: Row to preselect.
-        :type default: int | None
-
-        :returns: The chosen index and the reason, or ``None`` when cancelled.
-        :rtype: tuple[int, str] | None
-        """
-
-        return ask(mainframe, title, text, options, default)
-
-    try:
-        plan = _concentric_handler.plan_repack(mainframe, concentric)
-    except ValueError as err:
-        QtWidgets.QMessageBox.warning(mainframe, 'Re-pack Concentric', str(err))
+    if bundle is None:
+        QtWidgets.QMessageBox.information(mainframe, 'Re-pack with AI', 'Only a bundled section can be re-packed.')
         return
 
-    if plan is None:
-        return
-
-    question = _concentric_handler.tradeoff_question(plan)
-
-    if question is None:
-        if _concentric_handler.complete_repack(mainframe, plan, asker):
-            _refresh_section(concentric)
-
-        return
-
-    chosen = choose_ai_plugin(mainframe)
-
-    if chosen is None:
-        return
-
-    _plugin_id, name, plugin = chosen
-    progress = QtWidgets.QProgressDialog(f'Asking {name} to recommend a layout...', 'Cancel', 0, 0, mainframe)
-    progress.setWindowTitle('Re-pack Concentric')
-    progress.setWindowModality(QtCore.Qt.WindowModality.WindowModal)
-    progress.setMinimumDuration(0)
-    state: dict[str, Any] = {'finished': False, 'session': None}
-    _pending.append(state)
-
-    def finish(proposal: Any, error: Exception | None) -> None:
-        """
-        Close the progress box and Session and complete the repack.
-
-        Runs on the GUI thread. Does nothing when the request has already finished or
-        been cancelled.
-
-        :param proposal: What the AI recommended, ignored when there is an error.
-        :type proposal: Any
-
-        :param error: Why the AI failed, or ``None``.
-        :type error: Exception | None
-        """
-
-        if state['finished']:
-            return
-
-        state['finished'] = True
-        progress.close()
-        state['session'].close()
-
-        if state in _pending:
-            _pending.remove(state)
-
-        if error is not None:
-            QtWidgets.QMessageBox.warning(
-                mainframe, 'Re-pack Concentric', f'{name} could not recommend a layout ({error}). Choose one yourself.')
-            proposal = None
-
-        if _concentric_handler.complete_repack(mainframe, plan, asker, proposal):
-            _refresh_section(concentric)
-
-    def on_done(proposal: Any, error: Exception | None) -> None:
-        """
-        Hand the AI's result over to the GUI thread.
-
-        It is called on the Session's worker thread.
-
-        :param proposal: What the AI recommended.
-        :type proposal: Any
-
-        :param error: Why the AI failed, or ``None``.
-        :type error: Exception | None
-        """
-
-        # the Session's worker thread: hand over to the GUI thread
-        _app.CallAfter(finish, proposal, error)
-
-    def on_cancel() -> None:
-        """
-        Stop the AI when the user cancels the progress box.
-        """
-
-        if state['finished']:
-            return
-
-        state['finished'] = True
-        state['session'].close()
-
-        if state in _pending:
-            _pending.remove(state)
-
-    progress.canceled.connect(on_cancel)
-
-    def ask_user(question_text: str, options: list[str]) -> tuple[str, str] | None:
-        """
-        Ask the user a question for the AI and wait for the answer.
-
-        :param question_text: The AI's question.
-        :type question_text: str
-
-        :param options: The choices the AI offered, may be empty.
-        :type options: list[str]
-
-        :returns: The answer and the reason, or ``None`` when there is none.
-        :rtype: tuple[str, str] | None
-        """
-
-        return _call_in_gui(lambda: _ask_the_user(mainframe, question_text, options))
-
-    try:
-        state['session'] = _concentric_ai.recommend(plugin, plan.elements, question, plan.store, ask_user, on_done)
-    except Exception as err:  # NOQA -- a plugin that cannot even start a Session
-        state['finished'] = True
-        _pending.remove(state)
-        QtWidgets.QMessageBox.warning(mainframe, 'Re-pack Concentric', f'{name} could not be started ({err}).')
-        return
-
-    progress.show()
+    dialog = _repack_dialog.RepackDialog(mainframe, mainframe.project.ptables, [bundle])
+    dialog.open()
+    dialog.start()

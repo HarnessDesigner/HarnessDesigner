@@ -223,6 +223,8 @@ A stepping stone to 3.14t: move work off the main thread, which stays the only o
 - Still open: a drag or two-click placement paused longer than the timeout looks idle, so database cleanup should skip its step while one is active.
 - Timing tests are standalone scripts in `D:\harness_designer_tmp\scripts` (`ping_handoff.py`, `ping_capped.py`, `later_gap.py`, `idle_on_main.py`).
 
+**Peg board rope pull thread (user, 2026-12-28; built, not run in the app):** the user asked for a thread that runs the board's rope pull: it sleeps until a mouse move lands on it, and while a step runs only the newest waiting move is kept. The user: do not change the event handler code to thin mouse moves, the thread does that naturally; the thread does not deal with GL contexts, it only tells the render thread to draw (non-blocking). Code: `drag_handlers/editor_pegboard/rope_pull_thread.py` (rules in that directory's `MAP.md`). The drag step had been running on the MAIN thread (the worker waited on `CallAfter`). One exception to "every change to the data cache runs on the main thread" (2026-12-20): this thread makes its own (`main_call.make_changes_here`), measured 0.32 s a step against 1.1 s with each change sent to the main thread. The user (2026-12-29) wants it to use the cache and signal the write, which is what it does: it runs no SQL. It must never wait for the main thread, which waits for it at release.
+
 **Pool call model (user, 2026-12-02):** the controlling worker runs each event callback, and the callback hands work to the pool three ways: blocking (result needed now), non-blocking with nothing back, non-blocking with a done callback. A `Batch` object knows when all pieces have finished; `done` runs on the controlling worker and sends main-thread work with `CallAfter`. Pool threads get copies and change nothing shared. On a GIL build the run permit must give the controlling worker first claim (plain lock: 166 ms for a 4 ms blocking call).
 
 **Measured on 3.14t (2026-12-03):** the user has free-threaded Python at `C:\python3.14t` (3.14.10; only pip installed at that time, the CI-built PySide6 wheels since) and asked for the pool tests to be run on it. Pool of 30 on 16 cores ran pure-Python work 6-15x faster than 3.11.14 on one thread; one thread alone is 2-23% slower on 3.14t. Pieces need to be about 1 ms or more, and objects shared between threads scale poorly. Code launched through `runpy.run_path` scaled far worse. Numbers: section 9 of `THREADING_DESIGN.md`. A standard (lock on) 3.14.7 for like-for-like comparison is `pythonw.exe` in `D:\actions-runner\_work\_tool\Python\3.14.7\x64-freethreaded` (`python.exe` there is the free-threaded one); against it, free threading costs 2-32% on one thread.
@@ -629,20 +631,40 @@ which is all the old `handlecookie()` merging did by hand. Keep ONE session for 
 user (a fresh session once at most), do not work around it. Never put a cookie value in the repo. `scrapers/common.fetch` already refuses to retry a 403 / 429. Other manufacturers' sites get their own
 politeness (a few threads at most, as the README says); this 10 ms figure is TE's.
 
-### Rope pull / slack cascade rules (user, 2026-11-10)
+### Rope pull: the harness is towed like a real one on the floor (user, 2026-12-28)
 
-The user's model for dragging anything on the peg board, wire / conductor / cable / bundle alike: a move first uses the slack of the thing it
-pulls on (bends are taken out); only when that is straight does it pull the far end, and that cascades down the line (housing -> conductors ->
-cable -> the conductors on the cable's other end ...). The other way, slack is introduced as bends until the thing would fold over on itself;
-past that the far end is PUSHED, and slack is introduced in the next piece, and so on; if there is nowhere to push, the operation stops.
-A cable is a rope between its two ends (a pull on a lead drags that END of the cable, not the whole cable); wire service loops move with the
-pulls and stay in line with the wire. **Why:** the user found cables, conductors and loops behaving wrongly in the pegboard (stretching past
-the 3D length, the cable's own slack unused). **How to apply:** code is in `handlers/rope_pull_handler.py` (`_fold_limit`, `_pushed_far_position`,
-`_cable_node`, the `'loop'` node kind) -- see its `handlers/MAP.md` entry; the fold limit is `zigzag_length_factor` diameters (not a bend-radius
-rule) and a loop's length in a run is the straight start-to-stop span, never its coil length. A loop or splice must share its board end points
-with the wires beside it (`objects/project.py` `_link_junction_board_points` repairs old data at load).
+**The user's words (2026-12-28):** "when the wires that exit a bundle that are attached to a housing meet the same length as what they are in
+the 3D view the entire bundle needs to pull which will in turn pull on any attached transitions pulling on any attached bundles which pulls on
+any wires exiting a bundle which pulls on a housing at the other end. Think real live if I had a harness spread out across a floor like what is
+done in the pegboard view and I grab one of the connectors and pull it.. what would happen if there is no slack anywhere in the harness? a lot
+of things would be moving. The trick with this is to be as close to realistic as possible so when a pull occurs and if there is a transition and
+that transition splits the harness into Y and each branch comes off at an angle the direction those branches is going to get pulled on it not
+going to be the same direction that the housing is being pulled.. If slack it to be introduced it will be introduced into the wires sticking out
+first and when 50% of the wire has been slacked then push slack into the first bundle. Slack should not be realized past that point. Should the
+housing move past that first bundle it will simply start puling the slack out."
 
-**Pinned wires have no 3D length on the board (user, 2026-11-11):** the 3D and board views do not share positions, so for conductors / bundled wires that plug into a housing the point where they group (cable split plane, bundle end) can be anywhere relative to the housing. Do not hold such a wire to its 3D length and do not give it slack: per cable (bundle) end and housing, the LONGEST wire (loops' coil length added; loops are not drawn on the board) is the most any of them may be; shorter ones are straight; moving the housing is fine while none exceeds that. Free ends keep the 3D length rule. Done for cable leads (`_pinned_info`); bundle wires still to do (`bundle_wire_model.py`). The length that counts is from the back of the cavity (the cavity's `wire_position`, past the terminal stub) to the cable end; everything inside the housing is fixed and moves only with the housing; a loop adds its straightened-out wire length. Projects made before the stub points were tagged (1, 3, 4) do not match: use a fresh project.
+**How to apply:** no drag is refused; everything with no slack left follows, each branch along its own direction (a drag that takes slack out stops when it is out, see below); things that are
+towed turn to trail behind. Pushing never reaches past the first bundle. Code: `handlers/rope_tow.py` (physics) and `_Tow` in
+`handlers/rope_pull_handler.py` -- see `handlers/MAP.md`. This replaces the 2026-11-10 rules that a fold PUSHES the far end piece after piece
+and that a drag stops when nothing can give (`_pushed_far_position`, `pull_node` and the `'loop'` node kind are gone; do not bring them back).
+Still true from 2026-11-10: a cable is a rope between its two ends (a pull on a lead drags that END of the cable, not the whole cable), a loop's
+length in a run is the straight start-to-stop span, never its coil length, the fold limit is `zigzag_length_factor` diameters, and a loop or
+splice must share its board end points with the wires beside it (`objects/project.py` `_link_junction_board_points` repairs old data at load).
+Turning towed connectors and transitions was Claude's reading of "as close to realistic as possible"; the user has not seen it in the GUI yet.
+
+**A pull stops once the slack is out (user, 2026-12-28):** "as an example if I click and drag a housing and there is slack in the wires once the clack has been removed from the wires the pull should stop. It will force me to release the button and click and drag again if there is no slack in the wires and the wires go into a bundle the slack will be removed from that bundle. once there is no slack in the bundle the drag will stop. This will happen all the way down the line.  If there is no slack  in anything  the drag can continue without ever stopping. I want it this way because it will make it easier to make the sections of a harness so they are stretched out properly without pulling somewhere else  that may not be wanted." **How to apply:** `PullStop` / `_Tow.loose_pairs` in `handlers/rope_pull_handler.py`; release writes what was drawn.
+
+**Bundles are locked on the wires; the board keeps the 3D lengths (user, 2026-12-28):** where a bundle sits on its wires is decided by
+the 3D view, and dragging on the peg board never slides wires through a bundle or a transition. The wire sticking out of the harness where it
+meets a connector is always the same length as in 3D, bundle lengths are identical to 3D, and wires not in bundles keep their 3D length.
+**Why:** dragging one housing pulled wires through the bundles and transitions and moved housings elsewhere in the harness (the complaint was
+the SLIDING; moving far housings because the whole harness is taut is wanted, see above). **This replaces** the 2026-11-11 rule that leads into
+a housing have no 3D length on the board (`_pinned_info`, caps, `straighten_pinned_leads`, `bundle_wire_model.py`: all removed; do not bring
+them back). **How to apply:** `handlers/rope_pull_handler.py` treats a routed wire as free stretches (`_stretches`). Unchanged: the length that
+counts runs from the back of the cavity (the cavity's `wire_position`, past the terminal stub); everything inside the housing is fixed and moves
+only with the housing. Projects made before the stub points were tagged (1, 3, 4) do not match: use a fresh project.
+
+**Bundle layouts where a cover meets a transition branch (user, 2026-12-28):** "we need to add bundle layouts where a transition branch meets a bundle cover. These layouts will only exist when a bundle cover is attached to a transition branch. the layout is attached to the branch point and is not moveable by the user. it will move when the transition moves/rotates. the layout shall be sized the same at the branch and the branch is sized the same as the bundle cover and the bundle cover diameter is sized to match  the loose pack or concentric twist pack of the wires in the bundle." **How to apply:** `handlers/bundle_layout_handler.ensure_branch_layouts` and `handlers/bundle_diameter.py`. The last sentence replaces the 2026-10-01 rule that a cover is never thinner than the branch's catalog minimum.
 
 **Peg-board wire tables list conductors and cables (user, 2026-11-11):** a housing's table: one row per conductor (the conductor's own values and the picture of the one conductor; the pieces of a lead cut by wire service loops are ONE row); a bundle's / transition's table: a row per cable (cable values and picture) that a double click expands into its conductors; every row of a cable has the same background colour, the cable's own dark colour stored in `pjt_cables.bg_color` (user, 2026-11-11: persists between restarts, dark for the dark theme); selecting a conductor selects it in every table that has it (expanding a folded cable there). Built in `ui/pegboard_table/wire_table.py`.
 
@@ -651,6 +673,14 @@ with the wires beside it (`objects/project.py` `_link_junction_board_points` rep
 **Solder sleeve data and rules (user, 2026-11-11):** TE's sleeve data is often wrong or missing, and that is TE's fault, not ours; the user's figures read from the customer drawings (`splices.cad`) are 100% correct and win over TE's (`harness_designer_database/scripts/sleeve_sizes_from_drawings.py` holds them; run it after any re-scrape or `sleeve_sizes_from_te.py`, it is idempotent). Product length really is TE's drawing length (a 3 mm sleeve can be 29 mm long). Type `Shielding Solder Sleeve` = plain round sleeve usable on a shielded cable; sleeves with unequal ends, odd shapes or made for a terminal are NOT used. A catalog pigtail is 150 mm from the MIDDLE of the sleeve and cannot be dragged longer; a user-added pigtail has no length limit but cable OD + pigtail OD must fit the sleeve (`fits_pigtail`). Run the app's tests with `C:\Python3.11.14\python.exe` (the other interpreters have no PySide6; `C:\Python310`'s pandas does not load against its numpy 2.2.6, which `logger/log_handler.py` imports).
 
 **Clip the shield (user, 2026-11-11):** a shield is connected (grounded) at ONE end only, or at none (it is then just a protective jacket), so either end or both can be clipped: the integer column `pjt_cables.shield_clipped` (0 none, 1 start, 2 stop, 3 both) holds it. **Clip Shield** in the 3D cable menu turns into **Unclip Shield** (like Split / Join; unclip makes the shield's lead again), and the sleeve and clip items work only on a SPLIT end; joining an end deletes its sleeve and resets its clip to unclipped. A clipped end has no shield lead (`split_end` makes none) and Add Solder Sleeve is greyed out; with a sleeve on the end Clip is greyed out.
+
+**Never overshoot (user, 2026-12-29):** "and yes we cannot have an over shoot. so if one is detected it needs to be clamped." A move that pushes is taken in short steps (`handlers/MAP.md`, `rope_pull_handler.py`).
+
+**The rope pull keeps its own copy of the board (user, 2026-12-29):** "The rope pull/slack should not be hitting the database with that many reads . It shouldn't be hitting the database at all. We do not have to sync the cached data every single time something is changed. We can do it once at the end of the drag being done." A drag step was making 7,000-39,000 cache reads (no SQL). Now `handlers/rope_board.py` holds the point rows and everything that does not change while things are only moved, and positions and angles reach the table caches once, at release (`PJTTables.hold_geometry`). **How to apply:** in rope pull code ask `board_for(ptables)`; do not read the project tables in a drag step. Not run in the app.
+
+**Time a board drag step around `RopePullThread._run_step` (found 2026-12-29):** timing only the drag handler leaves out the redraw `step_batch` runs when the step ends, 40-70% of it; the first figures given to the user that day were wrong for this reason.
+
+**A move made through `points_table[id].point` can be lost (found 2026-12-29):** the row is what writes a moved point back, rows are only weakly held, and a `Point` nothing holds dies with its row. The old rope pull moved cable conductor end points this way: they stayed behind, and one split point was saved 16 mm from where it was drawn. Keep the row (or the point) when moving it.
 
 ## Project (current state, plans, open work)
 
@@ -712,6 +742,42 @@ Also confirmed empirically (useful for anything else that writes `pjt_*` rows di
 
 This script was tested against a scratch copy of the real `harness_designer.db` (never the live file), inserting a full harness (11 housings spanning 2-50 pins, 113 cavities, 76 terminals, 53 wires across 33 circuits, a chained 10-splice chassis-ground bus, 2 bundles, 5 wire seals, one TPA lock, and one each of a CPA lock/cover/boot placed generically since none of those 11 housings' `compat_cpas`/`compat_covers`/`compat_boots` are populated in this catalog) with zero broken FK references and every circuit having exactly one `is_start` terminal. It has never been opened in the actual GUI.
 
+### Harness design rule: one bundle per connector, split and join only at transitions (user, 2026-12-27)
+Wires never leave a bundle's end and fan out to several connectors, and several connectors' wires never run straight into one bundle. Each connector has its own bundle, and bundles join or split only at a transition: one transition branch -> one bundle -> one connector. There are transitions made for this with 5 branches, one large and four much smaller (catalog `562A011-25` family: main 6.9-13.2 mm, four outlets 3.5-6.6 mm; larger `562A0xx` sizes exist).
+**Why:** the user's correction of an example harness where six plugs fed the trunk directly and bundle ends fanned out to two or three plugs each.
+**How to apply:** to any example or test harness, and to anything in the app that builds or checks harness topology.
+
+### Parts data: work out a seal's missing diameters, don't leave them blank (user, 2026-12-30)
+A seal with no diameter that a terminal lists as compatible can be derived: the ID from the wire that terminal
+takes, the OD from the cavity size on the housing's drawing. Look for the seal's own drawing first (Bosch ones
+print the OD, and the BTL ones the bore in column "a"). TE rows: `o_dia` = cavity bore, `i_dia` = smallest
+insulation diameter. Bosch rows: `o_dia` = the seal's own outside diameter, `i_dia` = the drawn bore.
+`wire_size_dia_min/max` on every seal is the insulation (wire outer) diameter, never the conductor's.
+**Why:** the app drops a seal with `o_dia` 0 from the seal search and flags every wire on one that has neither
+a range nor diameters (`handlers/seal_handler.py`).
+
+### Scripts that import the app write into the real log unless told not to (2026-12-30)
+A helper or check script that imports `harness_designer` appends its output, tracebacks included, to the newest
+`pending` log in AppData, which the user reads as their own session. Run such scripts with
+`HARNESS_DESIGNER_NO_LOGGING=1` (`make_example_project.py`'s `sandbox_environment` already sets it).
+
+### TODO: wire markers on bundles (user, 2026-12-30)
+The user wants to be able to apply wire markers to bundles, not only to wires. This is a code change in the app.
+Not started, not designed.
+
+### App version numbers (user, 2026-12-31: the alpha is 0.1.0a)
+`0.MINOR.MICRO`, with `a` on the end for an alpha; MICRO is raised for small bug fixes. The number is written by hand in
+`harness_designer/__version__.py`, `pyproject.toml`, `builder/version_info.txt`, `installer_scripts/windows/harness_designer.iss`
+(only the default used when compiling by hand), `installer_scripts/linux/install.sh`, and `installer_scripts/macos/build_pkg.sh`
+and `distribution.xml`: change them together. The database repo needs a release with the same MAJOR.MINOR, tagged `vX.Y.Z` with no letter.
+
+### "The example script" is `make_example_project.py` in the repo root (user, 2026-12-31)
+It adds the compact DR-25 harness as the project `Example` (`PROJECT_NAME`). It is not `insert_example_harness.py`
+(older, raw SQL) or the database repo's `example/build_example_harness.py`. With the app closed, run it with
+`C:\python3.14t\python3.14t.exe -B -X utf8 -X gil=0 make_example_project.py`, `TEMP` / `TMP` set to
+`D:\harness_designer_tmp\exproj\tmp`; it takes about 5 minutes, backs the database up first and stops if a project of
+that name exists. To tell which of several example projects is newest, take the highest `projects.id` (the user's way).
+
 ## Architecture notes (deep-dive references)
 
 ### Bundles: design lives in BUNDLE_DESIGN.md (repo root)
@@ -745,7 +811,7 @@ User design, built the same day in `gl/arena_pool.py` (GL-free bookkeeping + the
 - Bare conductor ends are back (2026-11-08): an entry of their own over a sub-range of the wire's rows (entry texel 9 = vertex offset). STILL OPEN: no debug edge/normal/vertex passes for any wire. The `wire_benchmark` GPU performance logging (module, config setting, Debug Settings check box) was removed 2026-11-08.
 
 ### Waypoints are drag handles, not drawn (2026-11-08, `WAYPOINT_REWORK_DESIGN.md`)
-User spec (written to the design doc the moment it was given): layouts are no longer rendered; the route draws its own corner, ROUNDED to a bend of one diameter, for wires, cables AND bundles, in 3D and on the board. While a wire / bundle / cable is selected the layout at each waypoint is an invisible drag handle (`objects/mixins/waypoint_handles.py`: `WaypointOwnerMixin` on the owner, `WaypointHandleMixin` on the layout; same `Generic` drag for all three, on the board too), sized 1.25 x the diameter; right-click -> **Delete Layout**. Placement keeps the old flow with a preview sphere 1.25 x the diameter that rides on the DRAWN (rounded) path; the waypoint is committed on the straight path and the sphere is removed on the click. Layouts have NO geometry any more (user, 2026-11-08; scope chosen: 3D and pegboard, rows kept; the schematic's layouts are untouched): the layout view object is data only; the wire / bundle / cable picks and drags its waypoints itself (`objects/mixins/waypoint_handles.py`); only the cable's split markers, the wire placement's snap probes and the placement preview keep a sphere. A selected wire/bundle/cable casts the outline of its drawn path seen from above onto the floor (`gl/floor_outline.py`, `TubeMixin._render_floor_outline`), replacing the rectangle per section. The handle's pick box and hit sphere sit on the DRAWN (rounded) path nearest the waypoint, not at the waypoint (see `objects/mixins/MAP.md`). NO cable has layouts at its waypoints (user, 2026-11-08: a cable is drawn with the curved turns; the only layouts shown are the split markers where a split-out cable's conductors join the broken-out wires), so a cable's waypoints have no handle (a waypoint is added from the cable's **Add Layout** menu entry, which adds a point to its route, and removed with **Delete Layout**; the wire and bundle menus' old 'Add Handle' is 'Add Layout' too). NOT built / open: the board's placement preview does not ride the curve; nothing of this has been run in the app.
+User spec (written to the design doc the moment it was given): layouts are no longer rendered; the route draws its own corner, ROUNDED to a bend of one diameter, for wires, cables AND bundles, in 3D and on the board. While a wire / bundle / cable is selected the layout at each waypoint is an invisible drag handle (`objects/mixins/waypoint_handles.py`: `WaypointOwnerMixin` on the owner, `WaypointHandleMixin` on the layout; same `Generic` drag for all three, on the board too), sized 1.25 x the diameter; right-click -> **Delete Layout**. Placement keeps the old flow with a preview sphere 1.25 x the diameter that rides on the DRAWN (rounded) path; the waypoint is committed on the straight path and the sphere is removed on the click. Layouts have NO geometry any more (user, 2026-11-08; scope chosen: 3D and pegboard, rows kept; the schematic's layouts are untouched by that rework (2026-12-27: the schematic wire draws through `TubeMixin` too, so the handle on a bend is now drawn only while selected or highlighted)): the layout view object is data only; the wire / bundle / cable picks and drags its waypoints itself (`objects/mixins/waypoint_handles.py`); only the cable's split markers, the wire placement's snap probes and the placement preview keep a sphere (and, since 2026-12-31 by the user's request, the two layouts at a wire service loop's ends, 3D only: the wire's own diameter and colour, never picked; `objects_3d/MAP.md`, `wire_layout.py`). A selected wire/bundle/cable casts the outline of its drawn path seen from above onto the floor (`gl/floor_outline.py`, `TubeMixin._render_floor_outline`), replacing the rectangle per section. The handle's pick box and hit sphere sit on the DRAWN (rounded) path nearest the waypoint, not at the waypoint (see `objects/mixins/MAP.md`). NO cable has layouts at its waypoints (user, 2026-11-08: a cable is drawn with the curved turns; the only layouts shown are the split markers where a split-out cable's conductors join the broken-out wires), so a cable's waypoints have no handle (a waypoint is added from the cable's **Add Layout** menu entry, which adds a point to its route, and removed with **Delete Layout**; the wire and bundle menus' old 'Add Handle' is 'Add Layout' too). NOT built / open: the board's placement preview does not ride the curve; nothing of this has been run in the app.
 
 ### Reading a live run's evidence: app log, crash dumps, project DB (found 2026-10-15)
 The app can't be launched from here, but the user's runs leave real evidence -- check it before theorising from the code (static reading alone got a "wires still tangled" report wrong twice).
@@ -807,6 +873,20 @@ opens the user's real one. Point it at a copy on the instance before connecting 
 the Config value, that is saved), and remove the copy's `-wal`/`-shm` files when resetting it. Claude's drag tests moved
 objects in the real project `p1` this way; the user said that was fine in that instance.
 
+Importing `harness_designer` also makes a throwaway script write into the user's real app log (2026-12-27: test
+output and a traceback from a scratch check ended up there). Set `HARNESS_DESIGNER_NO_LOGGING=1` before running one.
+
+### In the Claude desktop app, AppData files may be private copies (2026-12-27)
+
+The desktop app is a packaged Windows app: what its shells write under `%APPDATA%` can land in a private copy
+(`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\HarnessDesigner`), and from then on those shells see that copy
+in place of, or mixed with, the real files. **Why it matters:** a private `harness_designer.db-wal` from an older
+session was read together with the real new database, which looked "malformed"; the database was reported damaged,
+it was healthy, and the user deleted it. **How to apply:** before saying anything about the state of a file under
+AppData (damaged, missing, present, its size), check that the private folder has no file of that name, or look through
+the user's own Terminal panel (`run_in_terminal`), which sees the real disk. Scripts that change data: give them a
+copy on D:, never write under AppData from the tool shells.
+
 ### Mouse interaction timing lives in `mouse_log.py` and is off by default (2026-12-20)
 All timing of mouse, wheel and key events, the `CallAfter` calls they make and the work they cause goes through
 `MOUSE_LOG` in `harness_designer/mouse_log.py`, used as decorators (`timed`, `input_event`, `emit_event`, `wrap_app`, ...).
@@ -816,6 +896,8 @@ decorator, or a new decorator method on `MouseLog`. No cProfile there (it was a 
 
 ### Project table methods are cache-first; the write thread writes (2026-12-21)
 `PJTTableBase.insert/update/delete/batch_update/batch_insert` of a cached project table only change the cache (`TableData.insert/change/delete/change_many/insert_many`); the write thread writes, at once or when the open gesture closes. They run no SQL, so a write error shows up in the write thread's log, not at the caller, and the file can lag the cache: raw SQL on a project table right after a change needs `db.writer.flush()` first. A multi-table step is one transaction only inside a gesture, and that is accepted (user, 2026-12-22: several transactions are fine now that threads run in parallel and the cache is what the application uses; wrapping "add a part" in a gesture for this is dropped). A failed write batch shows `ui/dialogs/write_failure_dialog.py` (Try Again / Reload Project / Discard and Exit; every message in a read-only multi line text edit so it scrolls and can be copied into an issue report, the user's rule for dialog data), and nothing newer is written until the user chooses. What must hold is that everything pending is written before the application closes: `MainFrame.closeEvent` runs `write_thread.stop_all` before it closes the database connection. An insert always carries every column (user, 2026-12-22): the program sets each default from the schema (`PJTTableBase._complete_row`, `project_db/column_defaults.py`) and never leaves the database to fill a blank; a no-default NOT NULL column that is not given raises `ValueError`. Design and status: `DATABASE_READ_CACHE_WRITE_THREAD.md` 10.13.
+
+**Nothing reads the project database directly (user, 2026-12-29):** "nothing should be reading from the database directly . everything should be running through the caches." Project tables, the `projects` table included, are answered from their caches; this replaces the 2026-12-19 decision that the cleanup sweep's reads stay SQL. Catalog (global database) reads still go to the database, whose cache is only per row: the user has not been asked about those yet.
 
 ### The downloader code lives in `resource_downloader/` (2026-12-21)
 The `process/` folder and `resources.py` were merged into the package `harness_designer/resource_downloader/`: `constants.py`, `exceptions.py`, `network.py`, `collect.py` (the old `resources.py`), `pool.py`, `manager.py` (`DownloadManager`), `db_broker.py`, `image_handler.py`, `model_convert.py` (read and reduce a 3D model) and `model_handler.py`. `__init__.py` holds imports and `__all__` only (the rule for every `__init__.py`); other code uses `from ... import resource_downloader as _resource_downloader` and the names it re-exports. The handler files are imported by `DownloadManager.start`, not by the package, so importing it does not load OCP. `ProcessManager` was renamed `DownloadManager` and `MainFrame.process_manager` `download_manager` the same day (nothing runs in a separate process any more). Behaviour is unchanged; the one-class `Downloader` of `DATABASE_READ_CACHE_WRITE_THREAD.md` section 9 is still not built.

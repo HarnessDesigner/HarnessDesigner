@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
 import contextlib
+import functools
 import gc
 import types
 
@@ -30,6 +31,7 @@ from ..gl.canvas_base import interaction as _interaction
 from ..gl import vbo as _vbo
 from ..gl import context as _gl_context
 from .. import handlers as _handlers
+from ..handlers import electrical_delete as _electrical_delete
 from .. import app as _app
 from .. import task_threads as _task_threads
 from .. import plugins as _plugins
@@ -158,7 +160,7 @@ class MainFrame(QtWidgets.QMainWindow):
 
         return [self.system_menu, self.general_toolbar, self.editor_toolbar, self.note_toolbar, self.object_toolbar,
                 self.settings3d_toolbar, self.pegboard_toolbar, self.schematic_toolbar, self.object_browser.dock, self.editor_db.dock,
-                self.editor_circuit.dock, self.editor_obj.dock, self.editor_assembly.dock]
+                self.editor_circuit.dock, self.editor_obj.dock, self.editor_assembly.dock, self.editor_concentric.dock]
 
     @property
     @_check_types.do
@@ -426,6 +428,13 @@ class MainFrame(QtWidgets.QMainWindow):
 
         self.editor_circuit = editor_circuit.EditorCircuit(self)
 
+        splash.SetText('Creating concentric editor...')
+        splash.flush()
+
+        from . import editor_concentric
+
+        self.editor_concentric = editor_concentric.EditorConcentric(self)
+
         splash.SetText('Creating object editor...')
         splash.flush()
 
@@ -518,6 +527,7 @@ class MainFrame(QtWidgets.QMainWindow):
         self.tabifyDockWidget(self.editor_obj.dock, self.editor_circuit.dock)
         self.tabifyDockWidget(self.editor_obj.dock, self.editor_assembly.dock)
         self.tabifyDockWidget(self.editor_obj.dock, self.log_viewer.dock)
+        self.tabifyDockWidget(self.editor3d.dock, self.editor_concentric.dock)
 
         self.editor3d.dock.raise_()  # 3D editor is the initially active tab
 
@@ -2728,7 +2738,7 @@ class MainFrame(QtWidgets.QMainWindow):
     @_check_types.do
     def _on_key_down_2d(self, evt: _gl.GLKeyEvent) -> None:
         """
-        Handle a key press in the schematic editor; only Escape does anything.
+        Handle a key press in the schematic editor; Escape cancels, Delete deletes.
 
         With a placement handler active, Escape cancels it, or tells it to ignore the
         next input when a mouse button is held. Without one, Escape cancels the active
@@ -2762,6 +2772,12 @@ class MainFrame(QtWidgets.QMainWindow):
 
         elif evt.GetKeyCode() == QtCore.Qt.Key.Key_Escape:
             if self._cancel_active_handler_obj(self.editor2d.editor):
+                evt.StopPropagation()
+                return
+
+        elif (evt.GetKeyCode() == QtCore.Qt.Key.Key_Delete and
+                self.editor2d.editor.active_handler_obj is None):
+            if _electrical_delete.delete_selected(self):
                 evt.StopPropagation()
                 return
 
@@ -4006,8 +4022,14 @@ class MainFrame(QtWidgets.QMainWindow):
         self.editor2d.add_object(obj)
         self.editor3d.add_object(obj)
         self.editor_pegboard.add_object(obj)
-        # the browser is a widget: the main thread's
-        _task_threads.run_on_main(self._add_to_object_browser, obj)
+        # the browser is a widget: the main thread's. It has no category for a bend's handle, and a drag adds those on the
+        # rope pull thread, which must not wait for the main thread
+        if not (obj.is_wire_layout or obj.is_bundle_layout):
+            if self.project_loading:
+                # a loader needs nothing back from the browser, so it does not wait for it
+                _task_threads.post_to_main(functools.partial(self._add_to_object_browser, obj))
+            else:
+                _task_threads.run_on_main(self._add_to_object_browser, obj)
 
     @_check_types.do
     def _add_to_object_browser(self, obj: "_objects.ObjectBase") -> None:
@@ -4450,6 +4472,7 @@ class MainFrame(QtWidgets.QMainWindow):
         self.editor_pegboard.clear()
         self.object_browser.reset()
         self.editor_circuit.editor.load_project(None)
+        self.editor_concentric.editor.load_project(None)
 
         old_project.close()
 
@@ -4514,6 +4537,37 @@ class MainFrame(QtWidgets.QMainWindow):
             self.logger.error(f'could not save project bounds: {err!r}')
 
     @_check_types.do
+    def _add_example_project(self, splash: "_splash_screen.Splash") -> None:
+        """
+        Put the example project into the database that has just been downloaded.
+
+        A failure is logged and the application starts without the example.
+
+        :param splash: Startup splash used to report progress.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
+        from ..database import example_project
+
+        # the project tables are otherwise made when a project is first opened
+        self.project_db.create_tables(splash)
+
+        splash.SetText('Adding the example project...')
+
+        # the script writes on a connection of its own: everything written so far has to be in the file
+        self.db_connector.commit()
+        self.db_connector.drain()
+
+        try:
+            example_project.install(self.db_connector.db_name)
+        except Exception as err:  # NOQA
+            self.logger.traceback(err, 'the example project could not be added')
+            return
+
+        # the list of projects was read before the example was in it
+        self.project_db.projects_table.refresh()
+
+    @_check_types.do
     def open_database(self, splash: "_splash_screen.Splash") -> None:
         """
         Connect the database and create the catalog and project table objects.
@@ -4532,3 +4586,6 @@ class MainFrame(QtWidgets.QMainWindow):
 
         self.global_db = global_db.GLBTables(splash, self)
         self.project_db = project_db.PJTTables(splash, self)
+
+        if self.db_connector.downloaded:
+            self._add_example_project(splash)

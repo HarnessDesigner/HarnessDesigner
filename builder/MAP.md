@@ -58,7 +58,7 @@ Wraps `pyMSVC.setup_environment()` — populates `INCLUDE`/`LIB` so `cl.exe`/`li
 
 #### version_info.txt
 
-Static Windows version-resource data consumed by the PyInstaller build (not Python source).
+Static Windows version-resource data for `HD.exe` (not Python source). The app version is written in it by hand. `build.py` passes it to PyInstaller with `--version-file` on Windows only. `filevers` / `prodvers` take four numbers and no letter; the two `StringStruct` versions carry the `a`.
 
 #### wheel_build.py
 

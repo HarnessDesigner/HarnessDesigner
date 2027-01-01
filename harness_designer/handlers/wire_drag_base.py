@@ -566,21 +566,12 @@ class WireDragMixin:
         :rtype: set[bytes]
         """
 
+        from . import wire_topology as _wire_topology  # NOQA -- avoid a cycle at import time
+
         ptables = project.ptables
         view = 'pegboard' if cls._points_table(project) is ptables.pjt_points_pegboard_table else '3d'
-        rows = ptables.pjt_wire_paths_table.for_wire(wire_obj.db_obj.db_id, view)
 
-        tagged = [
-            row.bundle_id is not None or row.transition_id is not None
-            or row.transition_branch_id is not None for row in rows]
-
-        locked: set[bytes] = set()
-        last = len(rows) - 1
-        for i, row in enumerate(rows):
-            if tagged[i] or (i > 0 and tagged[i - 1]) or (i < last and tagged[i + 1]):
-                locked.add(row.point_id)
-
-        return locked
+        return _wire_topology.locked_point_ids(wire_obj.db_obj, view)
 
     @classmethod
     @_check_types.do

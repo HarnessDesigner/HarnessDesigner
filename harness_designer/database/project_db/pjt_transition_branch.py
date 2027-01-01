@@ -350,6 +350,31 @@ class PJTTransitionBranch(PJTEntryBase, Position3DMixin, PositionPegboardMixin, 
         if transition is not None:
             transition.refresh_branch_diameter(self)
 
+    @_check_types.do
+    def delete_layouts(self) -> None:
+        """
+        Delete the bundle layouts on this branch's point, in both views.
+        """
+
+        from . import pjt_wire as _pjt_wire_module  # NOQA -- avoid a cycle at import time
+
+        layouts = self._table.db.pjt_bundle_layouts_table
+        _pjt_wire_module.delete_layouts_at(layouts, 'point3d_id', self.position3d_id)
+
+        # read off the row: the property makes a point when there is none
+        point_id = self._table.select('point_pegboard_id', id=self._db_id)[0][0]
+        if point_id is not None:
+            _pjt_wire_module.delete_layouts_at(layouts, 'point_pegboard_id', point_id)
+
+    @_check_types.do
+    def delete(self) -> None:
+        """
+        Delete this branch row and the bundle layouts on its point.
+        """
+
+        self.delete_layouts()
+        super().delete()
+
     _stored_part: _transition_branch.TransitionBranch | DefaultStoredValueType = DefaultStoredValue
 
     @_check_types.do

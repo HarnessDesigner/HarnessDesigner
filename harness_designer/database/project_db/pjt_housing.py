@@ -1152,21 +1152,21 @@ class PJTHousingsTable(PJTTableBase):
                 {'id': new_point3d_ids[i], 'x': float(position3d_arr[i, 0]),
                  'y': float(position3d_arr[i, 1]), 'z': float(position3d_arr[i, 2]),
                  'parent_point_id': None}
-                for i in range(n)], commit=False)
+                for i in range(n)])
 
             points2d_table = self.db.pjt_points2d_table
             points2d_table.batch_insert([
                 {'id': new_point2d_ids[i], 'x': float(position2d_arr[i, 0]),
                  'y': float(position2d_arr[i, 1]), 'z': float(position2d_arr[i, 2]),
                  'parent_point_id': None}
-                for i in range(n)], commit=False)
+                for i in range(n)])
 
             points_pegboard_table = self.db.pjt_points_pegboard_table
             points_pegboard_table.batch_insert([
                 {'id': new_peg_ids[i], 'x': float(position_pegboard_arr[i, 0]),
                  'y': float(position_pegboard_arr[i, 1]), 'z': float(position_pegboard_arr[i, 2]),
                  'parent_point_id': None}
-                for i in range(n)], commit=False)
+                for i in range(n)])
 
             aabb_str = [str([[float(str(item)) for item in items] for items in aabb_arr[i].tolist()]) for i in range(n)]
             obb_str = [str([[float(str(item)) for item in items] for items in obb_arr[i].tolist()]) for i in range(n)]
@@ -1492,21 +1492,21 @@ class PJTHousing(PJTEntryBase, NameMixin, PartMixin, Position2DMixin, Position3D
                 {'id': new_point3d_ids[i], 'x': float(position3d_arr[i, 0]),
                  'y': float(position3d_arr[i, 1]), 'z': float(position3d_arr[i, 2]),
                  'parent_point_id': None}
-                for i in range(n)], commit=False)
+                for i in range(n)])
 
             points2d_table = self.table.db.pjt_points2d_table
             points2d_table.batch_insert([
                 {'id': new_point2d_ids[i], 'x': float(position2d_arr[i, 0]),
                  'y': float(position2d_arr[i, 1]), 'z': float(position2d_arr[i, 2]),
                  'parent_point_id': None}
-                for i in range(n)], commit=False)
+                for i in range(n)])
 
             points_pegboard_table = self.table.db.pjt_points_pegboard_table
             points_pegboard_table.batch_insert([
                 {'id': new_peg_ids[i], 'x': float(position_pegboard_arr[i, 0]),
                  'y': float(position_pegboard_arr[i, 1]), 'z': float(position_pegboard_arr[i, 2]),
                  'parent_point_id': None}
-                for i in range(n)], commit=False)
+                for i in range(n)])
 
             aabb_str = [str([
                 [float(str(item)) for item in items]

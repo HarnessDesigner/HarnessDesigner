@@ -116,15 +116,31 @@ One file per harness part, same `BaseSchematic(parent, db_obj)` shape.
 
 #### wire.py
 
-Wire family; schematic has no waypoints — a wire's end is simply the terminal's `wire_position2d`.
+Wire family (`CableConductor` inherits all of it).
 
-**Shield wire (2026-11-12, user):** the pigtail of a solder sleeve that finishes a cable's shield (`_shield_terminal_at_start`: one end is a view with `is_shield`) is drawn by `_shield_draws` as a 45 degree TAPER (`shapes/taper.py`) at its terminal, from the full wire size down to the thickness of the ring's dashes, then thin (`taper.END_RATIO` of a wire) all the way to the ring; no stripe pass. Picking and bounds still use the full size. **The round dots (user, 2026-11-12):** every bend of a wire has a `WireLayout` (a sphere of the wire's own size, rendered by the default `render`), which is hidden inside a normal wire; on the thin shield wire they showed as dots, coming and going as the route changed. `wire.THIN_POINTS` holds the `id` of every bend/end Point of a shield wire (set in `Wire.render`, cleared in `_bind_waypoints` / `_delete`) and `WireLayout.render` draws those handles as thin as the wire. Stand-in test `twist/taper_test.py`; not seen in the app and `twist/thin_handle_test.py`; not seen in the app.
+**Drawn like a wire in the other views:** a `TubeMixin` (`objects/mixins/tube.py`): `render` hands the path to the frame's batch,
+so corners are rounded to a bend of one diameter, the stripe winds round the wire and a twisted part is twisted. The bounds and
+picking still use one sharp cylinder per segment (`_segments`). What this view changes: `_segment_joins` (every piece joins the
+one before; the mixin's gap test would split long sloped segments, whose yaw angles are rounded to 0.001 degree), and
+`_active_look`, so that `identify` also recolours a twisted wire.
+
+**Shield wire (2026-11-12, user):** the pigtail of a solder sleeve that finishes a cable's shield (`_shield_terminal_at_start`:
+one end is a view with `is_shield`) has a 45 degree TAPER (`shapes/taper.py`, `_render_taper`) at its terminal, from the full
+wire size down to the thickness of the ring's dashes, then a plain thin tube (`taper.END_RATIO` of a wire, no stripe, never
+twisted) all the way to the ring. `_segment_transforms` leaves off the stretch the taper covers. Picking and bounds still use
+the full size. `render` notices a sleeve being connected or removed (`_shield_end`) and calls `_reset_look`.
+
+**Wire handles:** every bend of a wire has a `WireLayout`, a sphere of the wire's own size. It would poke out past a rounded
+corner, so `wire.is_bend(point)` tells the handle it sits on a bend and it is only drawn while selected or highlighted (it
+stays pickable). `wire.THIN_POINTS` holds the `id` of every bend/end Point of a shield wire, whose handles are drawn as thin
+as the wire.
 
 #### wire_layout.py
 
 Part of the wire family.
 
-**Thin handles (2026-11-12):** `render` draws the handle of a bend of a shield wire (`wire.THIN_POINTS`) as thin as that wire (`taper.END_RATIO`), see `wire.py`.
+**What `render` draws:** nothing for an unselected, unhighlighted handle on a bend (`wire.is_bend`; `_mark_pickable` keeps it
+clickable), and the handle of a shield wire (`wire.THIN_POINTS`) as thin as that wire (`taper.END_RATIO`). See `wire.py`.
 
 **Deleting a cable (2026-11-09):** `_reconnect_wires` refreshes the route registration only if the wire row has a view of this kind (`view is not None`): deleting a cable deletes its conductors' layouts, and a conductor row's object has no such view (it raised `'NoneType' object has no attribute 'refresh_waypoints'`).
 

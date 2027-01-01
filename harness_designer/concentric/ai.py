@@ -14,16 +14,15 @@ What the AI is given:
 * the system prompt, built once for the Session: a digest of the rules, what is the user's call, and the saved decisions
   for similar situations as precedents (:func:`harness_designer.concentric.decisions.precedent_text`);
 * the candidate layouts, numbered, as text;
-* four tools: ``get_layout`` (the layers of one candidate), ``filter_layouts`` (which candidates meet limits the AI sets),
-  ``recall_decisions`` (the saved decisions again, nothing new is read from the database on the worker thread) and
-  ``ask_user`` (a question for the user, which blocks the worker thread, never the GUI).
+* one tool, ``ask_user`` (a question for the user, which blocks the worker thread, never the GUI). Everything else it
+  needs is in the request and the system prompt already, so a recommendation usually takes one request.
 
 What comes back: ``{"layout": <candidate number>, "explanation": <short text>}``. The caller shows it as the preselected
 answer; what the user then picks is saved as ``accepted_ai`` (the same) or ``corrected_ai`` (a different one, the most
 valuable kind) by ``handlers.concentric_handler``.
 
-Qt-free: the caller provides ``ask_user`` (which shows a dialog) and ``on_done`` (called on the Session's worker thread;
-the caller moves to the GUI thread itself).
+Qt-free: the caller provides ``ask_user`` (which shows a dialog), ``on_event`` (the model's text and token use as they
+arrive) and ``on_done``. All three are called on the Session's worker thread; the caller moves to the GUI thread itself.
 """
 
 from collections.abc import Callable
@@ -69,7 +68,7 @@ asked: you recommend, the user decides.
 
 Your job: recommend ONE of the candidate layouts. Use the earlier decisions of this user (precedents, below, if any) as \
 evidence of what they prefer; they are evidence, not rules, so say so when you differ from them. Do not invent numbers: \
-use the tools to look at a layout or filter the candidates. Ask the user a question (ask_user) only when the precedents \
+every candidate is described in full in the request. Ask the user a question (ask_user) only when the precedents \
 cannot tell you which they would prefer AND the choice matters; ask at most two, and keep each short with clear options. \
 Never mention part numbers or ids: you are not given any. Answer only with the JSON the schema asks for.\
 """
@@ -178,7 +177,7 @@ class _RecommendJob(_ai.Job):
     """
 
     def __init__(self, instruction: str, layouts: int, asked: list[AskedQuestion],
-                 on_done: Callable[[Proposal | None, Exception | None], None]):
+                 on_done: Callable[[Proposal | None, Exception | None], None], on_event: Callable[[str, str], None]):
         """
         Create the job.
 
@@ -194,12 +193,40 @@ class _RecommendJob(_ai.Job):
 
         :param on_done: Called with ``(proposal, None)`` or ``(None, error)``.
         :type on_done:  Callable[[:class:`Proposal` | None, Exception | None], None]
+
+        :param on_event: Called with ``(kind, text)`` as the job runs; kind is
+                         ``'text'`` or ``'usage'``.
+        :type on_event:  Callable[[str, str], None]
         """
 
         super().__init__(name='Concentric layout', instruction=instruction)
         self._layouts = layouts
         self._asked = asked
         self._on_done = on_done
+        self._on_event = on_event
+
+    def on_text(self, text: str) -> None:
+        """
+        Pass on something the AI wrote.
+
+        :param text: The text.
+        :type text:  str
+        """
+
+        self._on_event('text', text)
+
+    def on_usage(self, tokens_used: int, tokens_limit: int | None) -> None:
+        """
+        Pass on the token count.
+
+        :param tokens_used: Tokens used so far.
+        :type tokens_used:  int
+
+        :param tokens_limit: The most allowed, None when not known.
+        :type tokens_limit:  int | None
+        """
+
+        self._on_event('usage', f'{tokens_used} tokens used')
 
     def on_complete(self, result: Any) -> None:
         """
@@ -255,13 +282,15 @@ def recommend(
     store: _decisions.DecisionStore,
     ask_user: Callable[[str, list[str]], tuple[str, str] | None],
     on_done: Callable[[Proposal | None, Exception | None], None],
+    on_event: Callable[[str, str], None],
 ) -> _ai.Session:
     """
     Ask the AI to recommend a layout for a ``core_tradeoff`` question.
 
     A Session is created on the plugin with the rules (and the saved precedents
-    of similar situations) as its system prompt and four tools, and the job is
-    submitted to it.
+    of similar situations) as its system prompt and one tool, ``ask_user``, and
+    the job is submitted to it. Every candidate is described in the request, so
+    an answer needs no tool call unless the AI has a question.
 
     :param plugin: An active AI plugin instance (an ``AIBase``), used through
                    ``create_session`` and ``submit``.
@@ -288,87 +317,23 @@ def recommend(
                     or the error.
     :type on_done:  Callable[[:class:`Proposal` | None, Exception | None], None]
 
+    :param on_event: Called on the Session's worker thread with ``(kind, text)``
+                     as the job runs; kind is ``'text'`` or ``'usage'``.
+    :type on_event:  Callable[[str, str], None]
+
     :returns: The Session. The caller closes it when the user cancels.
     :rtype: :class:`~harness_designer.plugins.ai.Session`
     """
 
     layouts = question.layouts
     diameters = {e.id: e.diameter for e in elements}
-    precedents = store.similar(question.situation)
-    precedent_block = _decisions.precedent_text(precedents)
-    recalled = [p for p in precedents]
+    precedent_block = _decisions.precedent_text(store.similar(question.situation))
     asked: list[AskedQuestion] = []
 
     system = SYSTEM_RULES
 
     if precedent_block:
         system += '\n\n' + precedent_block
-
-    def get_layout(arguments: dict[str, Any]) -> str:
-        """
-        Tool: describe the layers of one candidate layout.
-
-        :param arguments: Tool arguments; ``layout`` is the candidate number, from 1.
-        :type arguments:  dict[str, Any]
-
-        :returns: The layout as text.
-        :rtype: str
-
-        :raises ValueError: There is no candidate with that number.
-        """
-
-        number = int(arguments['layout'])
-
-        if not 1 <= number <= len(layouts):
-            raise ValueError(f'there are {len(layouts)} candidates, numbered from 1')
-
-        return describe_layout(layouts[number - 1], diameters)
-
-    def filter_layouts(arguments: dict[str, Any]) -> str:
-        """
-        Tool: list the candidates that meet limits the AI sets.
-
-        :param arguments: Optional limits ``max_core_wires``, ``max_fillers``,
-                          ``max_rings`` and ``max_outer_diameter``.
-        :type arguments:  dict[str, Any]
-
-        :returns: The matching candidate numbers, or a message that none match.
-        :rtype: str
-        """
-
-        limits = {
-            'core wires': ('max_core_wires', lambda l: l.core_wires),
-            'fillers': ('max_fillers', lambda l: l.fillers),
-            'rings': ('max_rings', lambda l: l.rings),
-            'outer diameter': ('max_outer_diameter', lambda l: l.outer_diameter),
-        }
-        keep = []
-
-        for number, layout in enumerate(layouts, 1):
-            if all(arguments.get(key) is None or measure(layout) <= arguments[key] + 1e-9
-                   for key, measure in limits.values()):
-                keep.append(number)
-
-        if not keep:
-            return 'No candidate meets those limits.'
-
-        return 'Candidates that meet the limits: ' + ', '.join(str(n) for n in keep)
-
-    def recall_decisions(arguments: dict[str, Any]) -> str:
-        """
-        Tool: repeat the earlier decisions for a similar situation.
-
-        :param arguments: Tool arguments; ``limit`` is how many, at most
-                          ``MAX_PRECEDENTS``.
-        :type arguments:  dict[str, Any]
-
-        :returns: The precedent text, or a message that there are none.
-        :rtype: str
-        """
-
-        limit = max(1, min(int(arguments.get('limit') or _decisions.MAX_PRECEDENTS), _decisions.MAX_PRECEDENTS))
-        text = _decisions.precedent_text(recalled[:limit])
-        return text or 'There are no earlier decisions for a similar situation.'
 
     def ask(arguments: dict[str, Any]) -> str:
         """
@@ -398,16 +363,6 @@ def recommend(
         return answer[0] if not answer[1] else f'{answer[0]} (reason given: {answer[1]})'
 
     tools = [
-        _ai.Tool('get_layout', 'The layers of one candidate layout: wires by size, fillers, diameter, lay, wires in gaps.',
-                 {'type': 'object', 'properties': {'layout': {'type': 'integer', 'description': 'Candidate number, from 1.'}},
-                  'required': ['layout']}, get_layout),
-        _ai.Tool('filter_layouts', 'Which candidates meet limits you set (any limit may be left out).',
-                 {'type': 'object', 'properties': {
-                     'max_core_wires': {'type': 'integer'}, 'max_fillers': {'type': 'integer'},
-                     'max_rings': {'type': 'integer'}, 'max_outer_diameter': {'type': 'number'}}}, filter_layouts),
-        _ai.Tool('recall_decisions', 'The earlier decisions of this user in similar situations, again.',
-                 {'type': 'object', 'properties': {'limit': {'type': 'integer', 'description': 'At most 5.'}}},
-                 recall_decisions),
         _ai.Tool('ask_user', 'Ask the user one short question and wait for the answer. Only when it really matters.',
                  {'type': 'object', 'properties': {
                      'question': {'type': 'string'},
@@ -421,5 +376,5 @@ def recommend(
                    f'{candidates}\n\nRecommend one candidate (by its number) and explain why in one to three sentences.')
 
     session = plugin.create_session(name='Concentric layout', system=system, tools=tools, output_schema=OUTPUT_SCHEMA)
-    plugin.submit(session, _RecommendJob(instruction, len(layouts), asked, on_done))
+    plugin.submit(session, _RecommendJob(instruction, len(layouts), asked, on_done, on_event))
     return session

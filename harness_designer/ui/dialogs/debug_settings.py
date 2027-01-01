@@ -276,6 +276,12 @@ class DebugSettingsDialog(_dialog_base.BaseDialog):
         self.debug_context.SetValue(Config.debug.opengl.debug_context)
         visual_lay.addWidget(self.debug_context)
 
+        self.error_checking = _checkbox_ctrl.CheckboxCtrl(
+            visual_box, 'OpenGL Error Checking (restart needed if changed):')
+
+        self.error_checking.SetValue(Config.debug.opengl.error_checking)
+        visual_lay.addWidget(self.error_checking)
+
         vsizer.addWidget(visual_box)
 
         # Function Settings group
@@ -378,6 +384,7 @@ class DebugSettingsDialog(_dialog_base.BaseDialog):
             self.profile_events.GetValue())
 
         Config.debug.opengl.debug_context = self.debug_context.GetValue()
+        Config.debug.opengl.error_checking = self.error_checking.GetValue()
         Config.debug.mouse_log.enabled = self.mouse_log.GetValue()
 
         # Start/stop it now rather than at the next canvas paint, so turning

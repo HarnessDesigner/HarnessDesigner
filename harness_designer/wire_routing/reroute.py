@@ -231,7 +231,9 @@ def _terminal_exit_stub_point(wire: "_wire_obj.Wire",
 
     from ..objects import terminal as _terminal
 
-    sibling = wire.start_sibling if end == 'start' else wire.stop_sibling
+    from ..objects import wire as _wire
+
+    sibling = _wire.schematic_end(wire, wire.start_sibling if end == 'start' else wire.stop_sibling)
     if not isinstance(sibling, _terminal.Terminal):
         return None
 
@@ -487,6 +489,7 @@ def follow_moved(
     """
 
     from ..objects import housing as _housing
+    from ..objects import wire as _wire
 
     if not isinstance(obj, _housing.Housing):
         return list(wires)
@@ -499,8 +502,8 @@ def follow_moved(
     rest = []
 
     for wire in wires:
-        starts_here = wire.start_sibling in terminals
-        stops_here = wire.stop_sibling in terminals
+        starts_here = _wire.schematic_end(wire, wire.start_sibling) in terminals
+        stops_here = _wire.schematic_end(wire, wire.stop_sibling) in terminals
 
         if starts_here == stops_here:
             # Both ends on this housing (the whole path moves) or, oddly, neither.
@@ -1186,7 +1189,7 @@ def wires_attached_to(obj: "_objects.ObjectBase") -> list["_wire_obj.Wire"]:
     from ..objects import housing as _housing
 
     if isinstance(obj, (_terminal.Terminal, _splice.Splice)):
-        return _schematic_wires(obj.wires)
+        return _schematic_wires(_past_loops(obj.wires))
 
     if isinstance(obj, _housing.Housing):
         result = []
@@ -1195,9 +1198,41 @@ def wires_attached_to(obj: "_objects.ObjectBase") -> list["_wire_obj.Wire"]:
             if terminal is not None:
                 result.extend(terminal.wires)
 
-        return _schematic_wires(result)
+        return _schematic_wires(_past_loops(result))
 
     return []
+
+
+@_check_types.do
+def _past_loops(wires: list["_wire_obj.Wire"]) -> list:
+    """
+    Swap each wire piece that a service loop leaves undrawn for the piece drawn.
+
+    A terminal with a loop just behind it holds the short piece of the cut wire,
+    which has no length in the schematic. The piece past the loop is the one that
+    has to move and be routed. Every other wire is returned as it is.
+
+    :param wires: Wires attached to terminals or splices.
+    :type wires: list[:class:`~harness_designer.objects.wire.Wire`]
+
+    :returns: The wires the schematic draws for them.
+    :rtype: list
+    """
+
+    result = []
+
+    for wire in wires:
+        loops = [sibling for sibling in (wire.start_sibling, wire.stop_sibling)
+                 if sibling is not None and sibling.is_wire_service_loop]
+        drawn = []
+
+        if loops and not wire.is_connected:
+            drawn = [other for loop in loops for other in (loop.start_sibling, loop.stop_sibling)
+                     if other is not None and other is not wire and other.is_connected]
+
+        result.extend(drawn or [wire])
+
+    return result
 
 
 @_check_types.do

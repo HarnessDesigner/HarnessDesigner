@@ -138,6 +138,33 @@ class PJTConcentricWire(PJTEntryBase, NotesMixin, Position2DMixin):
 
     _table: PJTConcentricWiresTable = None
 
+    # a layer's members are these rows and pjt_bundle_cable.PJTBundleCable rows; both answer is_cable, member and member_id
+    is_cable = False
+
+    @property
+    @_check_types.do
+    def member_id(self) -> bytes:
+        """
+        Row id of what sits in the layout, here the wire.
+
+        :returns: The id.
+        :rtype: bytes
+        """
+
+        return self.wire_id
+
+    @property
+    @_check_types.do
+    def member(self) -> "_pjt_wire.PJTWire":
+        """
+        What sits in the layout, here the wire.
+
+        :returns: The wire row.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        """
+
+        return self.wire
+
     #
     # def get_object(self) -> "_boot_obj.Boot":
     #     if self._obj is not None:

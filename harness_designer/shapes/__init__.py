@@ -24,7 +24,6 @@ _box_vbo = None
 _circle_vbo = None
 _cylinder_vbo = None
 _disc_ring_vbo = None
-_helix_vbo = None
 _cylinder_helix_vbo = None
 _stripe_cylinder_helix_vbo = None
 _rectangle_vbo = None
@@ -37,7 +36,7 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> No
     """
     Build the shared primitive VBOs and the full text-glyph set at startup.
 
-    Creates the helix, arrow, box, cylinder, service loop (body and stripe),
+    Creates the arrow, box, cylinder, service loop (body and stripe),
     sphere, solder sleeve and disc ring VBOs, then every text glyph, and logs how
     long each shape took. Called once, right after the mainframe first becomes
     visible, as a task on a task thread with a GL context (see
@@ -59,7 +58,6 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> No
     from . import cylinder
     from . import cylinder_helix
     from . import disc_ring
-    from . import helix
     from . import rectangle
     from . import sphere
     from . import sleeve
@@ -71,7 +69,6 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> No
     global _circle_vbo
     global _cylinder_vbo
     global _disc_ring_vbo
-    global _helix_vbo
     global _cylinder_helix_vbo
     global _stripe_cylinder_helix_vbo
     global _rectangle_vbo
@@ -103,13 +100,11 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> No
 
     # Per-shape timing -- most primitives below are plain numpy (box,
     # cylinder, sphere, disc_ring) and already near-instant, but the
-    # OCCT-based ones (helix, cylinder_helix's two VBOs,
-    # arrow) measured anywhere from tens of ms to several seconds each
-    # before shapes/mesh_cache.py started caching all but helix (whose
-    # mesh grows with the project's longest wire, so has no single
-    # fixed result to cache) to disk. Logged as one line per shape plus
-    # a total, so a cache hit vs. a cold/first-run rebuild is directly
-    # visible in the log.
+    # OCCT-based ones (cylinder_helix's two VBOs, arrow) measured
+    # anywhere from tens of ms to several seconds each before
+    # shapes/mesh_cache.py started caching them to disk. Logged as one
+    # line per shape plus a total, so a cache hit vs. a cold/first-run
+    # rebuild is directly visible in the log.
     timings: list[tuple[str, float]] = []
 
     @_check_types.do
@@ -134,9 +129,6 @@ def cache_primitives(mainframe: "_ui.MainFrame", splash: "_splash.Splash") -> No
 
     with mainframe.editor3d.context:
         overall_start = time.perf_counter()
-
-        splash.SetText('Loading helix shape...')
-        _helix_vbo = _timed('helix', lambda: helix.create_vbo(1999))
 
         splash.SetText('Loading arrow shape...')
         _arrow_vbo = _timed('arrow', arrow.create_vbo)

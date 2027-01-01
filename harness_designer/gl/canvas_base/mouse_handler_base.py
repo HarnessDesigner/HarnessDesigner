@@ -118,62 +118,98 @@ def _qt_buttons_flag(qt_event: _event_records.MouseEvent | _event_records.WheelE
     return flags
 
 
-# Wheel events waiting for the worker before every other one that arrives is dropped (see _WheelBacklog)
-_WHEEL_BACKLOG_LIMIT = 4
+# The wheel speeds up while it keeps turning one way, in every view. A notch on its own moves the camera by its own step. Each
+# notch that follows within the view's ``input.wheel_reset_time`` is bigger than the one before by its
+# ``input.wheel_speed_up`` percent, up to _WHEEL_MAX_SCALE times the plain step. A longer pause, or a turn the other way,
+# starts again from the plain step.
+_WHEEL_MAX_SCALE = 20.0
+
+# the most of its distance one notch may take off a top down view's camera while zooming in (never less than a plain notch):
+# a sped up wheel must not jump past what it is closing in on
+_WHEEL_MAX_ZOOM_IN = 0.25
 
 
-class _WheelBacklog:
+class _WheelCell:
     """
-    Counts the wheel events waiting for the controlling worker and thins them out when they pile up.
+    The newest turn of the wheel waiting for the controlling worker.
 
-    Wheel events are not merged the way moves are. While more than ``_WHEEL_BACKLOG_LIMIT`` of them are waiting, every other
-    one that arrives is dropped (not queued at all); when the worker has caught up they are all kept again. Nothing is dropped
-    below the limit.
+    A turn that arrives before the worker has taken the one queued just before it replaces it, and the one replaced is
+    thrown away: it moves nothing and does not speed the wheel up. So however slow a camera move is, there is never more
+    than one turn waiting behind it, and the camera stops when the wheel does.
+    """
+
+    @_check_types.do
+    def __init__(self, record: _event_records.WheelEvent, gap: int):
+        """
+        :param record: The event.
+        :type record: :class:`~harness_designer.event_records.WheelEvent`
+
+        :param gap: Time since the turn that arrived before it, in milliseconds.
+        :type gap: int
+        """
+
+        self.record = record
+        # the longest time between two turns that this one stands for
+        self.gap = gap
+        self.taken = False
+
+
+class _WheelSpeed:
+    """
+    How much the wheel's step is multiplied by, from how it has been turning.
+
+    Each turn that moves the camera and follows closely on the one before adds to it; a turn that was thrown away while
+    waiting adds nothing. How closely is the time between the events as they arrived, so a slow camera move does not look
+    like a pause.
     """
 
     def __init__(self):
         """
-        Start with nothing waiting.
+        Start at the plain step.
         """
 
-        self._lock = threading.Lock()
-        self._waiting = 0
-        self._drop_next = False
+        self._scale = 1.0
+        self._direction = 0.0
 
-    @_mouse_log.MOUSE_LOG.wheel_arrive
-    def arrive(self) -> bool:
+    def stop(self) -> None:
         """
-        Count a wheel event that reached ``queue_event`` and say whether it is to be queued.
-
-        Main thread.
-
-        :returns: ``False`` if the event is to be dropped.
-        :rtype: bool
+        Have the next turn start again at the plain step.
         """
 
-        with self._lock:
-            if self._waiting > _WHEEL_BACKLOG_LIMIT:
-                # every other one: the first that arrives with the pile up is the one dropped
-                self._drop_next = not self._drop_next
+        self._direction = 0.0
 
-                if self._drop_next:
-                    return False
-            else:
-                self._drop_next = False
-
-            self._waiting += 1
-            return True
-
-    def started(self) -> None:
+    @_check_types.do
+    def scale(self, direction: float, notches: float, gap: int, speed_up: int | float, reset_time: int | float) -> float:
         """
-        Count a wheel event the worker has taken off the queue.
+        Take one turn of the wheel into account and get the multiplier for its step.
 
-        Controlling worker.
+        :param direction: 1.0 for a turn up, -1.0 for a turn down.
+        :type direction: float
+
+        :param notches: Size of the turn; a whole notch is 1.0, a touch pad or a fine wheel sends parts of one.
+        :type notches: float
+
+        :param gap: Longest time between two turns of the wheel since the last one that counted, in milliseconds.
+        :type gap: int
+
+        :param speed_up: Percent each further quick notch adds to the step; 0 never speeds up.
+        :type speed_up: int | float
+
+        :param reset_time: A gap longer than this many milliseconds starts again from the plain step.
+        :type reset_time: int | float
+
+        :returns: 1.0 up to ``_WHEEL_MAX_SCALE``.
+        :rtype: float
         """
 
-        with self._lock:
-            if self._waiting:
-                self._waiting -= 1
+        if direction == self._direction and 0 <= gap <= reset_time:
+            self._scale = min(self._scale * (1.0 + speed_up / 100.0) ** notches, _WHEEL_MAX_SCALE)
+        else:
+            self._scale = 1.0
+
+        self._direction = direction
+
+        return self._scale
 
 
 class _MoveCell:
@@ -249,8 +285,14 @@ class MouseHandlerBase:
         # position even across a plain hover with no button held.
         self._last_dispatch_pos: _point.Point | None = None
 
-        # wheel events waiting for the worker; every other one is dropped while more than a few are
-        self._wheel_backlog = _WheelBacklog()
+        # the turn of the wheel still waiting for the worker: only the newest one is kept
+        self._last_wheel_cell: _WheelCell | None = None
+        # when the last turn arrived (main thread), and the time since then of the one being handled
+        self._wheel_timestamp: int | None = None
+        self._wheel_gap = 0
+
+        # repeated turns of the wheel move the camera further
+        self._wheel_speed = _WheelSpeed()
 
     # ------------------------------------------------------------------
     # Qt event filter entry: copy, then handle on the controlling worker
@@ -282,6 +324,9 @@ class MouseHandlerBase:
 
         if isinstance(self.canvas.mainframe, QtWidgets.QDialog):
             # a canvas in a dialog (housing editor, part orientation, transition editor) stays on the main thread
+            if t == QtCore.QEvent.Type.Wheel:
+                self._wheel_gap = self._time_since_wheel(record)
+
             self._apply(record)
             return
 
@@ -289,13 +334,15 @@ class MouseHandlerBase:
             self._queue_move(record)
             return
 
-        # a pile up of wheel events: every other one is dropped
-        if t == QtCore.QEvent.Type.Wheel and not self._wheel_backlog.arrive():
+        if t == QtCore.QEvent.Type.Wheel:
+            self._queue_wheel(record)
             return
 
         with self._queue_lock:
-            # whatever is queued from here on comes after this event, so a later move must not join an earlier one
+            # whatever is queued from here on comes after this event, so a later move or turn of the wheel must not
+            # join an earlier one
             self._last_move_cell = None
+            self._last_wheel_cell = None
 
         _app.CallOnWorker(self._handle_queued, record)
 
@@ -321,18 +368,86 @@ class MouseHandlerBase:
         _app.CallOnWorker(self._handle_queued_move, cell)
 
     @_check_types.do
-    def _handle_queued(self, record: _event_records.MouseEvent | _event_records.WheelEvent) -> None:
+    def _time_since_wheel(self, record: _event_records.WheelEvent) -> int:
         """
-        Handle one queued event on the controlling worker.
+        The time between a turn of the wheel and the one that arrived before it. Main thread.
+
+        :param record: The turn that has arrived.
+        :type record: :class:`~harness_designer.event_records.WheelEvent`
+
+        :returns: Milliseconds, 0 for the first turn.
+        :rtype: int
+        """
+
+        previous, self._wheel_timestamp = self._wheel_timestamp, record.timestamp
+
+        if previous is None:
+            return 0
+
+        return record.timestamp - previous
+
+    @_mouse_log.MOUSE_LOG.wheel_arrive
+    @_check_types.do
+    def _queue_wheel(self, record: _event_records.WheelEvent) -> bool:
+        """
+        Queue a turn of the wheel, or have it take the place of the one still waiting. Main thread.
+
+        A move of the mouse queued in between does not matter: the turn carries its own position.
+
+        :param record: The turn that has arrived.
+        :type record: :class:`~harness_designer.event_records.WheelEvent`
+
+        :returns: ``False`` if it took the place of a waiting turn, which is thrown away.
+        :rtype: bool
+        """
+
+        gap = self._time_since_wheel(record)
+
+        with self._queue_lock:
+            cell = self._last_wheel_cell
+
+            if cell is not None and not cell.taken:
+                cell.record = record
+                cell.gap = max(cell.gap, gap)
+                return False
+
+            cell = _WheelCell(record, gap)
+            self._last_wheel_cell = cell
+            # a move that arrives after this turn must not join one queued before it
+            self._last_move_cell = None
+
+        _app.CallOnWorker(self._handle_queued_wheel, cell)
+        return True
+
+    @_check_types.do
+    def _handle_queued_wheel(self, cell: _WheelCell) -> None:
+        """
+        Handle the newest turn of the wheel. Controlling worker.
+
+        :param cell: The waiting turn.
+        :type cell: _WheelCell
+        """
+
+        with self._queue_lock:
+            cell.taken = True
+            record = cell.record
+            self._wheel_gap = cell.gap
+
+        # a turn of the wheel may read or end what a drag step still running is changing
+        self._wait_for_moves()
+        self._apply(record)
+
+    @_check_types.do
+    def _handle_queued(self, record: _event_records.MouseEvent) -> None:
+        """
+        Handle a button event. Controlling worker.
 
         :param record: Copy of the Qt event.
-        :type record: :class:`~harness_designer.event_records.MouseEvent` |
-                      :class:`~harness_designer.event_records.WheelEvent`
+        :type record: :class:`~harness_designer.event_records.MouseEvent`
         """
 
-        if isinstance(record, _event_records.WheelEvent):
-            self._wheel_backlog.started()
-
+        # anything but a move may read or end what a drag step still running is changing
+        self._wait_for_moves()
         self._apply(record)
 
     @_check_types.do
@@ -591,16 +706,19 @@ class MouseHandlerBase:
         self._last_dispatch_pos = mouse_pos
 
         if interaction_type == _interaction.MouseInteraction.MOVE:
-            # a drag step: it is drawn once, when all of it is done
-            with _scene_gate.SCENE.change():
-                step = _app.CallAfter(
-                    self._apply_move_step, target, last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
+            if self._hand_off_move(target, last_pos, mouse_pos, had_motion, clicked_object):
+                consumed = True
+            else:
+                # a drag step: it is drawn once, when all of it is done
+                with _scene_gate.SCENE.change():
+                    step = _app.CallAfter(
+                        self._apply_move_step, target, last_pos, mouse_pos, had_motion, interaction_type, clicked_object)
 
-            # None: the call failed, which has been logged
-            consumed = False
+                # None: the call failed, which has been logged
+                consumed = False
 
-            if step is not None:
-                consumed = step[0]
+                if step is not None:
+                    consumed = step[0]
 
             # The step has asked the render thread for a picture (_apply_move_step) and that is all: the next mouse position
             # is not held until the picture is drawn. The render thread may drop a request that a newer one makes obsolete,
@@ -630,6 +748,39 @@ class MouseHandlerBase:
             self.canvas.active_handler_obj = None
 
         return consumed
+
+    @_check_types.do
+    def _hand_off_move(self, target: "_base_var.BaseVar", last_pos: _point.Point | None, mouse_pos: _point.Point,
+                       had_motion: bool, clicked_object: _Union["_objects.ObjectBase", None]) -> bool:
+        """
+        Give a drag step to a thread of its own, in a view that has one for it.
+
+        :param target: View object whose handler takes the move.
+        :type target: :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
+
+        :param last_pos: Mouse position before this move.
+        :type last_pos: :class:`~harness_designer.geometry.point.Point` or None
+
+        :param mouse_pos: Mouse position now.
+        :type mouse_pos: :class:`~harness_designer.geometry.point.Point`
+
+        :param had_motion: Whether the drag has moved.
+        :type had_motion: bool
+
+        :param clicked_object: Object under the pointer, if the caller looked for one.
+        :type clicked_object: :class:`~harness_designer.objects.object_base.ObjectBase` or None
+
+        :returns: ``False``: this view has no such thread, the step runs on the main thread.
+        :rtype: bool
+        """
+
+        return False
+
+    @_check_types.do
+    def _wait_for_moves(self) -> None:
+        """
+        Wait for the drag steps :meth:`_hand_off_move` gave away. This view gives none.
+        """
 
     @_check_types.do
     def _apply_move_step(self, target, last_pos: _Union[_point.Point, None], mouse_pos: _point.Point,
@@ -1110,7 +1261,12 @@ class MouseHandlerBase:
                 if camera.is_top_down:
                     global_pos = QtGui.QCursor.pos()
                     local_pos = self.canvas.mapFromGlobal(global_pos)
-                    camera.zoom_at_point(_point.Point(local_pos.x(), local_pos.y()), dx * sens)
+                    step = dx * sens
+
+                    if step > 0.0:
+                        step = min(step, max(abs(sens), camera.distance * _WHEEL_MAX_ZOOM_IN))
+
+                    camera.zoom_at_point(_point.Point(local_pos.x(), local_pos.y()), step)
                     return
 
                 camera.Zoom(dx * sens)
@@ -1710,7 +1866,8 @@ class MouseHandlerBase:
         Handle a turn of the mouse wheel.
 
         Offers it to the armed handler or the object under the mouse, otherwise passes
-        one notch, up or down, to the main thread for the camera.
+        one notch, up or down, to the main thread for the camera, with how much the
+        repeated turning has sped it up.
 
         :param evt: Copy of the Qt wheel event.
         :type evt: :class:`~harness_designer.event_records.WheelEvent`
@@ -1724,17 +1881,21 @@ class MouseHandlerBase:
         if self._dispatch_wheel_to_active_handler(
             mouse_pos, evt, clicked_object
         ):
+            # a turn something else took does not carry the camera's speed-up on
+            self._wheel_speed.stop()
             self.canvas.repaint()
             return
 
         delta = 1.0 if evt.angle_delta_y > 0 else -1.0
+        scale = self._wheel_speed.scale(delta, abs(evt.angle_delta_y) / 120.0, self._wheel_gap,
+                                        self.config.wheel_speed_up, self.config.wheel_reset_time)
 
         # the camera is the main thread's; no frame is drawn while it moves, the same as for a drag of the camera
         with _scene_gate.SCENE.change():
-            _app.CallAfter(self._wheel_apply, mouse_pos, delta)
+            _app.CallAfter(self._wheel_apply, mouse_pos, delta, scale)
 
     @_check_types.do
-    def _wheel_apply(self, mouse_pos: _point.Point, delta: float) -> None:
+    def _wheel_apply(self, mouse_pos: _point.Point, delta: float, scale: float) -> None:
         """
         Move the camera for one wheel notch.
 
@@ -1748,6 +1909,9 @@ class MouseHandlerBase:
 
         :param delta: 1.0 for a notch up, -1.0 for a notch down.
         :type delta: float
+
+        :param scale: What the movement is multiplied by. The turn towards the pointer is not.
+        :type scale: float
         """
 
         camera = self.canvas.camera
@@ -1761,7 +1925,7 @@ class MouseHandlerBase:
                 ):
                     self._orient_to_mouse_on_focal_plane(mouse_pos, delta)
 
-                self._process_mouse(MOUSE_WHEEL)(delta, 0.0)
+                self._process_mouse(MOUSE_WHEEL)(delta * scale, 0.0)
         finally:
             camera.release_hover_refresh()
 

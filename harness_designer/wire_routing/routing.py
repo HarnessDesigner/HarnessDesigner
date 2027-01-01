@@ -267,9 +267,12 @@ def attached_terminal_cylinder_rects(
     """
 
     from ..objects import terminal as _terminal_obj
+    from ..objects import wire as _wire_facade
 
     rects = []
     for sibling in (wire.start_sibling, wire.stop_sibling):
+        sibling = _wire_facade.schematic_end(wire, sibling)
+
         if not isinstance(sibling, _terminal_obj.Terminal):
             continue
 

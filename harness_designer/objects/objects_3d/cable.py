@@ -47,6 +47,7 @@ from . import wire as _wire_3d
 from ..mixins import tube as _tube
 from . import menu_ops as _menu_ops
 from ...gl.canvas_base import interaction as _interaction
+from ...handlers import rope_board as _rope_board
 from ... import check_types as _check_types
 from ...crash_dump import capturable
 
@@ -344,7 +345,7 @@ class Cable(_wire_3d.Wire):
         :rtype: list[:class:`_Slot`]
         """
 
-        conductors = list(self.db_obj.conductors)
+        conductors = _rope_board.board_for(self.db_obj.table.db).cable(self.db_obj).conductors
 
         if not conductors:
             return []
@@ -621,13 +622,38 @@ class Cable(_wire_3d.Wire):
         :type point: :class:`~harness_designer.geometry.point.Point`
         """
 
+        from ...handlers import wire_topology as _wire_topology  # NOQA -- avoid a cycle at import time
+
         ptables = self.mainframe.project.ptables
         point_id = point.db_id[:-2]
+
+        # a point shared with a bundle, or the stub beside one, is the route through that bundle
+        if point_id in _wire_topology.locked_point_ids(self.db_obj, '3d'):
+            return
 
         ptables.pjt_cable_paths_table.remove(self.db_obj.db_id, '3d', point_id)
         ptables.pjt_points3d_table[point_id].delete()
 
         self.refresh_waypoints()
+
+    @_check_types.do
+    def _make_waypoint_drag(self, point: _point.Point) -> object | None:
+        """
+        Refuse to drag a point the cable shares with a bundle, or the stub beside one.
+
+        :param point: The waypoint's point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The drag handler, or ``None`` when the point cannot be dragged.
+        :rtype: object | None
+        """
+
+        from ...handlers import wire_topology as _wire_topology  # NOQA -- avoid a cycle at import time
+
+        if point.db_id[:-2] in _wire_topology.locked_point_ids(self.db_obj, '3d'):
+            return None
+
+        return super()._make_waypoint_drag(point)
 
     @classmethod
     @_check_types.do
@@ -731,13 +757,14 @@ class Cable(_wire_3d.Wire):
 
         from ...add_handlers.editor_3d import cable as _add_cable  # NOQA -- avoid a cycle at import time
         from ...drag_handlers.editor_3d import cable as _drag_cable  # NOQA -- avoid a cycle at import time
+        from ...handlers import wire_routing_drag as _wire_routing_drag  # NOQA -- avoid a cycle at import time
 
         if self._waypoint_drag:
             return self._handle_waypoint_drag(last_pos, current_pos, interaction_type)
 
         handler = self._active_handler
 
-        if isinstance(handler, _add_cable.Cable):
+        if isinstance(handler, (_add_cable.Cable, _wire_routing_drag.RouteSession)):
             # a local reference: finishing the session can delete this cable, which clears self._active_handler
             handled = handler(last_pos, current_pos, had_motion, interaction_type, clicked_object)
 
@@ -752,6 +779,20 @@ class Cable(_wire_3d.Wire):
                 return True
 
             if interaction_type is _interaction.MouseInteraction.LEFT_UP:
+                if isinstance(handler, _drag_cable.Cable) and handler.drop_hit is not None:
+                    # dropped on a bundle end or a transition branch: route into it, as a wire does
+                    hit = handler.drop_hit
+                    grabbed_position = handler.anchor.as_numpy
+                    canvas = handler.canvas
+                    handler.delete()
+                    self._active_handler = None
+
+                    session = _wire_routing_drag.begin_route(canvas, self.parent, grabbed_position, hit, '3d')
+                    if session is not None:
+                        self._active_handler = session
+
+                    return True
+
                 handler.delete()
                 self._active_handler = None
                 # no real drag happened: let a plain click-release fall through to the default select / deselect
@@ -884,6 +925,11 @@ class CableMenu(QtWidgets.QMenu):
             action.setEnabled(cable.can_roll())
             action.setToolTip('Turn the ribbon about its length. Join the conductors at both ends first.')
             action.triggered.connect(self.on_roll)
+
+        from ...ui import cable_bundle_menu as _cable_bundle_menu  # NOQA -- avoid a cycle at import time
+
+        self.addSeparator()
+        _cable_bundle_menu.add_entries(self, cable)
 
         self.addSeparator()
         action = self.addAction('Delete')

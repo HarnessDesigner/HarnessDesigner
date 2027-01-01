@@ -410,17 +410,12 @@ def reposition_from_model(pjt_terminal: "_pjt_terminal.PJTTerminal") -> None:
         x, y, z = _female_terminal_position(part, pjt_cavity)
         px, py, pz = _female_terminal_position_pegboard(part, pjt_cavity)
 
+    # moved in place so the change is saved and drawn: leaving a with point: block fires no callbacks
     position = pjt_terminal.position3d
-    with position:
-        position.x = x
-        position.y = y
-        position.z = z
+    position += _point.Point(x, y, z) - position
 
     pegboard_position = pjt_terminal.position_pegboard
-    with pegboard_position:
-        pegboard_position.x = px
-        pegboard_position.y = py
-        pegboard_position.z = pz
+    pegboard_position += _point.Point(px, py, pz) - pegboard_position
 
 
 @_check_types.do

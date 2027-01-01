@@ -1,0 +1,73 @@
+[
+    {
+        "part_number": "16695.627.851",
+        "description": "Single Wire Seal (SWS), up to 1.0 mm2",
+        "mfg": "Grote & Hartmann",
+        "family": null,
+        "series": null,
+        "color": null,
+        "image": null,
+        "datasheet": null,
+        "cad": null,
+        "min_temp": null,
+        "max_temp": null,
+        "model3d": null,
+        "type": "Single Wire Seal",
+        "hardness": -1,
+        "lubricant": "",
+        "length": 0.0,
+        "width": 0.0,
+        "height": 0.0,
+        "weight": 0.0,
+        "o_dia": 5.2,
+        "i_dia": 1.2,
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 17,
+        "wire_size_dia_min": 1.2,
+        "wire_size_dia_max": 2.1,
+        "wire_size_cross_min": 0.35,
+        "wire_size_cross_max": 1.0,
+        "compat_housings": [
+            "1 928 401 920"
+        ],
+        "compat_terminals": [
+            "26207.201.179",
+            "26208.201.179"
+        ]
+    },
+    {
+        "part_number": "16694.627.863",
+        "description": "Single Wire Seal (SWS), over 1.0 mm2",
+        "mfg": "Grote & Hartmann",
+        "family": null,
+        "series": null,
+        "color": null,
+        "image": null,
+        "datasheet": null,
+        "cad": null,
+        "min_temp": null,
+        "max_temp": null,
+        "model3d": null,
+        "type": "Single Wire Seal",
+        "hardness": -1,
+        "lubricant": "",
+        "length": 0.0,
+        "width": 0.0,
+        "height": 0.0,
+        "weight": 0.0,
+        "o_dia": 5.2,
+        "i_dia": 2.2,
+        "wire_size_awg_min": 17,
+        "wire_size_awg_max": 13,
+        "wire_size_dia_min": 2.2,
+        "wire_size_dia_max": 3.0,
+        "wire_size_cross_min": 1.0,
+        "wire_size_cross_max": 2.5,
+        "compat_housings": [
+            "1 928 401 920"
+        ],
+        "compat_terminals": [
+            "26209.201.179"
+        ]
+    }
+]

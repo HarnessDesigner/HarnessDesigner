@@ -10,6 +10,7 @@ section widgets.
 """
 
 from typing import TYPE_CHECKING, Union as _Union, Any
+import functools
 
 from ...geometry import point as _point
 from ...geometry import angle as _angle
@@ -308,7 +309,12 @@ class BasePegboard(_objectsvar.BaseVar):
         from ...objects import pegboard_table as _pegboard_table_obj
 
         # a table is widgets: they are made on the main thread, also while the project loads on its own thread
-        _task_threads.run_on_main(_pegboard_table_obj.PegboardTable, self.parent.mainframe, table_row)
+        if self.parent.mainframe.project_loading:
+            # the table is a widget, so the main thread makes it; a loader does not wait for it
+            _task_threads.post_to_main(
+                functools.partial(_pegboard_table_obj.PegboardTable, self.parent.mainframe, table_row))
+        else:
+            _task_threads.run_on_main(_pegboard_table_obj.PegboardTable, self.parent.mainframe, table_row)
 
     @_check_types.do
     def has_visible_table(self) -> bool:
@@ -625,6 +631,18 @@ class BasePegboard(_objectsvar.BaseVar):
         self._release_bounds()
         self.pegboard.Refresh()
 
+    @property
+    @_check_types.do
+    def drag_is_behind(self) -> bool:
+        """
+        Whether the drag step just run left some of the mouse's way to go. Read by the rope pull thread.
+
+        :returns: See :attr:`~harness_designer.drag_handlers.editor_pegboard.DragHandlerPegboard.behind`.
+        :rtype: bool
+        """
+
+        return self._active_handler is not None and self._active_handler.behind
+
     @_check_types.do
     def handle_interaction(
         self, last_pos: _point.Point | None, current_pos: _point.Point, had_motion: bool,
@@ -657,6 +675,11 @@ class BasePegboard(_objectsvar.BaseVar):
         """
 
         from ...rotation_handlers import rotation_rings as _rotation_rings  # NOQA -- avoid a cycle at import time
+        from ...drag_handlers.editor_pegboard import rope_pull_thread as _rope_pull_thread  # NOQA -- avoid a cycle at import time
+
+        # a release or a cancel: steps of the drag may still be running on the rope pull thread
+        if self._active_handler is not None and interaction_type is not _interaction.MouseInteraction.MOVE:
+            _rope_pull_thread.THREAD.wait_idle()
 
         # Escape: close whatever is armed, the rotation gizmo or a drag
         if (

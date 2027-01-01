@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from . import pjt_terminal as _pjt_terminal
     from . import pjt_wire_marker as _pjt_wire_marker
     from . import pjt_wire_layout as _pjt_wire_layout
+    from . import pjt_wire_path as _pjt_wire_path
     from ...geometry import point as _point
     from ...objects import wire as _wire_obj
     from ... import ui as _ui
@@ -293,6 +294,46 @@ class PJTWiresTable(PJTTableBase):
         """
 
         return [self[row[0]] for row in self.select('id', cable_conductor_id=conductor_id)]
+
+    @_check_types.do
+    def point_past_loops(self, point3d_id: bytes) -> bytes:
+        """
+        Find where a wire really goes from one of its 3D end points.
+
+        A wire service loop cuts a wire into pieces, so a piece can end on a loop
+        rather than on what the wire is attached to. This follows the loops, and
+        the pieces on the far side of them, to the end of the last piece.
+
+        :param point3d_id: Row id of a wire's 3D start or stop point.
+        :type point3d_id: bytes
+
+        :returns: The point at that end of the whole wire; *point3d_id* itself
+                  when it is not on a loop.
+        :rtype: bytes
+        """
+
+        loops = self.db.pjt_wire_service_loops_table
+        seen = set()
+
+        while point3d_id not in seen:
+            seen.add(point3d_id)
+
+            across = (loops.select('stop_point3d_id', start_point3d_id=point3d_id)
+                      or loops.select('start_point3d_id', stop_point3d_id=point3d_id))
+
+            if not across:
+                break
+
+            other = across[0][0]
+            piece = (self.select('start_point3d_id', stop_point3d_id=other)
+                     or self.select('stop_point3d_id', start_point3d_id=other))
+
+            if not piece:
+                return other
+
+            point3d_id = piece[0][0]
+
+        return point3d_id
 
     @_check_types.do
     def find_by_start_point3d_id(self, point3d_id: bytes) -> _Union["PJTWire", None]:
@@ -620,6 +661,18 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
 
         self._table.update(self._db_id, is_filler_wire=int(value))
         self._populate('is_filler_wire')
+
+    @property
+    @_check_types.do
+    def route_table(self) -> "_pjt_wire_path.PJTWirePathsTable":
+        """
+        The table the wire's route is stored in.
+
+        :returns: The wire route table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_wire_path.PJTWirePathsTable`
+        """
+
+        return self._table.db.pjt_wire_paths_table
 
     @property
     @_check_types.do

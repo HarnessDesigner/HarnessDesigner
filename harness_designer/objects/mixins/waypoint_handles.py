@@ -5,8 +5,8 @@
 A waypoint used to be a sphere, a ``WireLayout`` / ``BundleLayout`` object drawn in the scene all the time and picked on its own. Now
 the route shows its own corner (it is drawn rounded, ``objects/mixins/tube.py``) and the layout view objects have no geometry: they
 are data (a position, and the database row the routing logic reads), never drawn and never picked. The exceptions that keep a
-drawn layout are the markers where a split-out cable's conductors join the broken-out wires, the snap probes of the wire
-placement flow, and the sphere of a waypoint being placed.
+drawn layout are the markers where a split-out cable's conductors join the broken-out wires, the joint where a bundle cover
+meets a transition branch, the snap probes of the wire placement flow, and the sphere of a waypoint being placed.
 
 While an owner is selected, its waypoints are drag handles that belong to it:
 

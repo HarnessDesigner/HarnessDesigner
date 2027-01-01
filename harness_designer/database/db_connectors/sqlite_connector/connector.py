@@ -410,7 +410,8 @@ class SQLConnector(_base.ConnectorBase):
         """
         Open the configured database, downloading it first if it does not exist.
 
-        When the file is missing, the ``harness_designer_database.zip`` asset of the
+        When the file is missing, any ``-wal``, ``-shm`` or ``-journal`` file left
+        beside it is deleted, then the ``harness_designer_database.zip`` asset of the
         newest database release matching the application's major.minor version is
         downloaded and unpacked. If that cannot be done an empty database is opened
         instead. After a download the model, CAD, datasheet and image path settings
@@ -543,6 +544,13 @@ class SQLConnector(_base.ConnectorBase):
             db_path, db_name = os.path.split(self.db_name)
             os.makedirs(db_path, exist_ok=True)
 
+            # Log files left by a database that is gone would be applied to the new one and destroy what is in it.
+            for suffix in ('-wal', '-shm', '-journal'):
+                log_path = self.db_name + suffix
+                if os.path.exists(log_path):
+                    _logger.warning(f'removing a log file left by an earlier database: {log_path}')
+                    os.remove(log_path)
+
             asset_url = _find_release_asset_url()
 
             if asset_url is None:
@@ -565,6 +573,8 @@ class SQLConnector(_base.ConnectorBase):
                     splash.SetText('Could not download the database -- '
                                    'starting with an empty database')
                     splash.flush()
+
+        self.downloaded = downloaded
 
         # No statement cache: threads share this connection, and two of them running the same SQL text would be handed the same
         # prepared statement (one gets the other's rows, or none).
@@ -922,11 +932,17 @@ class SQLConnector(_base.ConnectorBase):
     def close(self) -> None:
         """
         Write everything that is left, commit and close the connection.
+
+        Does nothing when there is no connection, so it is safe after a failed
+        :meth:`connect` and safe to call again.
         """
 
         if self._writes is not None:
             self._writes.close()
             self._writes = None
+
+        if self._connection is None:
+            return
 
         self.commit()
 

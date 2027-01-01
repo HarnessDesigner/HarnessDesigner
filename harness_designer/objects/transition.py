@@ -142,7 +142,8 @@ class Transition(_ObjectBase):
 
         The link is recorded on both sides: this transition's slot for *branch_id*,
         and a call to ``bundle.set_sibling(self, end_position)`` so that the bundle
-        knows what its own end attaches to.
+        knows what its own end attaches to. The branch's point gets its bundle
+        layout in both views.
 
         :param bundle: The bundle being attached.
         :type bundle: :class:`~harness_designer.objects.bundle.Bundle`
@@ -155,8 +156,11 @@ class Transition(_ObjectBase):
         :type branch_id: int
         """
 
+        from ..handlers import bundle_layout_handler as _bundle_layout_handler  # NOQA -- avoid a cycle at import time
+
         self._bundle_refs[branch_id] = weakref.ref(bundle)
         bundle.set_sibling(self, end_position)
+        _bundle_layout_handler.ensure_branch_layouts(self.mainframe.project, self.db_obj.branch_in_slot(branch_id))
 
     @_check_types.do
     def replace_bundle(self, old: "_bundle_obj.Bundle", new: "_bundle_obj.Bundle") -> None:
@@ -190,8 +194,11 @@ class Transition(_ObjectBase):
         :type branch_db_obj: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
         """
 
+        from ..handlers import bundle_layout_handler as _bundle_layout_handler  # NOQA -- avoid a cycle at import time
+
         self.obj3d.refresh_branch_diameter(branch_db_obj)
         self.objpegboard.refresh_branch_diameter(branch_db_obj)
+        _bundle_layout_handler.resize_branch_layouts(branch_db_obj)
 
     @_check_types.do
     def delete(self) -> None:

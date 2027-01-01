@@ -22,7 +22,7 @@ from . import rules as _rules
 from . import pack as _pack
 
 
-__all__ = ['place']
+__all__ = ['place', 'filler_places']
 
 
 def _core(layer: _pack.LayerLayout, diameters: dict[Any, float], out: dict[Any, tuple[float, float]]) -> list[float]:
@@ -45,6 +45,10 @@ def _core(layer: _pack.LayerLayout, diameters: dict[Any, float], out: dict[Any, 
 
     ids = sorted(layer.element_ids, key=lambda i: -diameters[i])
     k = len(ids)
+
+    if not k:
+        return []
+
     d = max(diameters[i] for i in ids)
 
     if k == 1:
@@ -78,7 +82,7 @@ def _core(layer: _pack.LayerLayout, diameters: dict[Any, float], out: dict[Any, 
 
 
 def _ring(layer: _pack.LayerLayout, inside: float, diameters: dict[Any, float],
-          out: dict[Any, tuple[float, float]]) -> tuple[list[float], list[float]]:
+          out: dict[Any, tuple[float, float]]) -> tuple[list[float], list[float], list[int]]:
     """
     Place a ring's wires round the layers inside it.
 
@@ -95,8 +99,9 @@ def _ring(layer: _pack.LayerLayout, inside: float, diameters: dict[Any, float],
     :type out:  dict[Any, tuple[float, float]]
 
     :returns: The angle and the diameter of every position of the ring (wires
-              and fillers), in order round the ring.
-    :rtype: tuple[list[float], list[float]]
+              and fillers), in order round the ring, and which positions are
+              fillers.
+    :rtype: tuple[list[float], list[float], list[int]]
     """
 
     ids = sorted(layer.element_ids, key=lambda i: -diameters[i])
@@ -124,7 +129,7 @@ def _ring(layer: _pack.LayerLayout, inside: float, diameters: dict[Any, float],
             r = rho + d / 2.0
             out[wire] = (r * math.cos(angle), r * math.sin(angle))
 
-        return angles, [d] * positions
+        return angles, [d] * positions, sorted(filler_slots)
 
     # a ring that steps down: biggest to smallest, each touching the next, stretched to close the ring
     items = sizes + [sizes[-1]] * layer.fillers
@@ -142,7 +147,38 @@ def _ring(layer: _pack.LayerLayout, inside: float, diameters: dict[Any, float],
         r = rho + items[n] / 2.0
         out[wire] = (r * math.cos(angles[n]), r * math.sin(angles[n]))
 
-    return angles, items
+    return angles, items, list(range(len(ids), len(items)))
+
+
+def filler_places(layout: _pack.Layout, diameters: dict[Any, float]) -> list[tuple[int, float, float, float]]:
+    """
+    Compute where the fillers of a layout lie, so that they can be drawn.
+
+    :param layout: The layout.
+    :type layout:  :class:`~harness_designer.concentric.pack.Layout`
+
+    :param diameters: The diameter of each wire id.
+    :type diameters:  dict[Any, float]
+
+    :returns: ``(layer index, x, y, diameter)`` for every filler, with the
+              bundle axis at the origin.
+    :rtype: list[tuple[int, float, float, float]]
+    """
+
+    out: list[tuple[int, float, float, float]] = []
+
+    for layer in layout.layers:
+        if layer.kind == 'core' or not layer.fillers:
+            continue
+
+        inside = layout.layers[layer.index - 1].diameter
+        angles, items, slots = _ring(layer, inside, diameters, {})
+
+        for n in slots:
+            r = inside / 2.0 + items[n] / 2.0
+            out.append((layer.index, r * math.cos(angles[n]), r * math.sin(angles[n]), items[n]))
+
+    return out
 
 
 def place(layout: _pack.Layout, diameters: dict[Any, float]) -> dict[Any, tuple[float, float]]:
@@ -192,7 +228,7 @@ def place(layout: _pack.Layout, diameters: dict[Any, float]) -> dict[Any, tuple[
             gaps[0] = [(size, mid, r) for size, mid, r in spots]
         else:
             inside = layout.layers[layer.index - 1].diameter
-            angles, items = _ring(layer, inside, diameters, out)
+            angles, items, _fillers = _ring(layer, inside, diameters, out)
             smallest = min((diameters[i] for i in layer.element_ids), default=items[0] if items else 0.0)
             size = _rules.valley_factor(layer.positions) * smallest
             spots = []

@@ -11,6 +11,13 @@ hardcodes this file for a specific set of Deutsch part-number prefixes (e.g. `04
 Same mechanism as the female file above, for male Deutsch part-number prefixes (e.g. `2362989-1`,
 `5960-203-04141`, `0460-256`, `0460-002`, `0460-010`, `0460-202`, `0460-204`).
 
+#### generic housing male DCS-2 2.8 12 way.stl
+
+Hand built stand-in for Aptiv 35497011 (no model from the maker), sized to take the female 35497012: its shroud,
+keyways and latch window come from the female's own model, with the same 4 x 3 cavity grid (5.0 x 5.5 mm) and the
+recorded 27.5 x 32.0 x 35.5 mm. +Z is forward, +Y up. Cavities are 0.5 mm marks on the shroud floor and the back
+face, as in the maker's model, not through holes. Nothing assigns it to the part automatically.
+
 #### generic terminal female 1.2.stp
 
 Generic fallback STEP model for a female terminal, blade size 1.2 mm. See "generic terminal male 1.2.stp"
@@ -280,3 +287,9 @@ Generic fallback STEP model for a male terminal, round pin size 1.6 mm. Same mec
 #### generic terminal male 8.0 round.stp
 
 Generic fallback STEP model for a male terminal, round pin size 8.0 mm. Same mechanism as "generic terminal male 1.2.stp" above. Downloaded 2026-11-19 from the model of TE Connectivity part 2390840-2 (blade/pin 8.0 mm), a real terminal that rounds to the same size; replace it with a cleaner model of this size at any time.
+
+## FOLDERS
+
+#### housing_pieces/
+
+STL pieces a stand-in housing is stitched from by `shapes/generic_housing.py`. See `housing_pieces/MAP.md`.

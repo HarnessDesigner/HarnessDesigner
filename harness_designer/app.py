@@ -22,6 +22,7 @@ import datetime
 import faulthandler
 import functools
 import threading
+import time
 import traceback as _traceback
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -789,6 +790,9 @@ class App(QtCore.QObject):
         try:
             _hd._mainframe.open_database(self.splash)  # NOQA
         except Exception as err:
+            # done here, on the thread that was using the database, before the error is shown
+            self._close_after_failed_start()
+
             @_check_types.do
             def _do(e: Exception = err) -> None:
                 """
@@ -837,6 +841,29 @@ class App(QtCore.QObject):
                 func(*args)
 
         self.call_after(_do)
+
+    @_check_types.do
+    def _close_after_failed_start(self) -> None:
+        """
+        Close what was opened before opening the database failed.
+
+        An application that quits with its database still open leaves the
+        ``-wal`` file behind. The download threads hold connections of their own,
+        so they are stopped first. A failure here is only logged: the error that
+        stopped the start still has to be shown.
+        """
+
+        mainframe = _hd._mainframe
+
+        try:
+            mainframe.download_manager.stop()
+            while not mainframe.download_manager.is_stopped:
+                time.sleep(0.05)
+
+            if mainframe.db_connector is not None:
+                mainframe.db_connector.close()
+        except Exception as err:  # NOQA
+            self.logger.traceback(err, 'the database could not be closed')
 
     # ------------------------------------------------------------------
     # Entry point

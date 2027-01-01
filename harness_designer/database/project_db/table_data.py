@@ -216,7 +216,7 @@ class TableData:
             wake(self)
 
     @_check_types.do
-    def load(self, connector: Any, low: bytes, high: bytes) -> None:
+    def load(self, connector: Any, low: bytes | int, high: bytes | int) -> None:
         """
         Fill the cache with this project's rows: one query, every column.
 
@@ -226,11 +226,11 @@ class TableData:
         :param connector: Connector with ``execute`` and ``fetchall``.
         :type connector: Any
 
-        :param low: Lowest row id of the project's id range.
-        :type low: bytes
+        :param low: Lowest row id of the project's id range (an ``int`` for the projects table).
+        :type low: bytes | int
 
         :param high: Highest row id of the project's id range.
-        :type high: bytes
+        :type high: bytes | int
         """
 
         connector.execute(
@@ -619,6 +619,52 @@ class TableData:
         """
 
         return row_id in self._rows
+
+    @_check_types.do
+    def holds(self, row_id: int | bytes, values: dict) -> bool:
+        """
+        Return whether a row already has every one of these values.
+
+        :param row_id: The row id.
+        :type row_id: int | bytes
+
+        :param values: The values, as ``{column: value}``.
+        :type values: dict
+
+        :returns: ``False`` when a value differs, and for a row or a column the cache does not have.
+        :rtype: bool
+        """
+
+        with self._lock:
+            row = self._rows.get(row_id)
+            if row is None:
+                return False
+
+            return all(column in row and row[column] == value for column, value in values.items())
+
+    @_check_types.do
+    def values_held(self, columns: list[str], values: set) -> set:
+        """
+        Which of some values any row holds in any of these columns.
+
+        :param columns: The columns to look in.
+        :type columns: list[str]
+
+        :param values: The values looked for.
+        :type values: set
+
+        :returns: The ones that were found.
+        :rtype: set
+
+        :raises KeyError: A column the table does not have.
+        """
+
+        unknown = set(columns) - self._field_set
+        if unknown:
+            raise KeyError(f'{sorted(unknown)} not columns of {self.table_name}')
+
+        with self._lock:
+            return {row[column] for row in self._rows.values() for column in columns if row[column] in values}
 
     def _record_changes(self, changes: list[tuple[bytes, dict[str, _CellValue]]]) -> None:
         """

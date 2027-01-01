@@ -23,12 +23,19 @@ from collections.abc import Callable, Iterator
 
 from . import check_types as _check_types
 from . import logger as _logger
-from .thread_ident import MAIN_THREAD_ID
 
 
-# (calls, calls that go after them), each a dict used as an ordered set;
-# None outside one_pass(). Main thread only.
-_pending: tuple[dict, dict] | None = None
+class _Pass(threading.local):
+    """
+    The batch of the calling thread.
+
+    * calls: ``(calls, calls that go after them)``, each a dict used as an ordered set; ``None`` outside :func:`one_pass`.
+    """
+
+    calls: tuple[dict, dict] | None = None
+
+
+_PASS = _Pass()
 
 
 @contextlib.contextmanager
@@ -44,22 +51,20 @@ def one_pass() -> Iterator[None]:
     :rtype: collections.abc.Iterator[None]
     """
 
-    global _pending
-
-    if _pending is not None:
+    if _PASS.calls is not None:
         yield
         return
 
-    _pending = ({}, {})
+    _PASS.calls = ({}, {})
 
     try:
         yield
     finally:
         # also after an error in the change: what did move has to be rebuilt
         try:
-            _run(*_pending)
+            _run(*_PASS.calls)
         finally:
-            _pending = None
+            _PASS.calls = None
 
 
 @_check_types.do
@@ -111,11 +116,8 @@ def later(func: Callable[[], object], last: bool = False) -> bool:
     :rtype: bool
     """
 
-    if (
-        _pending is None or
-        threading.get_ident() != MAIN_THREAD_ID
-    ):
+    if _PASS.calls is None:
         return False
 
-    _pending[1 if last else 0][func] = None
+    _PASS.calls[1 if last else 0][func] = None
     return True

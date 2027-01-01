@@ -225,6 +225,11 @@ _RIGHT = np.array([1.0, 0.0, 0.0], dtype=np.float32)
 _UP = np.array([0.0, 0.0, 1.0], dtype=np.float32)
 
 
+# The camera height at which a flat view's default pan step (0.2 mm per pixel of drag) is exactly one screen pixel: those
+# views draw ``distance / 1000`` mm per pixel.
+_FLAT_PAN_DISTANCE = 200.0
+
+
 class CameraBase:
     """
     The camera engine shared by the three editors.
@@ -1202,6 +1207,11 @@ class CameraBase:
             return
 
         move_dir = move_dir / mdn
+
+        if self.is_top_down:
+            # A flat view pan follows the zoom, so what is dragged stays under the pointer: one pixel of drag asks for
+            # 0.2 mm at the default sensitivity, which is one screen pixel only at _FLAT_PAN_DISTANCE.
+            speed *= self.distance / _FLAT_PAN_DISTANCE
 
         move = move_dir * (input_mag * speed)
 

@@ -117,6 +117,7 @@ class BufferArena(_arena_pool.ArenaMap):
         at the new one here. The base does nothing.
         """
 
+    @_arena_pool.LOCK.reads
     @_check_types.do
     def debug_metrics(self) -> dict:
         """
@@ -175,6 +176,7 @@ class BufferArena(_arena_pool.ArenaMap):
         GL.glCopyBufferSubData(GL.GL_COPY_READ_BUFFER, GL.GL_COPY_WRITE_BUFFER,
                                read_offset, write_offset, size)
 
+    @_arena_pool.LOCK.writes
     @_check_types.do
     def adopt(self, key: str, source: "BufferArena") -> None:
         """
@@ -194,6 +196,7 @@ class BufferArena(_arena_pool.ArenaMap):
 
         source.free(key)
 
+    @_arena_pool.LOCK.writes
     @_check_types.do
     def _rebuild(self, capacity_vertices: int) -> None:
         """
@@ -229,6 +232,7 @@ class BufferArena(_arena_pool.ArenaMap):
 
         self._buffer_replaced()
 
+    @_arena_pool.LOCK.writes
     @_check_types.do
     def compact(self) -> bool:
         """
@@ -247,6 +251,7 @@ class BufferArena(_arena_pool.ArenaMap):
         self._rebuild(self.capacity_vertices)
         return True
 
+    @_arena_pool.LOCK.writes
     @_check_types.do
     def trim(self) -> bool:
         """
@@ -477,7 +482,7 @@ class ArenaPoolBase:
         arenas = cls._pool_arenas()
 
         for arena in arenas:
-            if not arena.allocations:
+            if arena.is_empty:
                 return True
 
             if arena.tier == _arena_pool.TIER_LONG and arena.locked and arena.free_vertices > 0:
@@ -577,27 +582,37 @@ class ArenaPoolBase:
         :rtype: bool
         """
 
-        ops = _arena_pool.plan(cls._pool_arenas(), cls._desired_tiers(), cls._long_capacity(), cls._short_capacity(),
-                               cls._compact_threshold(), cls._compact_min_free())
+        # Asked first: finding this out takes the pool's own locks, and none is asked for while the arenas' lock is held.
+        desired = cls._desired_tiers()
 
-        if not ops:
-            return False
+        # held from the plan to the end of the replay, so nothing is freed or added between the two
+        with _arena_pool.LOCK.write():
+            ops = _arena_pool.plan(cls._pool_arenas(), desired, cls._long_capacity(), cls._short_capacity(),
+                                   cls._compact_threshold(), cls._compact_min_free())
 
-        before = [arena.debug_metrics() for arena in cls._pool_arenas()]
-        cls._execute(ops)
-        after = [arena.debug_metrics() for arena in cls._pool_arenas()]
+            if not ops:
+                return False
 
+            before = [arena.debug_metrics() for arena in cls._pool_arenas()]
+            moved, rebuilt = cls._execute(ops)
+            after = [arena.debug_metrics() for arena in cls._pool_arenas()]
+
+        cls._executed(moved, rebuilt)
         cls._log_pass(ops, before, after)
         return True
 
     @classmethod
     @_check_types.do
-    def _execute(cls, ops: list[_arena_pool.ArenaOp]) -> None:
+    def _execute(cls, ops: list[_arena_pool.ArenaOp]) -> tuple[list, list]:
         """
-        Replay the steps of a plan on the real buffers, then call :meth:`_executed`.
+        Replay the steps of a plan on the real buffers.
 
         :param ops: The steps, in order.
         :type ops: list[:class:`~harness_designer.gl.arena_pool.ArenaOp`]
+
+        :returns: What :meth:`_executed` is given: ``(key, arena it is in now)`` for
+                  every moved model, and the arenas whose buffer or offsets changed.
+        :rtype: tuple[list, list]
 
         :raises ValueError: A step of an unknown kind.
         """
@@ -632,4 +647,4 @@ class ArenaPoolBase:
             else:
                 raise ValueError(f'unknown arena step {op.kind!r}')
 
-        cls._executed(moved, list(rebuilt.values()))
+        return moved, list(rebuilt.values())

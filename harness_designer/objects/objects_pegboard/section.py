@@ -14,10 +14,10 @@ and scale handling; read that module's docstring for the long story. What
 differs here:
 
 * There is no single owning anchor. The widget belongs to a concentric
-  (``pjt_pegboard_sections.concentric_id``) that a bundle, a transition
-  branch or a connected pair of them shares, so it draws one connecting line
-  (see :class:`_Connector`) to each: the bundle, and the transition of the
-  branch.
+  (``pjt_pegboard_sections.concentric_id``) that a bundle and the transition
+  branches it plugs into share, so it draws one connecting line
+  (see :class:`_Connector`) to each: the bundle, and each of those
+  transitions.
 * The synthetic mouse and wheel dispatch lives in the host, which needs no GL
   and can be tested without it. This object only turns a canvas pixel into a
   point in the host's frame.
@@ -31,6 +31,7 @@ under the mouse.
 
 from typing import TYPE_CHECKING, Union as _Union, Any
 
+import weakref
 import numpy as np
 from OpenGL import GL
 from PySide6 import QtCore, QtGui
@@ -38,7 +39,9 @@ from PySide6 import QtCore, QtGui
 from . import base_pegboard as _base_pegboard
 from . import table as _table
 from . import wire_drop as _wire_drop
+from ... import task_threads as _task_threads
 from ...handlers import concentric_handler as _concentric_handler
+from ...ui.concentric_section import packing as _packing
 from ...shapes import rectangle as _rectangle
 from ...shapes import cylinder as _cylinder
 from ...geometry import angle as _angle
@@ -149,8 +152,58 @@ class _Connector:
         self.line_scale: _Union[_point.Point, None] = None
 
 
+class _PlanJob:
+    """
+    The packing of one section's wires: worked out on a task thread, stored on the
+    main thread.
+
+    It holds the section weakly, so a task thread can never be what drops the last
+    reference to it (and with it the section's Qt host).
+    """
+
+    @_check_types.do
+    def __init__(self, section: "Section", number: int, radii: tuple[float, ...]):
+        """
+        Record what has to be packed and for whom.
+
+        :param section: The section that asked.
+        :type section: :class:`Section`
+
+        :param number: The section's number for this request.
+        :type number: int
+
+        :param radii: Each wire's packing radius.
+        :type radii: tuple[float, ...]
+        """
+
+        self._section = weakref.ref(section)
+        self._number = number
+        self._radii = radii
+        self._centers: tuple[tuple[float, float], ...] = ()
+
+    @_check_types.do
+    def __call__(self) -> None:
+        """
+        Pack the circles. Runs on a task thread and uses nothing but the radii.
+        """
+
+        self._centers, _envelope = _packing.pack_circles(self._radii)
+        _task_threads.post_to_main(self._deliver)
+
+    @_check_types.do
+    def _deliver(self) -> None:
+        """
+        Hand the result to the section, if it is still there. Runs on the main thread.
+        """
+
+        section = self._section()
+
+        if section is not None:
+            section._apply_plan(self._number, self._radii, self._centers)  # NOQA
+
+
 @capturable()
-class Section(_base_pegboard.BasePegboard):
+class Section(_table.PanelPickBoxMixin, _base_pegboard.BasePegboard):
     """
     Peg board view of a concentric section widget.
 
@@ -187,6 +240,9 @@ class Section(_base_pegboard.BasePegboard):
 
     # Pixel multiple the texture is captured at: 1, except while printing
     _print_factor = 1
+
+    # the number of the latest reload; a packing asked for under another number is out of date
+    _plan_number = 0
 
     @_check_types.do
     def __init__(self, parent: "_pegboard_section.PegboardSection",
@@ -346,21 +402,78 @@ class Section(_base_pegboard.BasePegboard):
         """
         Show what the section's concentric holds now.
 
-        The cables and each wire's details come from
-        ``handlers.concentric_handler.build_section``. The layout is planned first if
-        two wires are still on the same spot.
+        If two wires are still on the same spot the layout is worked out again. That
+        takes seconds for a big cable, so it runs on a task thread (one for each
+        section that needs it) and the section is shown again when it is done.
         """
 
-        db = self.db_obj.table.db
+        self._plan_number += 1
+        self._show_concentric()
+
         concentric = self.db_obj.concentric
 
-        if _concentric_handler.needs_plan(concentric):
-            _concentric_handler.replan(db, concentric)
+        if not _concentric_handler.needs_plan(concentric):
+            return
 
-        spec, details = _concentric_handler.build_section(concentric)
+        _rows, radii = _concentric_handler.plan_inputs(concentric)
+        _task_threads.submit(_PlanJob(self, self._plan_number, radii), estimate=_task_threads.LONG_SECONDS)
+
+    @_check_types.do
+    def _show_concentric(self) -> None:
+        """
+        Put the concentric's cables and wire details, as stored, in the widget.
+
+        They come from ``handlers.concentric_handler.build_section``.
+        """
+
+        spec, details = _concentric_handler.build_section(self.db_obj.concentric)
         self._host.section.set_section(spec)
         self._host.section.set_wire_details(details)
         self._regrab_texture()
+
+    @_check_types.do
+    def _apply_plan(self, number: int, radii: tuple[float, ...], centers: tuple[tuple[float, float], ...]) -> None:
+        """
+        Store and show a packing that has finished. Main thread.
+
+        Nothing is done when it is out of date: the section has been reloaded or
+        deleted since, another project has been loaded, or the concentric has been
+        laid out some other way. If its wires changed without a reload, it is worked
+        out again.
+
+        :param number: The request's number.
+        :type number: int
+
+        :param radii: The radii that were packed.
+        :type radii: tuple[float, ...]
+
+        :param centers: The place of each, in the same order.
+        :type centers: tuple[tuple[float, float], ...]
+        """
+
+        if number != self._plan_number:
+            return
+
+        table = self.db_obj.table
+
+        # loading a project makes new table objects
+        if table is not table.db.pjt_pegboard_sections_table:
+            return
+
+        concentric = self.db_obj.concentric
+
+        if not _concentric_handler.needs_plan(concentric):
+            return
+
+        rows, current = _concentric_handler.plan_inputs(concentric)
+
+        if current != radii:
+            self.reload()
+            return
+
+        _concentric_handler.apply_plan(rows, centers)
+        self._show_concentric()
+        self.pegboard.Refresh()
 
     # ------------------------------------------------------------------
     # A wire dragged out of a wire table lands here (objects_pegboard.wire_drop)
@@ -461,6 +574,8 @@ class Section(_base_pegboard.BasePegboard):
 
         if key is None:
             self.pegboard.wire_highlight.clear_all()
+        elif key in db.pjt_cables_table:
+            self.pegboard.wire_highlight.show_cable(self, db, key)
         else:
             self.pegboard.wire_highlight.show(self, db, key)
 
@@ -475,7 +590,8 @@ class Section(_base_pegboard.BasePegboard):
         """
         List what the section's concentric belongs to.
 
-        :returns: The bundle row and / or the transition row of its branch.
+        :returns: The bundle row, if it has one, and the transition rows it belongs
+                  to (``concentric_handler.connected_transitions``).
         :rtype: list
         """
 
@@ -486,9 +602,7 @@ class Section(_base_pegboard.BasePegboard):
         if bundle is not None:
             anchors.append(bundle)
 
-        branch = concentric.transition_branch
-        if branch is not None:
-            anchors.append(branch.transition)
+        anchors.extend(_concentric_handler.connected_transitions(concentric))
 
         return anchors
 
@@ -710,6 +824,9 @@ class Section(_base_pegboard.BasePegboard):
             with self._scale:
                 self._scale.x = world_w
                 self._scale.z = world_h
+
+            # leaving the block fires none: without this the pick boxes keep the old size
+            self._scale._process_callbacks()  # NOQA
 
             self.db_obj.size = (world_w, world_h)
 
@@ -1374,6 +1491,9 @@ class Section(_base_pegboard.BasePegboard):
         """
         Release cursors, bindings, textures and the hidden host, then delete.
         """
+
+        # a packing still running must not be applied to a deleted section
+        self._plan_number += 1
 
         self._reset_hover_cursor()
         self._set_resize_cursor(None)

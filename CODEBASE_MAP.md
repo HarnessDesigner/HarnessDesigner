@@ -79,6 +79,7 @@ editors, a multi-process DB/model/image back end, and Cython-compiled release bu
   - licenses/ — bundled third-party license texts
   - logger/ — logging handler and stdout/stderr redirection
   - models/ — bundled 3D model files (STL/STEP)
+    - housing_pieces/ — STL pieces a stand-in housing is stitched from
   - objects/ — scene-object wrapper classes and their per-view renderables
     - mixins/ — wrapper-level mixins shared across object types
     - objects_3d/ — 3D renderables
@@ -123,6 +124,7 @@ editors, a multi-process DB/model/image back end, and Cython-compiled release bu
     - editor_3d/ — 3D editor dock
     - editor_assembly/ — assembly editor dock
     - editor_circuit/ — circuit table editor dock
+    - editor_concentric/ — concentric twist editor dock: harness view, a sheet per bundled section
     - editor_db/ — parts-database editor dock
     - editor_obj/ — object property editor dock
     - editor_pegboard/ — peg board editor dock

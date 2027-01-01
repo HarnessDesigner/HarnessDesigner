@@ -29,11 +29,14 @@ keeping its real length, so the cable's length on the board is exactly its
 length in 3D. Where its conductors leave the trunk, and where their ends
 land, is worked out here on the board's flat plane
 (:meth:`Cable.split_positions`, :meth:`Cable.fan_out_positions`): the
-conductors sit side by side across the trunk at the split plane and spread
-out across the cable's true end.
+conductors sit side by side across the trunk at the split plane (a twisted
+cable's where its twist has carried them by there) and spread out across the
+cable's true end.
 """
 
 from typing import TYPE_CHECKING, Union as _Union
+
+import math
 
 import numpy as np
 
@@ -43,6 +46,7 @@ from ...shapes import twisted_wire as _twisted_wire
 from ...database import id_generator as _id_generator
 from ...gl import materials as _materials
 from ...gl.canvas_base import interaction as _interaction
+from ...handlers import rope_board as _rope_board
 from ..objects_3d import cable as _cable_3d
 from . import wire as _wire_pegboard
 from ... import check_types as _check_types
@@ -76,6 +80,8 @@ class Cable(_wire_pegboard.Wire):
 
     # a ribbon's look is the 3D view's: a row of touching round conductors through the same shader at rate 0
     _build_ribbon = _cable_3d.Cable._build_ribbon
+    # the conductors' places in the cross-section of a twisted cable, the 3D view's as well
+    _build_slots = _cable_3d.Cable._build_slots
 
     @_check_types.do
     def _make_look(self, diameter: float) -> object:
@@ -161,7 +167,7 @@ class Cable(_wire_pegboard.Wire):
         super()._recalculate_geometry()
 
     @_check_types.do
-    def _segment_transforms(self):
+    def _segment_transforms(self, ray: tuple[np.ndarray, np.ndarray] | None = None):
         """
         Yield the placement of each segment of the trunk.
 
@@ -171,12 +177,16 @@ class Cable(_wire_pegboard.Wire):
         plane, so the strip lies flat with its width across the path, which is how a
         ribbon cable is laid on a board.
 
+        :param ray: ``(origin, direction)`` of a pick ray, as for the wire. A ribbon's
+                    placements are kept between calls, so all of them are yielded.
+        :type ray: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] | None
+
         :returns: A generator of ``(position, angle, scale, length)`` tuples.
         :rtype: Iterator[tuple]
         """
 
         if not self._ribbon:
-            yield from super()._segment_transforms()
+            yield from super()._segment_transforms(ray)
             return
 
         if self._rolled is None:
@@ -216,19 +226,70 @@ class Cable(_wire_pegboard.Wire):
         return result
 
     @_check_types.do
+    def __init__(self, parent: "_cable.Cable", db_obj: "_pjt_cable.PJTCable"):
+        """
+        Build the peg board view of a placed cable.
+
+        :param parent: The cable this view shows.
+        :type parent: :class:`~harness_designer.objects.cable.Cable`
+
+        :param db_obj: The cable's database row.
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+        """
+
+        # set first: building the view binds the points that call _update_position
+        self._splits_pending = False
+
+        super().__init__(parent, db_obj)
+
+    @_check_types.do
     def _update_position(self, _: _Union[_point.Point, None]) -> None:
         """
         Move as the wire does, then keep the board's split points in place.
 
         The split points of a split end stay on the trunk's split plane (see the 3D
-        view).
+        view). While updates are suspended that is left to
+        :meth:`settle_split_ends`, so it is done once however many points moved.
 
         :param _: The Point that moved, or None.
         :type _: :class:`~harness_designer.geometry.point.Point` | None
         """
 
         super()._update_position(_)
+
+        if self._suspend_depth:
+            self._splits_pending = True
+            return
+
         self.parent.sync_board_split_ends()
+
+    @_check_types.do
+    def settle_split_ends(self) -> None:
+        """
+        Lay the split points of the split ends if a suspended move left that to do.
+        """
+
+        if not self._splits_pending:
+            return
+
+        # cleared afterwards: moving the split points calls _update_position again
+        self.parent.sync_board_split_ends()
+        self._splits_pending = False
+
+    @_check_types.do
+    def resume_updates(self, recalculate: bool = True) -> None:
+        """
+        As the wire's; the outermost block also lays the split points left to do.
+
+        :param recalculate: Rebuild the geometry if a rebuild was asked for while
+                            suspended.
+        :type recalculate: bool
+        """
+
+        if self._suspend_depth == 1:
+            self.settle_split_ends()
+
+        super().resume_updates(recalculate)
 
     @_check_types.do
     def reload_splits(self) -> None:
@@ -320,7 +381,9 @@ class Cable(_wire_pegboard.Wire):
         Get where each conductor leaves the trunk at one end's split plane.
 
         The conductors sit side by side across the trunk in conductor order (shield
-        last). Only meaningful while that end is split.
+        last). A twisted cable's sit where its drawn twist has carried them by that
+        end (:meth:`_twisted_offsets`), so that each lead meets its conductor. Only
+        meaningful while that end is split.
 
         :param start: True for the start end, False for the stop end.
         :type start: bool
@@ -331,15 +394,54 @@ class Cable(_wire_pegboard.Wire):
         """
 
         frame = self._end_frame(start)
-        count = len(self.db_obj.conductors)
+        count = len(_rope_board.board_for(self.db_obj.table.db).cable(self.db_obj).conductors)
 
         if frame is None or not count:
             return []
 
         _end, _inward, lateral, plane = frame
+
+        if self._twist is not None and self._twist.rate != 0.0:
+            return [plane + offset for offset in self._twisted_offsets(start)]
+
         inner, _outer = self._spacings(count, 0.0)
 
         return [plane + lateral * ((index - (count - 1) / 2.0) * inner) for index in range(count)]
+
+    @_check_types.do
+    def _twisted_offsets(self, start: bool) -> list[np.ndarray]:
+        """
+        Get where the drawn twist has carried each conductor by one end of the trunk.
+
+        The offsets are those of the cross-section there, flattened onto the board.
+
+        :param start: True for the start end, False for the stop end.
+        :type start: bool
+
+        :returns: One offset from the trunk's axis per conductor, in conductor order.
+        :rtype: list[:class:`numpy.ndarray`]
+        """
+
+        segments = self._twist_segments()
+
+        if start:
+            piece = segments[0]
+            theta = piece.twist.phase
+        else:
+            piece = segments[-1]
+            theta = piece.twist.phase + self._twist.rate * piece.length
+
+        cosine = math.cos(theta)
+        sine = math.sin(theta)
+        offsets = []
+
+        for slot in self._build_slots():
+            offset = (piece.matrix[:, 0] * (cosine * slot.x - sine * slot.y)
+                      + piece.matrix[:, 1] * (sine * slot.x + cosine * slot.y))
+
+            offsets.append(np.array([offset[0], 0.0, offset[2]], dtype=np.float64))
+
+        return offsets
 
     @_check_types.do
     def fan_out_positions(self, start: bool) -> list[np.ndarray]:
@@ -476,8 +578,14 @@ class Cable(_wire_pegboard.Wire):
         :type point: :class:`~harness_designer.geometry.point.Point`
         """
 
+        from ...handlers import wire_topology as _wire_topology  # NOQA -- avoid a cycle at import time
+
         ptables = self.parent.mainframe.project.ptables
         point_id = point.db_id[:-2]
+
+        # a point shared with a bundle, or the stub beside one, is the route through that bundle
+        if point_id in _wire_topology.locked_point_ids(self.db_obj, 'pegboard'):
+            return
 
         ptables.pjt_cable_paths_table.remove(self.db_obj.db_id, 'pegboard', point_id)
         ptables.pjt_points_pegboard_table[point_id].delete()
@@ -501,6 +609,25 @@ class Cable(_wire_pegboard.Wire):
 
         if handler is not None:
             handler.register_pegboard()
+
+    @_check_types.do
+    def _make_waypoint_drag(self, point: _point.Point) -> object | None:
+        """
+        Refuse to drag a point the cable shares with a bundle, or the stub beside one.
+
+        :param point: The waypoint's point.
+        :type point: :class:`~harness_designer.geometry.point.Point`
+
+        :returns: The drag handler, or ``None`` when the point cannot be dragged.
+        :rtype: object | None
+        """
+
+        from ...handlers import wire_topology as _wire_topology  # NOQA -- avoid a cycle at import time
+
+        if point.db_id[:-2] in _wire_topology.locked_point_ids(self.db_obj, 'pegboard'):
+            return None
+
+        return super()._make_waypoint_drag(point)
 
     @_check_types.do
     def get_context_menu(self) -> "CableMenu":
@@ -548,11 +675,21 @@ class Cable(_wire_pegboard.Wire):
         """
 
         from ...drag_handlers.editor_pegboard import cable as _drag_cable  # NOQA -- avoid a cycle at import time
+        from ...handlers import wire_routing_drag as _wire_routing_drag  # NOQA -- avoid a cycle at import time
 
         if self._waypoint_drag:
             return self._handle_waypoint_drag(last_pos, current_pos, interaction_type)
 
         handler = self._active_handler
+
+        if isinstance(handler, _wire_routing_drag.RouteSession):
+            # the branches of the transitions are being clicked through
+            handled = handler(last_pos, current_pos, had_motion, interaction_type, clicked_object)
+
+            if handler.is_finished and self._active_handler is handler:
+                self._active_handler = None
+
+            return handled
 
         if handler is not None:
             if interaction_type is _interaction.MouseInteraction.MOVE:
@@ -560,6 +697,20 @@ class Cable(_wire_pegboard.Wire):
                 return True
 
             if interaction_type is _interaction.MouseInteraction.LEFT_UP:
+                if isinstance(handler, _drag_cable.Cable) and handler.drop_hit is not None:
+                    # dropped on a bundle end or a transition branch: route into it, as a wire does
+                    hit = handler.drop_hit
+                    grabbed_position = handler.anchor.as_numpy
+                    canvas = handler.canvas
+                    handler.delete()
+                    self._active_handler = None
+
+                    session = _wire_routing_drag.begin_route(canvas, self.parent, grabbed_position, hit, 'pegboard')
+                    if session is not None:
+                        self._active_handler = session
+
+                    return True
+
                 handler.delete()
                 self._active_handler = None
                 # no real drag happened: let a plain click-release fall through to the default select / deselect

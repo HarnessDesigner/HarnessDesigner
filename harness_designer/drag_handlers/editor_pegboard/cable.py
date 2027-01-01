@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ...handlers import wire_drag_base as _wire_drag_base
+from ...handlers import wire_routing_drag as _wire_routing_drag
 from ...handlers import rope_pull_handler as _rope_pull_handler
 from ...handlers import wire_slack_handler as _wire_slack_handler
 from ...geometry import point as _point_module
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
     from ...objects import project as _project
 
 
-class Cable(_wire.Wire):
+class Cable(_wire.Wire, _wire_routing_drag.WireRouteMixin):
     """
     Segment-local drag for a Cable in the peg-board editor.
 
@@ -44,8 +45,12 @@ class Cable(_wire.Wire):
     drag with the snap removed (a cable never snaps) and with the cable's
     conductors kept in step. While the rope pull is on, the dragged points and, for
     a split end, the whole end move as one rigid unit; otherwise the cable is
-    dragged as a wire is and its free conductors follow.
+    dragged as a wire is and its free conductors follow. As with a wire, a section
+    between two waypoints dropped on a bundle end or a transition branch routes the
+    cable into it.
     """
+
+    _view = 'pegboard'
 
     @classmethod
     @_check_types.do
@@ -76,27 +81,6 @@ class Cable(_wire.Wire):
 
         return plan
 
-    @classmethod
-    @_check_types.do
-    def _route_locked_point_ids(cls, project: "_project.Project", wire_obj: "_cable_object.Cable") -> set[bytes]:
-        """
-        Return the ids of the route points a drag must never move.
-
-        No point of a cable is held by a bundle or transition (a cable is not routed
-        through them), so none is locked.
-
-        :param project: The project the cable belongs to.
-        :type project: :class:`~harness_designer.objects.project.Project`
-
-        :param wire_obj: The cable.
-        :type wire_obj: :class:`~harness_designer.objects.cable.Cable`
-
-        :returns: An empty set.
-        :rtype: set[bytes]
-        """
-
-        return set()
-
     @_check_types.do
     def __init__(self, canvas: "_canvas_window.CanvasWindow", target: "_cable_object.Cable",  # NOQA
                  plan: "_wire_drag_base.WireDragPlan"):
@@ -123,11 +107,15 @@ class Cable(_wire.Wire):
         self._rope_starts: list[tuple[bytes, object]] = []
         self._rope_points: list = []
         self._rope_rows: list = []  # the rows stay referenced: a point's write-back to its row is a weak callback
-        self._rope_full = (0.0, 0.0)
-        self._rope_applied = (0.0, 0.0)
+        self._rope_full = (0.0, 0.0)  # how far the mouse has asked the unit to go
+        self._rope_reached = (0.0, 0.0)  # how far it went: less once the drag has taken out the slack it found
+        self._pull_stop = _rope_pull_handler.PullStop(set())
 
         if _rope_pull_handler.is_enabled():
             self._rope_collect(plan)
+            self._pull_stop = _rope_pull_handler.pull_stop(canvas.mainframe, self._rope_starts)
+
+        self._arm_routing()
 
     @_check_types.do
     def _rope_collect(self, plan: "_wire_drag_base.WireDragPlan") -> None:
@@ -182,10 +170,21 @@ class Cable(_wire.Wire):
 
     @property
     @_check_types.do
+    def runs_on_rope_thread(self) -> bool:
+        """
+        Whether this drag's mouse moves run on the rope pull thread.
+
+        :returns: ``True`` when the drag pulls (the rope pull was on as it began).
+        :rtype: bool
+        """
+
+        return bool(self._rope_starts)
+
+    @property
+    @_check_types.do
     def placement_position(self) -> _point_module.Point | None:
         """
-        As for a wire. With the rope pull on a taut lead can hold a body drag
-        back, so the grabbed spot is where the cable got to, not the mouse.
+        As for a wire. With the rope pull on the grabbed spot goes where the mouse takes it.
 
         :returns: The point.
         :rtype: :class:`~harness_designer.geometry.point.Point` or None
@@ -194,10 +193,9 @@ class Cable(_wire.Wire):
         if not self._rope_starts or len(self.moving) == 1:
             return super().placement_position
 
-        x = float(self.anchor.x) + self._rope_applied[0] - self._rope_full[0]
-        z = float(self.anchor.z) + self._rope_applied[1] - self._rope_full[1]
-
-        return _point_module.Point(x, 0.0, z)
+        return _point_module.Point(
+            float(self.anchor.x) - self._rope_full[0] + self._rope_reached[0], 0.0,
+            float(self.anchor.z) - self._rope_full[1] + self._rope_reached[1])
 
     @_check_types.do
     def __call__(self, delta: "_point.Point", mouse_pos: "_point.Point") -> None:
@@ -217,28 +215,25 @@ class Cable(_wire.Wire):
 
         if self._rope_starts:
             self._rope_call(delta)
-            return
+        else:
+            view = self.target.objpegboard
+            before_start = np.array(view.start_position.as_numpy, dtype=np.float64)
+            before_stop = np.array(view.stop_position.as_numpy, dtype=np.float64)
 
-        view = self.target.objpegboard
-        before_start = np.array(view.start_position.as_numpy, dtype=np.float64)
-        before_stop = np.array(view.stop_position.as_numpy, dtype=np.float64)
+            _wire.Wire.__call__(self, delta, mouse_pos)
 
-        _wire.Wire.__call__(self, delta, mouse_pos)
+            self.target.follow_drag('pegboard', before_start, before_stop)
 
-        self.target.follow_drag('pegboard', before_start, before_stop)
+        self._update_hover(mouse_pos)
 
     @_check_types.do
     def _rope_call(self, delta: "_point.Point") -> None:
         """
         Apply one frame of the rope-pull drag.
 
-        The total the mouse has moved since the drag began is resolved against every
-        chain the unit touches
-        (:func:`~harness_designer.handlers.rope_pull_handler.resolve_rigid_move`: the
-        farthest reachable fraction of it, with the wires pulled along), and the unit is
-        put there. The mouse's reference point follows the mouse, not the (possibly held
-        back) unit, so a drag that was held back at a limit is not stuck there once the
-        mouse is back inside it.
+        The unit goes where the mouse has taken it since the drag began, and the rest
+        of the harness follows
+        (:func:`~harness_designer.handlers.rope_pull_handler.resolve_rigid_move`).
 
         :param delta: The screen-space mouse movement for this event.
         :type delta: :class:`~harness_designer.geometry.point.Point`
@@ -253,9 +248,9 @@ class Cable(_wire.Wire):
         self.last_pos = self.anchor.copy()
         self._rope_full = (self._rope_full[0] + float(step.x), self._rope_full[1] + float(step.z))
 
-        fraction = _rope_pull_handler.resolve_rigid_move(self.canvas.mainframe, self._rope_starts, self._rope_full)
-        applied = (self._rope_full[0] * fraction, self._rope_full[1] * fraction)
-        self._rope_applied = applied
+        self._rope_reached = _rope_pull_handler.resolve_rigid_move(
+            self.canvas.mainframe, self._rope_starts, self._rope_full, self._pull_stop)
+        applied = self._rope_reached
 
         # resolve_rigid_move already reconciled every chain these points touch: moving the points one by one must not reconcile again
         _wire_slack_handler.WireSlackHandler._reconciling_any = True  # NOQA
@@ -280,10 +275,8 @@ class Cable(_wire.Wire):
         are laid back on the split plane.
         """
 
+        self._disarm_routing()
         _wire.Wire.delete(self)
 
-        if self._rope_starts and self._rope_applied != (0.0, 0.0):
-            _rope_pull_handler.resolve_rigid_move(
-                self.canvas.mainframe, self._rope_starts, self._rope_applied, in_progress=False)
-
+        if self._rope_starts and self._rope_full != (0.0, 0.0):
             self.target.sync_board_split_ends()

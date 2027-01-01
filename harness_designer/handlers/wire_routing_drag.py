@@ -71,6 +71,7 @@ from PySide6 import QtCore, QtWidgets
 from ..geometry import point as _point
 
 from . import bundle_diameter as _bundle_diameter
+from . import concentric_edit_handler as _concentric_edit_handler
 from . import rope_pull_handler as _rope_pull_handler
 from . import transition_handler as _transition_handler
 from . import wire_routing_handler as _wire_routing_handler
@@ -78,6 +79,7 @@ from ..gl import object_picker as _object_picker
 from ..gl.canvas_base import interaction as _interaction
 from .. import check_types as _check_types
 from .. import logger as _logger
+from ..database.project_db import pjt_cable as _pjt_cable
 from ..objects import bundle as _bundle_obj
 from ..objects.objects_pegboard import base_pegboard as _base_pegboard
 
@@ -202,6 +204,36 @@ def _refresh_committed_wire(wire_obj: "_wire_obj.Wire", view: str) -> None:
 
     view_obj = wire_obj.obj3d if view == '3d' else wire_obj.objpegboard
     view_obj.refresh_waypoints()
+
+    # the leads of a split cable end lie on the trunk's split plane, which the route may have turned
+    if isinstance(wire_obj.db_obj, _pjt_cable.PJTCable):
+        if view == '3d':
+            wire_obj.sync_split_ends()
+        else:
+            wire_obj.sync_board_split_ends()
+
+
+@_check_types.do
+def _join_bundles(wire_obj: "_wire_obj.Wire", walk: "_wire_routing_handler.RouteWalk") -> None:
+    """
+    Record a routed cable as being in every bundle it now runs through.
+
+    A wire is in a bundle by its route alone; a cable also has a row per bundle
+    (``pjt_bundle_cables``), which holds its place in the bundle's layout.
+
+    :param wire_obj: The routed wire or cable.
+    :type wire_obj: :class:`~harness_designer.objects.wire.Wire`
+
+    :param walk: The committed walk.
+    :type walk: :class:`~harness_designer.handlers.wire_routing_handler.RouteWalk`
+    """
+
+    if not isinstance(wire_obj.db_obj, _pjt_cable.PJTCable):
+        return
+
+    ptables = wire_obj.mainframe.project.ptables
+    for bundle_db in walk.touched_bundles:
+        _concentric_edit_handler.add_cable(ptables, bundle_db, wire_obj.db_obj)
 
 
 @_check_types.do
@@ -399,11 +431,12 @@ def _route_companion_view(
             return
 
         companion_walk.commit()
+        _join_bundles(wire_obj, companion_walk)
         _refresh_committed_wire(wire_obj, companion_view)
         _refresh_routed_bundle_diameters(companion_walk)
 
         wire_db = wire_obj.db_obj
-        paths_table = ptables.pjt_wire_paths_table
+        paths_table = wire_db.route_table
 
         def _route_summary() -> str:
             """
@@ -1135,6 +1168,7 @@ class RouteSession:
 
             if self._walk.is_finished:
                 self._walk.commit()
+                _join_bundles(self.target, self._walk)
                 _refresh_committed_wire(self.target, self._view)
                 _refresh_routed_bundle_diameters(self._walk)
                 _route_companion_view(self.target, self._entry, self._hops, self._view)
@@ -1206,6 +1240,7 @@ def begin_route(
 
     if walk.is_finished:
         walk.commit()
+        _join_bundles(wire_obj, walk)
         _refresh_committed_wire(wire_obj, view)
         _refresh_routed_bundle_diameters(walk)
         _route_companion_view(wire_obj, entry, [], view)

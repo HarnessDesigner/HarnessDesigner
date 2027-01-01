@@ -10,7 +10,8 @@ cache calls the change through :func:`apply_on_main`, or the function that makes
 What a call does depends on the thread it is made from:
 
 * The main thread: the function is called right there. Nothing is queued, nothing is waited for and an error is raised to the caller
-  as usual. This is the common case and costs one comparison of thread identifiers.
+  as usual. This is the common case and costs one set lookup on the thread identifier.
+* A thread that asked to make its own changes (:func:`make_changes_here`): the same as on the main thread, for :func:`on_main`.
 * Any other thread: the function is handed to the main thread and the caller waits until it has run. The result is returned. An
   error the function raised is raised again in the caller, with the same type, so code that catches ``RowDeletedError`` from a
   change still works. The hand-over is :func:`~harness_designer.app.CallAfter`, registered by the application with
@@ -47,6 +48,9 @@ _poster = None
 # Set when the application is ending.
 _closed = False
 
+# The threads an on_main function runs on as it is: the main thread, and any thread that asked to (make_changes_here)
+_CHANGE_THREADS = {MAIN_THREAD_ID}
+
 
 def set_poster(poster):
     """
@@ -63,6 +67,17 @@ def set_poster(poster):
     global _poster
 
     _poster = poster
+
+
+def make_changes_here():
+    """
+    Let the calling thread run the :func:`on_main` functions itself from now on.
+
+    For a thread the main thread waits for (the peg board rope pull thread), which therefore must not wait for the main thread. Its
+    changes to the data cache still take the scene gate, so no frame is drawn while one is made.
+    """
+
+    _CHANGE_THREADS.add(threading.get_ident())
 
 
 def close():
@@ -271,7 +286,7 @@ def on_main(func):
         :returns: What the wrapped function returns.
         """
 
-        if threading.get_ident() == MAIN_THREAD_ID:
+        if threading.get_ident() in _CHANGE_THREADS:
             return func(*args, **kwargs)
 
         return apply_on_main(func, *args, **kwargs)

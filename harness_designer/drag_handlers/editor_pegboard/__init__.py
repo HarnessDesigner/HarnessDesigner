@@ -65,6 +65,30 @@ class DragHandlerPegboard(_base.DragHandlerBase):
         # *call* to it, but that call itself only ever happens once here).
         self._touching = target.objpegboard.touching_budgets()
 
+    @property
+    @_check_types.do
+    def behind(self) -> bool:
+        """
+        Whether the drag still has some of the mouse's way to go.
+
+        :returns: ``True`` when calling the handler again with the same mouse position would take it further.
+        :rtype: bool
+        """
+
+        return False
+
+    @property
+    @_check_types.do
+    def runs_on_rope_thread(self) -> bool:
+        """
+        Whether this drag's mouse moves run on the rope pull thread.
+
+        :returns: ``False``; the drags that pull say ``True``.
+        :rtype: bool
+        """
+
+        return False
+
     @staticmethod
     @_check_types.do
     def _clamp_to_edge(cand_x: float, cand_z: float, neighbor_x: float,

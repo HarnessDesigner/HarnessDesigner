@@ -1144,15 +1144,14 @@ class Bundle(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.W
         """
         Show the bundle's wires again, then do the base teardown.
 
-        Membership is read from the concentric rows: the database is the truth, while
-        ``_wires`` only holds what this session added through :meth:`add_wire` and is
-        empty after a project reload. This runs from ``ObjectBase.delete`` before
-        ``db_obj.delete()``, so the rows are still there to read.
+        Membership is read from the database (``PJTBundle.wires``), which is the truth,
+        while ``_wires`` only holds what this session added through :meth:`add_wire`
+        and is empty after a project reload. This runs from ``ObjectBase.delete``
+        before ``db_obj.delete()``, so the rows are still there to read.
         """
 
-        for concentric_wire in self.db_obj.wires:
-            wire = concentric_wire.wire.get_object()
-            wire.obj3d.is_visible = True
+        for member_row in (*self.db_obj.wires, *self.db_obj.cables):
+            member_row.get_object().obj3d.is_visible = True
 
         self._wires.clear()
 

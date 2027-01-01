@@ -29,6 +29,8 @@ class _ThreadStack(threading.local):
     * frames: The :class:`_Frame` of every enter not yet exited, oldest first.
     * own_context: ``True`` on a thread that draws in a GL context of its own (a
       render thread).
+    * no_context: ``True`` on a thread that has no GL context and wants none (the
+      peg board rope pull thread).
     """
 
     def __init__(self):
@@ -40,6 +42,8 @@ class _ThreadStack(threading.local):
         self.frames: list = []
         # True on a thread that draws in a GL context of its own (a render thread)
         self.own_context = False
+        # True on a thread that has no GL context and wants none (the peg board rope pull thread)
+        self.no_context = False
 
 
 class _Frame:
@@ -134,6 +138,29 @@ class ContextManager:
         """
 
         self._local.own_context = True
+
+    @_check_types.do
+    def use_no_context(self) -> None:
+        """
+        Mark the calling thread as one that has no GL context and wants none.
+
+        ``with canvas.context:`` does nothing on it. For a thread that only changes data and leaves the drawing to the render
+        threads.
+        """
+
+        self._local.no_context = True
+
+    @property
+    @_check_types.do
+    def takes_canvas_contexts(self) -> bool:
+        """
+        Return whether ``with canvas.context:`` makes the canvas's context current on the calling thread.
+
+        :returns: ``False`` on a thread with a context of its own, or with none.
+        :rtype: bool
+        """
+
+        return not (self._local.own_context or self._local.no_context)
 
     @property
     def has_own_context(self) -> bool:
@@ -351,7 +378,7 @@ class GLContext:
         context of its own.
         """
 
-        if CONTEXTS.has_own_context:
+        if not CONTEXTS.takes_canvas_contexts:
             return
 
         self._lock.acquire()
@@ -367,7 +394,7 @@ class GLContext:
         context of its own.
         """
 
-        if CONTEXTS.has_own_context:
+        if not CONTEXTS.takes_canvas_contexts:
             return
 
         self.ref -= 1

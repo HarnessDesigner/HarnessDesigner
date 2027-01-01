@@ -218,7 +218,7 @@ class MouseLog:
         lines = []
 
         if dropped:
-            lines.append(f'wheel events dropped while more than a few were waiting: {dropped}')
+            lines.append(f'wheel events replaced by a newer one before the worker took them: {dropped}')
 
         for name in sorted(samples):
             values = sorted(samples[name])
@@ -479,7 +479,7 @@ class MouseLog:
 
     def wheel_arrive(self, func: Callable) -> Callable:
         """
-        Decorator for ``_WheelBacklog.arrive(self)``: count the wheel events it says to drop.
+        Decorator for ``MouseHandlerBase._queue_wheel``: count the wheel events thrown away by a newer one.
 
         :param func: The method.
         :returns: The method, or the counting one.
@@ -490,8 +490,8 @@ class MouseLog:
             return func
 
         @functools.wraps(func)
-        def wrapper(backlog):
-            queued = func(backlog)
+        def wrapper(*args):
+            queued = func(*args)
 
             if not queued:
                 with self._lock:

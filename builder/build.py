@@ -427,6 +427,9 @@ def build_installer():
     if sys.platform.startswith('win'):
         args.extend(['--icon=../../harness_designer/image/icon_256x256.png'])
         args.extend(['--name=HD'])
+        # the version shown in HD.exe's file properties
+        version_file = os.path.join(base_path, 'version_info.txt')
+        args.extend([f'--version-file={version_file}'])
         for mod in ('_curses', 'curses'):
             args.extend([f'--exclude-module={mod}'])
 

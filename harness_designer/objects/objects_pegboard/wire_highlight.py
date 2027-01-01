@@ -140,6 +140,32 @@ class WireHighlight:
         self._editor.Refresh()
 
     @_check_types.do
+    def show_cable(self, owner: "_base_pegboard.BasePegboard", ptables: "_project_db.PJTTables", cable_id: bytes) -> None:
+        """
+        Highlight a cable: itself when it shows on the board, else its bundles.
+
+        For a cable picked as a whole, in a concentric section widget. Its circuits
+        are its conductors' and are not lit.
+
+        :param owner: Whoever is asking; see :meth:`clear`.
+        :type owner: :class:`~harness_designer.objects.objects_pegboard.base_pegboard.BasePegboard`
+
+        :param ptables: The project's tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param cable_id: The ``pjt_cables`` row id.
+        :type cable_id: bytes
+        """
+
+        self._undo()
+        self._owner = owner
+
+        material = _materials.Glowing(_color.Color(*Config.wire_highlight_color))
+        self._light_cable_row(ptables, cable_id, material)
+        self._select_in_sections(cable_id)
+        self._editor.Refresh()
+
+    @_check_types.do
     def clear(self, owner: "_base_pegboard.BasePegboard") -> None:
         """
         Remove the highlight, but only for the one that made it.
@@ -315,12 +341,32 @@ class WireHighlight:
             return
 
         lit_cables.add(cable_id)
+        self._light_cable_row(ptables, cable_id, material)
+
+    @_check_types.do
+    def _light_cable_row(self, ptables: "_project_db.PJTTables", cable_id: bytes, material: _materials.GLMaterial) -> None:
+        """
+        Light a cable, or the bundles it is in when it is not drawn on the board.
+
+        :param ptables: The project's tables.
+        :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+        :param cable_id: The ``pjt_cables`` row id.
+        :type cable_id: bytes
+
+        :param material: Highlight material.
+        :type material: :class:`~harness_designer.gl.materials.material.GLMaterial`
+        """
+
         cable_facade = ptables.pjt_cables_table[cable_id].get_object()
 
         if cable_facade is not None and cable_facade.objpegboard is not None and cable_facade.objpegboard.is_visible:
             self._add_object(cable_facade, material)
         else:
-            for bundle_id in ptables.pjt_cable_paths_table.bundle_ids_for_wire(cable_id):
+            bundle_ids = set(ptables.pjt_cable_paths_table.bundle_ids_for_wire(cable_id))
+            bundle_ids.update(ptables.pjt_bundle_cables_table.bundle_ids_for_cable(cable_id))
+
+            for bundle_id in bundle_ids:
                 self._add_object(ptables.pjt_bundles_table[bundle_id].get_object(), material)
 
         self._light_branches(ptables, cable_id, material, ptables.pjt_cable_paths_table)

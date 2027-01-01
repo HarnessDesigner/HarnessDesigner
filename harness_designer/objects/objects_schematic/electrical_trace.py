@@ -15,6 +15,7 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 
 from . import base_schematic as _base_schematic
+from ...handlers import electrical_delete as _delete
 from . import electrical_shape as _shape_view
 from ...geometry import point as _point
 from ...geometry import angle as _angle
@@ -119,6 +120,9 @@ class ElectricalTrace(_base_schematic.BaseSchematic):
     """
     Draws one trace, which the mouse selects, drags and edits.
     """
+
+    # the Delete key removes it
+    deletable = True
 
     _parent: "_electrical_trace.ElectricalTrace" = None
     db_obj: "_pjt_electrical_trace.PJTElectricalTrace"
@@ -614,8 +618,4 @@ class ElectricalTraceMenu(QtWidgets.QMenu):
         Delete the trace.
         """
 
-        mainframe = self.selected.mainframe
-        housing_id = self.selected.db_obj.housing_id
-
-        self.selected.parent.delete()
-        _traces.tidy(mainframe, housing_id)
+        _delete.remove(self.selected)

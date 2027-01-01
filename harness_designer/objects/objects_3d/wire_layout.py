@@ -7,8 +7,9 @@ A layout's view object is data only: it has no VBO, so it is never drawn or
 picked, and the wire draws its own rounded corner. The wire picks and drags
 its waypoints itself (see
 :mod:`harness_designer.objects.mixins.waypoint_handles`). Only the marker
-where a split cable's conductor leaves the trunk, a wire placement snap probe
-and the preview of a waypoint being placed keep a sphere.
+where a split cable's conductor leaves the trunk, the markers at the two ends
+of a wire service loop, a wire placement snap probe and the preview of a
+waypoint being placed keep a sphere.
 
 Also holds :class:`WireLayoutMenu`, the layout's context menu.
 """
@@ -84,8 +85,9 @@ class WireLayout(_base_3d.Base3D):
 
         The diameter and color come from the first wire attached to the row (3 mm and
         grey when there is none). A snap probe is never thinner than
-        ``_SNAP_PROBE_MIN_DIAMETER``. Any other marker except a cable split point is
-        scaled up to the waypoint handle size.
+        ``_SNAP_PROBE_MIN_DIAMETER``. A cable split point and an end of a service
+        loop are the wire's own size, are drawn and are never picked. Any other
+        marker is scaled up to the waypoint handle size.
 
         :param parent: Wrapper object that owns this view.
         :type parent: :class:`~harness_designer.objects.wire_layout.WireLayout`
@@ -123,17 +125,24 @@ class WireLayout(_base_3d.Base3D):
             except AttributeError:
                 is_snap_probe = False
 
+            # A joint marker is only drawn: where a cable's conductor leaves the trunk, and where a wire meets a service loop at
+            # either end of it. The loop's row is written before its two layouts, so this holds while one is being placed too.
+            loops = parent.mainframe.project.ptables.pjt_wire_service_loops_table
+            point_id = db_obj.position3d_id
+            is_joint = db_obj.is_cable_split_point or bool(
+                loops.select('id', OR=True, start_point3d_id=point_id, stop_point3d_id=point_id))
+
             if is_snap_probe:
                 diameter = max(diameter, _SNAP_PROBE_MIN_DIAMETER)
-            elif not db_obj.is_cable_split_point:
-                # the handle (and the preview of one being placed) is bigger than the wire: easy to see and to hit. The marker where a
-                # cable's conductor leaves the trunk is the conductor's own size, so it meets the lead without a step
+            elif not is_joint:
+                # the handle (and the preview of one being placed) is bigger than the wire: easy to see and to hit. A joint
+                # marker is the wire's own size, so it meets the wire without a step
                 diameter *= _handles.HANDLE_SCALE
 
             material = _materials.Plastic(color)
 
             scale = _point.Point(diameter, diameter, diameter)
-            if is_snap_probe or db_obj.is_cable_split_point or _handles.wants_preview_geometry():
+            if is_snap_probe or is_joint or _handles.wants_preview_geometry():
                 vbo = _sphere.create_vbo()
             else:
                 # a waypoint is not drawn or picked as an object: the route draws its own corner (objects/mixins/waypoint_handles.py)
@@ -142,8 +151,8 @@ class WireLayout(_base_3d.Base3D):
             position = db_obj.position3d
             super().__init__(parent, db_obj, vbo, angle, position, scale, material)
 
-            # the pseudo marker where a cable conductor's lead meets the trunk is only drawn: nothing to pick, drag or menu
-            if db_obj.is_cable_split_point:
+            # a joint marker is only drawn: nothing to pick, drag or menu
+            if is_joint:
                 self._pick_priority = -1
 
             _handles.register(self)

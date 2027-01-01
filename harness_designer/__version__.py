@@ -3,8 +3,8 @@
 """Version constants for :mod:`harness_designer`."""
 
 MAJOR = 0
-MINOR = 0
-MICRO = 1
+MINOR = 1
+MICRO = 0
 TYPE = 'a'
 
-string = '0.0.1a'
+string = '0.1.0a'

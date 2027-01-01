@@ -22,6 +22,7 @@ from ...geometry import angle as _angle
 from ...ui.dialogs import housing_editor as _housing_editor
 from . import base_3d as _base_3d
 from . import menu_ops as _menu_ops
+from . import cavity_surface as _cavity_surface
 from ...gl.canvas_base import interaction as _interaction
 from ...shapes import box as _box
 from ...utils import mesh_surface_picker as _mesh_surface_picker
@@ -216,13 +217,52 @@ class Housing(_base_3d.Base3D):
         # on every pass. Picking does not read it, and each cavity's selection,
         # surface and marker state lives on the Cavity3D itself.
         self._surf_to_cavity: dict = {}
+        # False while the stand-in box is drawn, so that its surfaces are not
+        # kept on the part as if they were the model's
+        self._shows_model = False
         # Buffer id -> the surface buffers this housing uses, one per cavity
         # side. Every housing of the same part uses the same buffers.
         self._overlay_vbos: dict = {}
 
         if model is not None:
+            # a built model whose file is gone is built again, as a download is fetched again
+            if self._part.build_model3d() is not None:
+                model = self._part.model3d
+
             model.load(self._part.manufacturer.name,
                        self._part.part_number, self._set_model)
+
+    @_check_types.do
+    def request_model(self) -> None:
+        """
+        Have a model built for a placed housing whose part has none.
+
+        Called by the add handlers once the housing is down. The work is left until
+        the click has been handled, as the housing editor may open.
+        """
+
+        from ... import app as _app
+
+        if self._part.model3d is None:
+            _app.CallLater(self._load_built_model)
+
+    @_check_types.do
+    def _load_built_model(self) -> None:
+        """
+        Build the part's model and load it into the views as a downloaded one is.
+
+        For a part with no cavities the housing editor opens so they can be mapped.
+        """
+
+        model = self._part.build_model3d()
+        if model is None:
+            return
+
+        # the peg board view looked for the part's model before there was one
+        self.parent.objpegboard.load_model(model)
+
+        model.load(self._part.manufacturer.name,
+                   self._part.part_number, self._set_model)
 
     @property
     @_check_types.do
@@ -329,6 +369,7 @@ class Housing(_base_3d.Base3D):
         # super()._set_model() already wraps its own VBO work in
         # `with ... .context:` internally -- no outer wrap needed here.
         super()._set_model(model)
+        self._shows_model = True
 
         # match_cavity_surfaces' own caller in handlers.housing_handler
         # (AddHousingHandler.release_capture) runs from a mouse-click event
@@ -703,7 +744,8 @@ class Housing(_base_3d.Base3D):
             self._picker.update_vbo(surfaces=cached_surfaces)
         else:
             self._picker.update_vbo()
-            self._part.mesh_surfaces = self._picker.surfaces
+            if self._shows_model:
+                self._part.mesh_surfaces = self._picker.surfaces
 
         surfaces = self._picker.surfaces
         cavities = self.cavities
@@ -1019,6 +1061,8 @@ class Housing(_base_3d.Base3D):
         :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
 
+        terminals = []
+
         for cavity in self.db_obj.cavities:
             terminal_db = cavity.terminal
             if terminal_db is None:
@@ -1028,7 +1072,20 @@ class Housing(_base_3d.Base3D):
             if terminal_obj is None or terminal_obj.obj3d is None:
                 continue
 
-            terminal_obj.obj3d.render_cavity_overlay(shaders)
+            terminals.append(terminal_obj.obj3d)
+
+        if not terminals:
+            return
+
+        # the program and the GL state are the same for every surface: set them once
+        with shaders.faces:
+            _cavity_surface.begin_overlay()
+
+            try:
+                for terminal in terminals:
+                    terminal.render_cavity_overlay(shaders)
+            finally:
+                _cavity_surface.end_overlay()
 
     @_check_types.do
     def _delete(self) -> None:

@@ -264,8 +264,17 @@ def changes_canvas(method):
     return wrapper
 
 
-# canvases asked to redraw inside one_redraw(); None outside it. Main thread only.
-_held: set | None = None
+class _Held(threading.local):
+    """
+    The redraws held back on the calling thread.
+
+    * canvases: the canvases asked to redraw inside :func:`one_redraw`; ``None`` outside it.
+    """
+
+    canvases: set | None = None
+
+
+_HELD = _Held()
 
 
 @contextlib.contextmanager
@@ -282,18 +291,16 @@ def one_redraw() -> Iterator[set]:
     :rtype: Iterator[set]
     """
 
-    global _held
-
-    if _held is not None:
-        yield _held
+    if _HELD.canvases is not None:
+        yield _HELD.canvases
         return
 
-    _held = set()
+    _HELD.canvases = set()
 
     try:
-        yield _held
+        yield _HELD.canvases
     finally:
-        canvases, _held = _held, None
+        canvases, _HELD.canvases = _HELD.canvases, None
 
         for canvas in canvases:
             canvas.update()
@@ -314,8 +321,8 @@ def hold(canvas: "_canvas_base.CanvasBase") -> bool:
     :rtype: bool
     """
 
-    if _held is None:
+    if _HELD.canvases is None:
         return False
 
-    _held.add(canvas)
+    _HELD.canvases.add(canvas)
     return True

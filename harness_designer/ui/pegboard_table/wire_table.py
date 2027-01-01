@@ -740,7 +740,9 @@ class WireTable(_base.EditorList):
         # cables placed on the bundle / transition themselves (no wire of theirs is routed through it)
         extra_cables: list[bytes] = []
         if kind == 'bundle':
-            extra_cables = [row[0] for row in db.pjt_cables_table.select('id', bundle_id=anchor.db_id)]
+            # a cable added to a bundle has a membership row; the column is for one placed on the bundle itself
+            extra_cables = [cable.db_id for cable in anchor.cables]
+            extra_cables += [row[0] for row in db.pjt_cables_table.select('id', bundle_id=anchor.db_id)]
         elif kind == 'transition':
             extra_cables = [row[0] for row in db.pjt_cables_table.select('id', transition_id=anchor.db_id)]
 
@@ -1469,6 +1471,8 @@ class WireTable(_base.EditorList):
         for point_id in wire_rows[0]:
             if point_id is None:
                 continue
+
+            point_id = db.pjt_wires_table.point_past_loops(point_id)
 
             for terminal_row in db.pjt_terminals_table.select('cavity_id', attach_point3d_id=point_id):
                 cavity_id = terminal_row[0]

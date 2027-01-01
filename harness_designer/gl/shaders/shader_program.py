@@ -49,3 +49,13 @@ class ShaderProgram:
         self.texture = _program.TextureProgram()
         self.box = _program.BoxProgram()
         self.ink = _program.InkProgram()
+
+    @_check_types.do
+    def forget_sent(self) -> None:
+        """
+        Forget the values last sent to the object programs (see ``Program.forget_sent``).
+        """
+
+        self.faces.forget_sent()
+        self.edges.forget_sent()
+        self.vertices.forget_sent()

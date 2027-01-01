@@ -13,7 +13,10 @@ confirmed 2026-08-16).
 
 The dragged segment keeps its length, since both its points move by the same
 delta. With rope pull on, the two points are resolved as one rigid unit by
-``rope_pull_handler.resolve_rigid_move``. With it off, only each bounding node's
+``rope_pull_handler.resolve_rigid_move``. With it off, wires and cables may not
+stick out of the bundle further than they do in 3D
+(``rope_pull_handler.stretch_limits``), their short exits travel with the
+dragged points, and each bounding node's
 other touching edge, if it has one, is limited, and not independently the way a
 single point clamp would, which would stretch the segment between them: the most
 restrictive scale factor over both points' budgets is found first
@@ -36,6 +39,7 @@ from .. import editor_pegboard as _editor_pegboard
 from .. import base as _base
 from ...handlers import rope_pull_handler as _rope_pull_handler
 from ...handlers import wire_slack_handler as _wire_slack_handler
+from ...handlers import wire_routing_handler as _wire_routing_handler
 from ...geometry import point as _point
 from ... import debug as _debug
 from ... import check_types as _check_types
@@ -267,6 +271,27 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
         self._applied = (0.0, 0.0)
         self._starts = [(point_id, point.copy()) for point_id, point in zip(plan.point_ids, plan.points)]
 
+        # With the rope pull off nothing else gives: the wires sticking out of the bundle limit the move, and the short
+        # exits they leave it by go with it. The rows stay referenced, a point's write-back to its row is a weak callback.
+        self._stretch_limits: list[tuple[float, float, float, float, float]] = []
+        self._exit_rows: list = []
+
+        if not _rope_pull_handler.is_enabled():
+            ptables = project.ptables
+            self._stretch_limits = _rope_pull_handler.stretch_limits(ptables, plan.point_ids)
+
+            exit_ids = {
+                exit_id for point_id in plan.point_ids
+                for exit_id in _wire_routing_handler.guard_points_at(ptables, 'pegboard', point_id)
+                if exit_id not in plan.point_ids}
+
+            self._exit_rows = [ptables.pjt_points_pegboard_table[exit_id] for exit_id in exit_ids]
+
+        # The slack this grab found: with the rope pull on the drag goes no further than taking it out
+        self._pull_stop = _rope_pull_handler.PullStop(set())
+        if _rope_pull_handler.is_enabled():
+            self._pull_stop = _rope_pull_handler.pull_stop(canvas.mainframe, self._starts)
+
         # Open the move gesture for this drag's whole lifetime -- see
         # drag_handlers.editor_pegboard.generic.Generic.__init__ for the
         # same hook and WRITE_DESIGN.md section 4.12. Closed in delete()
@@ -292,11 +317,6 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
             # gesture would silently stay open and defer every later
             # write app-wide until something else closes it.
             self.canvas.mainframe.project.end_gesture()
-
-        # The release frame: the real (not overlay) reconcile, so bends get their layouts.
-        if _rope_pull_handler.is_enabled() and self._applied != (0.0, 0.0):
-            _rope_pull_handler.resolve_rigid_move(
-                self.canvas.mainframe, self._starts, self._applied, in_progress=False)
 
     @staticmethod
     @_check_types.do
@@ -372,6 +392,18 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
 
     @property
     @_check_types.do
+    def runs_on_rope_thread(self) -> bool:
+        """
+        Whether this drag's mouse moves run on the rope pull thread.
+
+        :returns: ``True`` while the rope pull is on.
+        :rtype: bool
+        """
+
+        return _rope_pull_handler.is_enabled()
+
+    @property
+    @_check_types.do
     def placement_position(self) -> _point.Point | None:
         """
         The spot the segment was grabbed by: both of its ends move.
@@ -403,17 +435,17 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
 
         if _rope_pull_handler.is_enabled():
             full_delta = (target_x - self._start_x, target_z - self._start_z)
-            t = _rope_pull_handler.resolve_rigid_move(self.canvas.mainframe, self._starts, full_delta)
+            self._applied = _rope_pull_handler.resolve_rigid_move(
+                self.canvas.mainframe, self._starts, full_delta, self._pull_stop)
 
             # resolve_rigid_move already reconciled every wire through this bundle;
             # moving the points one by one must not re-run a reconcile per point.
-            self._applied = (full_delta[0] * t, full_delta[1] * t)
             _wire_slack_handler.WireSlackHandler._reconciling_any = True
             try:
                 for (_point_id, start), point in zip(self._starts, self._points):
                     point += _point.Point(
-                        float(start.x) + full_delta[0] * t - float(point.x), 0.0,
-                        float(start.z) + full_delta[1] * t - float(point.z))
+                        float(start.x) + self._applied[0] - float(point.x), 0.0,
+                        float(start.z) + self._applied[1] - float(point.z))
             finally:
                 _wire_slack_handler.WireSlackHandler._reconciling_any = False
 
@@ -442,9 +474,20 @@ class Bundle(_editor_pegboard.DragHandlerPegboard):
                 neighbor_x, neighbor_z, max_length_mm)
             scale = min(scale, point_scale)
 
+        moved_x = float(self._points[0].x) - float(self._starts[0][1].x)
+        moved_z = float(self._points[0].z) - float(self._starts[0][1].z)
+
+        for near_x, near_z, far_x, far_z, length in self._stretch_limits:
+            scale = min(scale, self._max_scale_within_budget(
+                near_x + moved_x, near_z + moved_z, raw_dx, raw_dz, far_x, far_z, length))
+
         for point in self._points:
             point.x = float(point.x) + raw_dx * scale
             point.z = float(point.z) + raw_dz * scale
+
+        for row in self._exit_rows:
+            point = row.point
+            point += _point.Point(raw_dx * scale, 0.0, raw_dz * scale)
 
         # Track what was actually applied, not the raw mouse target --
         # a budget-clamped frame (scale < 1) must not let the cursor

@@ -14,8 +14,8 @@ class AABB(_array_pool.ArrayPool):
     """
     Pool of axis-aligned bounding boxes.
 
-    Each row is a ``(2, 3)`` array, ``row[0]`` the min corner and ``row[1]`` the
-    max corner.
+    Each row is a ``(2, 3)`` array, ``row[0]`` the min corner and ``row[1]``
+    the max corner.
     """
 
     @_check_types.do
@@ -31,12 +31,14 @@ class AABB(_array_pool.ArrayPool):
         """
         Return the box enclosing every live box in the pool.
 
-        Non-finite rows are skipped, and so are all-zero rows: an object with no
-        real geometry in this view (e.g. a placeholder) still owns a slot, but its
-        row is never written, so it would otherwise drag the extent to the origin.
+        Non-finite rows are skipped, and so are all-zero rows: an object
+        with no real geometry in this view (e.g. a placeholder) still owns
+        a slot, but its row is never written, so it would otherwise drag
+        the extent to the origin.
 
-        :returns: The outermost min and max corner on each axis as float64 ``(3,)``
-                  arrays, or None if the pool holds nothing usable.
+        :returns: The outermost min and max corner on each axis as
+                  float64 ``(3,)`` arrays, or None if the pool holds
+                  nothing usable.
         :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] | None
         """
 
@@ -53,20 +55,15 @@ class AABB(_array_pool.ArrayPool):
         return rows[:, 0, :].min(axis=0), rows[:, 1, :].max(axis=0)
 
     @_check_types.do
-    def _vectorized_ray_test(
-        self,
-        rows: np.ndarray,
-        origin: np.ndarray,
-        direc: np.ndarray,
-        t0: float,
-        t1: float
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def _vectorized_ray_test(self, rows: np.ndarray, origin: np.ndarray,
+                             direc: np.ndarray, t0: float,
+                             t1: float) -> tuple[np.ndarray, np.ndarray]:
 
         """
         Slab test of a ray against many axis-aligned boxes at once.
 
-        The math is that of ``gl.object_picker._ray_intersect_aabb``, batched over
-        every row instead of looping in Python.
+        The math is that of ``gl.object_picker._ray_intersect_aabb``,
+        batched over every row instead of looping in Python.
 
         :param rows: ``(N, 2, 3)`` array of boxes.
         :type rows:  :class:`numpy.ndarray`
@@ -83,8 +80,8 @@ class AABB(_array_pool.ArrayPool):
         :param t1: Maximum accepted distance along the ray.
         :type t1:  float
 
-        :returns: ``(hit_mask, t_vals)``, both of shape ``(N,)``; *t_vals* is only
-                  meaningful where *hit_mask* is True.
+        :returns: ``(hit_mask, t_vals)``, both of shape ``(N,)``; *t_vals*
+                  is only meaningful where *hit_mask* is True.
         :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
         """
 

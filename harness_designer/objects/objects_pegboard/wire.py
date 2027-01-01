@@ -209,7 +209,7 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
             self._waypoint_points: list[_point.Point] = []
 
             # See suspend_updates/resume_updates/_recalculate_geometry.
-            self._update_suspended = False
+            self._suspend_depth = 0
             self._update_pending = False
 
             # Raw point ids (see handlers.wire_topology.hidden_waypoint_ids)
@@ -366,8 +366,7 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
         from ...handlers import wire_topology as _wire_topology  # NOQA -- avoid a cycle at import time
 
-        self._hidden_waypoint_ids = _wire_topology.hidden_waypoint_ids(
-            self.parent.mainframe.project.ptables, self.db_obj.db_id, 'pegboard')
+        self._hidden_waypoint_ids = _wire_topology.hidden_waypoint_ids(self.db_obj, 'pegboard')
 
     @_debug.logfunc
     @_check_types.do
@@ -375,13 +374,15 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         """
         Defer geometry rebuilds while several of this wire's points are moved.
 
+        May be nested; the rebuild is made when the outermost block ends.
+
         While suspended, :meth:`_recalculate_geometry` only records that an update is
         pending. The caller moves its points and then calls :meth:`resume_updates`,
         which makes the one real rebuild however many points moved. Without this a
         single housing drag rebuilt the geometry several times over (2026-10-17).
         """
 
-        self._update_suspended = True
+        self._suspend_depth += 1
 
     @_debug.logfunc
     @_check_types.do
@@ -395,11 +396,13 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         :type recalculate: bool
         """
 
-        self._update_suspended = False
+        self._suspend_depth -= 1
+        if self._suspend_depth:
+            return
 
         was_pending = self._update_pending
         self._update_pending = False
-        if recalculate and was_pending:
+        if recalculate and was_pending and not _step_batch.later(self._recalculate_geometry):
             self._recalculate_geometry()
 
     @_debug.logfunc
@@ -595,7 +598,7 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
 
         self._twist_plan = None
 
-        if self._update_suspended:
+        if self._suspend_depth:
             self._update_pending = True
             return
 
@@ -660,7 +663,7 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         self._recalculate_geometry()
 
     @_check_types.do
-    def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
+    def _segment_transforms(self, ray: tuple[np.ndarray, np.ndarray] | None = None) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
         """
         Get the placement of every drawn sub-segment of the wire.
 
@@ -671,6 +674,10 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         are never hidden, so the open air stub beside them is still drawn. Zero length
         sub-segments are skipped as well.
 
+        :param ray: ``(origin, direction)`` of a pick ray. Sub-segments the ray cannot hit
+                    are then left out, before their placement is built. None yields all.
+        :type ray: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] | None
+
         :returns: Yields ``(position, angle, scale, length)`` for each sub-segment.
         :rtype: collections.abc.Iterator[tuple[~harness_designer.geometry.point.Point, ~harness_designer.geometry.angle.angle.Angle, ~harness_designer.geometry.point.Point, float]]
         """
@@ -678,6 +685,12 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         width = self._scale.x
         thickness = self._scale.y
         hidden_ids = self._hidden_waypoint_ids
+
+        reach = 0.0
+        if ray is not None:
+            (x1, y1, _z1), (x2, y2, _z2) = self._vbo.local_aabb
+            # the farthest the drawn cross section gets from the segment, with a margin for rounding
+            reach = 1.01 * math.hypot(float(max(abs(x1), abs(x2)) * width), float(max(abs(y1), abs(y2)) * thickness))
 
         # Aligned with self._segments() below -- both read the live drag
         # overlay while one is open, not the saved path (see
@@ -693,6 +706,9 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
             seg_vec = seg_p2 - seg_p1
             seg_len = float(np.linalg.norm(seg_vec))
             if seg_len < 1e-6:
+                continue
+
+            if ray is not None and not self._ray_passes_near(ray[0], ray[1], seg_p1, seg_p2, reach):
                 continue
 
             direction = seg_vec / seg_len
@@ -834,7 +850,7 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         if len(vertices_local) % 3:
             return False
 
-        for seg_position, seg_angle, seg_scale, _seg_len in self._segment_transforms():
+        for seg_position, seg_angle, seg_scale, _seg_len in self._segment_transforms((ray_origin, ray_dir)):
             ray_object = ray_origin - seg_position.as_numpy
 
             vertices = (vertices_local * seg_scale.as_numpy) @ seg_angle

@@ -74,7 +74,9 @@ if TYPE_CHECKING:
 
 # Slot categories for :meth:`ArrayPool.set_tag`. Add new ones here.
 TAG_NONE = 0
-TAG_OBSTACLE = 1  # schematic housing/splice/note -- a hard obstacle for wire routing
+
+# schematic housing/splice/note -- a hard obstacle for wire routing
+TAG_OBSTACLE = 1
 
 
 class ArrayPool:
@@ -95,12 +97,12 @@ class ArrayPool:
         Create an empty pool.
 
         The default float32 dtype is load-bearing: rows are handed straight to
-        ``gl/culling/culling.pyx``, which declares them ``float[::1]``. A float64
-        row raises a buffer dtype mismatch there and every frame's cull fails
-        (nothing but non-culled gizmos draws).
+        ``gl/culling/culling.pyx``, which declares them ``float[::1]``.
+        A float64 row raises a buffer dtype mismatch there and every frame's
+        cull fails (nothing but non-culled gizmos draws).
 
-        :param sentinel_row: Value of an unused row; its shape is the shape of every
-                             row of the pool.
+        :param sentinel_row: Value of an unused row; its shape is the shape
+                             of every row of the pool.
         :type sentinel_row:  list
 
         :param block_size: Number of rows per block.
@@ -138,20 +140,20 @@ class ArrayPool:
         """
         Drop every block and slot, back to the empty state, in place.
 
-        The pool object itself stays the same, so every object and canvas already
-        holding a reference to it keeps a valid one. This is for unloading a
-        project: its objects are never individually deleted (see
+        The pool object itself stays the same, so every object and canvas
+        already holding a reference to it keeps a valid one. This is for
+        unloading a project: its objects are never individually deleted (see
         ``MainFrame.unload``, the caller), so their slots would otherwise stay
         behind forever.
 
-        Storage is dropped, not wiped: a torn down object's ``_aabb`` / ``_obb`` row
-        view keeps pointing at its own old array, so a stray late write from it
-        can't land in a slot a new object now owns.
+        Storage is dropped, not wiped: a torn down object's ``_aabb`` / ``_obb``
+        row view keeps pointing at its own old array, so a stray late write from
+        it can't land in a slot a new object now owns.
 
         Every slot index handed out before the reset is meaningless afterwards.
-        Delete anything that owns a slot you still want (e.g. the 3D focal target,
-        see ``Canvas.delete_focal_target``) *before* calling this, and recreate it
-        afterwards.
+        Delete anything that owns a slot you still want (e.g. the 3D focal
+        target, see ``Canvas.delete_focal_target``) *before* calling this, and
+        recreate it afterwards.
         """
 
         self._blocks: list[np.ndarray] = []
@@ -183,12 +185,13 @@ class ArrayPool:
         """
         Append a new block filled with the sentinel row.
 
-        Every row starts "released" until :meth:`allocate` hands it out, so a never
-        issued row already reads as inert with no extra bookkeeping.
+        Every row starts "released" until :meth:`allocate` hands it out,
+        so a never issued row already reads as inert with no extra bookkeeping.
         """
 
         block = np.ascontiguousarray(
-            np.array([self._sentinel_row] * self._block_size, dtype=self._dtype))
+            np.array([self._sentinel_row] * self._block_size,
+                     dtype=self._dtype))
 
         self._blocks.append(block)
         self._refs.extend([None] * self._block_size)
@@ -208,17 +211,17 @@ class ArrayPool:
         """
         Claim a row for an object.
 
-        A slot freed by an earlier release is reused at its own original address if
-        there is one, otherwise the next never issued row of the last block is taken
-        (appending a new block first if that block is full). The object is stored as
-        a weak reference only (see :meth:`resolve`), the pool never keeps it alive
-        just because it still holds a slot.
+        A slot freed by an earlier release is reused at its own original address
+        if there is one, otherwise the next never issued row of the last block
+        is taken (appending a new block first if that block is full). The object
+        is stored as a weak reference only (see :meth:`resolve`), the pool never
+        keeps it alive just because it still holds a slot.
 
         :param obj: The object that will own the slot.
         :type obj:  :class:`~harness_designer.objects.objectsvar.base_var.BaseVar`
 
-        :returns: The slot index, the object's handle for every other method here
-                  for as long as it lives.
+        :returns: The slot index, the object's handle for every other method
+                  here for as long as it lives.
         :rtype: int
         """
 
@@ -245,11 +248,11 @@ class ArrayPool:
         """
         Free a slot.
 
-        Call exactly once, when the object that allocated it is deleted, never on a
-        mere visibility or state change. The row is overwritten with the sentinel
-        value, its weak reference cleared and the slot returned to the free list for
-        :meth:`allocate` to reuse at the same address. Releasing a free slot does
-        nothing.
+        Call exactly once, when the object that allocated it is deleted, never
+        on a mere visibility or state change. The row is overwritten with the
+        sentinel value, its weak reference cleared and the slot returned to the
+        free list for :meth:`allocate` to reuse at the same address. Releasing
+        a free slot does nothing.
 
         :param index: The slot index.
         :type index:  int
@@ -431,8 +434,8 @@ class ArrayPool:
         Flag a slot as drawn in the current frame.
 
         Called from inside the owning object's own ``render()``, see the module
-        docstring's ``_visible`` bullet. Does nothing for a released slot (a deleted
-        object still mid-render).
+        docstring's ``_visible`` bullet. Does nothing for a released slot
+        (a deleted object still mid-render).
 
         :param index: The slot index.
         :type index:  int
@@ -461,8 +464,9 @@ class ArrayPool:
         """
         Return the object a slot belongs to.
 
-        A dead weak reference is not an error: this is a defensive guard, it should
-        not normally happen if every object calls :meth:`release` on its deletion.
+        A dead weak reference is not an error: this is a defensive guard,
+        it should not normally happen if every object calls :meth:`release`
+        on its deletion.
 
         :param index: The slot index.
         :type index:  int
@@ -480,9 +484,9 @@ class ArrayPool:
         """
         Translate a :meth:`snapshot` row index into its block and position.
 
-        Snapshot rows are a straight concatenation of every block in order. This is
-        only needed when turning a bulk query's result back into real slots,
-        everywhere else a slot is passed around as an opaque index.
+        Snapshot rows are a straight concatenation of every block in order.
+        This is only needed when turning a bulk query's result back into real
+        slots, everywhere else a slot is passed around as an opaque index.
 
         :param index: Row index of a snapshot.
         :type index:  int
@@ -492,6 +496,7 @@ class ArrayPool:
         """
 
         block, slot = divmod(index, self._block_size)
+
         return block, slot
 
     @_check_types.do
@@ -500,8 +505,9 @@ class ArrayPool:
         Concatenate every row of every block into one array.
 
         This is for bulk vectorized queries (a hit test, a routing obstacle scan);
-        released rows are included, but their sentinel value already keeps them from
-        affecting a result. Row ``i`` of the result is :meth:`slot_at_row`'s ``i``.
+        released rows are included, but their sentinel value already keeps them
+        from affecting a result. Row ``i`` of the result is :meth:`slot_at_row`'s
+        ``i``.
 
         :returns: A new array with all rows.
         :rtype: :class:`numpy.ndarray`
@@ -518,11 +524,11 @@ class ArrayPool:
         Like :meth:`snapshot`, but only the rows whose slot is issued.
 
         For whole-pool aggregates (e.g.
-        :meth:`~harness_designer.bounds.aabb.AABB.extent`), where a sentinel row
-        would skew the answer. "Issued" means the slot has not been released, *not*
-        that its object is still alive: a project's objects are torn down without
-        being deleted, so their rows are still exactly what the project occupied,
-        which is what a caller reading the bounds after teardown wants.
+        :meth:`~harness_designer.bounds.aabb.AABB.extent`), where a sentinel
+        row would skew the answer. "Issued" means the slot has not been released,
+        *not* that its object is still alive: a project's objects are torn down
+        without being deleted, so their rows are still exactly what the project
+        occupied, which is what a caller reading the bounds after teardown wants.
 
         :returns: The rows of issued slots.
         :rtype: :class:`numpy.ndarray`
@@ -567,7 +573,8 @@ class ArrayPool:
         """
         Return the visible flags in the row order of :meth:`snapshot`.
 
-        AND the two together to restrict a bulk query to what is in view this frame.
+        AND the two together to restrict a bulk query to what is in
+        view this frame.
 
         :returns: A copy of the boolean flags.
         :rtype: :class:`numpy.ndarray`
@@ -591,11 +598,11 @@ class ArrayPool:
         """
         Subclass hook: test a ray against many rows at once.
 
-        :class:`~harness_designer.bounds.aabb.AABB` implements this as a slab test
-        against each row's min and max corners,
-        :class:`~harness_designer.bounds.obb.OBB` as a slab test against each row's
-        oriented edge axes, mirroring ``gl.object_picker._ray_intersect_aabb`` and
-        ``_ray_intersect_obb``.
+        :class:`~harness_designer.bounds.aabb.AABB` implements this as a slab
+        test against each row's min and max corners,
+        :class:`~harness_designer.bounds.obb.OBB` as a slab test against each
+        row's oriented edge axes, mirroring ``gl.object_picker._ray_intersect_aabb``
+        and ``_ray_intersect_obb``.
 
         :param rows: ``(N, ...)`` array in this pool's row shape.
         :type rows:  :class:`numpy.ndarray`
@@ -613,8 +620,8 @@ class ArrayPool:
         :type t1:  float
 
         :returns: ``(hit_mask, t_vals)``, both of shape ``(N,)``: the hits as a
-                  bool array and the ray entry distance of every row (garbage where
-                  *hit_mask* is False).
+                  bool array and the ray entry distance of every row (garbage
+                  where *hit_mask* is False).
         :rtype: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`]
 
         :raises NotImplementedError: Always, subclasses must override.
@@ -623,27 +630,22 @@ class ArrayPool:
         raise NotImplementedError
 
     @_check_types.do
-    def hit_test(
-        self,
-        origin: np.ndarray,
-        direc: np.ndarray,
-        t0: float = 0.0,
-        t1: float = np.inf,
-        visible_only: bool = True
-    ) -> list[tuple[int, float]]:
+    def hit_test(self, origin: np.ndarray, direc: np.ndarray,
+                 t0: float = 0.0, t1: float = np.inf,
+                 visible_only: bool = True) -> list[tuple[int, float]]:
 
         """
         Test a ray against the stored rows.
 
         With *visible_only* (the normal case, there is no reason to ray test an
-        object that isn't even being drawn this frame) only rows flagged visible are
-        tested.
+        object that isn't even being drawn this frame) only rows flagged visible
+        are tested.
 
         :param origin: Ray origin in world space, shape ``(3,)``.
         :type origin:  :class:`numpy.ndarray`
 
-        :param direc: Ray direction in world space, shape ``(3,)``, expected to be
-                      normalized (the convention of
+        :param direc: Ray direction in world space, shape ``(3,)``, expected
+                      to be normalized (the convention of
                       ``gl.object_picker.find_object``).
         :type direc:  :class:`numpy.ndarray`
 

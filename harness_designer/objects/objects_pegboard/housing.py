@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .. import ObjectBase as _ObjectBase
     from ...database.project_db import pjt_housing as _pjt_housing
     from .. import housing as _housing
+    from ...database.global_db import model3d as _model3d
     from ... import ui as _ui
 
 
@@ -108,6 +109,18 @@ class Housing(_base_pegboard.BasePegboard):
         if self._model is not None:
             self._model.load(
                 self._part.manufacturer.name, self._part.part_number, self._set_model)
+
+    @_check_types.do
+    def load_model(self, model: "_model3d.Model3D") -> None:
+        """
+        Show a model that the part did not have when this view was made.
+
+        :param model: The part's model.
+        :type model: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
+
+        self._model = model
+        model.load(self._part.manufacturer.name, self._part.part_number, self._set_model)
 
     @classmethod
     @_check_types.do

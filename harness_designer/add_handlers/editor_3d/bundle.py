@@ -41,14 +41,10 @@ to both ends per the section's own OPEN suggestion): a session tracks
 that branch's own minimum and tightens the upper bound to its maximum,
 so a second branch attach is only offered (highlighted green) when it
 still overlaps whatever the first attach already narrowed the range to.
-The final diameter is always ``_diameter_lo`` -- ``part.min_dia`` if
-neither end ever attaches (section 3: "free click = the bundle's
-minimum diameter"), otherwise the largest minimum of every branch
-attached. Every attached branch's own diameter is raised to match (the
-bundle and every branch it touches always agree), and a ``BundleLayout``
-marker is dropped exactly on the shared joint point so it renders like a
-real fitting there -- its own diameter/color derive automatically from
-the bundle (``PJTBundleLayout.attached_bundles``).
+While placing, the bundle is drawn at ``_diameter_lo`` -- ``part.min_dia`` if neither end is attached, otherwise the
+largest minimum of the attached branches. Once it is placed it takes the size of its wire pack
+(``handlers.bundle_diameter``), and keeps ``_diameter_lo`` only while it holds nothing. A branch attach
+(``Transition.add_bundle``) puts a ``BundleLayout`` on the branch's point in both views.
 
 Peg-board seeding (section 10's implementation-order item 1, "with
 peg-board start/stop seeded") happens once, at the very end of a
@@ -67,6 +63,7 @@ from ...gl import object_picker as _object_picker
 from ...geometry import point as _point
 from ...handlers import transition_handler as _transition_handler
 from ...handlers import bundle_diameter as _bundle_diameter
+from ...handlers import concentric_edit_handler as _concentric_edit_handler
 from ...handlers import wire_slack_handler as _wire_slack_handler
 from .. import base as _base
 from ... import check_types as _check_types
@@ -75,49 +72,9 @@ from ... import check_types as _check_types
 if TYPE_CHECKING:
     from ...gl.canvas_3d import canvas as _canvas
     from ... import objects as _objects
-    from ... import ui as _ui
     from ...objects import transition as _transition_obj
     from ...objects.objects_3d import transition as _transition_3d
-    from ...objects import bundle_layout as _bundle_layout_facade
     from ...database.global_db import bundle_cover as _bundle_cover
-
-
-@_check_types.do
-def drop_joint_layout(
-    mainframe: "_ui.MainFrame", branch: "_transition_3d.Branch"
-) -> "_bundle_layout_facade.BundleLayout":
-    """
-    Create a ``BundleLayout`` marker exactly on a branch's shared point.
-
-    It is used at every branch attach: phase 0's start attach, phase 1's end
-    attach and the pre-attached start of
-    :meth:`~harness_designer.objects.objects_3d.bundle.Bundle.start_add_from_branch`,
-    all three going through this one function so that they cannot drift apart.
-    Its diameter and colour come from whatever bundle sits on that point when it
-    is constructed (``PJTBundleLayout.attached_bundles`` /
-    ``objects_3d.bundle_layout.BundleLayout.__init__``), so none are passed here.
-
-    :param mainframe: The main window.
-    :type mainframe: :class:`~harness_designer.ui.MainFrame`
-
-    :param branch: Transition branch to mark.
-    :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
-
-    :returns: The new layout, already added to the project.
-    :rtype: :class:`~harness_designer.objects.bundle_layout.BundleLayout`
-    """
-
-    from ...objects import bundle_layout as _bundle_layout
-
-    ptables = mainframe.project.ptables
-
-    layout_db = ptables.pjt_bundle_layouts_table.insert(
-        point3d_id=branch.db_obj.position3d_id)
-
-    layout = _bundle_layout.BundleLayout(mainframe, layout_db)
-    mainframe.project.add_bundle_layout(layout)
-
-    return layout
 
 
 class Bundle(_base.AddHandlerBase):
@@ -135,8 +92,7 @@ class Bundle(_base.AddHandlerBase):
         diameter_lo: float,
         diameter_hi: float,
         start_branch: _Union[tuple["_transition_obj.Transition", "_transition_3d.Branch"], None] = None,
-        start_branch_orig_diameter: float | None = None,
-        start_layout: _Union["_bundle_layout_facade.BundleLayout", None] = None
+        start_branch_orig_diameter: float | None = None
     ):
         """
         Set up the session.
@@ -166,9 +122,6 @@ class Bundle(_base.AddHandlerBase):
         :param start_branch_orig_diameter: Diameter that branch had before, restored
                                            on cancel.
         :type start_branch_orig_diameter: float | None
-
-        :param start_layout: Joint layout already dropped at the start.
-        :type start_layout: :class:`~harness_designer.objects.bundle_layout.BundleLayout` | None
         """
 
         super().__init__(canvas, target)
@@ -191,9 +144,7 @@ class Bundle(_base.AddHandlerBase):
         # by this session's own _finish_attached.
         self._start_branch = start_branch
         self._start_branch_orig_diameter = start_branch_orig_diameter
-        self._start_layout = start_layout
         self._stop_branch = None
-        self._stop_layout = None
 
         # Set by _handle_first_click when the start end attaches to a
         # branch that already has wires routed directly onto it (no
@@ -502,7 +453,7 @@ class Bundle(_base.AddHandlerBase):
     @_check_types.do
     def _branch_has_wires(self, branch: "_transition_3d.Branch") -> bool:
         """
-        Whether a branch has wires routed onto it with no bundle attached.
+        Whether a branch has wires or cables routed onto it with no bundle attached.
 
         Such a wire's ``pjt_wire_paths`` row carries ``transition_branch_id`` with
         ``bundle_id`` left ``NULL`` (``BUNDLE_DESIGN.md`` 2.6). Only the 3D view is
@@ -515,15 +466,18 @@ class Bundle(_base.AddHandlerBase):
         :rtype: bool
         """
 
-        rows = self.ptables.pjt_wire_paths_table.for_transition_branch(
-            branch.db_obj.db_id)
+        for paths_table in (self.ptables.pjt_wire_paths_table, self.ptables.pjt_cable_paths_table):
+            rows = paths_table.for_transition_branch(branch.db_obj.db_id)
 
-        return any(row.point3d_id is not None for row in rows)
+            if any(row.point3d_id is not None for row in rows):
+                return True
+
+        return False
 
     @_check_types.do
     def _adopt_branch_wires(self, branch: "_transition_3d.Branch") -> None:
         """
-        Make the wires routed onto a branch members of this bundle.
+        Make the wires and cables routed onto a branch members of this bundle.
 
         Every 3D wire path row at the branch is tagged with the new bundle, which is
         "the wire would be added to it once the end position of the bundle is
@@ -541,6 +495,18 @@ class Bundle(_base.AddHandlerBase):
         for row in rows:
             if row.point3d_id is not None:
                 row.bundle_id = bundle_id
+
+        cable_ids = []
+        for row in self.ptables.pjt_cable_paths_table.for_transition_branch(branch.db_obj.db_id):
+            if row.point3d_id is None:
+                continue
+
+            row.bundle_id = bundle_id
+            if row.wire_id not in cable_ids:
+                cable_ids.append(row.wire_id)
+
+        for cable_id in cable_ids:
+            _concentric_edit_handler.add_cable(self.ptables, self.target.db_obj, self.ptables.pjt_cables_table[cable_id])
 
     # ------------------------------------------------------------------
     # Clicks
@@ -577,7 +543,6 @@ class Bundle(_base.AddHandlerBase):
 
             self._start_branch = (t_obj, branch)
             self._narrow_diameter_range(branch)
-            self._start_layout = drop_joint_layout(self.mainframe, branch)
 
         self._clear_branch_hover()
         self._phase = 1
@@ -660,9 +625,6 @@ class Bundle(_base.AddHandlerBase):
         # max_diameter than the start end already settled on) would
         # otherwise leave every earlier layout showing the bundle's OLD,
         # now-stale diameter forever. Refresh them all to the new value.
-        if self._start_layout is not None:
-            self._start_layout.obj3d.set_diameter(self._diameter_lo)
-
         for layout_obj in self._committed_layouts:
             layout_obj.obj3d.set_diameter(self._diameter_lo)
 
@@ -686,8 +648,6 @@ class Bundle(_base.AddHandlerBase):
 
         self._stop_branch = (t_obj, branch)
         self._narrow_diameter_range(branch)
-        self._stop_layout = drop_joint_layout(self.mainframe, branch)
-
         self._finish_common()
 
     # ------------------------------------------------------------------
@@ -802,16 +762,12 @@ class Bundle(_base.AddHandlerBase):
         # narrowing never accounted for (it only ever looked at the
         # branches' own catalog ranges, since a freshly placed bundle is
         # normally empty) -- recompute for real now that the bundle may
-        # not be, and bring every joint/interior layout already dropped
+        # not be, and bring every interior layout already dropped
         # at the OLD diameter up to date (same reasoning as
         # _narrow_diameter_range's own refresh, for the same reason: a
         # layout's diameter is cached once, at construction).
         _bundle_diameter.refresh_diameter(self.target)
         final_diameter = self.target.db_obj.diameter
-
-        for layout_obj in (self._start_layout, self._stop_layout):
-            if layout_obj is not None:
-                layout_obj.obj3d.set_diameter(final_diameter)
 
         for layout_obj in self._committed_layouts:
             layout_obj.obj3d.set_diameter(final_diameter)
@@ -840,9 +796,6 @@ class Bundle(_base.AddHandlerBase):
             _t_obj, branch = self._start_branch
             branch.set_diameter(self._start_branch_orig_diameter)
 
-            if self._start_layout is not None:
-                self._start_layout.delete()
-
             self._start_branch = None
 
         if self.target is not None:
@@ -868,29 +821,6 @@ class Bundle(_base.AddHandlerBase):
     # ------------------------------------------------------------------
     # Peg-board seeding
     # ------------------------------------------------------------------
-
-    @_check_types.do
-    def _drop_joint_layout_pegboard(self,
-                                    branch: "_transition_3d.Branch") -> None:
-
-        """
-        Create the peg board marker of a branch attach.
-
-        The peg board counterpart of :func:`drop_joint_layout`: a branch attach needs
-        its own marker in each view (a ``BundleLayout`` row belongs to one view), so
-        the 3D joint layout does not cover the peg board.
-
-        :param branch: Attached transition branch.
-        :type branch: :class:`~harness_designer.objects.objects_3d.transition.Branch`
-        """
-
-        from ...objects import bundle_layout as _bundle_layout
-
-        layout_db = self.ptables.pjt_bundle_layouts_table.insert(
-            point_pegboard_id=branch.db_obj.position_pegboard_id)
-
-        layout_facade = _bundle_layout.BundleLayout(self.mainframe, layout_db)
-        self.mainframe.project.add_bundle_layout(layout_facade)
 
     @_check_types.do
     def _seed_pegboard(self) -> None:
@@ -928,7 +858,6 @@ class Bundle(_base.AddHandlerBase):
             obj_peg.set_start_position(branch.db_obj.position_pegboard)
             db.start_position_pegboard_id = branch.db_obj.position_pegboard_id
             ptables.pjt_points_pegboard_table[stale_id].delete()
-            self._drop_joint_layout_pegboard(branch)
         else:
             p = db.start_position3d
             start_pos = obj_peg.start_position
@@ -990,7 +919,6 @@ class Bundle(_base.AddHandlerBase):
             obj_peg.set_stop_position(branch.db_obj.position_pegboard)
             db.stop_position_pegboard_id = branch.db_obj.position_pegboard_id
             ptables.pjt_points_pegboard_table[stale_id].delete()
-            self._drop_joint_layout_pegboard(branch)
         else:
             stop_pos = obj_peg.stop_position
 

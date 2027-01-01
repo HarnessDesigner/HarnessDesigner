@@ -138,7 +138,7 @@ class WireArena(_arena_buffer.BufferArena):
         :raises ValueError: If the rows do not match the allocation.
         """
 
-        alloc = self.allocations[key]
+        alloc = self.get_allocation(key)
 
         if rows.shape != (alloc.count, ROW_FLOATS):
             raise ValueError(f'the rows do not match the allocation: expected {(alloc.count, ROW_FLOATS)}, got {rows.shape}')
@@ -361,13 +361,19 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         :type key: str
         """
 
-        arena = cls._where.pop(key, None)
-        if arena is None:
+        # a weak reference callback: not from the middle of this thread's own work on the arenas
+        if _arena_pool.LOCK.defer(cls.release, key):
             return
 
-        arena.free(key)
-        cls._vertices.pop(key, None)
-        cls._stamp.pop(key, None)
+        # as one step, so a maintenance pass cannot move the wire between finding it and freeing it
+        with _arena_pool.LOCK.write():
+            arena = cls._where.pop(key, None)
+            if arena is None:
+                return
+
+            arena.free(key)
+            cls._vertices.pop(key, None)
+            cls._stamp.pop(key, None)
 
         cls._request_maintenance()
 
@@ -385,6 +391,7 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         cls._stamp[key] = cls._ticks
 
     @classmethod
+    @_arena_pool.LOCK.writes
     @_check_types.do
     def _restamp(cls, arena: _arena_buffer.BufferArena) -> None:
         """
@@ -394,7 +401,7 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         :type arena: :class:`~harness_designer.gl.arena_buffer.BufferArena`
         """
 
-        for key in arena.allocations:
+        for key in arena.keys():
             cls._touch(key)
 
     @classmethod
@@ -516,7 +523,7 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         desired: dict[str, int] = {}
 
         for arena in cls._arenas:
-            for key in arena.allocations:
+            for key in arena.keys():
                 desired[key] = _arena_pool.TIER_SHORT
 
         return desired
@@ -537,6 +544,7 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         return WireArena(op.capacity, op.tier, op.uid)
 
     @classmethod
+    @_arena_pool.LOCK.writes
     @_check_types.do
     def _executed(cls, moved: list[tuple[str, _arena_buffer.BufferArena]], rebuilt: list[_arena_buffer.BufferArena]) -> None:
         """
@@ -557,6 +565,11 @@ class WirePool(_arena_buffer.ArenaPoolBase):
         # The draw looks a wire up by key every time (nothing bakes an offset), and a rebuilt arena's texture buffer was
         # pointed at its new buffer when it was rebuilt; only the arena a wire is in has to be recorded.
         for key, target in moved:
+            if key not in cls._where:
+                # the wire was released between the move and now, and the release could not find it where it had been moved
+                target.free(key)
+                continue
+
             cls._where[key] = target
             cls._touch(key)
 

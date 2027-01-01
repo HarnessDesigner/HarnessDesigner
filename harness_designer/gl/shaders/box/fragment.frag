@@ -14,7 +14,7 @@ uniform vec4 uBorderColor;  // alpha 0 draws no border
 uniform vec4 uFillColor;    // alpha 0 draws no fill
 uniform vec2 uDash;         // dash and gap lengths; dash 0 is a solid line
 uniform float uRelief;      // 1 raised, -1 recessed, 0 flat
-uniform float uBevel;       // width of each shaded band beside the border
+uniform float uBevel;       // width of the shaded band beside the border
 uniform float uRotation;
 uniform bool uMultiply;     // the fill is multiplied into what is under it
 
@@ -66,8 +66,9 @@ void main() {
         return;
     }
 
-    // Light from the top left of the screen: a shaded band just inside and just outside
-    // the border, lighter on the sides facing the light and darker on the others.
+    // Light from the top left of the screen: one shaded band beside the border, outside it
+    // for a raised box and inside it for a recessed one, lighter on the sides facing the
+    // light and darker on the others.
     float shade = 0.0;
     float band = 0.0;
 
@@ -85,11 +86,9 @@ void main() {
         shade = clamp(dot(normal, vec2(-0.7071, -0.7071)) * 3.0, -1.0, 1.0) * uRelief;
 
         float edge = uBorderColor.a > 0.0 ? uWidth * 0.5 : 0.0;
-        band = clamp((edge + uBevel - abs(dist)) / pixel + 0.5, 0.0, 1.0);
-
-        if (edge > 0.0) {
-            band -= clamp((edge - abs(dist)) / pixel + 0.5, 0.0, 1.0);
-        }
+        float side = dist * uRelief;  // positive on the side that is shaded
+        band = clamp((edge + uBevel - side) / pixel + 0.5, 0.0, 1.0)
+               - clamp((edge - side) / pixel + 0.5, 0.0, 1.0);
     }
 
     // the border lies over the shading, and both over the fill

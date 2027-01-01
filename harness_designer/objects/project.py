@@ -11,6 +11,7 @@ project is opened and rebuild the in-memory links between them.
 from typing import TYPE_CHECKING, Union as _Union
 
 from PySide6 import QtWidgets
+import functools
 import threading
 import time
 import weakref as _weakref
@@ -111,14 +112,14 @@ class _LoadProgress:
             self.count += 1
             value = min(self.count, self._total - 1)
             now = time.monotonic()
-            # the bar is the main thread's: a loader only stops for it a few times a second
+            # the bar is the main thread's: it is moved a few times a second, and no loader waits for it
             show = now - self._shown_at >= _PROGRESS_INTERVAL
 
             if show:
                 self._shown_at = now
 
         if show:
-            _task_threads.run_on_main(self._mainframe.set_progress, value, f'Loading {label}...')
+            _task_threads.post_to_main(functools.partial(self._mainframe.set_progress, value, f'Loading {label}...'))
 
 
 @_check_types.do
@@ -154,13 +155,11 @@ def _load_tables(mainframe: "_ui.MainFrame", progress: _LoadProgress, tables: tu
 
 
 @_check_types.do
-def _load_side_by_side(mainframe: "_ui.MainFrame", progress: _LoadProgress, *lanes: tuple) -> None:
+def _load_when_ready(mainframe: "_ui.MainFrame", progress: _LoadProgress, tables: tuple, after: tuple) -> None:
     """
-    Build groups of tables side by side and wait for all of them.
+    Build some tables on a loader thread, once the tables they read from have been built.
 
-    Each lane (tables that are built in order) gets a loader thread of its own.
-    Lanes with no rows at all are skipped. Every lane is waited for, also when
-    one fails: nothing may still be building when the load unwinds.
+    Nothing is built when one of those failed: the load is unwinding.
 
     :param mainframe: Main application window.
     :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
@@ -168,22 +167,92 @@ def _load_side_by_side(mainframe: "_ui.MainFrame", progress: _LoadProgress, *lan
     :param progress: Shared load progress.
     :type progress: :class:`_LoadProgress`
 
-    :param lanes: One tuple per thread, each as :func:`_load_tables` takes it.
-    :type lanes: tuple
+    :param tables: The tables, as :func:`_load_tables` takes them.
+    :type tables: tuple
 
-    :raises Exception: The first error one of the loader threads ended with.
+    :param after: The loader tasks to wait for; ``None`` stands for one that had nothing to build.
+    :type after: tuple
     """
 
-    tasks = [_task_threads.submit(_load_tables, mainframe, progress, lane, estimate=1.0, gl=True)
-             for lane in lanes if any(rows for rows, *_ in lane)]
+    for task in after:
+        if task is None:
+            continue
 
-    # all of them, also when one fails: nothing may still be building when the load unwinds
-    for task in tasks:
         task.wait()
 
-    for task in tasks:
         if task.error is not None:
-            raise task.error
+            return
+
+    _load_tables(mainframe, progress, tables)
+
+
+class _Loaders:
+    """
+    The loader threads of one project load: one for each kind of object, a few small kinds sharing one.
+    """
+
+    def __init__(self, mainframe: "_ui.MainFrame", progress: _LoadProgress):
+        """
+        Start with no threads running.
+
+        :param mainframe: Main application window.
+        :type mainframe: :class:`~harness_designer.ui.mainframe.MainFrame`
+
+        :param progress: Shared load progress.
+        :type progress: :class:`_LoadProgress`
+        """
+
+        self._mainframe = mainframe
+        self._progress = progress
+        self._tasks = []
+
+    @_check_types.do
+    def start(self, *tables: tuple, after: tuple = (), lane: str = '') -> _task_threads.Task | None:
+        """
+        Build some tables, one after the other, on a loader thread.
+
+        A kind must be started after every kind named in its ``after``: with fewer threads than kinds they share threads,
+        and one that waited for a kind queued behind it would never finish.
+
+        :param tables: The tables, as :func:`_load_tables` takes them.
+        :type tables: tuple
+
+        :param after: What :meth:`start` returned for the kinds these read while they are built.
+        :type after: tuple
+
+        :param lane: Starts with the same name run on one thread, in the order they were made.
+        :type lane: str
+
+        :returns: The task, or ``None`` when the tables have no rows.
+        :rtype: :class:`~harness_designer.task_threads.Task` | None
+        """
+
+        if not any(rows for rows, *_ in tables):
+            return None
+
+        task = _task_threads.submit(_load_when_ready, self._mainframe, self._progress, tables, after,
+                                    estimate=1.0, gl=True, lane=lane)
+        self._tasks.append(task)
+        return task
+
+    @_check_types.do
+    def wait(self) -> None:
+        """
+        Wait for every thread started so far.
+
+        All of them are waited for, also when one fails: nothing may still be building when the load unwinds.
+
+        :raises Exception: The first error one of the loader threads ended with.
+        """
+
+        tasks, self._tasks = self._tasks, []
+
+        for task in tasks:
+            task.wait()
+
+        for task in tasks:
+            if task.error is not None:
+                raise task.error
 
 
 @_check_types.do
@@ -378,12 +447,14 @@ def _reconcile_bundle_sibling_graph(project: "Project") -> None:
     ``objects.transition.Transition.add_bundle``.
 
     It reaches directly into ``Transition._bundle_refs`` rather than calling
-    ``add_bundle()``, which is the fresh attach path whose database side a
-    reload must never redo.
+    ``add_bundle()``, which is the fresh attach path. A covered branch that has
+    no bundle layout yet is given one.
 
     :param project: The project being loaded.
     :type project: :class:`Project`
     """
+
+    from ..handlers import bundle_layout_handler as _bundle_layout_handler  # NOQA -- avoid a cycle at import time
 
     for bundle in project.bundles:
         bdb = bundle.db_obj
@@ -403,6 +474,8 @@ def _reconcile_bundle_sibling_graph(project: "Project") -> None:
                 if branch_point_id == stop_id:
                     bundle.set_sibling(transition, bundle.obj3d.stop_position)
                     transition._bundle_refs[branch_id] = _weakref.ref(bundle)  # NOQA
+                if branch_point_id in (start_id, stop_id):
+                    _bundle_layout_handler.ensure_branch_layouts(project, branch)
 
 
 @capturable(severity=2)
@@ -669,9 +742,9 @@ class Project:
         """
         Build the project's objects.
 
-        Runs on a loader thread, which hands the kinds that do not depend on each
-        other to loader threads of their own and waits for them at the points where
-        something does depend on them. The sibling links are rebuilt at the end.
+        Runs on a loader thread, which gives every kind of object a loader thread of
+        its own (see :class:`_Loaders`) and waits for them all before the service
+        loops, which have to be built alone. The sibling links are rebuilt at the end.
 
         :returns: How many objects were built.
         :rtype: int
@@ -714,28 +787,43 @@ class Project:
         traces = (list(ptables.pjt_electrical_traces_table), 'Schematic Trace',
                   _electrical_trace.ElectricalTrace, self._electrical_traces)
 
+        loaders = _Loaders(mainframe, progress)
+
         with _wire_slack_handler.WireSlackHandler.loading():
-            # Cavities before their housings: a housing whose model is already cached matches its surfaces to its cavities
-            # while it is built (match_cavity_surfaces), and a cavity not there yet would stay unclickable. Terminals after
-            # their housings: a terminal's schematic view places itself by its housing's.
-            _load_side_by_side(
-                mainframe, progress,
-                (cavities, housings, terminals),
-                (wires, cables),
-                (symbols, shapes, traces), (notes,), (circuits,), (covers,), (cpa_locks,), (tpa_locks,), (boots,), (seals,))
+            # Each kind has a thread of its own and starts as soon as what it reads while being built is there. Cavities
+            # before their housings: a housing whose model is already cached matches its surfaces to its cavities while it
+            # is built (match_cavity_surfaces), and a cavity not there yet would stay unclickable. Terminals after their
+            # housings: a terminal's schematic view places itself by its housing's.
+            cavity_loader = loaders.start(cavities)
+            housing_loader = loaders.start(housings, after=(cavity_loader,))
+            loaders.start(terminals, after=(housing_loader,))
+            wire_loader = loaders.start(wires)
+            loaders.start(cables, after=(wire_loader,))
+            loaders.start(seals)
+            loaders.start(covers)
+            loaders.start(boots)
+            loaders.start(notes)
+            loaders.start(circuits)
+            loaders.start(symbols, shapes, traces)
+            loaders.start(cpa_locks, tpa_locks, lane='load small parts')
+            loaders.wait()
 
             # A loop's and a splice's board points are the board ends of the wires beside them (see the function); before they are built.
             _link_junction_board_points(self)
 
             # Alone: a service loop looks for collisions while it is built, and moves out of the way of what it finds. The
             # bundles come after it, so that it does not move out of the way of those.
-            _load_side_by_side(mainframe, progress, (loops,))
+            loaders.start(loops)
+            loaders.wait()
 
-            # A bundle layout reads its bundle's diameter while it is built.
-            _load_side_by_side(
-                mainframe, progress,
-                (markers, wire_layouts, splices),
-                (bundles, bundle_layouts, transitions))
+            # A bundle layout reads its bundle's diameter while it is built, and a bundle resizes its transitions.
+            loaders.start(markers, lane='load small parts')
+            loaders.start(wire_layouts, lane='load layouts')
+            loaders.start(splices)
+            bundle_loader = loaders.start(bundles)
+            loaders.start(bundle_layouts, after=(bundle_loader,), lane='load layouts')
+            loaders.start(transitions, after=(bundle_loader,))
+            loaders.wait()
 
             # Terminal/Wire/WireServiceLoop/Splice all exist by now -- rebuild
             # the in-memory sibling graph between them from persisted point-id
@@ -823,14 +911,8 @@ class Project:
         if pegboard_bounds is None:
             mainframe.editor_pegboard.editor.request_fit_all()
 
-        # A pinned wire has no bends (a project saved before that rule, or after a drag that went wrong, has some): straighten them now,
-        # as one write.
-        from ..handlers import rope_pull_handler as _rope_pull_handler  # NOQA -- avoid a cycle at import time
-
-        with self.gesture():
-            _rope_pull_handler.straighten_pinned_leads(mainframe)
-
         mainframe.editor_circuit.editor.load_project(self.ptables)
+        mainframe.editor_concentric.editor.load_project(self.ptables)
 
         # Objects finished loading while the views may have painted only
         # part of them (or none) -- redraw every view so all of it shows.
@@ -1052,12 +1134,10 @@ class Project:
         from ..ui.dialogs.project_dialog import OpenProjectDialog
 
         connector = mainframe.db_connector
+        projects_table = mainframe.project_db.projects_table
+        projects_table.refresh()
 
-        project_names = []
-
-        connector.execute('SELECT name FROM projects;')
-        for name in connector.fetchall():
-            project_names.append(name[0])
+        project_names = [row[0] for row in projects_table.select('name')]
 
         dlg = OpenProjectDialog(mainframe, Config.last_project, project_names)
         try:
@@ -1068,15 +1148,14 @@ class Project:
                 return None
         finally:
             dlg.deleteLater()
-        connector.execute('SELECT id FROM projects WHERE name = ?;', (project_name,))
-        res = connector.fetchall()
+        res = projects_table.select('id', name=project_name)
 
         if res:
             project_id = res[0][0]
         else:
             from ..ui.dialogs import add_project as _add_project
 
-            dlg = _add_project.AddProjectDialog(mainframe, project_name, mainframe.project_db.projects_table)
+            dlg = _add_project.AddProjectDialog(mainframe, project_name, projects_table)
             if dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted:
 
                 project_name, creator, description, model_path, color_id = dlg.GetValue()
@@ -1089,10 +1168,7 @@ class Project:
                 else:
                     model_id = None
 
-                connector.execute('INSERT INTO projects (name, creator, description, model_id, color_id) VALUES (?, ?, ?, ?, ?);',
-                                  (project_name, creator, description, model_id, color_id))
-                connector.commit()
-                project_id = connector.lastrowid
+                project_id = projects_table.insert(project_name, description, creator, model_id, color_id).db_id
                 _new_project_ids.add(project_id)
             else:
                 return cls.resolve_project_id(mainframe)

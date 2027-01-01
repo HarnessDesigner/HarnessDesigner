@@ -196,6 +196,11 @@ class Generic(_editor_pegboard.DragHandlerPegboard):
                         self._point_starts.append(
                             (attach_id, terminal.attach_position_pegboard.copy()))
 
+        # The slack this grab found: with the rope pull on the drag goes no further than taking it out
+        self._pull_stop = _rope_pull_handler.PullStop(set())
+        if self._point_starts and _rope_pull_handler.is_enabled():
+            self._pull_stop = _rope_pull_handler.pull_stop(canvas.mainframe, self._point_starts)
+
         # Profiling: see the module's debug.logfunc-decorated functions in
         # rope_pull_handler.py. Gated on the same config flag that controls
         # whether those are even wrapped (see debug.py's own module
@@ -215,6 +220,30 @@ class Generic(_editor_pegboard.DragHandlerPegboard):
         # statement in __init__ on purpose -- see editor_3d/generic.py's
         # identical note.
         canvas.mainframe.project.begin_gesture()
+
+    @property
+    @_check_types.do
+    def behind(self) -> bool:
+        """
+        Whether the drag still has some of the mouse's way to go.
+
+        :returns: ``True`` after a step of a long push.
+        :rtype: bool
+        """
+
+        return self._pull_stop.behind
+
+    @property
+    @_check_types.do
+    def runs_on_rope_thread(self) -> bool:
+        """
+        Whether this drag's mouse moves run on the rope pull thread.
+
+        :returns: ``True`` while the rope pull is on.
+        :rtype: bool
+        """
+
+        return _rope_pull_handler.is_enabled()
 
     @property
     @_check_types.do
@@ -260,9 +289,8 @@ class Generic(_editor_pegboard.DragHandlerPegboard):
                 float(target_pos.z) - float(center_start.z))
 
             if _rope_pull_handler.is_enabled():
-                t = _rope_pull_handler.resolve_rigid_move(
-                    self.canvas.mainframe, self._point_starts, full_delta)
-                displacement = (full_delta[0] * t, full_delta[1] * t)
+                displacement = _rope_pull_handler.resolve_rigid_move(
+                    self.canvas.mainframe, self._point_starts, full_delta, self._pull_stop)
             else:
                 displacement = _rope_pull_handler.resolve_local_move(
                     self.canvas.mainframe, self._point_starts, full_delta)

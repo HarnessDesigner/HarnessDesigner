@@ -974,7 +974,7 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         :param __: Ignored.
         """
 
-        if self._ref_count:
+        if self._ref_count or _scene_gate.hold(self):
             return
 
         if threading.get_ident() == MAIN_THREAD_ID:
@@ -998,12 +998,12 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         :type args: Any
         """
 
-        if threading.get_ident() != MAIN_THREAD_ID:
-            _app.CallAfter(self.update, *args)
-            return
-
         # inside scene_gate.one_redraw() the redraw is made once, when that ends
         if _scene_gate.hold(self):
+            return
+
+        if threading.get_ident() != MAIN_THREAD_ID:
+            _app.CallAfter(self.update, *args)
             return
 
         # tells the paint this causes that the picture is out of date
@@ -1053,11 +1053,11 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         spent outside the repaint (mouse handling, event delivery).
         """
 
-        if threading.get_ident() != MAIN_THREAD_ID:
-            _app.CallAfter(self.repaint)
+        if _scene_gate.hold(self):
             return
 
-        if _scene_gate.hold(self):
+        if threading.get_ident() != MAIN_THREAD_ID:
+            _app.CallAfter(self.repaint)
             return
 
         self._redraw_wanted = True
@@ -1877,6 +1877,7 @@ class CanvasBase(QtOpenGLWidgets.QOpenGLWidget):
         """
 
         _wire_batch.BATCH.begin()
+        self._shaders.forget_sent()
 
         removed_objects = []
         objects_in_view = []

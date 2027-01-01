@@ -189,6 +189,9 @@ class PJTPegboardTablesTable(PJTTableBase):
             point_row.point.y = TABLE_DEPTH_Y
             point_row.point.z = position.z
 
+        # a with block holds the callbacks back and fires none on leaving, and they are what saves the point
+        point_row.point._process_callbacks()  # NOQA
+
         db_id = PJTTableBase.insert(
             self, point_pegboard_id=point_id, size=str((width, height)),
             is_visible_pegboard=1, visible_columns='')

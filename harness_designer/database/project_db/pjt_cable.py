@@ -41,6 +41,7 @@ from ...crash_dump import capturable, dump_property
 
 if TYPE_CHECKING:
     from . import pjt_cable_conductor as _pjt_cable_conductor
+    from . import pjt_cable_path as _pjt_cable_path
     from . import pjt_point3d as _pjt_point3d
     from . import pjt_point_pegboard as _pjt_point_pegboard
     from ...objects import cable as _cable_obj
@@ -607,6 +608,18 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
 
     @property
     @_check_types.do
+    def route_table(self) -> "_pjt_cable_path.PJTCablePathsTable":
+        """
+        The table the cable's route is stored in.
+
+        :returns: The cable route table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_cable_path.PJTCablePathsTable`
+        """
+
+        return self._table.db.pjt_cable_paths_table
+
+    @property
+    @_check_types.do
     def waypoints3d(self) -> list["_pjt_point3d.PJTPoint3D"]:
         """
         Every interior 3D waypoint of the cable's trunk, in order.
@@ -741,6 +754,11 @@ class PJTCable(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPosit
                     splices_table[sleeve_id].delete()
 
         self._table.db.pjt_cable_paths_table.delete_for_wire(self.db_id)
+
+        # the cable leaves every bundle it runs through
+        bundle_cables_table = self._table.db.pjt_bundle_cables_table
+        for bundle_id in bundle_cables_table.bundle_ids_for_cable(self.db_id):
+            bundle_cables_table.find(bundle_id, self.db_id).delete()
 
         super().delete()
 

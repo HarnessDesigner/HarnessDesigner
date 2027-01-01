@@ -403,6 +403,12 @@ class PegboardTableHost(QtWidgets.QMdiArea):
         :rtype: tuple[bytes, int, int]
         """
 
+        # The capture is clipped to this (hidden) area, and the window starts in the middle of it: a table of more than
+        # about nine rows was cut off. The area reaches past the window's far corner, with the same room to drag beyond.
+        needed = _MDI_AREA_SIZE + self.sub_window.size()
+        if self.size() != needed:
+            self.resize(needed)
+
         QtWidgets.QApplication.processEvents()
 
         rect = QtCore.QRect(SUB_WINDOW_ANCHOR, self.sub_window.size())

@@ -42,6 +42,29 @@ if TYPE_CHECKING:
 _SURFACE_DEPTH = 0.01
 
 
+@_check_types.do
+def begin_overlay() -> None:
+    """
+    Set the GL state surfaces are drawn with: no depth writes, and a polygon offset
+    that keeps a surface above the one under it. :func:`end_overlay` puts it back.
+    """
+
+    GL.glDepthMask(GL.GL_FALSE)
+    GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
+    GL.glPolygonOffset(-1.0, -1.0)
+
+
+@_check_types.do
+def end_overlay() -> None:
+    """
+    Undo :func:`begin_overlay`.
+    """
+
+    GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
+    GL.glPolygonOffset(0.0, 0.0)
+    GL.glDepthMask(GL.GL_TRUE)
+
+
 class CavitySurface:
     """
     One side of one cavity.
@@ -87,6 +110,10 @@ class CavitySurface:
         self._vbo: _Union["_vbo.PooledVBOHandler", None] = None
         self._pick_vertices: _Union[np.ndarray, None] = None
         self._local_obb: _Union[np.ndarray, None] = None
+
+        # the material of the colour drawn last, made again only when the colour changes
+        self._material: _Union["_materials.Generic", None] = None
+        self._material_color: _Union[tuple[float, float, float, float], None] = None
 
         self.obb: _Union[np.ndarray, None] = None
         self.aabb: _Union[tuple[np.ndarray, np.ndarray], None] = None
@@ -205,13 +232,7 @@ class CavitySurface:
     def render(self, shaders: "_shaders.ShaderProgram",
                color: tuple[float, float, float, float] | None = None) -> None:
         """
-        Draw the surface on the housing.
-
-        The buffer holds the geometry in the housing's local space; only the colour
-        and the housing's position, angle and scale are passed to the shader, as
-        for the model. Depth is not written and a polygon offset keeps the overlay
-        above the surface under it. The pick solid is not drawn. A surface with no
-        mesh draws nothing.
+        Draw the surface on the housing, setting up and undoing the overlay state.
 
         :param shaders: The canvas's shader programs.
         :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
@@ -224,23 +245,43 @@ class CavitySurface:
         if self._vbo is None:
             return
 
-        if color is None:
-            color = self.color
-
-        material = _materials.Generic(_color.Color(*color))
-
         faces_program = shaders.faces
 
         with faces_program:
-            material.set(faces_program)
+            begin_overlay()
+            self.draw(faces_program, color)
+            end_overlay()
 
-            GL.glDepthMask(GL.GL_FALSE)
-            GL.glEnable(GL.GL_POLYGON_OFFSET_FILL)
-            GL.glPolygonOffset(-1.0, -1.0)
+    @_check_types.do
+    def draw(self, faces_program: "_shaders.FacesProgram",
+             color: tuple[float, float, float, float] | None = None) -> None:
+        """
+        Draw the surface while the faces program is bound and :func:`begin_overlay`
+        is in effect, so a housing sets both once for all of its surfaces.
 
-            self._vbo.render(faces_program, self._housing.position, self._housing.angle,
-                             self._housing.scale, False)
+        The buffer holds the geometry in the housing's local space; only the colour
+        and the housing's position, angle and scale are passed to the shader, as
+        for the model. The pick solid is not drawn. A surface with no mesh draws
+        nothing.
 
-            GL.glDisable(GL.GL_POLYGON_OFFSET_FILL)
-            GL.glPolygonOffset(0.0, 0.0)
-            GL.glDepthMask(GL.GL_TRUE)
+        :param faces_program: The bound faces program.
+        :type faces_program: :class:`~harness_designer.gl.shaders.program.FacesProgram`
+
+        :param color: RGBA to draw in instead of :attr:`color`, components from 0.0
+                      to 1.0.
+        :type color: tuple[float, float, float, float] | None
+        """
+
+        if self._vbo is None:
+            return
+
+        if color is None:
+            color = self.color
+
+        if color != self._material_color:
+            self._material = _materials.Generic(_color.Color(*color))
+            self._material_color = color
+
+        self._material.set(faces_program)
+        self._vbo.render(faces_program, self._housing.position, self._housing.angle,
+                         self._housing.scale, False)

@@ -1152,10 +1152,9 @@ class Text:
         self._shift = (0.0, 0.0)
 
         # Per-glyph world position cache -- see render()'s own docstring
-        # for why. ``None`` means "never rendered yet" (always a miss).
-        self._cached_position: _point.Point | None = None
+        # for why. ``None`` as the key means "never rendered yet" (always a miss).
+        self._cached_key: tuple[bytes, bytes, bytes, bytes] | None = None
         self._cached_angle: _angle.Angle | None = None
-        self._cached_scale: _point.Point | None = None
         self._cached_glyph_scale: _point.Point | None = None
         self._cached_world_positions: list = []
 
@@ -1312,7 +1311,7 @@ class Text:
         self._merged = merged
 
         # what render() cached was for the old list
-        self._cached_position = None
+        self._cached_key = None
         self._cached_world_positions = []
 
     @_check_types.do
@@ -1540,17 +1539,18 @@ class Text:
         since every call is given the truth fresh.
 
         ``local_tilt`` (see :meth:`__init__`), if given, is composed with ``angle``
-        here, every call, rather than baked into a stored angle, so it can never leak
-        into whatever persisted angle the caller's came from.
+        here rather than baked into a stored angle, so it can never leak into
+        whatever persisted angle the caller's came from.
 
         The world position of every word is expensive to re-derive (a ``Point``
-        addition and rotation each, times however many notes are in the scene, every
-        frame) for something that is constant almost every frame, so the result is
-        cached, keyed on a value-equality snapshot of position, angle and scale (not
+        addition and rotation each, times however many labels are in the scene), and
+        so is composing the tilt, for something that is constant almost every frame.
+        Both are cached, keyed on the raw bytes of position, angle and scale (not
         identity -- the position is typically the same live, mutable ``Point`` object
-        call after call, so an identity check would never see it change). It is
-        recomputed only on the first call, or the first call after one of the three
-        changes value.
+        call after call, so an identity check would never see it change). They are
+        recomputed only on the first call, or the first call after one of those
+        values changes. The angle's Euler values are part of the key because adding
+        two angles adds their Euler values.
 
         No axis is mirrored here -- every glyph's local X/Y/Z maps straight into this
         Text's local frame. A view that needs a different reading direction or
@@ -1579,18 +1579,23 @@ class Text:
             # context is current here).
             self.build_vbos()
 
-        if self._local_tilt is not None:
-            angle = self._local_tilt + angle
+        euler = angle.as_euler_numpy
+        if euler is None:
+            euler_bytes = b''
+        else:
+            euler_bytes = euler.tobytes()
 
-        if (
-            self._cached_position is None or
-            position != self._cached_position or
-            angle != self._cached_angle or
-            scale != self._cached_scale
-        ):
-            self._cached_position = position.copy()
-            self._cached_angle = angle.copy()
-            self._cached_scale = scale.copy()
+        # compared as raw bytes: this runs for every label on every frame
+        key = (position.as_numpy.tobytes(), angle.as_quat_numpy.tobytes(),
+               euler_bytes, scale.as_numpy.tobytes())
+
+        if key != self._cached_key:
+            self._cached_key = key
+
+            if self._local_tilt is None:
+                self._cached_angle = angle.copy()
+            else:
+                self._cached_angle = self._local_tilt + angle
 
             self._cached_glyph_scale = _point.Point(
                 self._size * scale.x, self._size * scale.y, scale.z)
@@ -1599,10 +1604,11 @@ class Text:
             for local in self._locals:
                 local_pos = _point.Point(
                     local.x * self._size, local.y * self._size, local.z)
-                world_positions.append(position + (local_pos @ angle))
+                world_positions.append(position + (local_pos @ self._cached_angle))
 
             self._cached_world_positions = world_positions
 
+        angle = self._cached_angle
         glyph_scale = self._cached_glyph_scale
 
         for vbo, world_pos in zip(self._vbos, self._cached_world_positions):

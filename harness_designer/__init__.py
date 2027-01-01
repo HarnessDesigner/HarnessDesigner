@@ -9,10 +9,17 @@ from typing import TYPE_CHECKING, Union as _Union
 import multiprocessing
 import sys
 
+import OpenGL
+
 from . import check_types as _check_types
 
 # we are going to set up the logging before anything else gets done.
 from . import logger as _logger
+from . import config as _config
+
+# PyOpenGL reads this once, when the first of its modules is imported, so it is set here, before anything in the
+# package can have imported ``OpenGL.GL``
+OpenGL.ERROR_CHECKING = _config.Config.debug.opengl.error_checking
 
 
 if TYPE_CHECKING:

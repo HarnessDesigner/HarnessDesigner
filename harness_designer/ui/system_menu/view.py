@@ -48,6 +48,9 @@ class ViewMenu(QtWidgets.QMenu):
         self.circuit_editor = self.addAction('Circuit Editor')
         self.circuit_editor.triggered.connect(self.on_show_editor_circuit)
 
+        self.concentric_editor = self.addAction('Concentric Editor')
+        self.concentric_editor.triggered.connect(self.on_show_editor_concentric)
+
         self.object_editor = self.addAction('Object Editor')
         self.object_editor.triggered.connect(self.on_show_editor_obj)
 
@@ -157,6 +160,15 @@ class ViewMenu(QtWidgets.QMenu):
 
         self.mainframe.editor_circuit.dock.show()
         self.mainframe.editor_circuit.dock.raise_()
+
+    @_check_types.do
+    def on_show_editor_concentric(self) -> None:
+        """
+        Show the Concentric Editor and bring it to the front.
+        """
+
+        self.mainframe.editor_concentric.dock.show()
+        self.mainframe.editor_concentric.dock.raise_()
 
     @_check_types.do
     def on_show_editor2d(self) -> None:

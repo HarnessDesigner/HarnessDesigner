@@ -198,15 +198,17 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @_check_types.do
     def delete(self) -> None:
         """
-        Delete this concentric's peg-board widget first, then the concentric itself.
+        Delete the layout: its peg-board widget, its layers and their rows.
 
-        The widget is meaningless without its concentric. The delete goes through the
-        live facade when one exists (``PegboardSection.delete()`` also frees its GL
+        The widget is meaningless without its concentric. It goes through the live
+        facade when one exists (``PegboardSection.delete()`` also frees its GL
         textures and its hidden host, and deletes the row), and only deletes the bare
         row when no view was ever built for it this session, the same shape as
         ``TablePositionPegMixin.delete_table_overlay``.
 
-        The layers and their wires are not deleted.
+        Each wire's row in a layer is deleted with the point that held its place. A
+        cable stays in its bundle, in no layer. Route rows tagged with this layout
+        lose the tag. The wires and cables themselves are not touched.
         """
 
         section = self.pegboard_section
@@ -216,6 +218,24 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
                 section_obj.delete()
             else:
                 section.delete()
+
+        db = self.table.db
+
+        for layer in self.layers:
+            for wire_row in layer.wires:
+                point_id = wire_row.position2d_id
+                wire_row.delete()
+                db.pjt_points2d_table[point_id].delete()
+
+            # a cable is in its bundle through this row, which stays
+            for cable_row in layer.cables:
+                cable_row.layer_id = None
+
+            layer.delete()
+
+        for paths in (db.pjt_wire_paths_table, db.pjt_cable_paths_table):
+            for path in paths.for_concentric(self.db_id):
+                path.concentric_id = None
 
         super().delete()
 
@@ -248,12 +268,12 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
 
     @bundle_id.setter
     @_check_types.do
-    def bundle_id(self, value: bytes) -> None:
+    def bundle_id(self, value: bytes | None) -> None:
         """
-        Attach the group to a bundle.
+        Attach the group to a bundle, or take it off one.
 
-        :param value: Row id of the bundle.
-        :type value: bytes
+        :param value: Row id of the bundle, or ``None``.
+        :type value: bytes | None
         """
 
         self._table.update(self._db_id, bundle_id=value)

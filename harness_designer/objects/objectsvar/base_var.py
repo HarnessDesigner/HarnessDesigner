@@ -603,6 +603,60 @@ class BaseVar:
 
     @staticmethod
     @_check_types.do
+    def _ray_passes_near(ray_origin: np.ndarray, ray_dir: np.ndarray, p1: np.ndarray, p2: np.ndarray,
+                         reach: float) -> bool:
+        """
+        Tell whether the line of a ray comes within a distance of a segment.
+
+        A cheap test made before a segment's mesh is placed for the ray triangle test: a
+        tube of radius *reach* about the segment cannot be hit by a ray that stays farther
+        off. Plain float arithmetic, since it runs for every segment of every candidate.
+
+        :param ray_origin: ``(3,)`` start of the ray.
+        :type ray_origin: :class:`numpy.ndarray`
+
+        :param ray_dir: ``(3,)`` direction of the ray.
+        :type ray_dir: :class:`numpy.ndarray`
+
+        :param p1: ``(3,)`` start of the segment.
+        :type p1: :class:`numpy.ndarray`
+
+        :param p2: ``(3,)`` end of the segment.
+        :type p2: :class:`numpy.ndarray`
+
+        :param reach: Distance from the segment that still counts as near.
+        :type reach: float
+
+        :returns: True when the line passes within *reach* of the segment.
+        :rtype: bool
+        """
+
+        ox, oy, oz = ray_origin.tolist()
+        dx, dy, dz = ray_dir.tolist()
+        ax, ay, az = p1.tolist()
+        bx, by, bz = p2.tolist()
+        ax, ay, az = ax - ox, ay - oy, az - oz
+        bx, by, bz = bx - ox, by - oy, bz - oz
+
+        # take out what lies along the ray, so the distance is measured across it
+        length_squared = dx * dx + dy * dy + dz * dz
+        along = (ax * dx + ay * dy + az * dz) / length_squared
+        ax, ay, az = ax - along * dx, ay - along * dy, az - along * dz
+        along = (bx * dx + by * dy + bz * dz) / length_squared
+        bx, by, bz = bx - along * dx, by - along * dy, bz - along * dz
+
+        ex, ey, ez = bx - ax, by - ay, bz - az
+        edge_squared = ex * ex + ey * ey + ez * ez
+        closest = 0.0
+        if edge_squared > 0.0:
+            closest = min(1.0, max(0.0, -(ax * ex + ay * ey + az * ez) / edge_squared))
+
+        cx, cy, cz = ax + ex * closest, ay + ey * closest, az + ez * closest
+
+        return cx * cx + cy * cy + cz * cz <= reach * reach
+
+    @staticmethod
+    @_check_types.do
     def _ray_triangles_intersect_vectorized(
         ray_origin: np.ndarray, ray_dir: np.ndarray, vertices: np.ndarray,
         max_t: float | None = None) -> bool:  # NOQA

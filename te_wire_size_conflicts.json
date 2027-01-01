@@ -1,0 +1,422 @@
+{
+  "about": "TE parts whose mm2 range and AWG range contradict each other (more than a factor of 4 apart). Their wire sizes in the database repo were left as they were: TE's first mm2 figure only. Decide per part.",
+  "parts": [
+    {
+      "table": "terminals",
+      "part_number": "1-331421-0",
+      "te_mm2": [
+        "16.8 – 26.7"
+      ],
+      "te_awg": [
+        "24 – 20"
+      ],
+      "stored": {
+        "wire_size_awg_min": 5,
+        "wire_size_awg_max": 5,
+        "wire_size_dia_min": 4.625,
+        "wire_size_dia_max": 4.625,
+        "wire_size_cross_min": 16.8,
+        "wire_size_cross_max": 16.8
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "1-794217-0",
+      "te_mm2": [
+        ".05 – 1.5"
+      ],
+      "te_awg": [
+        "30 – 26"
+      ],
+      "stored": {
+        "wire_size_awg_min": 30,
+        "wire_size_awg_max": 30,
+        "wire_size_dia_min": 0.2523,
+        "wire_size_dia_max": 0.2523,
+        "wire_size_cross_min": 0.05,
+        "wire_size_cross_max": 0.05
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "32543",
+      "te_mm2": [
+        ".26 – 6.64"
+      ],
+      "te_awg": [
+        "12 – 10"
+      ],
+      "stored": {
+        "wire_size_awg_min": 23,
+        "wire_size_awg_max": 23,
+        "wire_size_dia_min": 0.5754,
+        "wire_size_dia_max": 0.5754,
+        "wire_size_cross_min": 0.26,
+        "wire_size_cross_max": 0.26
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "34384",
+      "te_mm2": [
+        ".26 – 6.64"
+      ],
+      "te_awg": [
+        "12 – 10"
+      ],
+      "stored": {
+        "wire_size_awg_min": 23,
+        "wire_size_awg_max": 23,
+        "wire_size_dia_min": 0.5754,
+        "wire_size_dia_max": 0.5754,
+        "wire_size_cross_min": 0.26,
+        "wire_size_cross_max": 0.26
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "485003-1",
+      "te_mm2": [
+        ".3 – 8"
+      ],
+      "te_awg": [
+        "22 – 18"
+      ],
+      "stored": {
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 22,
+        "wire_size_dia_min": 0.618,
+        "wire_size_dia_max": 0.618,
+        "wire_size_cross_min": 0.3,
+        "wire_size_cross_max": 0.3
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "6-66505-9",
+      "te_mm2": [
+        ".08 – .2"
+      ],
+      "te_awg": [
+        "28 – 14"
+      ],
+      "stored": {
+        "wire_size_awg_min": 28,
+        "wire_size_awg_max": 28,
+        "wire_size_dia_min": 0.3192,
+        "wire_size_dia_max": 0.3192,
+        "wire_size_cross_min": 0.08,
+        "wire_size_cross_max": 0.08
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "61372-1",
+      "te_mm2": [
+        ".3 – 8"
+      ],
+      "te_awg": [
+        "22 – 18"
+      ],
+      "stored": {
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 22,
+        "wire_size_dia_min": 0.618,
+        "wire_size_dia_max": 0.618,
+        "wire_size_cross_min": 0.3,
+        "wire_size_cross_max": 0.3
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "626317-1",
+      "te_mm2": [
+        ".3 – 8"
+      ],
+      "te_awg": [
+        "22 – 18"
+      ],
+      "stored": {
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 22,
+        "wire_size_dia_min": 0.618,
+        "wire_size_dia_max": 0.618,
+        "wire_size_cross_min": 0.3,
+        "wire_size_cross_max": 0.3
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "63399-1",
+      "te_mm2": [
+        ".3 – .68"
+      ],
+      "te_awg": [
+        "29 – 22"
+      ],
+      "stored": {
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 22,
+        "wire_size_dia_min": 0.618,
+        "wire_size_dia_max": 0.618,
+        "wire_size_cross_min": 0.3,
+        "wire_size_cross_max": 0.3
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "63506-1",
+      "te_mm2": [
+        ".3 – .68"
+      ],
+      "te_awg": [
+        "29 – 22"
+      ],
+      "stored": {
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 22,
+        "wire_size_dia_min": 0.618,
+        "wire_size_dia_max": 0.618,
+        "wire_size_cross_min": 0.3,
+        "wire_size_cross_max": 0.3
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "770835-3",
+      "te_mm2": [
+        ".05 – 1.2"
+      ],
+      "te_awg": [
+        "30 – 26"
+      ],
+      "stored": {
+        "wire_size_awg_min": 30,
+        "wire_size_awg_max": 30,
+        "wire_size_dia_min": 0.2523,
+        "wire_size_dia_max": 0.2523,
+        "wire_size_cross_min": 0.05,
+        "wire_size_cross_max": 0.05
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "D-141-0113",
+      "te_mm2": [
+        ".5 – 25"
+      ],
+      "te_awg": [
+        "20 – 24"
+      ],
+      "stored": {
+        "wire_size_awg_min": 20,
+        "wire_size_awg_max": 20,
+        "wire_size_dia_min": 0.7979,
+        "wire_size_dia_max": 0.7979,
+        "wire_size_cross_min": 0.5,
+        "wire_size_cross_max": 0.5
+      }
+    },
+    {
+      "table": "terminals",
+      "part_number": "D-141-0228",
+      "te_mm2": [
+        ".5 – 25"
+      ],
+      "te_awg": [
+        "20 – 24"
+      ],
+      "stored": {
+        "wire_size_awg_min": 20,
+        "wire_size_awg_max": 20,
+        "wire_size_dia_min": 0.7979,
+        "wire_size_dia_max": 0.7979,
+        "wire_size_cross_min": 0.5,
+        "wire_size_cross_max": 0.5
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "1601953-1",
+      "te_mm2": [
+        ".81 – 2.3",
+        "2 – 5.6"
+      ],
+      "te_awg": [
+        "14 – 10",
+        "20 – 1"
+      ],
+      "stored": {
+        "wire_size_awg_min": 14,
+        "wire_size_awg_max": 18,
+        "wire_size_dia_min": 1.0155,
+        "wire_size_dia_max": 1.5958,
+        "wire_size_cross_min": 0.81,
+        "wire_size_cross_max": 2.0
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "160631-3",
+      "te_mm2": [
+        ".1 – .9"
+      ],
+      "te_awg": [
+        "26 – 18",
+        "40 – 26"
+      ],
+      "stored": {
+        "wire_size_awg_min": 27,
+        "wire_size_awg_max": 27,
+        "wire_size_dia_min": 0.3568,
+        "wire_size_dia_max": 0.3568,
+        "wire_size_cross_min": 0.1,
+        "wire_size_cross_max": 0.1
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "2825180-2",
+      "te_mm2": [
+        ".26 – .8"
+      ],
+      "te_awg": [
+        "35 – 28"
+      ],
+      "stored": {
+        "wire_size_awg_min": 23,
+        "wire_size_awg_max": 23,
+        "wire_size_dia_min": 0.5754,
+        "wire_size_dia_max": 0.5754,
+        "wire_size_cross_min": 0.26,
+        "wire_size_cross_max": 0.26
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "321519",
+      "te_mm2": [
+        ".3 – 6"
+      ],
+      "te_awg": [
+        "12 – 10"
+      ],
+      "stored": {
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 22,
+        "wire_size_dia_min": 0.618,
+        "wire_size_dia_max": 0.618,
+        "wire_size_cross_min": 0.3,
+        "wire_size_cross_max": 0.3
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "34308",
+      "te_mm2": [
+        "2.62 – 6.64"
+      ],
+      "te_awg": [
+        "22 – 10"
+      ],
+      "stored": {
+        "wire_size_awg_min": 13,
+        "wire_size_awg_max": 13,
+        "wire_size_dia_min": 1.8264,
+        "wire_size_dia_max": 1.8264,
+        "wire_size_cross_min": 2.62,
+        "wire_size_cross_max": 2.62
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "5-1377173-8",
+      "te_mm2": [
+        "3.4 – 2.5"
+      ],
+      "te_awg": [
+        "22 – 14"
+      ],
+      "stored": {
+        "wire_size_awg_min": 12,
+        "wire_size_awg_max": 12,
+        "wire_size_dia_min": 2.0806,
+        "wire_size_dia_max": 2.0806,
+        "wire_size_cross_min": 3.4,
+        "wire_size_cross_max": 3.4
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "53915-2",
+      "te_mm2": [
+        ".3 – 6"
+      ],
+      "te_awg": [
+        "12 – 10"
+      ],
+      "stored": {
+        "wire_size_awg_min": 22,
+        "wire_size_awg_max": 22,
+        "wire_size_dia_min": 0.618,
+        "wire_size_dia_max": 0.618,
+        "wire_size_cross_min": 0.3,
+        "wire_size_cross_max": 0.3
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "967398-000",
+      "te_mm2": [
+        ".5 – 1"
+      ],
+      "te_awg": [
+        "24 – 26"
+      ],
+      "stored": {
+        "wire_size_awg_min": 20,
+        "wire_size_awg_max": 20,
+        "wire_size_dia_min": 0.7979,
+        "wire_size_dia_max": 0.7979,
+        "wire_size_cross_min": 0.5,
+        "wire_size_cross_max": 0.5
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "B-008-13",
+      "te_mm2": [
+        ".75 – 34"
+      ],
+      "te_awg": [
+        "18 – 22"
+      ],
+      "stored": {
+        "wire_size_awg_min": 18,
+        "wire_size_awg_max": 18,
+        "wire_size_dia_min": 0.9772,
+        "wire_size_dia_max": 0.9772,
+        "wire_size_cross_min": 0.75,
+        "wire_size_cross_max": 0.75
+      }
+    },
+    {
+      "table": "splices",
+      "part_number": "D-436-37-COLD",
+      "te_mm2": [
+        "7.54 – 1.21"
+      ],
+      "te_awg": [
+        "16 – 18"
+      ],
+      "stored": {
+        "wire_size_awg_min": 8,
+        "wire_size_awg_max": 8,
+        "wire_size_dia_min": 3.0984,
+        "wire_size_dia_max": 3.0984,
+        "wire_size_cross_min": 7.54,
+        "wire_size_cross_max": 7.54
+      }
+    }
+  ]
+}

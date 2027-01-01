@@ -50,6 +50,19 @@ class Program:
 
         self._program = program
         self._ref_count = 0
+        # what was last sent for the uniforms that skip a repeat, by uniform name
+        self._sent = {}
+
+    @_check_types.do
+    def forget_sent(self) -> None:
+        """
+        Forget what was last sent, so the next value of each uniform goes to the card again.
+
+        A uniform keeps its value in the program object, so a setter skips a value the
+        program already holds. A canvas calls this at the start of each frame.
+        """
+
+        self._sent.clear()
 
     @_check_types.do
     def __enter__(self) -> None:
@@ -175,7 +188,10 @@ class FacesProgram(Program):
         :type value: tuple[float, float, float]
         """
 
-        GL.glUniform3f(self._position, *value)
+        sent = tuple(value)
+        if self._sent.get('position') != sent:
+            GL.glUniform3f(self._position, *sent)
+            self._sent['position'] = sent
 
     @property
     @_check_types.do
@@ -202,7 +218,10 @@ class FacesProgram(Program):
         :type value: list[float, float, float, float]
         """
 
-        GL.glUniform4f(self._rotation, *value)
+        sent = tuple(value)
+        if self._sent.get('rotation') != sent:
+            GL.glUniform4f(self._rotation, *sent)
+            self._sent['rotation'] = sent
 
     @property
     @_check_types.do
@@ -229,7 +248,10 @@ class FacesProgram(Program):
         :type value: tuple[float, float, float]
         """
 
-        GL.glUniform3f(self._scale, *value)
+        sent = tuple(value)
+        if self._sent.get('scale') != sent:
+            GL.glUniform3f(self._scale, *sent)
+            self._sent['scale'] = sent
 
     @property
     @_check_types.do
@@ -255,7 +277,9 @@ class FacesProgram(Program):
         :type value: int
         """
 
-        GL.glUniform1i(self._normal_mode, value)
+        if self._sent.get('normal_mode') != value:
+            GL.glUniform1i(self._normal_mode, value)
+            self._sent['normal_mode'] = value
 
     @property
     @_check_types.do
@@ -611,7 +635,11 @@ class FacesProgram(Program):
         :type value: numpy.ndarray
         """
 
-        GL.glUniform4fv(self._material_ambient, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_ambient') != sent:
+            GL.glUniform4fv(self._material_ambient, 1, value)
+            self._sent['material_ambient'] = sent
 
     @property
     @_check_types.do
@@ -637,7 +665,11 @@ class FacesProgram(Program):
         :type value: numpy.ndarray | list[float]
         """
 
-        GL.glUniform4fv(self._material_diffuse, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_diffuse') != sent:
+            GL.glUniform4fv(self._material_diffuse, 1, value)
+            self._sent['material_diffuse'] = sent
 
     @property
     @_check_types.do
@@ -663,7 +695,11 @@ class FacesProgram(Program):
         :type value: numpy.ndarray
         """
 
-        GL.glUniform4fv(self._material_specular, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_specular') != sent:
+            GL.glUniform4fv(self._material_specular, 1, value)
+            self._sent['material_specular'] = sent
 
     @property
     @_check_types.do
@@ -689,7 +725,9 @@ class FacesProgram(Program):
         :type value: float
         """
 
-        GL.glUniform1f(self._material_shininess, value)
+        if self._sent.get('material_shininess') != value:
+            GL.glUniform1f(self._material_shininess, value)
+            self._sent['material_shininess'] = value
 
     @property
     @_check_types.do
@@ -715,7 +753,11 @@ class FacesProgram(Program):
         :type value: numpy.ndarray | list[float]
         """
 
-        GL.glUniform4fv(self._material_emissive, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_emissive') != sent:
+            GL.glUniform4fv(self._material_emissive, 1, value)
+            self._sent['material_emissive'] = sent
 
     @property
     @_check_types.do
@@ -742,7 +784,9 @@ class FacesProgram(Program):
         :type value: float
         """
 
-        GL.glUniform1f(self._emissive_rim_power, value)
+        if self._sent.get('emissive_rim_power') != value:
+            GL.glUniform1f(self._emissive_rim_power, value)
+            self._sent['emissive_rim_power'] = value
 
     @property
     @_check_types.do
@@ -769,7 +813,9 @@ class FacesProgram(Program):
         :type value: float
         """
 
-        GL.glUniform1f(self._emissive_rim_intensity, value)
+        if self._sent.get('emissive_rim_intensity') != value:
+            GL.glUniform1f(self._emissive_rim_intensity, value)
+            self._sent['emissive_rim_intensity'] = value
 
     @property
     @_check_types.do
@@ -1069,7 +1115,10 @@ class EdgesProgram(Program):
         :type value: tuple[float, float, float]
         """
 
-        GL.glUniform3f(self._position, *value)
+        sent = tuple(value)
+        if self._sent.get('position') != sent:
+            GL.glUniform3f(self._position, *sent)
+            self._sent['position'] = sent
 
     @property
     @_check_types.do
@@ -1096,7 +1145,10 @@ class EdgesProgram(Program):
         :type value: list[float, float, float, float]
         """
 
-        GL.glUniform4f(self._rotation, *value)
+        sent = tuple(value)
+        if self._sent.get('rotation') != sent:
+            GL.glUniform4f(self._rotation, *sent)
+            self._sent['rotation'] = sent
 
     @property
     @_check_types.do
@@ -1123,7 +1175,10 @@ class EdgesProgram(Program):
         :type value: tuple[float, float, float]
         """
 
-        GL.glUniform3f(self._scale, *value)
+        sent = tuple(value)
+        if self._sent.get('scale') != sent:
+            GL.glUniform3f(self._scale, *sent)
+            self._sent['scale'] = sent
 
     @property
     @_check_types.do
@@ -1149,7 +1204,9 @@ class EdgesProgram(Program):
         :type value: int
         """
 
-        GL.glUniform1i(self._normal_mode, value)
+        if self._sent.get('normal_mode') != value:
+            GL.glUniform1i(self._normal_mode, value)
+            self._sent['normal_mode'] = value
 
     @property
     @_check_types.do
@@ -1336,7 +1393,11 @@ class EdgesProgram(Program):
         :type value: numpy.ndarray
         """
 
-        GL.glUniform4fv(self._material_ambient, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_ambient') != sent:
+            GL.glUniform4fv(self._material_ambient, 1, value)
+            self._sent['material_ambient'] = sent
 
     @property
     @_check_types.do
@@ -1362,7 +1423,11 @@ class EdgesProgram(Program):
         :type value: numpy.ndarray
         """
 
-        GL.glUniform4fv(self._material_diffuse, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_diffuse') != sent:
+            GL.glUniform4fv(self._material_diffuse, 1, value)
+            self._sent['material_diffuse'] = sent
 
     @property
     @_check_types.do
@@ -1388,7 +1453,11 @@ class EdgesProgram(Program):
         :type value: numpy.ndarray
         """
 
-        GL.glUniform4fv(self._material_specular, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_specular') != sent:
+            GL.glUniform4fv(self._material_specular, 1, value)
+            self._sent['material_specular'] = sent
 
     @property
     @_check_types.do
@@ -1414,7 +1483,9 @@ class EdgesProgram(Program):
         :type value: float
         """
 
-        GL.glUniform1f(self._material_shininess, value)
+        if self._sent.get('material_shininess') != value:
+            GL.glUniform1f(self._material_shininess, value)
+            self._sent['material_shininess'] = value
 
     @property
     @_check_types.do
@@ -1440,7 +1511,11 @@ class EdgesProgram(Program):
         :type value: numpy.ndarray
         """
 
-        GL.glUniform4fv(self._material_emissive, 1, value)
+        value = np.asarray(value, dtype=np.float32)
+        sent = value.tobytes()
+        if self._sent.get('material_emissive') != sent:
+            GL.glUniform4fv(self._material_emissive, 1, value)
+            self._sent['material_emissive'] = sent
 
 
 class VerticesProgram(Program):
@@ -1496,7 +1571,10 @@ class VerticesProgram(Program):
         :type value: tuple[float, float, float]
         """
 
-        GL.glUniform3f(self._position, *value)
+        sent = tuple(value)
+        if self._sent.get('position') != sent:
+            GL.glUniform3f(self._position, *sent)
+            self._sent['position'] = sent
 
     @property
     @_check_types.do
@@ -1523,7 +1601,10 @@ class VerticesProgram(Program):
         :type value: list[float, float, float, float]
         """
 
-        GL.glUniform4f(self._rotation, *value)
+        sent = tuple(value)
+        if self._sent.get('rotation') != sent:
+            GL.glUniform4f(self._rotation, *sent)
+            self._sent['rotation'] = sent
 
     @property
     @_check_types.do
@@ -1550,7 +1631,10 @@ class VerticesProgram(Program):
         :type value: tuple[float, float, float]
         """
 
-        GL.glUniform3f(self._scale, *value)
+        sent = tuple(value)
+        if self._sent.get('scale') != sent:
+            GL.glUniform3f(self._scale, *sent)
+            self._sent['scale'] = sent
 
     @property
     @_check_types.do

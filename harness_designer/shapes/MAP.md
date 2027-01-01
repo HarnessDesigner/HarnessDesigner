@@ -9,7 +9,7 @@ with its own GL context (`task_threads.py`), so nothing in it may touch a widget
 the main thread. The package as a whole holds procedural geometry
 generators ported from a small C 3D library — deliberately not built with OCCT, because direct mesh
 generation is far faster for primitives than going through a CAD kernel. The shapes that do need
-the kernel (`arrow.py`, `square_outline.py`, `helix.py`, `cylinder_helix.py`, the glyphs of
+the kernel (`arrow.py`, `square_outline.py`, `cylinder_helix.py`, the glyphs of
 `text.py`) get their mesh from `harness_designer/ocp_ops.py`. Most files here follow
 one shared pattern: a module-level `create(...)` returning raw `(vertices, normals)` numpy
 arrays, and a `create_vbo()` wrapping that into a pooled VBO handler for GL rendering. Five files
@@ -63,12 +63,20 @@ package uses — noted but not investigated further; if extending it or copying 
 new shape, check whether that's because disc/ring instances are inherently non-poolable (e.g.
 per-instance dimensions too varied to pool) before assuming it's an oversight.
 
+#### generic_housing.py
+
+`create(is_male, pins, rows)` builds the stand-in model of a housing with none of its own from the STL pieces in
+`models/housing_pieces/`, with numpy only, and returns `(vertices, faces)` like `model_convert.load_model`.
+`cavity_grid(pins, rows)` is the layout rule (`rows` 0 chooses them; never under 3 columns; a short row is centered).
+A female gets the clip on top; a male has the columns mirrored and the latch in place of a slice of its top wall.
+The pitch and wall numbers at the top of the file must match the pieces.  Faces share a vertex only when they face
+the same way, so smooth shading keeps the edges sharp.  `Housing.build_model3d` (the
+housing part, `database/global_db/housing.py`) calls it and saves the result (2026-12-31).
+
 #### helix.py
 
-The twist stripe of a straight wire segment: `create(radius, length, pitch)` returns the mesh
-(`ocp_ops.build_helix_stripe_mesh`), tessellated to a fixed absolute deflection, and
-`create_vbo()` holds the one shared pooled VBO. A stripe longer than a quarter turn is built there
-as copies of a quarter-turn sweep.
+Only `PITCH_MM`, the length of one turn of the stripe wound round a wire. The stripe itself is
+drawn by the tube renderer (`objects/mixins/tube.py`); there is no stripe mesh.
 
 #### mesh_cache.py
 
@@ -130,7 +138,7 @@ file's `Text`/`CHARACTER_HEIGHT`/`TOP_DOWN_TILT` for cavity-number engraving lay
 legitimate exception to the "primitives are not built with OCCT" rule (real font glyphs need the
 CAD kernel), not a violation of it. `_font_metrics` reads advance widths and kerning with fontTools
 from the file `ocp_ops.font_file_path` returns, the same font OCCT renders with. Not listed in
-CODEBASE_MAP.md's `shapes/` file list (stale). `Text.word_draw_data()` (2026-11-14) returns every word's VBO and its offset from the anchor (scaled by the font size, the `local_pos` `render` rotates by the angle), for a caller that places and draws the words itself with `VBOHandlerBase.render_raw` (a word is drawn at `anchor + rotate(angle, offset)` with scale `(size, size, 1)`): the rotation rings use it so a whole ring's 36 labels are placed by array math instead of 36 `Text.render` calls. The protractor labels no longer use `_tracking_angle` or the camera-tracking arena at all.
+CODEBASE_MAP.md's `shapes/` file list (stale). `Text.word_draw_data()` (2026-11-14) returns every word's VBO and its offset from the anchor (scaled by the font size, the `local_pos` `render` rotates by the angle), for a caller that places and draws the words itself with `VBOHandlerBase.render_raw` (a word is drawn at `anchor + rotate(angle, offset)` with scale `(size, size, 1)`): the rotation rings use it so a whole ring's 36 labels are placed by array math instead of 36 `Text.render` calls. The protractor labels no longer use `_tracking_angle` or the camera-tracking arena at all. `Text.render` caches the word positions and the composed `local_tilt + angle`, keyed on the raw bytes of position, angle (quaternion and Euler) and scale, because it runs for every label on every frame and adding two angles costs about 0.7 ms (it goes through `Decimal`): never compose angles or build points per draw.
 
 #### torus.py
 

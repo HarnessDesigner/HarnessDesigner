@@ -13,7 +13,7 @@ uniform vec3 uCenter;     // world position of the middle of the box
 uniform vec2 uHalf;       // half the width (x) and half the height (z)
 uniform float uRotation;  // radians about +Y
 uniform float uWidth;     // width of the border
-uniform float uBevel;     // width of each shaded band beside the border
+uniform float uBevel;     // width of the shaded band beside the border
 
 out vec2 vLocal;          // position in the box, before rotation
 

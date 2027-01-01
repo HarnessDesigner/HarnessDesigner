@@ -50,3 +50,6 @@ source: this file is now exactly as thin as the 3D/schematic editors' and goes t
 shared `gl.object_picker`/`MouseHandlerBase` dispatch they do — this closes the one gap `harness_designer/gl/canvas_base/MAP.md` DESIGN NOTES's
 "new_canvas2d" notes (2026-08-12) had flagged as still open, so that specific claim there is now
 stale.
+
+**2026-12-28:** also overrides `_hand_off_move` / `_wait_for_moves`: the moves of a drag that pulls go to `drag_handlers.editor_pegboard.rope_pull_thread` instead of the waited `CallAfter(_apply_move_step)`, and the drag pointer is placed separately (`_place_drag_pointer`) since building it reads widget sizes.
+

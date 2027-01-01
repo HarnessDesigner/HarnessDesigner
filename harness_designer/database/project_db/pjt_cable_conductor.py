@@ -43,6 +43,7 @@ from ...crash_dump import capturable, dump_property
 
 if TYPE_CHECKING:
     from . import pjt_cable as _pjt_cable
+    from . import pjt_bundle as _pjt_bundle
     from . import pjt_point3d as _pjt_point3d
     from ..global_db import wire as _wire
     from ..global_db import wire_conductor as _wire_conductor
@@ -452,6 +453,26 @@ class PJTCableConductor(PJTWire):
         """
 
         return self.part.resistance_1km / 1000000.0 * length_mm
+
+    @property
+    @_check_types.do
+    def bundles(self) -> list["_pjt_bundle.PJTBundle"]:
+        """
+        The bundles this conductor is in: those its cable runs through, and any its own route names.
+
+        :returns: The bundles; empty for a conductor in none.
+        :rtype: list[:class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`]
+        """
+
+        db = self._table.db
+        bundles = super().bundles
+        found = {bundle.db_id for bundle in bundles}
+
+        for bundle_id in db.pjt_bundle_cables_table.bundle_ids_for_cable(self.cable_id):
+            if bundle_id not in found:
+                bundles.append(db.pjt_bundles_table[bundle_id])
+
+        return bundles
 
     @property
     @dump_property(severity=2)

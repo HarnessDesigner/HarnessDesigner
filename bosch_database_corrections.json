@@ -1,0 +1,2301 @@
+{
+  "about": "Bosch database entries that were wrong, found by checking them against the Bosch drawings. \"applied\": true means the change is in the database repo; \"confidence\": \"check\" entries were left alone for you to decide.",
+  "table_moves": [
+    {
+      "part_number": "1 220 703 004",
+      "from_table": "housings",
+      "to_table": "boots",
+      "reason": "a Jetronic 2-pole protective cap, not a connector housing",
+      "evidence": "1 284 485 110.pdf cap table",
+      "applied": true
+    },
+    {
+      "part_number": "1 928 404 276",
+      "from_table": "cpa_locks",
+      "to_table": "housings",
+      "reason": "a Kompakt 2 5-way connector (slider left), not a CPA lock",
+      "evidence": "404 275.pdf; mirror of housing 1 928 404 275",
+      "applied": true
+    },
+    {
+      "part_number": "1 928 405 085",
+      "from_table": "cpa_locks",
+      "to_table": "housings",
+      "reason": "a GPC glow plug connector, not a CPA lock",
+      "evidence": "405 084.pdf; sibling of housing 1 928 405 084",
+      "applied": true
+    },
+    {
+      "part_number": "1 928 405 373",
+      "from_table": "cpa_locks",
+      "to_table": "housings",
+      "reason": "a Trapez 3-way connector (slider left), not a CPA lock",
+      "evidence": "405 140.pdf; mirror of housing 1 928 405 372",
+      "applied": true
+    }
+  ],
+  "corrections": [
+    {
+      "table": "housings",
+      "part_number": "1 284 485 110",
+      "field": "gender",
+      "current": "Unknown",
+      "correct": "Female",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 284 485 110.pdf: the connectors take contact springs (female contacts)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 284 485 112",
+      "field": "gender",
+      "current": "Unknown",
+      "correct": "Female",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 284 485 110.pdf: the connectors take contact springs (female contacts)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 284 485 114",
+      "field": "gender",
+      "current": "Unknown",
+      "correct": "Female",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 284 485 110.pdf: the connectors take contact springs (female contacts)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 074",
+      "field": "gender",
+      "current": "Unknown",
+      "correct": "Female",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 732.pdf p7: code 2 of the same harness connector as 1 928 404 073, which is Female"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 148",
+      "field": "gender",
+      "current": "Male",
+      "correct": "Female",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 732.pdf p7: the F-VMQ seal version of harness connector 1 928 404 073, which is Female"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 531",
+      "field": "gender",
+      "current": "Male",
+      "correct": "Female",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 521.pdf p7: code II of harness connector 1 928 405 524, which is Female"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 091",
+      "field": "color",
+      "current": "Violet",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 091.pdf p6/p11: the value is the colour of the secondary lock, not of the housing (the description says Black)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 138",
+      "field": "color",
+      "current": "Violet",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 091.pdf p6/p11: the value is the colour of the secondary lock, not of the housing (the description says Black)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 159",
+      "field": "color",
+      "current": "Blue",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 091.pdf p11: the value is the colour of the secondary lock, not of the housing (the description says Black)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 140",
+      "field": "color",
+      "current": "Lilac",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 140.pdf p8/p11: the value is the colour of the secondary lock, not of the housing (the description says Black)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 141",
+      "field": "color",
+      "current": "Lilac",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 140.pdf p8/p11: the value is the colour of the secondary lock, not of the housing (the description says Black)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 387",
+      "field": "color",
+      "current": "Lilac",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 140.pdf p8/p11: the value is the colour of the secondary lock, not of the housing (the description says Black)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 588",
+      "field": "color",
+      "current": "Blue",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 521.pdf p9: the value is the colour of the secondary lock, not of the housing (the description says Black)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 642",
+      "field": "color",
+      "current": "Green",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 648.pdf p8: housing black, secondary lock green"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 916",
+      "field": "color",
+      "current": "Dark Gray",
+      "correct": "Black",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 780.pdf p1 parts list: the contact housing parts are black"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 376",
+      "field": "color",
+      "current": "Gray",
+      "correct": "Natural",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "406 322.pdf: 1 928 406 376 is code B, and code B is natural"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 777",
+      "field": "color",
+      "current": "Black",
+      "correct": "Gray",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 462.pdf colour table: 1 928 404 777 has a grey upper contact carrier"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 155",
+      "field": "sealing",
+      "current": false,
+      "correct": true,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 981.pdf: radial seal in every code; the other five codes are marked sealed"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 200",
+      "field": "sealing",
+      "current": false,
+      "correct": true,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 199.pdf: lever-left version of 1 928 404 199, which is marked sealed and has radial and gel seals"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 375",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 375.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 543",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 375.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 403 462",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 462.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 403 454",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 454.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 195",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 195.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 199",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 199.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 200",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 199.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 201",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 201.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 202",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 201.pdf item 3: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 881",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 881.pdf item 6: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 322",
+      "field": "seal_type",
+      "current": null,
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "406 322.pdf parts list: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 376",
+      "field": "seal_type",
+      "current": null,
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "406 322.pdf parts list: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 324",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "406 324.pdf parts list: radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 325",
+      "field": "seal_type",
+      "current": null,
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "406 325.pdf (same hybrid family as 1 928 406 324): radial seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 563",
+      "field": "seal_type",
+      "current": "None",
+      "correct": "Radial Seal",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 563.pdf: mirror image of 1 928 404 623 on the same drawing, which is Radial Seal"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 406",
+      "field": "direction",
+      "current": "",
+      "correct": "Left",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit left\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 408",
+      "field": "direction",
+      "current": "",
+      "correct": "Left",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit left\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 491",
+      "field": "direction",
+      "current": "",
+      "correct": "Right",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit right\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 563",
+      "field": "direction",
+      "current": "",
+      "correct": "Left",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit left\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 623",
+      "field": "direction",
+      "current": "",
+      "correct": "Right",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit right\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 063",
+      "field": "direction",
+      "current": "",
+      "correct": "Left",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit left\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 064",
+      "field": "direction",
+      "current": "",
+      "correct": "Right",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit right\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 066",
+      "field": "direction",
+      "current": "",
+      "correct": "Left",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit left\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 067",
+      "field": "direction",
+      "current": "",
+      "correct": "Right",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Exit right\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 403 095",
+      "field": "direction",
+      "current": "5",
+      "correct": "Straight",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 095.pdf: 5 is the coding number; the wires leave straight"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 327",
+      "field": "direction",
+      "current": "0",
+      "correct": "Straight",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "0 is the coding number; used the value for a connector with no left/right exit"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 772",
+      "field": "direction",
+      "current": "0",
+      "correct": "Straight",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "0 is the coding number; used the value for a connector with no left/right exit"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 766",
+      "field": "num_pins",
+      "current": 0,
+      "correct": 38,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "EuCon 38P-CB contact housings: 38 cavities"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 767",
+      "field": "num_pins",
+      "current": 0,
+      "correct": 38,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "EuCon 38P-CB contact housings: 38 cavities"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 768",
+      "field": "num_pins",
+      "current": 0,
+      "correct": 38,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "EuCon 38P-CB contact housings: 38 cavities"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 769",
+      "field": "num_pins",
+      "current": 0,
+      "correct": 38,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "EuCon 38P-CB contact housings: 38 cavities"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 770",
+      "field": "num_pins",
+      "current": 0,
+      "correct": 38,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "EuCon 38P-CB contact housings: 38 cavities"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 771",
+      "field": "num_pins",
+      "current": 0,
+      "correct": 38,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "EuCon 38P-CB contact housings: 38 cavities"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 327",
+      "field": "terminal_sizes",
+      "current": [
+        0.0
+      ],
+      "correct": [
+        1.5,
+        2.8,
+        4.8
+      ],
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 327.pdf: BTL 1.5 / 2.8 / 4.8 contacts"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 772",
+      "field": "terminal_sizes",
+      "current": [
+        0.0
+      ],
+      "correct": [
+        1.5,
+        2.8,
+        4.8
+      ],
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 772.pdf terminal table: BTC 1.5 / 2.8 / 4.8"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 777",
+      "field": "terminal_sizes",
+      "current": [
+        0.6
+      ],
+      "correct": [
+        0.6,
+        2.8
+      ],
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 462.pdf: same 40-way carrier as 1 928 404 375 and 1 928 403 462"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 571",
+      "field": "length",
+      "current": 24.0,
+      "correct": 24.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "402 571.pdf dimension table, \"a\" +/-0.8 (4- and 5-way rows in the database already match it)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 579",
+      "field": "length",
+      "current": 29.0,
+      "correct": 29.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "402 571.pdf dimension table, \"a\" +/-0.8 (4- and 5-way rows in the database already match it)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 603",
+      "field": "length",
+      "current": 44.0,
+      "correct": 44.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "402 571.pdf dimension table, \"a\" +/-0.8 (4- and 5-way rows in the database already match it)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 403 453",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IP69K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 453.pdf states IP54K and IP69K; higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 635",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IP69K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 635.pdf states IP54K and IP69K; higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 669",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IPX9K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 669.pdf states IPX9K (and a lower splash rating); higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 670",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IPX9K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 669.pdf states IPX9K (and a lower splash rating); higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 900",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IPX9K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 669.pdf states IPX9K (and a lower splash rating); higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 902",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IPX9K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 669.pdf states IPX9K (and a lower splash rating); higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 109",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IPX9K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 669.pdf states IPX9K (and a lower splash rating); higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 110",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IPX9K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 110.pdf states IPX4K and IPX9K; higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 405 111",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IPX9K",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 110.pdf states IPX4K and IPX9K; higher one used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 025",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IP30",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "404 025.pdf: \"PROTECTION MODE: IP30\""
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 403 095",
+      "field": "ip_rating",
+      "current": "IP00",
+      "correct": "IP54",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "403 095.pdf states IP54K for this sealed version; the ratings list has no IP54K, so IP54 is used"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 284 485 110",
+      "field": "compat_housings",
+      "current": [
+        "1 220 703 004"
+      ],
+      "correct": [],
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 220 703 004 is a protective cap, not a mating connector; it stays in compat_boots"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 780",
+      "field": "compat_seals",
+      "current": [
+        "1 928 300 599",
+        "1 928 300 600"
+      ],
+      "correct": null,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "these BDK 2.8 single wire seals are not named on 404 780.pdf; left as they are"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 406 068",
+      "field": "compat_housings",
+      "current": [
+        "1 928 406 066",
+        "1 928 406 067"
+      ],
+      "correct": null,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "406 066/067 are inner contact housings of this assembly rather than mating connectors; left as they are"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 420",
+      "field": "wire_size_cross_min",
+      "current": 53.4751,
+      "correct": 0.13,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "description: 0.13 - 0.22 mm2 (AWG 0 was stored)"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 420",
+      "field": "wire_size_cross_max",
+      "current": 53.4751,
+      "correct": 0.22,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "description: 0.13 - 0.22 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 420",
+      "field": "wire_size_dia_min",
+      "current": 8.2515,
+      "correct": 0.4068,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "diameter of 0.13 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 420",
+      "field": "wire_size_dia_max",
+      "current": 8.2515,
+      "correct": 0.5293,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "diameter of 0.22 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 420",
+      "field": "wire_size_awg_min",
+      "current": 0,
+      "correct": 26,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "AWG of 0.13 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 420",
+      "field": "wire_size_awg_max",
+      "current": 0,
+      "correct": 24,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "AWG of 0.22 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 421",
+      "field": "wire_size_cross_min",
+      "current": 53.4751,
+      "correct": 0.25,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "description: 0.25 - 0.35 mm2 (AWG 0 was stored)"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 421",
+      "field": "wire_size_cross_max",
+      "current": 53.4751,
+      "correct": 0.35,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "description: 0.25 - 0.35 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 421",
+      "field": "wire_size_dia_min",
+      "current": 8.2515,
+      "correct": 0.5642,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "diameter of 0.25 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 421",
+      "field": "wire_size_dia_max",
+      "current": 8.2515,
+      "correct": 0.6676,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "diameter of 0.35 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 421",
+      "field": "wire_size_awg_min",
+      "current": 0,
+      "correct": 23,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "AWG of 0.25 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 421",
+      "field": "wire_size_awg_max",
+      "current": 0,
+      "correct": 22,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "AWG of 0.35 mm2"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 420",
+      "field": "plating",
+      "current": null,
+      "correct": "Sn",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "description: \"Terminal Sn\""
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 421",
+      "field": "plating",
+      "current": null,
+      "correct": "Sn",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "description: \"Terminal Sn\""
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 055",
+      "field": "gender",
+      "current": "Unknown",
+      "correct": "Female",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "same body and drawing (498 054.pdf) as 498 054-059"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 055",
+      "field": "cavity_lock",
+      "current": "No Lock",
+      "correct": "Locking Lance",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "as on its sibling 1 928 498 054"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 055",
+      "field": "sealing",
+      "current": false,
+      "correct": true,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "as on its sibling 1 928 498 054"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 059",
+      "field": "cavity_lock",
+      "current": "No Lock",
+      "correct": "Locking Lance",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "as on its sibling 1 928 498 058"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 993",
+      "field": "description",
+      "current": "Matrix 1.2 / CB / Terminal Sn / 2.5 mm² ",
+      "correct": "Matrix 1.2 / CB / Terminal Sn / 1.5 mm² ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2 terminal table: 1.5 mm2 (the stored size is right)"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 359",
+      "field": "description",
+      "current": "Matrix 1.2 / CB / Terminal Ag / 2.5 mm² ",
+      "correct": "Matrix 1.2 / CB / Terminal Ag / 1.5 mm² ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2 terminal table: 1.5 mm2 (the stored size is right)"
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 632",
+      "field": "max_current_ma",
+      "current": 100,
+      "correct": null,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "100 mA is implausible for a 4.8 mm blade (BTL 4.8 1 928 498 652 is 39500); its drawing states no current"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 459",
+      "field": "wire_size_dia_max",
+      "current": 0.75,
+      "correct": 0.9772,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 459",
+      "field": "wire_size_cross_max",
+      "current": 0.4418,
+      "correct": 0.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 459",
+      "field": "wire_size_awg_max",
+      "current": 21,
+      "correct": 18,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 460",
+      "field": "wire_size_dia_min",
+      "current": 1.0,
+      "correct": 1.1284,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 460",
+      "field": "wire_size_dia_max",
+      "current": 1.5,
+      "correct": 1.382,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 460",
+      "field": "wire_size_cross_min",
+      "current": 0.7854,
+      "correct": 1.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 460",
+      "field": "wire_size_cross_max",
+      "current": 1.7671,
+      "correct": 1.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 405 460",
+      "field": "wire_size_awg_min",
+      "current": 18,
+      "correct": 17,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 459.pdf p2: size range is in mm2; it had been stored as a diameter"
+    },
+    {
+      "table": "covers",
+      "part_number": "1 928 405 736",
+      "field": "direction",
+      "current": "Righ",
+      "correct": "Right",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "typo; its sibling 1 928 405 505 is \"Right\""
+    },
+    {
+      "table": "covers",
+      "part_number": "1 928 405 736",
+      "field": "description",
+      "current": "196P EMS / Cover 105P/91P / Exit righ inclined / Additional locking ",
+      "correct": "196P EMS / Cover 105P/91P / Exit right inclined / Additional locking ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "typo"
+    },
+    {
+      "table": "covers",
+      "part_number": "1 928 405 699",
+      "field": "direction",
+      "current": "",
+      "correct": "Vertical",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Top Exit\"; \"Vertical\" is what the database uses for an exit above"
+    },
+    {
+      "table": "covers",
+      "part_number": "1 928 405 981",
+      "field": "direction",
+      "current": "",
+      "correct": "Vertical",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "blank, while the description says \"Top Exit\"; \"Vertical\" is what the database uses for an exit above"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 404 888",
+      "field": "length",
+      "current": 27.4,
+      "correct": 11.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "300 527.pdf p17: 27.4 wide x 11.5 deep x 7.1 high, stored as on the 2- and 3-way clips"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 404 888",
+      "field": "width",
+      "current": 11.5,
+      "correct": 7.1,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "300 527.pdf p17: 27.4 wide x 11.5 deep x 7.1 high, stored as on the 2- and 3-way clips"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 404 888",
+      "field": "height",
+      "current": 7.1,
+      "correct": 27.4,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "300 527.pdf p17: 27.4 wide x 11.5 deep x 7.1 high, stored as on the 2- and 3-way clips"
+    },
+    {
+      "table": "cpa_locks",
+      "part_number": "1 928 405 783",
+      "field": "family",
+      "current": null,
+      "correct": "46P",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "as on the matching cover 1 928 405 784"
+    },
+    {
+      "table": "cpa_locks",
+      "part_number": "1 928 405 783",
+      "field": "series",
+      "current": "46P EuCon",
+      "correct": "EuCon",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "as on the matching cover 1 928 405 784"
+    },
+    {
+      "table": "cpa_locks",
+      "part_number": "1 928 405 783",
+      "field": "table",
+      "current": "cpa_locks",
+      "correct": "covers",
+      "confidence": "check",
+      "applied": false,
+      "evidence": "it is described as a cover with CPA; left in cpa_locks for you to decide"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 404",
+      "field": "length",
+      "current": 24.0,
+      "correct": 24.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "A 928 000 019 (402 412.pdf, 402 908.pdf) dimension table, \"a\" +/-0.8: 24.6 for 2-pole. The database cut the figure short, as it had on the 402 571 rows (old value is inside the tolerance)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 412",
+      "field": "length",
+      "current": 29.0,
+      "correct": 29.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "A 928 000 019 (402 412.pdf, 402 908.pdf) dimension table, \"a\" +/-0.8: 29.6 for 3-pole. The database cut the figure short, as it had on the 402 571 rows (old value is inside the tolerance)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 908",
+      "field": "length",
+      "current": 24.0,
+      "correct": 24.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "A 928 000 019 (402 412.pdf, 402 908.pdf) dimension table, \"a\" +/-0.8: 24.6 for 2-pole. The database cut the figure short, as it had on the 402 571 rows (old value is inside the tolerance)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 403 490",
+      "field": "length",
+      "current": 24.0,
+      "correct": 24.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "A 928 000 019 (402 412.pdf, 402 908.pdf) dimension table, \"a\" +/-0.8: 24.6 for 2-pole. The database cut the figure short, as it had on the 402 571 rows (old value is inside the tolerance)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 420",
+      "field": "length",
+      "current": 23.0,
+      "correct": 24.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "A 928 000 019 (402 412.pdf, 402 908.pdf) dimension table, \"a\" +/-0.8: 24.6 for 2-pole. The database cut the figure short, as it had on the 402 571 rows (old value is outside the tolerance)"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 448",
+      "field": "length",
+      "current": 19.5,
+      "correct": 19.1,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "402 448.pdf dimension table: \"a\" = 19.1 for 2-pole, as on 402 449 and 402 906"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 402 908",
+      "field": "whole row",
+      "current": "listed as a normal part",
+      "correct": null,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "402 412.pdf and 402 908.pdf mark this number INVALID (filled square); keep or remove is your call"
+    },
+    {
+      "table": "housings",
+      "part_number": "1 284 485 114",
+      "field": "length",
+      "current": 43.0,
+      "correct": null,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "1 284 485 110.pdf 6-pole: 46.5 +/-0.8 body, 53 +/-2 with the spring released; 43.0 matches neither"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 067",
+      "field": "length",
+      "current": 68.6,
+      "correct": 61.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 067.pdf dimensions the plate 61.6 +/-0.5 long"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 067",
+      "field": "height",
+      "current": 12.75,
+      "correct": 8.15,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 067.pdf (88 of 88 open): 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 068",
+      "field": "height",
+      "current": 12.75,
+      "correct": 8.15,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 068.pdf (60 of 60 open): 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 610",
+      "field": "height",
+      "current": 8.15,
+      "correct": 12.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 456.pdf: 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 611",
+      "field": "height",
+      "current": 8.15,
+      "correct": 12.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 456.pdf: 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 612",
+      "field": "height",
+      "current": 8.15,
+      "correct": 12.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 456.pdf: 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 613",
+      "field": "height",
+      "current": 8.15,
+      "correct": 12.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 453.pdf: 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 614",
+      "field": "height",
+      "current": 8.15,
+      "correct": 12.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 453.pdf: 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 405 615",
+      "field": "height",
+      "current": 8.15,
+      "correct": 12.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "405 453.pdf: 8.15 +/-0.4 is the plate with every cavity open; 12.75 +/-0.6 is a variant with closing pins"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 118",
+      "field": "wire_size_cross_min",
+      "current": 1.131,
+      "correct": 0.35,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.35 - 0.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 118",
+      "field": "wire_size_cross_max",
+      "current": 2.0106,
+      "correct": 0.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.35 - 0.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 118",
+      "field": "wire_size_awg_min",
+      "current": 17,
+      "correct": 22,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.35 - 0.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 118",
+      "field": "wire_size_awg_max",
+      "current": 14,
+      "correct": 20,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.35 - 0.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 083",
+      "field": "wire_size_cross_min",
+      "current": 2.0106,
+      "correct": 0.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.5 - 0.75 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 083",
+      "field": "wire_size_cross_max",
+      "current": 2.8353,
+      "correct": 0.75,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.5 - 0.75 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 083",
+      "field": "wire_size_awg_min",
+      "current": 14,
+      "correct": 20,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.5 - 0.75 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 083",
+      "field": "wire_size_awg_max",
+      "current": 13,
+      "correct": 18,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 0.5 - 0.75 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 084",
+      "field": "wire_size_cross_min",
+      "current": 2.8353,
+      "correct": 1.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 1.0 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 084",
+      "field": "wire_size_cross_max",
+      "current": 3.4636,
+      "correct": 1.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 1.0 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 084",
+      "field": "wire_size_awg_min",
+      "current": 13,
+      "correct": 17,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 1.0 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 084",
+      "field": "wire_size_awg_max",
+      "current": 12,
+      "correct": 17,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf gives 1.0 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 206",
+      "field": "wire_size_cross_min",
+      "current": 3.1416,
+      "correct": 1.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 206.pdf gives 1.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 206",
+      "field": "wire_size_cross_max",
+      "current": 5.7256,
+      "correct": 1.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 206.pdf gives 1.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 206",
+      "field": "wire_size_awg_min",
+      "current": 12,
+      "correct": 15,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 206.pdf gives 1.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 206",
+      "field": "wire_size_awg_max",
+      "current": 10,
+      "correct": 15,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 206.pdf gives 1.5 mm2 wire for this seal; the row had the cross section worked out from the insulation diameter."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "length",
+      "current": 9.0,
+      "correct": 7.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf: 9 mm diameter (8.5 mm cavity), 7.8 mm long; the row had length and height swapped."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "height",
+      "current": 7.8,
+      "correct": 9.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf: 9 mm diameter (8.5 mm cavity), 7.8 mm long; the row had length and height swapped."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "o_dia",
+      "current": 6.3,
+      "correct": 9.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf: 9 mm diameter (8.5 mm cavity), 7.8 mm long; the row had length and height swapped."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "wire_size_dia_min",
+      "current": null,
+      "correct": 3.4,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "wire_size_dia_max",
+      "current": null,
+      "correct": 3.7,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "wire_size_cross_min",
+      "current": null,
+      "correct": 4.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "wire_size_cross_max",
+      "current": null,
+      "correct": 4.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "wire_size_awg_min",
+      "current": null,
+      "correct": 11,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "wire_size_awg_max",
+      "current": null,
+      "correct": 11,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "length",
+      "current": 9.0,
+      "correct": 7.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf: 9 mm diameter (8.5 mm cavity), 7.8 mm long; the row had length and height swapped."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "height",
+      "current": 7.8,
+      "correct": 9.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf: 9 mm diameter (8.5 mm cavity), 7.8 mm long; the row had length and height swapped."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "o_dia",
+      "current": 6.3,
+      "correct": 9.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf: 9 mm diameter (8.5 mm cavity), 7.8 mm long; the row had length and height swapped."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "wire_size_dia_min",
+      "current": null,
+      "correct": 4.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "wire_size_dia_max",
+      "current": null,
+      "correct": 4.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "wire_size_cross_min",
+      "current": null,
+      "correct": 4.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "wire_size_cross_max",
+      "current": null,
+      "correct": 6.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "wire_size_awg_min",
+      "current": null,
+      "correct": 11,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "wire_size_awg_max",
+      "current": null,
+      "correct": 9,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf table. With no wire sizes the app fell back to half of o_dia and flagged the right wire as not fitting."
+    },
+    {
+      "table": "boots",
+      "part_number": "1 280 703 033",
+      "field": "description",
+      "current": "Jetronic / Cap 2P / 90&deg; Exit ",
+      "correct": "Jetronic / Cap 2P / 90° Exit ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "boots",
+      "part_number": "1 280 703 033",
+      "field": "direction",
+      "current": "90&deg;",
+      "correct": "90°",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "covers",
+      "part_number": "1 928 405 759",
+      "field": "description",
+      "current": "196P EMS / Cover 105P/91P / Exit back / 40&deg; ",
+      "correct": "196P EMS / Cover 105P/91P / Exit back / 40° ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 243",
+      "field": "description",
+      "current": "GPC / Terminal Ag / 90&deg; angle / 1.5 - 2.5 mm² ",
+      "correct": "GPC / Terminal Ag / 90° angle / 1.5 - 2.5 mm² ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 650",
+      "field": "description",
+      "current": "BTL 1.5 / Terminal Sn / &gt; 0.5 - 1.0 mm² ",
+      "correct": "BTL 1.5 / Terminal Sn / > 0.5 - 1.0 mm² ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 805",
+      "field": "description",
+      "current": "BTC 1.5 / Terminal Sn / &gt; 0.5 - 1 mm² ",
+      "correct": "BTC 1.5 / Terminal Sn / > 0.5 - 1 mm² ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 498 807",
+      "field": "description",
+      "current": "BTC 4.8 / Terminal Sn / &gt; 2.5 - 4 mm² ",
+      "correct": "BTC 4.8 / Terminal Sn / > 2.5 - 4 mm² ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 399",
+      "field": "description",
+      "current": "BTC 4.8 / Terminal Sn / &gt; 4.0 - 6.0 mm² ",
+      "correct": "BTC 4.8 / Terminal Sn / > 4.0 - 6.0 mm² ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 629",
+      "field": "description",
+      "current": "BTC 4.8 / Terminal Ag / &gt;4.0 - 6.0 ",
+      "correct": "BTC 4.8 / Terminal Ag / >4.0 - 6.0 ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "terminals",
+      "part_number": "1 928 499 630",
+      "field": "description",
+      "current": "BTC 4.8 / Terminal Ag / &gt;2.5 - 4.0 ",
+      "correct": "BTC 4.8 / Terminal Ag / >2.5 - 4.0 ",
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "HTML code left in the text by the web page it came from."
+    },
+    {
+      "table": "boots",
+      "part_number": "1 220 703 004",
+      "field": "height",
+      "current": 20.5,
+      "correct": 15.5,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "C 280 202 393 / C 227 001 218: outer size is the mouth opening plus a 4 mm rim all round. Read from the dimension lines, so check before changing."
+    },
+    {
+      "table": "boots",
+      "part_number": "1 280 703 026",
+      "field": "width",
+      "current": 22.5,
+      "correct": 20.5,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "C 280 202 393 / C 227 001 218: outer size is the mouth opening plus a 4 mm rim all round. Read from the dimension lines, so check before changing."
+    },
+    {
+      "table": "boots",
+      "part_number": "1 280 703 026",
+      "field": "height",
+      "current": 22.5,
+      "correct": 15.5,
+      "confidence": "check",
+      "applied": false,
+      "evidence": "C 280 202 393 / C 227 001 218: outer size is the mouth opening plus a 4 mm rim all round. Read from the dimension lines, so check before changing."
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 403 428",
+      "field": "height",
+      "current": 9.2,
+      "correct": "unknown",
+      "confidence": "check",
+      "applied": false,
+      "evidence": "1 928 300 527.pdf has no dimension matching this height; the other two values do appear on it."
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 403 429",
+      "field": "height",
+      "current": 14.2,
+      "correct": "unknown",
+      "confidence": "check",
+      "applied": false,
+      "evidence": "1 928 300 527.pdf has no dimension matching this height; the other two values do appear on it."
+    },
+    {
+      "table": "tpa_locks",
+      "part_number": "1 928 403 430",
+      "field": "height",
+      "current": 19.2,
+      "correct": "unknown",
+      "confidence": "check",
+      "applied": false,
+      "evidence": "1 928 300 527.pdf has no dimension matching this height; the other two values do appear on it."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 406",
+      "field": "length",
+      "current": 0.0,
+      "correct": 77.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 406",
+      "field": "width",
+      "current": 0.0,
+      "correct": 26.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 406",
+      "field": "height",
+      "current": 0.0,
+      "correct": 32.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 408",
+      "field": "length",
+      "current": 0.0,
+      "correct": 77.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier with the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 408",
+      "field": "width",
+      "current": 0.0,
+      "correct": 26.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier with the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 408",
+      "field": "height",
+      "current": 0.0,
+      "correct": 34.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier with the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 491",
+      "field": "length",
+      "current": 0.0,
+      "correct": 77.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 491",
+      "field": "width",
+      "current": 0.0,
+      "correct": 26.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 491",
+      "field": "height",
+      "current": 0.0,
+      "correct": 32.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 406.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 563",
+      "field": "length",
+      "current": 0.0,
+      "correct": 103.2,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 563.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 563",
+      "field": "width",
+      "current": 0.0,
+      "correct": 26.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 563.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 563",
+      "field": "height",
+      "current": 0.0,
+      "correct": 32.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 563.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 623",
+      "field": "length",
+      "current": 0.0,
+      "correct": 103.2,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 563.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 623",
+      "field": "width",
+      "current": 0.0,
+      "correct": 26.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 563.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "housings",
+      "part_number": "1 928 404 623",
+      "field": "height",
+      "current": 0.0,
+      "correct": 32.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 404 563.pdf dimensions the contact carrier without the protective cap."
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 599",
+      "field": "o_dia",
+      "current": 0.0,
+      "correct": 5.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 599",
+      "field": "length",
+      "current": 0.0,
+      "correct": 7.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 599",
+      "field": "width",
+      "current": 0.0,
+      "correct": 5.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 599",
+      "field": "height",
+      "current": 0.0,
+      "correct": 5.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 599",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 1.2,
+      "confidence": "derived",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf dimensions no bore: the smallest insulation diameter is used, as the TE rows do"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 600",
+      "field": "o_dia",
+      "current": 0.0,
+      "correct": 5.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 600",
+      "field": "length",
+      "current": 0.0,
+      "correct": 7.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 600",
+      "field": "width",
+      "current": 0.0,
+      "correct": 5.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 600",
+      "field": "height",
+      "current": 0.0,
+      "correct": 5.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 600",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 2.2,
+      "confidence": "derived",
+      "applied": true,
+      "evidence": "1 928 300 599.pdf dimensions no bore: the smallest insulation diameter is used, as the TE rows do"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 934",
+      "field": "o_dia",
+      "current": 0.0,
+      "correct": 3.9,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 934",
+      "field": "length",
+      "current": 0.0,
+      "correct": 7.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 934",
+      "field": "width",
+      "current": 0.0,
+      "correct": 3.9,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 934",
+      "field": "height",
+      "current": 0.0,
+      "correct": 3.9,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 934",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 1.2,
+      "confidence": "derived",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf dimensions no bore: the smallest insulation diameter is used, as the TE rows do"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 936",
+      "field": "o_dia",
+      "current": 0.0,
+      "correct": 3.9,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 936",
+      "field": "length",
+      "current": 0.0,
+      "correct": 7.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 936",
+      "field": "width",
+      "current": 0.0,
+      "correct": 3.9,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 936",
+      "field": "height",
+      "current": 0.0,
+      "correct": 3.9,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf: dimensioned on the seal drawing"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 300 936",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 1.7,
+      "confidence": "derived",
+      "applied": true,
+      "evidence": "1 928 300 934.pdf dimensions no bore: the smallest insulation diameter is used, as the TE rows do"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 118",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 0.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf: bore, column \"a\" of the drawing table"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 083",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 1.0,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf: bore, column \"a\" of the drawing table"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 084",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 1.5,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 083.pdf: bore, column \"a\" of the drawing table"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 206",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 1.6,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 206.pdf: bore, column \"a\" of the drawing table"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 086",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 2.8,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 086.pdf: bore, column \"a\" of the drawing table"
+    },
+    {
+      "table": "seals",
+      "part_number": "1 928 301 695",
+      "field": "i_dia",
+      "current": 0.0,
+      "correct": 3.2,
+      "confidence": "confirmed",
+      "applied": true,
+      "evidence": "1 928 301 695.pdf: bore, column \"a\" of the drawing table"
+    }
+  ],
+  "missing_values_not_changed": {
+    "housings": {
+      "min_temp/max_temp": [
+        "1 254 487 003",
+        "1 928 403 095",
+        "1 928 404 025",
+        "1 928 404 275",
+        "1 928 404 276"
+      ],
+      "length/width/height": [
+        "1 928 401 920",
+        "1 928 404 195",
+        "1 928 404 199",
+        "1 928 404 200",
+        "1 928 404 201",
+        "1 928 404 202",
+        "1 928 404 648",
+        "1 928 404 706",
+        "1 928 404 707",
+        "1 928 405 327",
+        "1 928 405 642",
+        "1 928 405 643",
+        "1 928 405 772"
+      ]
+    },
+    "terminals": {
+      "max_current_ma": [
+        "1 928 498 056",
+        "1 928 499 629",
+        "1 928 499 420",
+        "1 928 499 421",
+        "1 928 498 057",
+        "1 928 498 059"
+      ]
+    },
+    "boots": {
+      "length/width/height": [
+        "1 280 703 031",
+        "1 928 300 520",
+        "1 928 300 527",
+        "1 928 300 528",
+        "1 928 300 529",
+        "1 928 300 530",
+        "1 928 300 531"
+      ]
+    }
+  }
+}

@@ -31,6 +31,7 @@ import contextlib
 import weakref
 
 from . import rope_pull_handler as _rope_pull_handler
+from . import rope_board as _rope_board
 from .. import check_types as _check_types
 from .. import logger as _logger
 from .. import step_batch as _step_batch
@@ -288,14 +289,22 @@ class WireSlackHandler:
         leading, trailing = _rope_pull_handler.stub_boundary_for_chain(ptables, wire_db_obj)
 
         objpegboard = self._wire.objpegboard
-        waypoints = list(wire_db_obj.waypoints_pegboard)
+        # the route as it is now: during a drag its bends are not stored yet
+        route = _rope_board.board_for(ptables).route(wire_db_obj.db_id, wire_db_obj.route_table)
+        waypoints = [node.point for node in route]
         tail_start = len(waypoints) - trailing
 
-        start_point = waypoints[leading - 1].point if leading else objpegboard.start_position
-        stop_point = waypoints[tail_start].point if trailing else objpegboard.stop_position
+        start_point = objpegboard.start_position
+        if leading:
+            start_point = waypoints[leading - 1]
+
+        stop_point = objpegboard.stop_position
+        if trailing:
+            stop_point = waypoints[tail_start]
 
         points = [start_point, stop_point]
-        points.extend(waypoint.point for waypoint in waypoints[leading:tail_start])
+        # a bend the drag has not stored yet is only ever moved by the rope pull itself
+        points.extend(node.point for node in route[leading:tail_start] if node.point_id is not None)
 
         self._bound_pegboard_refs = self._rebind(
             self._bound_pegboard_refs, points, self._on_pegboard_changed)

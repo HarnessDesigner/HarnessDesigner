@@ -1508,6 +1508,26 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
         if self.cavity is not None:
             return
 
+        self.sync_wire_points(view)
+
+    @_check_types.do
+    def sync_wire_points(self, view: str) -> None:
+        """
+        Put the terminal's wire and seal points back on its body.
+
+        Moves the crimp point (``attach_position*``), the back-face point
+        (``wire_position*``) and the seal point, plus every ``parent_point_id``
+        child of the first two, from the terminal's current position, angle and
+        size in *view*. A wire end, a layout and a seal that use one of these
+        rows move with it. Used by :meth:`sync_free_wire_points`, and once for
+        any terminal when its model arrives: the points were worked out from the
+        placeholder's size. Never creates a point that does not exist yet.
+
+        :param view: ``'3d'`` for the 3D points, anything else (``'pegboard'``) for
+                     the peg-board points.
+        :type view: str
+        """
+
         extent = self._wire_side_extent()
         if extent is None:
             return
@@ -1543,6 +1563,42 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
                 point = points_table[db_id].point
                 point += target - point
 
+        column = 'seal_point3d_id' if view == '3d' else 'seal_point_pegboard_id'
+        seal_id = self._table.select(column, id=self._db_id)[0][0]
+        seal = self.seal
+
+        if seal_id is None and seal is None:
+            return
+
+        target = _point.Point(0.0, 0.0, back_z + self._seal_offset())
+        target @= angle
+        target += position
+
+        if seal_id is not None:
+            point = points_table[seal_id].point
+            point += target - point
+
+        # on the peg board the seal has a row of its own, on the back face: where adding a seal to a terminal puts it
+        if seal is not None and view != '3d':
+            target = _point.Point(0.0, 0.0, back_z)
+            target @= angle
+            target += position
+
+            point = seal.position_pegboard
+            point += target - point
+
+    @_check_types.do
+    def _seal_offset(self) -> float:
+        """
+        How far forward of the terminal's back face its seal sits.
+
+        :returns: A tenth of the catalog length, or 3 mm when the catalog has none.
+        :rtype: float
+        """
+
+        length = self.part.length
+        return 3.0 if length <= 0.0 else float(length) * 0.10
+
     @_check_types.do
     def _compute_seal_position3d(self) -> bytes | None:
         """
@@ -1564,13 +1620,7 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
 
         _, back_z = extent
 
-        length = self.part.length
-        if length <= 0.0:
-            back_z += 3
-        else:
-            back_z += length * 0.10
-
-        back_pt = _point.Point(0.0, 0.0, back_z)
+        back_pt = _point.Point(0.0, 0.0, back_z + self._seal_offset())
         back_pt @= self.angle3d
         back_pt += self.position3d
 

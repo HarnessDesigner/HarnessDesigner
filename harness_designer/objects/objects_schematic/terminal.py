@@ -79,8 +79,9 @@ def _is_180(degrees: float) -> bool:
     return round(abs(degrees)) % 360 == 180
 
 
-# What a name is drawn with at exactly 180 degrees -- see Terminal.render.
-_NO_ROTATION = _angle.Angle()
+# What a name is drawn with at exactly 180 degrees -- see Terminal.render. Built from Euler angles because it is
+# asked for its ``y``: a bare ``Angle()`` has none and reads as nan.
+_NO_ROTATION = _angle.Angle.from_euler(0.0, 0.0, 0.0)
 
 # What a terminal's own wire-junction sphere is drawn with -- see
 # Terminal.render. A different color from Config.colors.splice on purpose:

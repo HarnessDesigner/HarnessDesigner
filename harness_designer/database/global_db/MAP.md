@@ -101,6 +101,10 @@ callbacks are held strongly (the caller passes a local function) until the file 
 
 `Housing` row/table class for the `housings` global-catalog table, the largest/most-referenced catalog table. **NIL-id convention (added 2026-09-24):** its `NOT NULL` lookup FK columns (`direction_id`, `gender_id`, `family_id`, `series_id`, `cavity_lock_id`, `mfg_id`, `color_id`, ...) default to `X'00000000000000000000000000000000'` (`id_generator.NIL_UUID`) when the source seed data had no value, and the referenced lookup table has NO row for that id. Verified against the live `harness_designer.db`: e.g. 3,400 of 46,665 housings have a NIL `direction_id`, 65 a NIL `gender_id`, 8,466 a NIL `family_id`, 16,069 a NIL `series_id`, 40,712 a NIL `cavity_lock_id`. Building an entry for one of these and reading `.name` used to crash with `IndexError` in `NameMixin.name`. The reference-mixin property now returns `None` for a NIL id (`mixins/base.py`'s `NIL_ID`) and the matching `*Control.set_obj` shows blanks for `None`. Converted so far: direction, gender, cavity_lock, family, series, manufacturer, min_temp/max_temp. NOT yet converted (same pattern, just not hit yet): material, protection, color, and the `cpa_lock_type`/`ip_rating`/`stripe_color`-style references outside `mixins/`. `cavities` is returned in `idx` order: the housing editor reorders cavities by rewriting `idx`, and `PJTHousing.add_cavity` indexes the list by position.
 
+(2026-12-31) `Housing.build_model3d()` builds a model for a part that has none (female or male, with a pin count and all
+three dimensions): stitched by `shapes/generic_housing.py`, stretched and box-centered to the part size, saved with
+`insert_built` and set on the part. It also rebuilds a built model whose file is gone. Otherwise returns `None`.
+
 #### image.py
 
 `Image` row/table class for the `images` file/resource table.
@@ -115,10 +119,14 @@ callbacks are held strongly (the caller passes a local function) until the file 
 
 #### model3d.py
 
-`Models3DTable`/`Model3D` — 3D model storage. `angle3d`/`quat3d` NULL on this table is meaningful (triggers the part-orientation dialog on first download) — don't default those away the way a position column would be. `Model3D.data_path` is `<model_path>/<uuid[:2]>/<uuid>.hdm`; a model saved before the `.hdm` format (`<uuid>.npy`) is upgraded in place there the first time it is asked for (see `utils/hdm.py`).
+`Models3DTable`/`Model3D` — 3D model storage. `angle3d`/`quat3d` NULL on this table is meaningful (triggers the part-orientation dialog on first download) — don't default those away the way a position column would be. `Model3D.data_path` is `<model_path>/<uuid[:2]>/<uuid>.hdm`; a model saved before the `.hdm` format (`<uuid>.npy`) is upgraded in place there the first time it is asked for (see `utils/hdm.py`). `Model3D.size` is the extent of the rotated box along X, Y and Z, not the lengths of its edges: those do not change with rotation, which put the sizes of turned models in the wrong part columns.
 
 (2026-12-09) `load` and `download_complete` hand their callbacks to `_deliver`, which asks for the orientation (dialog) on
 the main thread first. `load` of a model already on disk no longer goes through the shared callback list.
+
+(2026-12-31) `Models3DTable.insert_built(path, vertices, faces)` adds a model the application made itself: `.hdm` under
+`model_path`, angle/point already set (so no orientation dialog), file type STL, `path` starting `generated://`,
+`Model3D.is_built` true.
 
 #### plating.py
 
@@ -236,6 +244,10 @@ the code. Point-in-time -- verify claims against the current code before relying
 `sqlite_connector/connector.py`'s `connect()` downloads one pre-built, pre-seeded `harness_designer.db` (the `harness_designer_database.zip` release asset) on first run, so rows already exist. The old per-table JSON seeding (`_add_table_to_db`'s `self._con.db_data.open(splash)` + `<module>.add_records(...)`, the `_load_database` overrides that only did that, `ConnectorBase.db_data`, and `db_connectors/db_data.py`'s `DBData`) was dead, broken code (`AttributeError: 'SQLConnector' object has no attribute 'db_data'`) and was removed. Do not reintroduce a `db_data`-style call or resurrect `db_data.py`. If a table needs real default/seed rows, that is a full-DB-release concern (the sibling `harness_designer_database` repo), not `_add_table_to_db`'s.
 - **Kept on the user's instruction:** `<module>.table.add_to_db(self)` (table creation) and `_table_needs_update()`/`_update_table_in_db()` (adding missing columns) in every `_add_table_to_db`, so a table or column missing from an older downloaded DB is still created/migrated in place. `wire_types` therefore gets created empty on an old DB (its 3-row self-seed is gone).
 - **`add_records` in `database/create_database/*.py`:** the user had every body replaced by `raise NotImplementedError` (2026-10-26, "actually unused"), keeping signature, `@_check_types.do` and docstring (32 files). Five were NOT gutted because `global_db/` still calls them from `_add_table_to_db`: `settings.add_records` (creates the model/image/cad/datasheet folders and inserts the four `*_path` setting rows: real first-run work) and `ip_fluids`/`ip_solids`/`ip_supps`/`ip_ratings.add_records` (via `global_db/ip/`). Gutting those is a pending question for the user. The other seeding helpers (`add_boots`, `add_housings`, `add_wire_type`, ...) are untouched.
+
+#### `compat_*` part-number lists are stored without brackets (checked 2026-12-30)
+Format: `a, b, c`; an empty list is `''`. All 48,956 non-empty lists in the catalog DB were stored this way. Code that reads one strips `[` `]` only when the value starts with `[`, never unconditionally (that cut the first and last part number).
+- Writing one: `', '.join(part_numbers)`, never `str(list)`. `HousingsTable.insert` and every `get_compat` follow both rules (fixed 2026-12-30; `insert` also passed columns that do not exist, `sealed` and `mates_to`, so it could not have run).
 
 #### Global-DB lookup references use an all-zero NIL id for "not set" (added 2026-09-24)
 `NOT NULL` FK columns in `create_database/*` (`direction_id`, `gender_id`, `family_id`, `series_id`, `cavity_lock_id`, `mfg_id`, `color_id`, ...) default to `X'00000000000000000000000000000000'` (`id_generator.NIL_UUID`) when the source had no value, and (in older DBs) the lookup table has no row for it: e.g. 3,400 of 46,665 housings had a NIL `direction_id`, 8,466 a NIL `family_id`, 40,712 a NIL `cavity_lock_id`. Reading `.name` off such an entry used to crash with `IndexError` in `NameMixin.name`.

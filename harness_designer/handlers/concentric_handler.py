@@ -8,17 +8,20 @@ what the concentric section widget (``ui.concentric_section``) shows.
 ``concentric_id`` tag of a wire's ``pjt_wire_paths`` rows). A new wire goes in
 the outermost layer; a concentric with no layers gets layer 0.
 
-**Which concentric a bundle or a branch uses.** Its own, if it has one; else
-the one belonging to whatever it is plugged into (a bundle: the branches at its
-two ends; a branch: its bundle) -- so a connected bundle and branch find ONE
-concentric and show ONE widget (:func:`find_concentric_for_bundle` /
-:func:`find_concentric_for_branch`, read-only; :func:`concentric_for_bundle` /
-:func:`concentric_for_branch` make one only when there is none). Reusing a
-counterpart's concentric deliberately does NOT write the other party's id onto
-it: that would make ``bundle_diameter`` read the shared concentric's layer as
-that bundle's size, which it has never done. A bundle and a branch that each
-already have their OWN concentric are not merged (nothing merges concentrics
-yet), so each keeps its own widget.
+**Cables.** A cable is one member of a layer, of its own outside diameter. Its
+row is in ``pjt_bundle_cables`` (:mod:`~harness_designer.database.project_db.pjt_bundle_cable`),
+which also says it is in the bundle. A layer's ``members`` are its wire rows and
+cable rows together; both answer ``member``, ``member_id`` and ``is_cable``.
+
+**Which concentric a bundle or a branch uses.** The bundle decides. A bundle
+uses its own, else the first one belonging to a branch plugged into either end.
+A branch with a bundle plugged into it uses whatever that bundle uses, so both
+show the same section; only a branch with no bundle has one of its own
+(:func:`find_concentric_for_bundle` / :func:`find_concentric_for_branch`,
+read-only; :func:`concentric_for_bundle` / :func:`concentric_for_branch` make one
+only when there is none). Using a branch's concentric for a bundle deliberately
+does NOT write the bundle's id onto it: that would make ``bundle_diameter`` read
+the shared concentric's layer as that bundle's size, which it has never done.
 
 **Layer diameters are NOT touched, beyond one case.** ``bundle_diameter.
 _wires_diameter`` takes the OUTERMOST layer's ``diameter`` as the bundle's size
@@ -29,12 +32,13 @@ bundle has right now (its wires' estimate, else the attached branch's own
 diameter, else the wire's own OD), which changes nothing; an existing layer's
 diameter is never rewritten.
 
-**The layout is interim until the user asks for a re-pack.** :func:`replan` packs
-every cable of the concentric as tightly as it can inside a circle
-(``ui.concentric_section.packing``) and stores each cable's place in its
-``point2d``; it is what runs when a wire is added. The layer rules (MIL-STD-339
-and the user's own, CONCENTRIC_TWIST_DESIGN.md sections 4-8 and 14.8) run only
-when the user asks: :func:`repack` solves the layers (``concentric.pack``), asks
+**The layout is interim until the user asks for a re-pack.** After a wire is added
+every cable of the concentric is packed as tightly as it can be inside a circle
+(``ui.concentric_section.packing``) and its place stored in its ``point2d``
+(:func:`plan_inputs`, ``pack_circles``, :func:`apply_plan`; the packing takes
+seconds for a big cable, so each section runs it on a task thread of its own).
+The layer rules (MIL-STD-339 and the user's own) run only when the user asks:
+:func:`repack` solves the layers (``concentric.pack``), asks
 the user the questions only they can answer (and saves the answers, see
 ``concentric.decisions``), and :func:`apply_layout` writes the result. That one
 DOES write each layer's ``diameter`` -- the true diameter of the twisted cable --
@@ -47,8 +51,11 @@ shield and a jacket (``_SHIELD_FRACTION`` / ``_JACKET_FRACTION`` of its OD), any
 other wire none (several conductors are a twisted group).
 """
 
-from typing import TYPE_CHECKING, Union as _Union, Any, Callable
+from typing import TYPE_CHECKING, Union as _Union, Any
+from collections.abc import Callable
+
 import dataclasses
+import operator
 import re
 
 from . import bundle_diameter as _bundle_diameter
@@ -57,18 +64,20 @@ from ..concentric import decisions as _decisions
 from ..concentric import pack as _pack
 from ..concentric import positions as _positions
 from ..database import id_generator as _id_generator
-from ..ui.concentric_section import packing as _packing
 from ..ui.concentric_section import section_model as _section_model
+from .. import task_threads as _task_threads
 from .. import check_types as _check_types
 
 
 if TYPE_CHECKING:
     from ..database.project_db import pjt_bases as _pjt_bases
     from ..database.project_db import pjt_bundle as _pjt_bundle
+    from ..database.project_db import pjt_transition as _pjt_transition
     from ..database.project_db import pjt_transition_branch as _pjt_transition_branch
     from ..database.project_db import pjt_concentric as _pjt_concentric
     from ..database.project_db import pjt_concentric_layer as _pjt_concentric_layer
     from ..database.project_db import pjt_concentric_wire as _pjt_concentric_wire
+    from ..database.project_db import pjt_bundle_cable as _pjt_bundle_cable
     from ..database.project_db import pjt_wire as _pjt_wire
 
 
@@ -99,6 +108,25 @@ def _is_set(db_id: bytes | None) -> bool:
     """
 
     return db_id is not None and db_id != _id_generator.NIL_UUID.bytes
+
+
+@_check_types.do
+def _has_color(color_id: bytes | None) -> bool:
+    """
+    Whether a part's color id names a color.
+
+    Not the same test as :func:`_is_set`: the nil id is a color (Black), and "no
+    color" (a wire with no jacket or no stripe) is a row of its own,
+    ``id_generator.NO_COLOR_UUID``, for which a part's ``stripe_color`` is ``None``.
+
+    :param color_id: A part's ``color_id`` or ``stripe_color_id``.
+    :type color_id: bytes | None
+
+    :returns: ``True`` when there is a color to show.
+    :rtype: bool
+    """
+
+    return color_id is not None and color_id != _id_generator.NO_COLOR_UUID.bytes
 
 
 @_check_types.do
@@ -145,11 +173,11 @@ def _cable_for(part: Any, key: bytes) -> _section_model.CableSpec:
     count = int(part.num_conductors or 1)
 
     insulation = _NEUTRAL_RGB
-    if _is_set(part.color_id):
+    if _has_color(part.color_id):
         insulation = _rgb(part.color)
 
     stripe = None
-    if _is_set(part.stripe_color_id):
+    if _has_color(part.stripe_color_id):
         stripe = _rgb(part.stripe_color)
 
     metal = _section_model.conductor_rgb('copper')
@@ -202,28 +230,17 @@ def _gauge_text(awg: Any, mm2: Any) -> str:
 
 
 @_check_types.do
-def _detail_for(wire: "_pjt_wire.PJTWire", part: Any, layer: "_pjt_concentric_layer.PJTConcentricLayer",
-                solutions: dict) -> _section_model.WireDetail:
+def _detail_for(part: Any, layer: "_pjt_concentric_layer.PJTConcentricLayer") -> _section_model.WireDetail:
     """
-    Build what the information pane shows for a wire.
+    Build what the information pane shows for a wire or a cable, from its part.
 
-    The current and the temperature are what the circuit solver finds for the
-    wire's circuit; they stay ``None`` for a wire in no circuit.
-
-    :param wire: Database row of the wire.
-    :type wire: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
-
-    :param part: The wire's catalog part.
+    :param part: The member's catalog part.
     :type part: Any
 
-    :param layer: The concentric layer the wire sits in.
+    :param layer: The concentric layer it sits in.
     :type layer: :class:`~harness_designer.database.project_db.pjt_concentric_layer.PJTConcentricLayer`
 
-    :param solutions: Cache of solver results keyed by circuit id, so each circuit
-                      is solved only once; it is filled in here.
-    :type solutions: dict
-
-    :returns: The wire's details.
+    :returns: The details, without anything from a circuit.
     :rtype: :class:`~harness_designer.ui.concentric_section.section_model.WireDetail`
     """
 
@@ -232,10 +249,10 @@ def _detail_for(wire: "_pjt_wire.PJTWire", part: Any, layer: "_pjt_concentric_la
         size=_gauge_text(part.size_awg, part.size_mm2), conductors=int(part.num_conductors or 1),
         shielded=bool(part.shielded), layer=f'Layer {layer.idx + 1}')
 
-    if _is_set(part.color_id):
+    if _has_color(part.color_id):
         detail.color = part.color.name or ''
 
-    if _is_set(part.stripe_color_id):
+    if _has_color(part.stripe_color_id):
         detail.stripe_color = part.stripe_color.name or ''
 
     if _is_set(part.material_id):
@@ -245,9 +262,32 @@ def _detail_for(wire: "_pjt_wire.PJTWire", part: Any, layer: "_pjt_concentric_la
         core = part.core_material
         detail.conductor_material = core.description or core.symbol or ''
 
+    return detail
+
+
+@_check_types.do
+def _add_circuit_detail(detail: _section_model.WireDetail, wire: "_pjt_wire.PJTWire", solutions: dict) -> None:
+    """
+    Add what a wire's circuit says to its details.
+
+    The current and the temperature are what the circuit solver finds; they stay
+    ``None`` for a wire in no circuit. A cable has no circuit of its own (its
+    conductors do), so this is for wires only.
+
+    :param detail: The details to fill in.
+    :type detail: :class:`~harness_designer.ui.concentric_section.section_model.WireDetail`
+
+    :param wire: Database row of the wire.
+    :type wire: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+
+    :param solutions: Cache of solver results keyed by circuit id, so each circuit
+                      is solved only once; it is filled in here.
+    :type solutions: dict
+    """
+
     circuit = wire.circuit
     if circuit is None:
-        return detail
+        return
 
     detail.name = f'Circuit {circuit.circuit_num}'
 
@@ -260,8 +300,6 @@ def _detail_for(wire: "_pjt_wire.PJTWire", part: Any, layer: "_pjt_concentric_la
         detail.max_temp_c = solution.temperature.get(wire.db_id)
         detail.over_temp = wire.db_id in solution.over_temp
         detail.runaway = wire.db_id in solution.runaway
-
-    return detail
 
 
 @_check_types.do
@@ -295,23 +333,23 @@ def find_concentric_for_branch(branch: "_pjt_transition_branch.PJTTransitionBran
     """
     Find the concentric a transition branch uses, without changing anything.
 
+    A branch with a bundle plugged into it shows exactly what that bundle shows,
+    so it uses whatever :func:`find_concentric_for_bundle` gives the bundle. Only
+    a branch with no bundle has a concentric of its own.
+
     :param branch: Database row of the transition branch.
     :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
 
-    :returns: The branch's own concentric, else its bundle's, or ``None`` if
-              neither has one.
+    :returns: The attached bundle's concentric, or the branch's own when no bundle
+              is attached, or ``None`` if there is none.
     :rtype: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric` | None
     """
 
-    own = branch.concentric
-    if own is not None:
-        return own
-
     bundle = branch.bundle
     if bundle is not None:
-        return bundle.concentric
+        return find_concentric_for_bundle(bundle)
 
-    return None
+    return branch.concentric
 
 
 @_check_types.do
@@ -345,7 +383,7 @@ def concentric_for_branch(ptables: "_pjt_bases.PJTTables", branch: "_pjt_transit
     Get the concentric a branch uses, making an empty one if there is none.
 
     The lookup is that of :func:`find_concentric_for_branch`; a new concentric is
-    given to the branch itself.
+    given to the attached bundle, or to the branch itself when it has none.
 
     :param ptables: The open project's tables.
     :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
@@ -361,26 +399,62 @@ def concentric_for_branch(ptables: "_pjt_bases.PJTTables", branch: "_pjt_transit
     if found is not None:
         return found
 
+    bundle = branch.bundle
+    if bundle is not None:
+        return concentric_for_bundle(ptables, bundle)
+
     return ptables.pjt_concentrics_table.insert(None, branch.db_id)
 
 
 @_check_types.do
-def _entries(concentric: "_pjt_concentric.PJTConcentric") -> list[tuple["_pjt_concentric_layer.PJTConcentricLayer", "_pjt_concentric_wire.PJTConcentricWire"]]:
+def connected_transitions(concentric: "_pjt_concentric.PJTConcentric") -> list["_pjt_transition.PJTTransition"]:
     """
-    List every wire row of a concentric together with its layer.
+    Find the transitions a concentric's section belongs to.
+
+    Those its bundle plugs into, and the one whose branch owns it, each once.
 
     :param concentric: Database row of the concentric.
     :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
 
-    :returns: ``(layer, wire row)`` pairs, innermost layer first, then by place in
-              the layer.
-    :rtype: list[tuple[PJTConcentricLayer, PJTConcentricWire]]
+    :returns: The transitions.
+    :rtype: list[:class:`~harness_designer.database.project_db.pjt_transition.PJTTransition`]
+    """
+
+    branches = []
+
+    bundle = concentric.bundle
+    if bundle is not None:
+        branches.extend(_bundle_diameter._attached_branches(bundle))  # NOQA
+
+    own = concentric.transition_branch
+    if own is not None:
+        branches.append(own)
+
+    transitions = {}
+    for branch in branches:
+        transition = branch.transition
+        transitions[transition.db_id] = transition
+
+    return list(transitions.values())
+
+
+@_check_types.do
+def _entries(concentric: "_pjt_concentric.PJTConcentric") -> list[tuple["_pjt_concentric_layer.PJTConcentricLayer", "_pjt_concentric_wire.PJTConcentricWire | _pjt_bundle_cable.PJTBundleCable"]]:
+    """
+    List every member row of a concentric, wires and cables, together with its layer.
+
+    :param concentric: Database row of the concentric.
+    :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+
+    :returns: ``(layer, member row)`` pairs, innermost layer first, then by place
+              in the layer.
+    :rtype: list[tuple[PJTConcentricLayer, PJTConcentricWire | PJTBundleCable]]
     """
 
     entries = []
     for layer in concentric.layers:
-        for concentric_wire in sorted(layer.wires, key=lambda row: row.idx):
-            entries.append((layer, concentric_wire))
+        for row in sorted(layer.members, key=operator.attrgetter('idx')):
+            entries.append((layer, row))
 
     return entries
 
@@ -410,32 +484,53 @@ def needs_plan(concentric: "_pjt_concentric.PJTConcentric") -> bool:
 
 
 @_check_types.do
-def replan(ptables: "_pjt_bases.PJTTables", concentric: "_pjt_concentric.PJTConcentric") -> None:
+def plan_inputs(
+        concentric: "_pjt_concentric.PJTConcentric"
+) -> tuple[list["_pjt_concentric_wire.PJTConcentricWire"], tuple[float, ...]]:
     """
-    Work out where every cable of a concentric sits and store it.
+    Read what planning a concentric's layout needs from the database.
 
-    INTERIM: this is the tightest circle packing of the cables (see the module
-    docstring), not the layer plan of MIL-STD-339. Each layer's wire and filler
-    counts are brought up to date as well; a layer's diameter is never written.
+    Planning is in three steps so that the slow one can run on a task thread:
+    this (main thread), then ``packing.pack_circles`` of the radii (any thread; it
+    touches nothing else), then :func:`apply_plan` (main thread).
 
-    :param ptables: The open project's tables; not used here.
-    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+    INTERIM: the packing is the tightest circle packing of the cables (see the
+    module docstring), not the layer plan of MIL-STD-339.
 
     :param concentric: Database row of the concentric.
     :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
+
+    :returns: The wire rows and, in the same order, each one's packing radius.
+    :rtype: tuple[list[:class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`],
+            tuple[float, ...]]
     """
 
-    entries = _entries(concentric)
+    rows = []
+    radii = []
 
-    cables = []
-    for _layer, concentric_wire in entries:
-        wire = concentric_wire.wire
-        cables.append(_cable_for(wire.part, wire.db_id))
+    for _layer, row in _entries(concentric):
+        member = row.member
+        rows.append(row)
+        radii.append(_cable_for(member.part, member.db_id).radius_mm + _PACK_GAP_MM)
 
-    radii = tuple([cable.radius_mm + _PACK_GAP_MM for cable in cables])
-    centers, _envelope = _packing.pack_circles(radii)
+    return rows, tuple(radii)
 
-    for (_layer, concentric_wire), (x, y) in zip(entries, centers):
+
+@_check_types.do
+def apply_plan(rows: list["_pjt_concentric_wire.PJTConcentricWire"], centers: tuple[tuple[float, float], ...]) -> None:
+    """
+    Store the places a packing gave the wires.
+
+    A layer's diameter is never written.
+
+    :param rows: The wire rows :func:`plan_inputs` returned.
+    :type rows: list[:class:`~harness_designer.database.project_db.pjt_concentric_wire.PJTConcentricWire`]
+
+    :param centers: One ``(x, y)`` per row, in the same order.
+    :type centers: tuple[tuple[float, float], ...]
+    """
+
+    for concentric_wire, (x, y) in zip(rows, centers):
         point = concentric_wire.position2d
         with point:
             point.x = x
@@ -443,11 +538,6 @@ def replan(ptables: "_pjt_bases.PJTTables", concentric: "_pjt_concentric.PJTConc
 
         # `with point:` batches the writes but does not fire the bound callbacks, which is what stores the point
         point._process_callbacks()  # NOQA
-
-    for layer in concentric.layers:
-        rows = layer.wires
-        layer.num_wires = len(rows)
-        layer.num_fillers = len([row for row in rows if row.is_filler])
 
 
 @_check_types.do
@@ -486,9 +576,12 @@ def _first_layer_diameter(concentric: "_pjt_concentric.PJTConcentric", wire: "_p
 def add_wire(ptables: "_pjt_bases.PJTTables", concentric: "_pjt_concentric.PJTConcentric",
              wire: "_pjt_wire.PJTWire") -> bool:
     """
-    Add a wire to a concentric's outermost layer and plan the layout again.
+    Add a wire to a concentric's outermost layer.
 
-    Layer 0 is made first when the concentric has no layer.
+    Layer 0 is made first when the concentric has no layer. The new wire is put on
+    top of one already there, so :func:`needs_plan` is true until the layout has
+    been planned again (the section does that when it reloads). The layer's wire
+    and filler counts are brought up to date.
 
     :param ptables: The open project's tables.
     :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
@@ -504,8 +597,10 @@ def add_wire(ptables: "_pjt_bases.PJTTables", concentric: "_pjt_concentric.PJTCo
     :rtype: bool
     """
 
-    for _layer, concentric_wire in _entries(concentric):
-        if concentric_wire.wire_id == wire.db_id:
+    entries = _entries(concentric)
+
+    for _layer, row in entries:
+        if row.member_id == wire.db_id:
             return False
 
     layers = concentric.layers
@@ -515,11 +610,21 @@ def add_wire(ptables: "_pjt_bases.PJTTables", concentric: "_pjt_concentric.PJTCo
         layer = ptables.pjt_concentric_layers_table.insert(
             0, 0, 0, concentric.db_id, _first_layer_diameter(concentric, wire))
 
-    point = ptables.pjt_points2d_table.insert(0.0, 0.0, 0.0)
-    ptables.pjt_concentric_wires_table.insert(
-        layer.db_id, len(layer.wires), wire.db_id, point.db_id, bool(wire.is_filler_wire))
+    x = 0.0
+    y = 0.0
 
-    replan(ptables, concentric)
+    # two wires on one spot is what tells needs_plan the layout has to be worked out again
+    if entries:
+        spot = entries[0][1].position2d
+        x = spot.x
+        y = spot.y
+
+    point = ptables.pjt_points2d_table.insert(x, y, 0.0)
+    ptables.pjt_concentric_wires_table.insert(
+        layer.db_id, len(layer.members), wire.db_id, point.db_id, bool(wire.is_filler_wire))
+
+    # num_fillers counts the dummy wires of a solved ring, which have no rows; a real filler wire is one of num_wires
+    layer.num_wires = len(layer.members)
     return True
 
 
@@ -528,8 +633,8 @@ def build_section(concentric: "_pjt_concentric.PJTConcentric") -> tuple[_section
     """
     Build what the section widget shows for a concentric.
 
-    The cables are placed where they are stored, and the details of each wire are
-    keyed by the wire's row id, which is also the cable's key.
+    Wires and cables are placed where they are stored, and the details of each are
+    keyed by its row id, which is also its key in the section.
 
     :param concentric: Database row of the concentric.
     :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
@@ -542,13 +647,20 @@ def build_section(concentric: "_pjt_concentric.PJTConcentric") -> tuple[_section
     details = {}
     solutions = {}
 
-    for layer, concentric_wire in _entries(concentric):
-        wire = concentric_wire.wire
-        part = wire.part
+    for layer, row in _entries(concentric):
+        member = row.member
+        part = member.part
 
-        point = concentric_wire.position2d
-        placed.append(_section_model.PlacedCable(_cable_for(part, wire.db_id), point.x, point.y))
-        details[wire.db_id] = _detail_for(wire, part, layer, solutions)
+        point = row.position2d
+        placed.append(_section_model.PlacedCable(_cable_for(part, member.db_id), point.x, point.y))
+        detail = _detail_for(part, layer)
+
+        if row.is_cable:
+            detail.name = member.name or part.part_number or 'Cable'
+        else:
+            _add_circuit_detail(detail, member, solutions)
+
+        details[member.db_id] = detail
 
     run_length = 0.0
     bundle = concentric.bundle
@@ -574,9 +686,9 @@ _CORE_OF = re.compile(r'core of (\d+)')
 @_check_types.do
 def elements_for(concentric: "_pjt_concentric.PJTConcentric") -> tuple[list[_pack.Element], dict[bytes, "_pjt_concentric_wire.PJTConcentricWire"]]:
     """
-    Get the wires of a concentric as the layer solver sees them.
+    Get the wires and cables of a concentric as the layer solver sees them.
 
-    A wire is one element whatever it is: a cable (a twisted or jacketed
+    Each is one element whatever it is: a cable (a twisted or jacketed
     multi-conductor part) counts as ONE wire. The diameter is the part's overall
     (maximum) diameter. The breakout order is not known yet (``None``): nothing
     writes which transition branch a wire takes, see
@@ -585,8 +697,8 @@ def elements_for(concentric: "_pjt_concentric.PJTConcentric") -> tuple[list[_pac
     :param concentric: Database row of the concentric.
     :type concentric: :class:`~harness_designer.database.project_db.pjt_concentric.PJTConcentric`
 
-    :returns: The solver elements, and each wire's concentric row keyed by the
-              wire's row id.
+    :returns: The solver elements, and each member's row keyed by the wire's or
+              cable's row id.
     :rtype: tuple[list[Element], dict[bytes, PJTConcentricWire]]
 
     :raises ValueError: When a wire's part has no outer diameter.
@@ -595,15 +707,15 @@ def elements_for(concentric: "_pjt_concentric.PJTConcentric") -> tuple[list[_pac
     elements = []
     rows = {}
 
-    for _layer, concentric_wire in _entries(concentric):
-        wire = concentric_wire.wire
-        diameter = float(wire.part.od_mm or 0.0)
+    for _layer, row in _entries(concentric):
+        member = row.member
+        diameter = float(member.part.od_mm or 0.0)
 
         if diameter <= 0.0:
-            raise ValueError(f'wire {wire.part.part_number or wire.db_id.hex()} has no outer diameter in the catalog')
+            raise ValueError(f'wire {member.part.part_number or member.db_id.hex()} has no outer diameter in the catalog')
 
-        elements.append(_pack.Element(wire.db_id, diameter))
-        rows[wire.db_id] = concentric_wire
+        elements.append(_pack.Element(member.db_id, diameter))
+        rows[member.db_id] = row
 
     return elements, rows
 
@@ -826,7 +938,15 @@ def plan_repack(mainframe: Any, concentric: "_pjt_concentric.PJTConcentric") -> 
 
     glb = mainframe.global_db
     store = _decisions.DecisionStore(glb.concentric_decisions_table, _decisions.current_user_id(glb.connector))
-    return RepackPlan(concentric, elements, rows, _pack.solve(elements), store)
+
+    # the solver works on the plain elements only, so it runs on a task thread while the window's events keep running
+    task = _task_threads.submit(_pack.solve, elements, estimate=_task_threads.LONG_SECONDS)
+    task.wait()
+
+    if task.error is not None:
+        raise task.error
+
+    return RepackPlan(concentric, elements, rows, task.result, store)
 
 
 @_check_types.do

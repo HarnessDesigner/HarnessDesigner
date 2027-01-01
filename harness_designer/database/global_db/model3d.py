@@ -158,6 +158,53 @@ class Models3DTable(TableBase):
 
         return Model3D(self, db_id)
 
+    @_check_types.do
+    def insert_built(self, path: str, vertices: np.ndarray, faces: np.ndarray) -> "Model3D":
+        """
+        Add a model made in the application, saved the way a converted download is.
+
+        The mesh is packed with its normals into an ``.hdm`` file under
+        ``model_path``. It is stored as already oriented (+Z forward, +Y up), so no
+        orientation dialog is shown for it.
+
+        :param path: Stands in the ``path`` column, as there is no source file. It
+                     starts with ``generated://``, which is what
+                     :attr:`Model3D.is_built` goes by.
+        :type path: str
+
+        :param vertices: Vertex positions in millimeters, shaped ``(N, 3)``.
+        :type vertices: :class:`numpy.ndarray`
+
+        :param faces: Triangle vertex indices, shaped ``(F, 3)``.
+        :type faces: :class:`numpy.ndarray`
+
+        :returns: The new row.
+        :rtype: :class:`Model3D`
+        """
+
+        packed, vertex_count = _utils.compute_normals(vertices, faces)
+        corner1, corner2 = _utils.compute_aabb(packed[:vertex_count * 3].reshape(-1, 3))
+        aabb = np.array([corner1.as_float, corner2.as_float], dtype=np.float32)
+        obb = _utils.compute_obb(corner1, corner2)
+
+        model_uuid = str(uuid.uuid4())
+        directory = os.path.join(self.db.settings_table['model_path'], model_uuid[:2])
+        os.makedirs(directory, exist_ok=True)
+        _utils.save_hdm(os.path.join(directory, f'{model_uuid}{_utils.HDM_EXTENSION}'), packed)
+
+        _logger.database(f'adding built model3d ("{path}")')
+
+        db_id = _id_generator.generate_global_row_id(self._con).bytes
+        self._con.execute(
+            'INSERT INTO models3d (id, uuid, file_type_id, vertex_count, aabb, obb, '
+            'angle3d, quat3d, point3d, path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);',
+            (db_id, model_uuid, self.db.file_types_table['STL'].db_id, vertex_count,
+             str(aabb.tolist()), str(obb.tolist()), '[0.0, 0.0, 0.0]',
+             '[1.0, 0.0, 0.0, 0.0]', '[0.0, 0.0, 0.0]', path))
+        self._con.commit()
+
+        return Model3D(self, db_id)
+
 
 class Model3D(EntryBase):
     """
@@ -172,6 +219,18 @@ class Model3D(EntryBase):
     _position3d_id: bytes | None = None
 
     _download_callbacks = {}
+
+    @property
+    @_check_types.do
+    def is_built(self) -> bool:
+        """
+        Whether the application made this model, rather than converting a file.
+
+        :returns: ``True`` when :attr:`path` starts with ``generated://``.
+        :rtype: bool
+        """
+
+        return self.path.startswith('generated://')
 
     @property
     @_check_types.do
@@ -861,8 +920,11 @@ class Model3D(EntryBase):
         Measured on :attr:`obb` after :attr:`angle3d` has been applied, then
         cached.
 
-        :returns: ``(width, height, length)``, the lengths of the box edges along
-                  X, Y and Z, or ``(0, 0, 0)`` when there is no bounding box yet.
+        It is the box's extent along each axis. The lengths of its edges would not
+        do: turning a box does not change them.
+
+        :returns: ``(width, height, length)``, the extents along X, Y and Z, or
+                  ``(0, 0, 0)`` when there is no bounding box yet.
         :rtype: tuple[float, float, float]
         """
 
@@ -876,9 +938,11 @@ class Model3D(EntryBase):
 
             obb @= angle
 
-            width = float(str(np.linalg.norm(obb[1] - obb[0])))  # X axis
-            height = float(str(np.linalg.norm(obb[3] - obb[0])))  # Y axis
-            length = float(str(np.linalg.norm(obb[4] - obb[0])))  # Z axis
+            extents = np.ptp(obb, axis=0)
+
+            width = float(str(extents[0]))  # X axis
+            height = float(str(extents[1]))  # Y axis
+            length = float(str(extents[2]))  # Z axis
 
             self._stored_size = (width, height, length)
 

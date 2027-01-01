@@ -139,6 +139,9 @@ class Housing(_base.AddHandlerBase):
             self.target.db_obj.update_cavities()  # NOQA
             self.target.obj3d.match_cavity_surfaces()  # NOQA
 
+            # a part with no model gets one built now that the housing is down
+            self.target.obj3d.request_model()  # NOQA
+
             self._finalized = True
             return True
 

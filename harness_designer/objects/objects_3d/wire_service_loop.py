@@ -63,6 +63,9 @@ _SLIDE_ROLL_STEP_DEG = 6.0
 # wire with waypoints packed closer together than the loop is long.
 _MAX_SLIDE_HOPS = 8
 
+# points are float32: two this close together are the same place
+_SAME_PLACE_MM = 1e-4
+
 
 @_check_types.do
 def _wire_pivot(
@@ -391,10 +394,15 @@ class WireServiceLoop(_base_3d.Base3D):
 
             # Collision avoidance runs "anytime a service loop is being moved"
             # (see _resolve_collision) -- that includes the very first
-            # placement, not just later interactive moves.
-            self._resolve_collision()
-            self._sync_stop_position()
-            self._last_centroid = self._world_centroid()
+            # placement, not just later interactive moves. Opening a project moves
+            # nothing: the saved pose stays, and is the one to go back to.
+            if parent.mainframe.project_loading:
+                self._last_resolved_position = position.as_numpy.copy()
+                self._last_resolved_quat = np.array(angle.as_quat_float, dtype=np.float64)
+            else:
+                self._resolve_collision()
+                self._sync_stop_position()
+                self._last_centroid = self._world_centroid()
 
             stripe_color = self._part.stripe_color
 
@@ -478,7 +486,10 @@ class WireServiceLoop(_base_3d.Base3D):
         tmp @= self._angle
         tmp += self._position
 
-        self._p2 += tmp - self._p2
+        # adding nothing to a point still runs every callback on it: the row is saved again and the wire on it is
+        # rebuilt, so a stop point that is already there is left alone
+        if not np.allclose(tmp.as_numpy, self._p2.as_numpy, rtol=0.0, atol=_SAME_PLACE_MM):
+            self._p2 += tmp - self._p2
 
     @_check_types.do
     def _update_position(self, position: _point.Point) -> None:

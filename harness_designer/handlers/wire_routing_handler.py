@@ -91,6 +91,7 @@ from .. import check_types as _check_types
 from . import wire_topology as _wire_topology
 from ..objects import terminal as _terminal_obj
 from ..objects import wire_layout as _wire_layout_obj
+from ..database.project_db import pjt_cable as _pjt_cable
 
 
 if TYPE_CHECKING:
@@ -563,32 +564,89 @@ def guard_points_at(ptables: "_ProjectTables",
     :rtype: list[bytes]
     """
 
-    paths_table = ptables.pjt_wire_paths_table
     guard_ids: list[bytes] = []
     seen: set = set()
 
-    for wire_id in paths_table.wire_ids_for_point(view, point_id):
-        ordered = paths_table.for_wire(wire_id, view)
-        point_ids = [row.point_id for row in ordered]
+    for paths_table in (ptables.pjt_wire_paths_table, ptables.pjt_cable_paths_table):
+        for wire_id in paths_table.wire_ids_for_point(view, point_id):
+            ordered = paths_table.for_wire(wire_id, view)
+            point_ids = [row.point_id for row in ordered]
 
-        try:
-            idx = point_ids.index(point_id)
-        except ValueError:
-            continue
-
-        for neighbor_idx in (idx - 1, idx + 1):
-            if neighbor_idx < 0 or neighbor_idx >= len(ordered):
+            try:
+                idx = point_ids.index(point_id)
+            except ValueError:
                 continue
 
-            neighbor_row = ordered[neighbor_idx]
-            if neighbor_row.bundle_id is not None:
-                continue  # still inside a bundle's own span -- not a guard
+            for neighbor_idx in (idx - 1, idx + 1):
+                if neighbor_idx < 0 or neighbor_idx >= len(ordered):
+                    continue
 
-            if neighbor_row.point_id not in seen:
-                seen.add(neighbor_row.point_id)
-                guard_ids.append(neighbor_row.point_id)
+                neighbor_row = ordered[neighbor_idx]
+                if (
+                    neighbor_row.bundle_id is not None or neighbor_row.transition_id is not None
+                    or neighbor_row.transition_branch_id is not None
+                ):
+                    continue  # still inside a bundle's span or a transition (its centre) -- not a guard
+
+                if neighbor_row.point_id not in seen:
+                    seen.add(neighbor_row.point_id)
+                    guard_ids.append(neighbor_row.point_id)
 
     return guard_ids
+
+
+@_check_types.do
+def guard_points_beside(ptables: "_ProjectTables",
+                        view: str, point_ids: set) -> dict[bytes, list[bytes]]:
+    """
+    :func:`guard_points_at` for several points at once, reading every route only once.
+
+    Ask it about bundle ends only, as :func:`guard_points_at`.
+
+    :param ptables: The open project's tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :param point_ids: The route points asked about.
+    :type point_ids: set
+
+    :returns: The guard points next to each point that has any.
+    :rtype: dict[bytes, list[bytes]]
+    """
+
+    found: dict[bytes, dict[bytes, None]] = {}
+
+    if not point_ids:
+        return {}
+
+    for paths_table, members in (
+        (ptables.pjt_wire_paths_table, ptables.pjt_wires_table),
+        (ptables.pjt_cable_paths_table, ptables.pjt_cables_table),
+    ):
+        for member in members:
+            ordered = paths_table.for_wire(member.db_id, view)
+            route = [row.point_id for row in ordered]
+
+            for idx, point_id in enumerate(route):
+                if point_id not in point_ids:
+                    continue
+
+                for neighbor_idx in (idx - 1, idx + 1):
+                    if neighbor_idx < 0 or neighbor_idx >= len(ordered):
+                        continue
+
+                    neighbor_row = ordered[neighbor_idx]
+                    if (
+                        neighbor_row.bundle_id is not None or neighbor_row.transition_id is not None
+                        or neighbor_row.transition_branch_id is not None
+                    ):
+                        continue  # still inside a bundle's span or a transition -- not a guard
+
+                    found.setdefault(point_id, {})[route[neighbor_idx]] = None
+
+    return {point_id: list(guard_ids) for point_id, guard_ids in found.items()}
 
 
 @_check_types.do
@@ -616,26 +674,26 @@ def is_guard_point(ptables: "_ProjectTables",
     :rtype: bool
     """
 
-    paths_table = ptables.pjt_wire_paths_table
+    for paths_table in (ptables.pjt_wire_paths_table, ptables.pjt_cable_paths_table):
+        for wire_id in paths_table.wire_ids_for_point(view, point_id):
+            ordered = paths_table.for_wire(wire_id, view)
+            point_ids = [row.point_id for row in ordered]
 
-    for wire_id in paths_table.wire_ids_for_point(view, point_id):
-        ordered = paths_table.for_wire(wire_id, view)
-        point_ids = [row.point_id for row in ordered]
+            try:
+                idx = point_ids.index(point_id)
+            except ValueError:
+                continue
 
-        try:
-            idx = point_ids.index(point_id)
-        except ValueError:
-            continue
+            row = ordered[idx]
+            if row.bundle_id is not None or row.transition_id is not None or row.transition_branch_id is not None:
+                continue  # part of a bundle's span or a transition itself, not a guard
 
-        if ordered[idx].bundle_id is not None:
-            continue  # part of a bundle's own span itself, not a guard
-
-        for neighbor_idx in (idx - 1, idx + 1):
-            if (
-                0 <= neighbor_idx < len(ordered) and
-                ordered[neighbor_idx].bundle_id is not None
-            ):
-                return True
+            for neighbor_idx in (idx - 1, idx + 1):
+                if (
+                    0 <= neighbor_idx < len(ordered) and
+                    ordered[neighbor_idx].bundle_id is not None
+                ):
+                    return True
 
     return False
 
@@ -1238,7 +1296,7 @@ class RouteWalk:
     @_check_types.do
     def commit(self) -> None:
         """
-        Write the finished route into ``pjt_wire_paths``.
+        Write the finished route into the wire's or cable's route table.
 
         Call exactly once, only when :attr:`is_finished`.
 
@@ -1258,6 +1316,83 @@ class RouteWalk:
             skeleton_point_ids=self._ordered, point_tags=self._point_tags,
             entry_bundle_end=self._entry_bundle_end,
             exit_bundle_end=self._exit_bundle_end)
+
+
+@_check_types.do
+def unroute_from_bundle(ptables: "_ProjectTables", chain_db_obj, bundle_id: bytes, view: str) -> set:
+    """
+    Take the route through a bundle out of a wire's or a cable's path.
+
+    The whole run the bundle is part of goes, with the guard at each end of it, since a
+    route cannot leave one bundle of a run and stay in the next. The points that
+    bundles and transitions own stay theirs; the guard points are deleted.
+
+    :param ptables: The project database tables.
+    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
+
+    :param chain_db_obj: The wire or cable row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` |
+                        :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param bundle_id: The bundle to leave.
+    :type bundle_id: bytes
+
+    :param view: ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The ids of the bundles the path no longer runs through.
+    :rtype: set
+    """
+
+    check_view(view)
+
+    paths_table = chain_db_obj.route_table
+    rows = paths_table.for_wire(chain_db_obj.db_id, view)
+
+    tagged = [
+        row.bundle_id is not None or row.transition_id is not None
+        or row.transition_branch_id is not None for row in rows]
+
+    drop: set = set()
+    left: set = set()
+    index = 0
+
+    while index < len(rows):
+        if not tagged[index]:
+            index += 1
+            continue
+
+        start = index
+        while index < len(rows) and tagged[index]:
+            index += 1
+
+        bundle_ids = {rows[i].bundle_id for i in range(start, index) if rows[i].bundle_id is not None}
+        if bundle_id not in bundle_ids:
+            continue
+
+        left |= bundle_ids
+        drop.update(range(max(start - 1, 0), min(index + 1, len(rows))))
+
+    if not drop:
+        return left
+
+    kept = [
+        (row.point_id, (row.bundle_id, row.concentric_id, row.transition_id, row.transition_branch_id))
+        for i, row in enumerate(rows) if i not in drop]
+    dropped_ids = {rows[i].point_id for i in drop}
+
+    paths_table.set_route(chain_db_obj.db_id, view, [point_id for point_id, _tags in kept])
+
+    for row, (_point_id, tags) in zip(paths_table.for_wire(chain_db_obj.db_id, view), kept):
+        row.bundle_id, row.concentric_id, row.transition_id, row.transition_branch_id = tags
+
+    points_table = _points_table(ptables, view)
+
+    # a point a bundle or transition still uses is not deleted
+    for point_id in dropped_ids:
+        points_table[point_id].delete()
+
+    return left
 
 
 @_check_types.do
@@ -1397,7 +1532,7 @@ def _commit_route(
     """
 
     wire_db = wire.db_obj
-    paths_table = ptables.pjt_wire_paths_table
+    paths_table = wire_db.route_table
     points_table = _points_table(ptables, view)
 
     existing_rows = paths_table.for_wire(wire_db.db_id, view)
@@ -1484,9 +1619,15 @@ def _commit_route(
     # way; whether it's a GUARD specifically (locked against a direct
     # drag, only moved by its bundle end) is derived on demand from the
     # route itself (see guard_points_at/is_guard_point), not stored here.
+    # A cable has no layouts at its waypoints: its guards are bare points
+    if isinstance(wire_db, _pjt_cable.PJTCable):
+        guard_rows = ()
+    else:
+        guard_rows = (entry_guard_row, exit_guard_row)
+
     layouts_table = ptables.pjt_wire_layouts_table
     mainframe = wire.mainframe
-    for guard_row in (entry_guard_row, exit_guard_row):
+    for guard_row in guard_rows:
 
         if view == '3d':
             point_kwargs = {'point3d_id': guard_row.db_id}

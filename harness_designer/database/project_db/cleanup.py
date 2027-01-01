@@ -40,15 +40,14 @@ the schema are covered automatically.
 **Cursor design (chunked idle pass)**
 
 The cursor is the highest point id processed in the previous batch, not a row
-offset. ``SELECT id FROM pjt_points3d WHERE id > ? ORDER BY id LIMIT ?`` is
-safe against deletions mid-scan.
+offset, which keeps it safe against deletions mid-scan. Ids and references are
+both read from the table caches.
 """
 
 from typing import TYPE_CHECKING
 
 from ... import config as _config
 from ... import check_types as _check_types
-from .pjt_bases import _project_id_bounds
 
 if TYPE_CHECKING:
     from . import pjt_bases as _pjt_bases
@@ -125,8 +124,7 @@ class ProjectCleanup:
         :rtype: bool
         """
 
-        # The orphan check reads the database, which does not hold what a gesture has changed and not written yet: a
-        # point that a drag has just re-pointed an object to would look unreferenced. Wait for the gesture to end.
+        # A step of a gesture may have made a point that nothing refers to yet. Wait for the gesture to end.
         if self.project.ptables.gesture_depth > 0:
             return True
 
@@ -150,7 +148,7 @@ class ProjectCleanup:
 
     @_check_types.do
     def _process_batch(self, table_name: str, tables: list["_pjt_bases.PJTTableBase"],
-                       cursor: int) -> bool:
+                       cursor: bytes) -> bytes:
         """
         Delete the orphans among the next batch of point ids of one table.
 
@@ -170,40 +168,23 @@ class ProjectCleanup:
         :rtype: bytes
         """
 
-        con = self.project.connector
-        project_id_low, project_id_high = _project_id_bounds(self.project.project_id)
+        ptables = self.project.ptables
 
-        # Compare cursor against the actual highest ID in the table.
-        # len(rows) < BATCH_SIZE cannot reliably signal end-of-table
-        # because deleted rows leave gaps in the ID sequence — there
-        # may be rows with higher IDs even when fewer than BATCH_SIZE
-        # rows were returned for this range. MAX()/comparison on the id
-        # BLOB column works the same way it did on integers, since ids are
-        # packed big-endian -- byte-wise ordering matches numeric ordering.
-        con.execute(f'SELECT MAX(id) FROM {table_name} WHERE id >= ? AND id <= ?;',
-                    (project_id_low, project_id_high))
+        if '3d' in table_name:
+            points_table = ptables.pjt_points3d_table
+        else:
+            points_table = ptables.pjt_points2d_table
 
-        result = con.fetchone()
-        max_id = result[0] if result and result[0] is not None else _CURSOR_START
+        batch_size = Config.database.maintenance.point_batch_size
+        db_ids = points_table.ids_after(cursor, batch_size)
 
-        rows = ()
-        new_cursor = cursor
-
-        while not rows and new_cursor < max_id:
-            con.execute(f'SELECT id FROM {table_name} '
-                        f'WHERE id >= ? AND id <= ? AND id > ? ORDER BY id LIMIT ?;',
-                        (project_id_low, project_id_high, cursor,
-                         Config.database.maintenance.point_batch_size))
-
-            rows = con.fetchall()
-
-            if rows:
-                new_cursor = rows[-1][0]
-
-        if not rows:
+        if not db_ids:
             return _CURSOR_START
 
-        db_ids = [row[0] for row in rows]
+        # a short batch is the last one; the cursor is taken before the ids that are in use are dropped
+        new_cursor = _CURSOR_START
+        if len(db_ids) == batch_size:
+            new_cursor = db_ids[-1]
 
         if '3d' in table_name:
             for table in tables:
@@ -220,9 +201,6 @@ class ProjectCleanup:
 
         if db_ids:
             self._delete_batch(table_name, db_ids)
-
-        if new_cursor >= max_id:
-            return _CURSOR_START
 
         return new_cursor
 

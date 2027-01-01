@@ -25,6 +25,7 @@ class ConnectorBase:
 
     * mainframe: The main application window that owns the connector.
     * db_name: Database name or path the connector works on.
+    * downloaded: ``True`` when :meth:`connect` has just downloaded the database (SQLite only).
     """
 
     @_check_types.do
@@ -41,6 +42,7 @@ class ConnectorBase:
 
         self.mainframe = mainframe
         self.db_name = db_name
+        self.downloaded = False
 
     @_check_types.do
     def get_tables(self) -> list[str]:

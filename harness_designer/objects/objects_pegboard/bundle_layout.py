@@ -41,7 +41,8 @@ class BundleLayout(_base_pegboard.BasePegboard):
 
     A layout row belongs to exactly one view. For a row without a peg board point
     (one placed in 3D) the object is built with no position or geometry, and
-    :attr:`point3d_id` is None.
+    :attr:`point3d_id` is None. A placed one is drawn only where it joins a bundle
+    cover to a transition branch (see :meth:`show_branch_joint`).
     """
 
     _parent: "_bundle_layout.BundleLayout" = None
@@ -135,6 +136,38 @@ class BundleLayout(_base_pegboard.BasePegboard):
         """
 
         self._vbo = None
+
+    @_check_types.do
+    def show_branch_joint(self) -> None:
+        """
+        Draw this layout as the joint between a transition branch and the bundle cover on it.
+
+        The branch and the cover are two tubes that end on one point, which leaves a notch wherever they meet at an angle.
+        The joint is a sphere the branch's own diameter that closes it. It is never picked, so a click there reaches the
+        cover or the transition; it moves and turns with the transition.
+        """
+
+        self._pick_priority = -1
+
+        with self.editor.context:
+            self._vbo = _sphere.create_vbo()
+
+        self.resize_branch_joint()
+
+    @_check_types.do
+    def resize_branch_joint(self) -> None:
+        """
+        Size the joint to its branch.
+        """
+
+        diameter = self.db_obj.diameter
+
+        with self.editor.context:
+            self._scale += _point.Point(diameter, diameter, diameter) - self._scale
+            self._compute_obb()
+            self._compute_aabb()
+
+        self.editor.Refresh(False)
 
     @_check_types.do
     def _delete(self) -> None:

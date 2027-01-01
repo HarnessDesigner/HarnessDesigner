@@ -36,6 +36,9 @@ Config = _config.Config.editor_pegboard
 # get to wire rendering later" scope this was built under.
 _HOUSING_OFFSET_MM = 25.0
 
+# points are float32: two this close together are the same place
+_SAME_PLACE_MM = 1e-4
+
 
 # TODO: update this along with the 3D wire service loop to the new style of wire rendering.
 #       It still loads the old loop mesh (shapes/cylinder_helix.py), though it never draws it.
@@ -197,7 +200,9 @@ class WireServiceLoop(_base_pegboard.BasePegboard):
         Move the stop point onto the start point.
         """
 
-        self._p2 += self._position - self._p2
+        # adding nothing to a point still runs every callback on it and saves the row again
+        if not np.allclose(self._position.as_numpy, self._p2.as_numpy, rtol=0.0, atol=_SAME_PLACE_MM):
+            self._p2 += self._position - self._p2
 
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:

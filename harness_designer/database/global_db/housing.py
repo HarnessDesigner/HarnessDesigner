@@ -8,6 +8,7 @@ from typing import Iterable as _Iterable, TYPE_CHECKING
 
 import operator as _operator
 import uuid
+import numpy as np
 from PySide6 import QtWidgets
 
 from ...ui import prop_ctrls as _prop_ctrls
@@ -23,6 +24,7 @@ from . import seal_type as _seal_type
 from . import cpa_lock_type as _cpa_lock_type
 from ...geometry import point as _point
 from ...geometry import angle as _angle
+from ...shapes import generic_housing as _generic_housing
 from .mixins import (
     PartNumberMixin, PartNumberControl,
     ManufacturerMixin, ManufacturerControl,
@@ -46,6 +48,7 @@ from ... import check_types as _check_types
 
 if TYPE_CHECKING:
     from . import cavity as _cavity
+    from . import model3d as _model3d
     from ... import splash_screen as _splash_screen
     from ...ui.prop_ctrls import events as _prop_events
 
@@ -208,7 +211,10 @@ class HousingsTable(TableBase):
         self.execute(f'SELECT id, {field_name} FROM housings WHERE {field_name} LIKE ?;', (f'%{part_number}%',))
         rows = self.fetchall()
         for db_id, compat in rows:
-            compat = compat[1:-1].split(', ')
+            if compat.startswith('['):
+                compat = compat[1:-1]
+
+            compat = compat.split(', ')
 
             if part_number not in compat:
                 continue
@@ -326,12 +332,12 @@ class HousingsTable(TableBase):
                                  family_id=family_id, series_id=series_id, gender_id=gender_id, 
                                  ip_rating_id=ip_rating_id, image_id=image_id, datasheet_id=datasheet_id,
                                  cad_id=cad_id, min_temp_id=min_temp_id, max_temp_id=max_temp_id, 
-                                 cavity_lock_id=cavity_lock_id, direction_id=direction_id, sealed=int(sealed),
+                                 cavity_lock_id=cavity_lock_id, direction_id=direction_id, sealing=int(sealed),
                                  length=length, width=width, height=height, centerline=centerline,
                                  color_id=color_id, rows=rows, num_pins=num_pins, terminal_sizes=str(terminal_sizes),
-                                 compat_cpas=str(compat_cpas), compat_tpas=str(compat_tpas), 
-                                 compat_covers=str(compat_covers), compat_terminals=str(compat_terminals),
-                                 compat_seals=str(compat_seals), mates_to=str(compat_housings), weight=weight)
+                                 compat_cpas=', '.join(compat_cpas), compat_tpas=', '.join(compat_tpas),
+                                 compat_covers=', '.join(compat_covers), compat_terminals=', '.join(compat_terminals),
+                                 compat_seals=', '.join(compat_seals), compat_housings=', '.join(compat_housings), weight=weight)
 
         return Housing(self, db_id)
 
@@ -730,7 +736,11 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
 
         if self._stored_compat_tpas_array is DefaultStoredValue:
             value = self._table.select('compat_tpas', id=self._db_id)[0][0]
-            self._stored_compat_tpas_array = value[1:-1].split(', ')
+
+            if value.startswith('['):
+                value = value[1:-1]
+
+            self._stored_compat_tpas_array = value.split(', ')
 
         return list(self._stored_compat_tpas_array)
 
@@ -747,7 +757,7 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
         self._stored_compat_tpas_array = value
         self._stored_compat_tpas = DefaultStoredValue
 
-        value_str = f'[{", ".join(value)}]'
+        value_str = ', '.join(value)
         self._table.update(self._db_id, compat_tpas=value_str)
         self._populate('compat_tpas_array')
 
@@ -1197,6 +1207,48 @@ class Housing(EntryBase, PartNumberMixin, ManufacturerMixin, DescriptionMixin, F
         self._stored_cavities = DefaultStoredValue
 
     _stored_mesh_surfaces: DefaultStoredValueType | list = DefaultStoredValue
+
+    @_check_types.do
+    def build_model3d(self) -> _Union["_model3d.Model3D", None]:
+        """
+        Give a part that has no model one stitched from the piece files.
+
+        The pieces (see :mod:`~harness_designer.shapes.generic_housing`) are
+        stretched to the part's width, height and length, centered on that box and
+        saved the way a downloaded model is, so a part is built once. A built
+        model whose file is gone is built again.
+
+        :returns: The new model, or ``None`` when nothing was built: the part has
+                  its model, or lacks a gender, a pin count or a full size.
+        :rtype: :class:`~harness_designer.database.global_db.model3d.Model3D` | None
+        """
+
+        model = self.model3d
+        if model is not None and not (model.is_built and model.data_path is None):
+            return None
+
+        size = (self.width, self.height, self.length)
+        # an unknown gender is stored as no gender at all
+        gender = self.gender
+        if gender is None or not self.num_pins or 0.0 in size:
+            return None
+
+        if gender.name not in ('Female', 'Male'):
+            return None
+
+        vertices, faces = _generic_housing.create(
+            gender.name == 'Male', self.num_pins, self.rows)
+
+        # 0 to 1 on every axis first, so the box comes out at exactly the part's size
+        low = vertices.min(axis=0)
+        vertices = (vertices - low) / (vertices.max(axis=0) - low)
+        vertices = (vertices - 0.5) * np.array(size, dtype=np.float32)
+
+        model = self._table.db.models3d_table.insert_built(
+            f'generated://housing/{self.db_id.hex()}', vertices, faces)
+        self.model3d_id = model.db_id
+
+        return model
 
     @property
     @_check_types.do

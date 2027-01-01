@@ -23,7 +23,7 @@ quaternion and cached rotation matrix in sync. Conversions: `as_euler_*`, `as_qu
 the rest of the codebase applies rotations in **row-vector** convention (`v @ R.T`) via numpy `@`;
 see `geometry/MAP.md`'s "rotation matrix convention" entry for the real bug this caused, and apply
 that same convention in any new transform cache built from this property rather than the matrix's
-own "natural" `R @ v` reading. Construction: `from_direction`, `from_euler`, `from_quat`,
+own "natural" `R @ v` reading. ⚠ `Angle()` built with no Euler angles is the identity rotation, but its `x` / `y` / `z` return `nan`: use `Angle.from_euler(0.0, 0.0, 0.0)` where the degrees will be read. Construction: `from_direction`, `from_euler`, `from_quat`,
 `from_matrix`, `from_points`, `from_frame`, `from_axis_angle`. **`inverse()` and `__neg__` are two
 separate, distinct operations** (lines 263 and 281) — see the package-wide negation/inverse note
 below before treating them as interchangeable.

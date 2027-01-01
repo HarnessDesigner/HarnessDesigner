@@ -315,6 +315,7 @@ class PJTPoint2D(PJTEntryBase):
         spec" entry) -- wired in so far:**
 
         * Phase 1 (2026-09-02): ``pjt_concentric_wires``/``pjt_notes``.
+        * 2026-12-27: ``pjt_bundle_cables``, a cable's place in a bundle's section.
         * Phase 5 (2026-09-02): the hub tables' own 2D columns --
           ``pjt_housings.point2d_id`` (identity anchor),
           ``pjt_cavities.point2d_id`` (identity anchor),
@@ -343,6 +344,9 @@ class PJTPoint2D(PJTEntryBase):
         db = self._table.db
 
         if db.pjt_concentric_wires_table.select('id', point2d_id=self.db_id):
+            return True
+
+        if db.pjt_bundle_cables_table.select('id', point2d_id=self.db_id):
             return True
 
         if db.pjt_electrical_symbols_table.select('id', point2d_id=self.db_id):

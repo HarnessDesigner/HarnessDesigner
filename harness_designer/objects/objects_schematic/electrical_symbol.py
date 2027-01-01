@@ -16,6 +16,7 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 
 from . import base_schematic as _base_schematic
+from ...handlers import electrical_delete as _delete
 from . import resize_handles as _handles
 from . import electrical_shape as _shape_view
 from ...geometry import angle as _angle
@@ -293,6 +294,9 @@ class ElectricalSymbol(_base_schematic.BaseSchematic):
     """
     Draws one placed symbol, which the mouse selects, drags, turns and deletes.
     """
+
+    # the Delete key removes it
+    deletable = True
 
     _parent: "_electrical_symbol.ElectricalSymbol" = None
     db_obj: "_pjt_electrical_symbol.PJTElectricalSymbol"
@@ -814,8 +818,4 @@ class ElectricalSymbolMenu(QtWidgets.QMenu):
         Delete the symbol. Traces that were on its pins stay where they are.
         """
 
-        mainframe = self.selected.mainframe
-        housing_id = self.selected.db_obj.housing_id
-
-        self.selected.parent.delete()
-        _traces.tidy(mainframe, housing_id)
+        _delete.remove(self.selected)

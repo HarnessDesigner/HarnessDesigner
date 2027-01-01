@@ -113,10 +113,7 @@ def _repoint_all_references(
             if not col.endswith('point3d_id'):
                 continue
 
-            table.execute(f'SELECT id FROM {table.__table_name__} WHERE {col} = ?;',
-                          (old_point_id,))
-
-            row_ids = [row[0] for row in table.fetchall()]
+            row_ids = [row[0] for row in table.select('id', **{col: old_point_id})]
 
             if not row_ids:
                 continue

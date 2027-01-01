@@ -27,6 +27,58 @@ if TYPE_CHECKING:
     from . import cable_conductor as _cable_conductor_obj
 
 
+@_check_types.do
+def _is_collapsed(wire: object) -> bool:
+    """
+    Whether a wire has no length in the schematic: both its ends are one 2D point.
+
+    :param wire: The wire to read.
+    :type wire: object
+
+    :returns: ``True`` when the two 2D end points are the same row.
+    :rtype: bool
+    """
+
+    return wire.db_obj.start_position2d_id == wire.db_obj.stop_position2d_id
+
+
+@_check_types.do
+def schematic_end(wire: object, sibling: object) -> object:
+    """
+    What a wire's end leads to in the schematic, where a service loop is not drawn.
+
+    A loop cuts a wire in two. When one of the two pieces has no schematic length
+    (see :func:`_is_collapsed`) the other piece draws the whole run, so its loop
+    end counts as whatever that short piece ends on. A loop whose two pieces both
+    have a length in the schematic is not passed through.
+
+    :param wire: The wire whose end is asked about.
+    :type wire: object
+
+    :param sibling: What that end is attached to (``start_sibling`` or
+                    ``stop_sibling``), or ``None``.
+    :type sibling: object
+
+    :returns: The terminal, splice or other object the end leads to, the loop
+              itself when it cannot be passed, or ``None``.
+    :rtype: object
+    """
+
+    seen = set()
+
+    while sibling is not None and getattr(sibling, 'is_wire_service_loop', False) and sibling not in seen:
+        seen.add(sibling)
+        other = sibling.stop_sibling if sibling.start_sibling is wire else sibling.start_sibling
+
+        if other is None or not (_is_collapsed(wire) or _is_collapsed(other)):
+            break
+
+        wire = other
+        sibling = other.stop_sibling if other.start_sibling is sibling else other.start_sibling
+
+    return sibling
+
+
 @capturable()
 class Wire(_ObjectBase):
     """
@@ -262,7 +314,9 @@ class Wire(_ObjectBase):
         """
         Whether both ends are on a terminal or a splice.
 
-        A dangling end, a wire service loop or a conductor junction does not count.
+        A dangling end or a conductor junction does not count. A wire service loop
+        is passed through (see :func:`schematic_end`), and the piece of a cut wire
+        that has no schematic length is left to the other piece, which draws it.
         The schematic editor only shows and picks a wire meeting this, and the auto
         router (``wire_routing/routing.py``) only treats such a wire as an obstacle:
         a wire still being drawn is not really there yet.
@@ -271,8 +325,15 @@ class Wire(_ObjectBase):
         :rtype: bool
         """
 
-        return (isinstance(self.start_sibling, (_terminal.Terminal, _splice.Splice))
-                and isinstance(self.stop_sibling, (_terminal.Terminal, _splice.Splice)))
+        siblings = (self.start_sibling, self.stop_sibling)
+
+        for sibling in siblings:
+            if not isinstance(schematic_end(self, sibling), (_terminal.Terminal, _splice.Splice)):
+                return False
+
+        behind_loop = any(sibling.is_wire_service_loop for sibling in siblings)
+
+        return not (behind_loop and _is_collapsed(self))
 
     @property
     @dump_property(severity=2)

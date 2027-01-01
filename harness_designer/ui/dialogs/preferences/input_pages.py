@@ -564,6 +564,11 @@ class MouseTab(_page_base.PreferencesPage):
 
         super().__init__(parent, mainframe)
 
+        self.add_item(_page_base.FieldGroup(self, 'Wheel', [
+            _fields.real(f'{editor}.input', 'wheel_speed_up', 'Speed-up per quick notch (%)',
+                         0.0, 200.0, step=5.0, decimals=0, special='Off'),
+            _fields.integer(f'{editor}.input', 'wheel_reset_time', 'Reset after a pause of (ms)', 50, 2000)]))
+
         for name, title, has_speed in actions:
             self.add_item(MouseActionGroup(
                 self, f'{editor}.input.{name}', title, has_speed,

@@ -12,9 +12,11 @@
 
 #### cable.py
 
-`Cable(Wire)` (NEW 2026-11-07) - the 3D drag of a placed cable, the wire's drag with a cable's two differences: `plan_wire_drag` drops the snap (`plan.snap_point = None`: a cable's ends are always free, so no snap probes are built and nothing is committed on release) and `_route_locked_point_ids` is empty (a cable is not routed through bundles or transitions); and `__call__` lets the conductors follow each step (`objects.cable.Cable.follow_drag('3d', ...)`). Started by `objects_3d/cable.py` `Cable.handle_interaction` on a left-down on the SELECTED cable. Not run in the app (`pegboard_cable_test.py` covers the plan and `follow_drag` on stand-ins).
+`Cable(Wire)` (NEW 2026-11-07) - the 3D drag of a placed cable, the wire's drag with a cable's two differences: `plan_wire_drag` drops the snap (`plan.snap_point = None`: a cable's ends are always free, so no snap probes are built and nothing is committed on release); and `__call__` lets the conductors follow each step (`objects.cable.Cable.follow_drag('3d', ...)`). Started by `objects_3d/cable.py` `Cable.handle_interaction` on a left-down on the SELECTED cable. Not run in the app (`pegboard_cable_test.py` covers the plan and `follow_drag` on stand-ins).
 
 **Split end (2026-11-08):** a split end of the cable lies at the split plane (the end moves there when the cable is split), so the wire's own end test finds it and a click on the trunk's end drags just that end; `follow_drag` lays the split points on the new plane and carries the free ends of the leads, so the markers go with it.
+
+**Routing into bundles (2026-12-27):** `Cable` mixes in `WireRouteMixin` like the wire's `WireRoute`: a section dragged between two waypoints (never an end) onto a free bundle end or transition branch sets `drop_hit`, and `objects_3d/cable.py` hands that to `wire_routing_drag.begin_route`. The points shared with a bundle, and the guard beside them, are locked as a wire's are (the wire drag's `_route_locked_point_ids`).
 
 #### generic.py
 

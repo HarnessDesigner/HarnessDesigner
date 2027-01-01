@@ -22,6 +22,7 @@ from .. import check_types as _check_types
 if TYPE_CHECKING:
     from ..gl.canvas_3d import camera as _camera
     from ..objects import project as _project
+    from ..database.project_db import pjt_transition_branch as _pjt_transition_branch
 
 
 _SNAP_THRESHOLD = 5.0
@@ -191,6 +192,73 @@ def _create_bundle_layout_at_endpoint(
 
 
 @_check_types.do
+def ensure_branch_layouts(
+    project: "_project.Project",
+    branch: "_pjt_transition_branch.PJTTransitionBranch",
+) -> None:
+    """
+    Draw the joint on a covered transition branch's point, making its layouts if there are none.
+
+    A branch with a bundle cover on it has one layout in each view, on the branch's own point row: it moves and turns with
+    the transition, no bundle offers it as a waypoint to drag, and it is drawn as the joint between the branch and the
+    cover. Called when a bundle is attached to a branch and when a project is loaded.
+
+    :param project: The open project.
+    :type project: :class:`~harness_designer.objects.project.Project`
+
+    :param branch: Row of the branch the bundle is attached to.
+    :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+    """
+
+    table = project.ptables.pjt_bundle_layouts_table
+    points = (('point3d_id', branch.position3d_id), ('point_pegboard_id', branch.position_pegboard_id))
+
+    for id_field, point_id in points:
+        rows = table.select('id', **{id_field: point_id})
+
+        # a row can be there already: a transition placed on a bundle end takes that end's point, and the layout on it
+        if rows:
+            layout_obj = table[rows[0][0]].get_object()
+        else:
+            layout_db = table.insert(**{id_field: point_id})
+            layout_obj = _bundle_layout.BundleLayout(project.mainframe, layout_db)
+            project.add_bundle_layout(layout_obj)
+
+        if id_field == 'point3d_id':
+            layout_obj.obj3d.show_branch_joint()
+        else:
+            layout_obj.objpegboard.show_branch_joint()
+
+
+@_check_types.do
+def resize_branch_layouts(branch: "_pjt_transition_branch.PJTTransitionBranch") -> None:
+    """
+    Size the joints on a transition branch to the branch.
+
+    Called when the branch's diameter changes.
+
+    :param branch: Row of the branch.
+    :type branch: :class:`~harness_designer.database.project_db.pjt_transition_branch.PJTTransitionBranch`
+    """
+
+    table = branch.table.db.pjt_bundle_layouts_table
+    points = (('point3d_id', branch.position3d_id), ('point_pegboard_id', branch.position_pegboard_id))
+
+    for id_field, point_id in points:
+        for row in table.select('id', **{id_field: point_id}):
+            layout_obj = table[row[0]].get_object()
+
+            # a load stores branch diameters before it has made every layout; ensure_branch_layouts sizes those
+            if layout_obj is None:
+                continue
+
+            if id_field == 'point3d_id':
+                layout_obj.obj3d.resize_branch_joint()
+            else:
+                layout_obj.objpegboard.resize_branch_joint()
+
+
+@_check_types.do
 def _create_bundle_layout_on_bundle(
     project: "_project.Project",
     bundle: _bundle.Bundle,
@@ -304,6 +372,11 @@ def remove_waypoint(project: "_project.Project", layout_db, view: str) -> None:
     for wire_id in wire_ids:
         ptables.pjt_wire_paths_table.remove(wire_id, view, point_id)
 
+    cable_ids = ptables.pjt_cable_paths_table.wire_ids_for_point(view, point_id)
+
+    for cable_id in cable_ids:
+        ptables.pjt_cable_paths_table.remove(cable_id, view, point_id)
+
     ptables.pjt_bundle_paths_table.remove(bundle_db.db_id, view, point_id)
     points_table[point_id].delete()
 
@@ -311,6 +384,9 @@ def remove_waypoint(project: "_project.Project", layout_db, view: str) -> None:
 
     for wire_id in wire_ids:
         owners.append(ptables.pjt_wires_table[wire_id].get_object())
+
+    for cable_id in cable_ids:
+        owners.append(ptables.pjt_cables_table[cable_id].get_object())
 
     for owner in owners:
         if owner is None:

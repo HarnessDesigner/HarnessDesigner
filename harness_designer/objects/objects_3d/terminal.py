@@ -398,6 +398,10 @@ class Terminal(_base_3d.Base3D):
                 # set_angle_from_cavity takes the facade (it reads .obj3d and .db_obj), not this 3D view.
                 _handler_base.HandlerBase.set_angle_from_cavity(self.parent, pjt_cavity)
 
+            # the crimp, strip and seal points were worked out from the placeholder: put them back on the body
+            for view in ('3d', 'pegboard'):
+                self.db_obj.sync_wire_points(view)
+
     @_check_types.do
     def _refresh_overlay_state(self) -> None:
         """
@@ -501,6 +505,9 @@ class Terminal(_base_3d.Base3D):
         nearly the same for every terminal and can't tell them apart. A snap highlight
         overrides the wire side only.
 
+        The caller has bound the faces program and set the overlay GL state
+        (``cavity_surface.begin_overlay``).
+
         :param shaders: The canvas's shader programs.
         :type shaders: :class:`~harness_designer.gl.shaders.ShaderProgram`
         """
@@ -535,11 +542,11 @@ class Terminal(_base_3d.Base3D):
             wire_color = color
 
         cavity_3d = cavity_obj.obj3d
-        cavity_3d.wire_surface.render(shaders, wire_color)
+        cavity_3d.wire_surface.draw(shaders.faces, wire_color)
 
         # the pin side is only marked on a real mesh surface, never on a marker
         if self._overlay_pin and cavity_3d.surf_idx >= 0:
-            cavity_3d.terminal_surface.render(shaders, color)
+            cavity_3d.terminal_surface.draw(shaders.faces, color)
 
     @property
     @_check_types.do

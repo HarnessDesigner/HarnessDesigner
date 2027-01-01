@@ -16,6 +16,11 @@ Two tiers of arena (user design, 2026-11-08):
 Draining: an arena whose models all fit in the free space of the other arenas of its tier is emptied into them and deleted,
 which is the whole point (each arena is a large block of VRAM). Models are placed best-fit, into the arena that is left with the
 least free space.
+
+Threads: the allocations and the free ranges are read and changed from several threads (a weak reference callback frees a
+model on whichever thread the garbage collector is on). :data:`LOCK` is on them, and every method of :class:`ArenaMap` takes the
+side it needs itself. Code that uses the dictionaries directly, or that needs several calls to see one state, takes it around
+them.
 """
 
 from dataclasses import dataclass
@@ -23,6 +28,12 @@ from dataclasses import dataclass
 import itertools
 
 from .. import check_types as _check_types
+from . import rw_lock as _rw_lock
+
+
+# The one lock on the bookkeeping of every arena of every pool: any number of threads read it at once, or one thread changes it
+# while nothing reads. It is the innermost lock: neither VBO_LOCK nor VBOSingleton._instances_lock is asked for while it is held.
+LOCK = _rw_lock.RWLock()
 
 
 TIER_SHORT = 0
@@ -114,6 +125,7 @@ class ArenaMap:
         self.allocations: dict[str, ArenaAllocation] = {}
         self.free_ranges: list[tuple[int, int]] = [(0, self.capacity_vertices)]
 
+    @LOCK.reads
     @_check_types.do
     def get_allocation(self, key: str) -> ArenaAllocation | None:
         """
@@ -128,6 +140,33 @@ class ArenaMap:
 
         return self.allocations.get(key)
 
+    @LOCK.reads
+    @_check_types.do
+    def keys(self) -> tuple[str, ...]:
+        """
+        List the models that are here.
+
+        :returns: Their keys, copied: the caller can go through them while models come
+                  and go.
+        :rtype: tuple[str, ...]
+        """
+
+        return tuple(self.allocations)
+
+    @property
+    @LOCK.reads
+    @_check_types.do
+    def is_empty(self) -> bool:
+        """
+        Tell whether no model is here.
+
+        :returns: ``True`` for an arena without allocations.
+        :rtype: bool
+        """
+
+        return not self.allocations
+
+    @LOCK.reads
     @_check_types.do
     def can_fit(self, vertex_count: int) -> bool:
         """
@@ -148,6 +187,7 @@ class ArenaMap:
 
         return any(count >= needed for _, count in self.free_ranges)
 
+    @LOCK.writes
     @_check_types.do
     def allocate(self, key: str, vertex_count: int) -> ArenaAllocation:
         """
@@ -196,6 +236,7 @@ class ArenaMap:
                            f'total free {self.free_vertices}, '
                            f'capacity {self.capacity_vertices}')
 
+    @LOCK.writes
     @_check_types.do
     def free(self, key: str) -> None:
         """
@@ -229,6 +270,7 @@ class ArenaMap:
         self.free_ranges = merged
 
     @property
+    @LOCK.reads
     @_check_types.do
     def fragmentation(self) -> float:
         """
@@ -246,6 +288,7 @@ class ArenaMap:
         return 1.0 - (self.largest_free_range / float(free_total))
 
     @property
+    @LOCK.reads
     @_check_types.do
     def free_vertices(self) -> int:
         """
@@ -258,6 +301,7 @@ class ArenaMap:
         return sum(count for _, count in self.free_ranges)
 
     @property
+    @LOCK.reads
     @_check_types.do
     def used_vertices(self) -> int:
         """
@@ -270,6 +314,7 @@ class ArenaMap:
         return sum(alloc.count for alloc in self.allocations.values())
 
     @property
+    @LOCK.reads
     @_check_types.do
     def largest_free_range(self) -> int:
         """
@@ -284,6 +329,7 @@ class ArenaMap:
 
         return max(count for _, count in self.free_ranges)
 
+    @LOCK.reads
     @_check_types.do
     def should_compact(self, threshold: float, min_free_vertices: int, needed_vertices: int = 0) -> bool:
         """
@@ -311,6 +357,7 @@ class ArenaMap:
         return (self.free_vertices >= int(min_free_vertices) and
                 self.fragmentation >= float(threshold))
 
+    @LOCK.writes
     @_check_types.do
     def slide(self) -> list[tuple[str, int, int, int]]:
         """
@@ -338,6 +385,7 @@ class ArenaMap:
 
         return moves
 
+    @LOCK.reads
     @_check_types.do
     def clone(self) -> "ArenaMap":
         """
@@ -384,7 +432,9 @@ class _Planner:
         :type min_free_vertices: int
         """
 
-        self.sim: list[ArenaMap] = [arena.clone() for arena in arenas]
+        # all of them under one hold, so the copies are of one and the same moment
+        with LOCK.read():
+            self.sim: list[ArenaMap] = [arena.clone() for arena in arenas]
         self.ops: list[ArenaOp] = []
         self.desired = desired
         self.long_capacity = long_capacity

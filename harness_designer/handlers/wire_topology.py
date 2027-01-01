@@ -16,6 +16,7 @@ import numpy as np
 
 from ..objects import wire as _wire
 from .. import check_types as _check_types
+from ..rope_pull import offline_store as _offline_store
 
 
 if TYPE_CHECKING:
@@ -168,11 +169,11 @@ def segment_index(wire: _wire.Wire, position: np.ndarray, view: str = '3d') -> i
 
 
 @_check_types.do
-def hidden_waypoint_ids(ptables: "_PJTTables", wire_id: bytes, view: str) -> set:
+def hidden_waypoint_ids(chain_db_obj, view: str) -> set:
     """
-    Get the route points of a wire that lie inside a bundle or transition.
+    Get the route points of a wire or cable that lie inside a bundle or transition.
 
-    These are the ``pjt_wire_paths`` rows of the wire that carry a ``bundle_id`` or
+    These are the route rows of the wire or cable that carry a ``bundle_id`` or
     ``transition_id`` tag (``BUNDLE_DESIGN.md`` 2.6). ``BUNDLE_PLACEMENT.md``
     section 12: the stretch of wire between two tagged points runs through the
     bundle's or transition's own drawn geometry and must not be drawn a second time
@@ -185,11 +186,9 @@ def hidden_waypoint_ids(ptables: "_PJTTables", wire_id: bytes, view: str) -> set
     The ids are raw point row ids, matching ``PJTWirePath.point_id``, not the
     suffixed ``db_id`` of a live geometry point.
 
-    :param ptables: The project's tables.
-    :type ptables: :class:`~harness_designer.database.project_db.pjt_bases.PJTTables`
-
-    :param wire_id: Database id of the wire.
-    :type wire_id: bytes
+    :param chain_db_obj: The wire or cable row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` |
+                        :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
 
     :param view: Which route to read, ``'3d'`` or ``'pegboard'``.
     :type view: str
@@ -198,7 +197,13 @@ def hidden_waypoint_ids(ptables: "_PJTTables", wire_id: bytes, view: str) -> set
     :rtype: set
     """
 
-    rows = ptables.pjt_wire_paths_table.for_wire(wire_id, view)
+    rows = None
+    if view == 'pegboard':
+        # a drag that is reshaping the route has its own version of it, not stored yet
+        rows = _offline_store.overlay(chain_db_obj.db_id)
+
+    if rows is None:
+        rows = chain_db_obj.route_table.for_wire(chain_db_obj.db_id, view)
 
     hidden = set()
     for row in rows:
@@ -206,6 +211,40 @@ def hidden_waypoint_ids(ptables: "_PJTTables", wire_id: bytes, view: str) -> set
             hidden.add(row.point_id)
 
     return hidden
+
+
+@_check_types.do
+def locked_point_ids(chain_db_obj, view: str) -> set[bytes]:
+    """
+    The route points of a wire or cable that only its bundle's own drag may move.
+
+    Those are the points shared with a bundle or transition, and the guard stub next
+    to each such run.
+
+    :param chain_db_obj: The wire or cable row.
+    :type chain_db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` |
+                        :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
+
+    :param view: Which route to read, ``'3d'`` or ``'pegboard'``.
+    :type view: str
+
+    :returns: The raw point ids.
+    :rtype: set[bytes]
+    """
+
+    rows = chain_db_obj.route_table.for_wire(chain_db_obj.db_id, view)
+
+    tagged = [
+        row.bundle_id is not None or row.transition_id is not None
+        or row.transition_branch_id is not None for row in rows]
+
+    locked: set[bytes] = set()
+    last = len(rows) - 1
+    for i, row in enumerate(rows):
+        if tagged[i] or (i > 0 and tagged[i - 1]) or (i < last and tagged[i + 1]):
+            locked.add(row.point_id)
+
+    return locked
 
 
 @_check_types.do

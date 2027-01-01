@@ -15,7 +15,11 @@
 ;   (or open in the Inno Setup IDE and press F9)
 
 #define AppName      "Harness Designer"
-#define AppVersion   "1.0.0"
+; builder/installer.py passes /DAppVersion=<version>. The guard keeps this
+; default, used when compiling by hand, from replacing that value.
+#ifndef AppVersion
+  #define AppVersion "0.1.0a"
+#endif
 #define AppPublisher "Kevin G. Schlosser"
 #define AppURL       "https://github.com/HarnessDesigner/HarnessDesigner"
 #define AppExeName   "HD.exe"

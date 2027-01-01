@@ -130,6 +130,7 @@ def _edge_weights(project: "_project.Project") -> dict:
 
     from .. import terminal as _terminal
     from .. import splice as _splice
+    from .. import wire as _wire
 
     weights = {}
     for wire in project.schematic_wires:
@@ -138,6 +139,8 @@ def _edge_weights(project: "_project.Project") -> dict:
 
         ends = []
         for sibling in (wire.start_sibling, wire.stop_sibling):
+            sibling = _wire.schematic_end(wire, sibling)
+
             if isinstance(sibling, _splice.Splice):
                 ends.append(sibling)
             elif isinstance(sibling, _terminal.Terminal):

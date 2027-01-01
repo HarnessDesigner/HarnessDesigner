@@ -1,9 +1,10 @@
 # © 2025-2026 Kevin G. Schlosser
 
 """
-Schematic view of a wire: a chain of cylinders between its ends.
+Schematic view of a wire: a tube along the path between its ends.
 
-The path runs from the start point through the 2D waypoints to the stop point.
+The path runs from the start point through the 2D waypoints to the stop point and
+is drawn by ``objects.mixins.tube.TubeMixin``, as in the 3D and peg board views.
 This module also draws the shield wire of a solder sleeve and placing and
 dragging of schematic wires.
 """
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING, Union as _Union
 
 from collections.abc import Iterator
 import math
+import weakref
 
 import numpy as np
 
@@ -19,6 +21,7 @@ from PySide6 import QtWidgets
 from PySide6 import QtCore
 
 from . import base_schematic as _base_schematic
+from ..mixins import tube as _tube
 from ...geometry import angle as _angle
 from ...geometry import point as _point
 from ... import config as _config
@@ -26,7 +29,6 @@ from ...gl import materials as _materials
 from ...gl.canvas_base import interaction as _interaction
 from ... import utils as _utils
 from ...shapes import cylinder as _cylinder
-from ...shapes import helix as _helix
 from ...shapes import taper as _taper
 from ... import check_types as _check_types
 from ...crash_dump import Attr, capturable
@@ -133,25 +135,51 @@ def _yaw_matrix(degrees: float) -> np.ndarray:
     return matrix
 
 
-# The ``id`` of every Point that is a bend or an end of a SHIELD wire (see ``Wire._shield_draws``). A bend of a wire carries a round handle
-# (``objects_schematic/wire_layout.py``, a sphere of the wire's own size, which hides inside an ordinary wire): on a shield wire, which is
-# thin, those handles would show as dots (user, 2026-11-12), so ``WireLayout.render`` draws them as thin as the wire.
+# The ``id`` of every Point that is a bend or an end of a SHIELD wire (see ``Wire.render``). A bend of a wire carries a round handle
+# (``objects_schematic/wire_layout.py``, a sphere of the wire's own size): on a shield wire, which is thin, those handles would show as
+# dots (user, 2026-11-12), so ``WireLayout.render`` draws them as thin as the wire.
 THIN_POINTS: set[int] = set()
 
 
-# TODO: update this to the new style of wire rendering used by the 3D and peg board
-#       editors (objects/mixins/tube.py). Wires here are still drawn as one cylinder per
-#       segment with the helix stripe mesh (shapes/helix.py) clipped over it, and shield
-#       wires as a taper. CableConductor (cable_conductor.py) inherits this drawing.
+# Which wire view has an interior bend at which Point, keyed by the point's ``id``. A wire's tube rounds its corners, so the handle of
+# a bend would poke out past it: the handle asks :func:`is_bend` and is only drawn while it is selected or highlighted. Only weak
+# references are held, and :func:`is_bend` checks the wire still has the point, so nothing has to be removed when a wire changes or
+# goes away.
+_BEND_WIRES: "weakref.WeakValueDictionary[int, Wire]" = weakref.WeakValueDictionary()
+
+
+def is_bend(point: _point.Point) -> bool:
+    """
+    Tell whether a point is an interior bend of a wire's path.
+
+    The handles on wire bends ask this every frame, so it is not type checked.
+
+    :param point: The point.
+    :type point: :class:`~harness_designer.geometry.point.Point`
+
+    :returns: True for a waypoint of a wire.
+    :rtype: bool
+    """
+
+    wire = _BEND_WIRES.get(id(point))
+
+    if wire is None:
+        return False
+
+    return any(bend is point for bend in wire._waypoint_points)
+
+
 @capturable()
-class Wire(_base_schematic.BaseSchematic):
+class Wire(_base_schematic.BaseSchematic, _tube.TubeMixin):
     """
     Schematic view of a wire.
 
-    It is drawn as cylinders (the shared ``shapes/cylinder.py`` mesh the 3D wire
-    uses), one per segment of the path, plus the shared helix stripe mesh
-    (``shapes/helix.py``) clipped to each segment when the part has a stripe color.
-    The wire of a solder sleeve's shield is drawn tapered and thin instead.
+    It is drawn by :class:`~harness_designer.objects.mixins.tube.TubeMixin` as the 3D
+    and peg board wires are: a tube along the path with rounded corners, the stripe
+    color wound round it and the conductors of a twisted part twisted. The wire of a
+    solder sleeve's shield is drawn tapered and thin instead. Picking and the
+    bounding boxes use one cylinder (the shared ``shapes/cylinder.py`` mesh) for each
+    segment of the path.
 
     Every wire is drawn at ``Config.editor_schematic.object_sizes.wire.diameter``,
     not the part's ``od_mm``, so gauge is not visible in the schematic. The stripe
@@ -175,6 +203,7 @@ class Wire(_base_schematic.BaseSchematic):
         Attr('_waypoint_points', severity=2),
         Attr('_length', severity=2),
         Attr('_preview_points', severity=1),
+        Attr('_shield_end', severity=1),
     )
 
     @_check_types.do
@@ -212,10 +241,20 @@ class Wire(_base_schematic.BaseSchematic):
         material = _materials.Generic(self._part.color.ui)
 
         stripe_color = self._part.stripe_color
-        self._stripe_material = (
-            _materials.Generic(stripe_color.ui) if stripe_color is not None else None)
+        self._stripe_material = None
+
+        if stripe_color is not None:
+            self._stripe_material = _materials.Generic(stripe_color.ui)
 
         diameter = Config.object_sizes.wire.diameter
+
+        # True / False while this is a shield wire with its terminal at the start /
+        # stop of the path, None for every other wire. Kept up to date by render(),
+        # as the sleeve can be connected or removed at any time.
+        self._shield_end = None
+        self._highlight_look = None
+        self._twist = self._make_look(float(diameter))
+        self._init_tubes()
         self._length = self._calc_length()
         scale = _point.Point(diameter, diameter, self._length)
 
@@ -227,9 +266,6 @@ class Wire(_base_schematic.BaseSchematic):
 
         with parent.mainframe.editor2d.editor.context:
             vbo = _cylinder.create_vbo()
-
-            if self._stripe_material is not None:
-                _helix.create_vbo(self._length)
 
             # BaseSchematic.__init__ (below) already binds self._p1 (passed as
             # position) to _update_position -- this covers the other
@@ -253,6 +289,7 @@ class Wire(_base_schematic.BaseSchematic):
         part = self.db_obj.part
         self._part = part
         self._material = _materials.Generic(part.color.ui)
+        self._unselected_material = self._material
 
         stripe_color = part.stripe_color
         self._stripe_material = None
@@ -260,10 +297,104 @@ class Wire(_base_schematic.BaseSchematic):
         if stripe_color is not None:
             self._stripe_material = _materials.Generic(stripe_color.ui)
 
-            with self.editor2d.editor.context:
-                _helix.create_vbo(self._length)
-
+        self._reset_look()
         self.editor2d.Refresh()
+
+    @_check_types.do
+    def _reset_look(self) -> None:
+        """
+        Throw away the looks and the path plan so the next draw makes them again.
+
+        A shield wire is always drawn as a plain thin tube, whatever its part.
+        """
+
+        self._twist = None
+
+        if self._shield_end is None:
+            self._twist = self._make_look(float(self._scale.x))
+
+        self._gpu_look = None
+        self._highlight_look = None
+        self._twist_plan = None
+
+    def _single_radius(self) -> float:
+        """
+        The radius of the wire's tube in mm: thinner for a shield wire.
+
+        It is called a few times per wire per frame, so it is not type checked.
+
+        :returns: The radius.
+        :rtype: float
+        """
+
+        radius = float(self._scale.x) * 0.5
+
+        if self._shield_end is not None:
+            radius *= _taper.END_RATIO
+
+        return radius
+
+    @_check_types.do
+    def _build_single(self) -> _tube.TwistLook:
+        """
+        The look of a plain wire. A shield wire has no stripe.
+
+        :returns: The look.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook`
+        """
+
+        look = super()._build_single()
+
+        if self._shield_end is not None:
+            return look._replace(rate=0.0, stripes=[None])
+
+        return look
+
+    def _active_look(self) -> _tube.TwistLook:
+        """
+        The look the wire is drawn with right now.
+
+        :meth:`identify` swaps the wire's own material, which the plain tube follows.
+        The look of a twisted part has its conductors' own materials, so while such a
+        wire is highlighted every conductor takes the highlight material. It runs
+        several times per wire per frame, so it is not type checked.
+
+        :returns: The look.
+        :rtype: :class:`~harness_designer.objects.mixins.tube.TwistLook`
+        """
+
+        look = super()._active_look()
+
+        if self._twist is None or self._is_selected or self._material is self._unselected_material:
+            return look
+
+        highlight = self._highlight_look
+
+        if highlight is None or highlight.materials[0] is not self._material:
+            count = len(look.circles)
+            highlight = look._replace(materials=[self._material] * count, stripes=[None] * count)
+            self._highlight_look = highlight
+
+        return highlight
+
+    @staticmethod
+    @_check_types.do
+    def _segment_joins(segments: list[tuple]) -> list[bool]:
+        """
+        For each piece of the path, whether it starts where the one before it ends.
+
+        A schematic path has no hidden stretches, so every piece but the first does.
+        The check ``TubeMixin`` makes would break long sloped segments apart here,
+        because their angles are rounded (see :func:`_yaw_angle`).
+
+        :param segments: The pieces ``_segment_transforms`` yields.
+        :type segments: list[tuple]
+
+        :returns: One flag per piece.
+        :rtype: list[bool]
+        """
+
+        return [index > 0 for index in range(len(segments))]
 
     @property
     @_check_types.do
@@ -345,23 +476,48 @@ class Wire(_base_schematic.BaseSchematic):
     @_check_types.do
     def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
         """
-        Get the draw transform of every segment of non zero length.
+        Get the pieces the tube is drawn along.
+
+        That is every segment of non zero length. On a shield wire the stretch next
+        to the terminal that the taper covers (:meth:`_render_taper`) is left off.
 
         :returns: An iterator over ``(position, angle, scale, length)``.
         :rtype: collections.abc.Iterator
         """
 
-        diameter = self._scale.x
+        diameter = float(self._scale.x)
+        pieces = []
 
         for seg_p1, seg_p2 in self._segments():
-            dx = seg_p2[0] - seg_p1[0]
-            dz = seg_p2[2] - seg_p1[2]
+            x = float(seg_p1[0])
+            y = float(seg_p1[1])
+            z = float(seg_p1[2])
+            dx = float(seg_p2[0]) - x
+            dz = float(seg_p2[2]) - z
             seg_len = math.sqrt(dx * dx + dz * dz)
+
             if seg_len < 1e-6:
                 continue
 
-            seg_angle = _yaw_angle(math.degrees(math.atan2(dx, dz)))
-            seg_position = _point.Point(*seg_p1)
+            pieces.append((x, y, z, dx / seg_len, dz / seg_len, seg_len))
+
+        if self._shield_end is not None and pieces:
+            taper = _taper.length(diameter)
+
+            if self._shield_end:
+                x, y, z, ux, uz, seg_len = pieces[0]
+                step = min(taper, seg_len)
+                pieces[0] = (x + ux * step, y, z + uz * step, ux, uz, seg_len - step)
+            else:
+                x, y, z, ux, uz, seg_len = pieces[-1]
+                pieces[-1] = (x, y, z, ux, uz, seg_len - min(taper, seg_len))
+
+        for x, y, z, ux, uz, seg_len in pieces:
+            if seg_len < 1e-6:
+                continue
+
+            seg_angle = _yaw_angle(math.degrees(math.atan2(ux, uz)))
+            seg_position = _point.Point(x, y, z)
             seg_scale = _point.Point(diameter, diameter, seg_len)
 
             yield seg_position, seg_angle, seg_scale, seg_len
@@ -388,73 +544,68 @@ class Wire(_base_schematic.BaseSchematic):
         return None
 
     @_check_types.do
-    def _shield_draws(self, terminal_at_start: bool) -> list[tuple[bool, _point.Point, _angle.Angle, _point.Point]]:
+    def _render_taper(self, shaders: "_shaders.ShaderProgram") -> None:
         """
-        Get the pieces a shield wire is drawn as.
+        Draw the taper at the terminal end of a shield wire.
 
-        From its terminal there is a 45 degree taper (a short frustum) from the full
-        wire size down to the thickness of the shield ring's dashes, then the rest of
-        the wire at that thickness all the way to the ring. The taper is on the first
-        segment only (the terminal's exit stub is longer than it).
+        It is a short 45 degree frustum from the full wire size down to the thickness
+        of the shield ring's dashes, on the first segment from the terminal (the
+        terminal's exit stub is longer than it). The thin tube starts where it ends
+        (see :meth:`_segment_transforms`).
 
-        :param terminal_at_start: True when the terminal is at the start of the path.
-        :type terminal_at_start: bool
+        The object's position, angle, scale and mesh are pointed at the taper around
+        the inherited single mesh draw, then restored.
 
-        :returns: ``(is_taper, position, angle, scale)`` for each piece.
-        :rtype: list[tuple[bool, ~harness_designer.geometry.point.Point, ~harness_designer.geometry.angle.angle.Angle, ~harness_designer.geometry.point.Point]]
+        :param shaders: The canvas's compiled shader programs.
+        :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
         """
 
-        diameter = self._scale.x
-        thin = diameter * _taper.END_RATIO
-        points = [self._p1.as_numpy]
-        points.extend(point.as_numpy for point in self._waypoint_points)
-        points.extend(np.array([x, 0.0, z], dtype=self._p1.as_numpy.dtype) for x, z in self._preview_points)
-        points.append(self._p2.as_numpy)
+        segments = self._segments()
 
-        if not terminal_at_start:
-            points.reverse()
+        if not self._shield_end:
+            segments = [(end, start) for start, end in reversed(segments)]
 
-        draws = []
-        first = True
+        diameter = float(self._scale.x)
 
-        for a, b in zip(points, points[1:]):
-            dx = float(b[0]) - float(a[0])
-            dz = float(b[2]) - float(a[2])
+        for start, end in segments:
+            dx = float(end[0]) - float(start[0])
+            dz = float(end[2]) - float(start[2])
             seg_len = math.sqrt(dx * dx + dz * dz)
 
             if seg_len < 1e-6:
                 continue
 
+            position = _point.Point(float(start[0]), float(start[1]), float(start[2]))
             angle = _yaw_angle(math.degrees(math.atan2(dx, dz)))
-            start = _point.Point(float(a[0]), float(a[1]), float(a[2]))
+            scale = _point.Point(diameter, diameter, min(_taper.length(diameter), seg_len))
+            vbo = _taper.create_vbo()
 
-            # the taper is on the first segment (the terminal's exit stub is longer than it), from the terminal
-            step = min(_taper.length(diameter), seg_len) if first else 0.0
-            first = False
+            real = self._position, self._angle, self._scale, self._vbo
+            self._position, self._angle, self._scale, self._vbo = position, angle, scale, vbo
 
-            if step > 0.0:
-                draws.append((True, start, angle, _point.Point(diameter, diameter, step)))
+            try:
+                super().render(shaders)
+            finally:
+                self._position, self._angle, self._scale, self._vbo = real
 
-            if seg_len - step > 1e-6:
-                begin = _point.Point(float(a[0]) + dx / seg_len * step, float(a[1]), float(a[2]) + dz / seg_len * step)
-                draws.append((False, begin, angle, _point.Point(thin, thin, seg_len - step)))
-
-        return draws
+            return
 
     @_check_types.do
     def _recalculate_geometry(self) -> None:
         """
         Recompute the length, aggregate angle and bounding boxes from the path.
 
-        It runs whenever an end or a waypoint moves. Drawing works out each segment's
-        transform itself; this only keeps the aggregate values other code reads
-        (``scale``, ``angle``, ``obb``, ``aabb``). A path of almost no length is left
-        as it was.
+        It runs whenever an end or a waypoint moves. It throws away the tube's path
+        plan, which is made again when the wire is next drawn, and keeps the aggregate
+        values other code reads (``scale``, ``angle``, ``obb``, ``aabb``). A path of
+        almost no length leaves those as they were.
 
         The angle is the direction from start to stop and is only set when it has
         turned by more than ``_CHORD_YAW_TOLERANCE`` degrees, because setting it is
         costly, this runs several times per mouse move and nothing draws with it.
         """
+
+        self._twist_plan = None
 
         total_length = 0.0
         for seg_p1, seg_p2 in self._segments():
@@ -468,12 +619,9 @@ class Wire(_base_schematic.BaseSchematic):
         self._length = total_length
         self._scale.z = total_length
 
-        if self._stripe_material is not None:
-            _helix.create_vbo(self._length)
-
         # Aggregate angle: overall start->stop chord direction, kept only
         # for any other code reading .angle on a wire (not used for
-        # drawing -- each segment computes its own, see render()).
+        # drawing -- each segment computes its own, see _segment_transforms()).
         a = self._p1.as_numpy
         b = self._p2.as_numpy
         dx = b[0] - a[0]
@@ -807,6 +955,7 @@ class Wire(_base_schematic.BaseSchematic):
 
         for point in self._waypoint_points:
             point.bind(self._update_position)
+            _BEND_WIRES[id(point)] = self
 
         self._register_segments()
 
@@ -1041,91 +1190,35 @@ class Wire(_base_schematic.BaseSchematic):
             with b_point:
                 b_point.x = world_pos.x
 
-    @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """
-        Draw every segment of the wire and its stripe.
+        Add the wire to the frame's tube batch.
 
-        The object's position, angle and scale are pointed at each segment in turn
-        around the inherited single transform draw, then restored. The stripe is drawn
-        in the same pass with the faces program, clipped to a window of the shared
-        helix mesh for each segment.
+        The batch (``objects/mixins/tube.py``) draws all wires of a frame in one call
+        once the canvas has drawn its objects. A visible shield wire also draws its
+        taper here, and its points are recorded in ``THIN_POINTS`` so their handles
+        are drawn as thin as it is. This runs once per wire per frame, so it is not
+        type checked.
 
-        A visible shield wire is drawn instead as a taper and a thin run without a
-        stripe, and its points are recorded in ``THIN_POINTS`` so their handles are
-        drawn as thin.
-
-        :param shaders: The canvas's compiled shader programs.
+        :param shaders: The canvas's compiled shader programs. Only the taper uses
+                        them.
         :type shaders: :class:`~harness_designer.gl.shaders.shader_program.ShaderProgram`
         """
 
-        # DEBUG (temporary): dump every segment's (x, z) start/stop.
-        # print(f'wire {self.db_obj.db_id!r}')
-        # for seg_p1, seg_p2 in self._segments():
-            # print(f'    ({float(seg_p1[0]):.3f}, {float(seg_p1[2]):.3f}) -> '
-                  # f'({float(seg_p2[0]):.3f}, {float(seg_p2[2]):.3f})')
+        shield_end = self._shield_terminal_at_start()
 
-        real_position, real_angle, real_scale = self._position, self._angle, self._scale
+        # a solder sleeve was connected or removed since the last frame
+        if shield_end != self._shield_end:
+            self._shield_end = shield_end
+            self._reset_look()
 
-        # A shield wire is drawn tapered from its terminal down to the thickness of its ring's dashes (no stripe on it)
-        terminal_at_start = self._shield_terminal_at_start()
-
-        if terminal_at_start is not None and self._position is not None and self.is_visible:
-            real_vbo = self._vbo
-            taper_vbo = _taper.create_vbo()
-
-            # the round handles on this wire's bends are drawn as thin as it is (see THIN_POINTS)
+        if shield_end is not None and self.is_visible:
             THIN_POINTS.update(id(point) for point in self._waypoint_points)
             THIN_POINTS.add(id(self._p1))
             THIN_POINTS.add(id(self._p2))
+            self._render_taper(shaders)
 
-            try:
-                for is_taper, seg_position, seg_angle, seg_scale in self._shield_draws(terminal_at_start):
-                    self._position, self._angle, self._scale = seg_position, seg_angle, seg_scale
-                    self._vbo = taper_vbo if is_taper else real_vbo
-                    super().render(shaders)
-            finally:
-                self._position, self._angle, self._scale = real_position, real_angle, real_scale
-                self._vbo = real_vbo
-
-            return
-
-        # Built once and used for both passes below -- every entry allocates
-        # an Angle and two Points.
-        transforms = list(self._segment_transforms())
-
-        for seg_position, seg_angle, seg_scale, _seg_len in transforms:
-            self._position, self._angle, self._scale = seg_position, seg_angle, seg_scale
-            super().render(shaders)
-
-        self._position, self._angle, self._scale = real_position, real_angle, real_scale
-
-        if self._stripe_material is None or self._position is None or not self.is_visible:
-            # print()  # DEBUG (temporary)
-            return
-
-        faces_program = shaders.faces
-
-        with faces_program:
-            stripe_vbo = _helix.create_vbo(self._length)
-
-            self._stripe_material.set(faces_program)
-
-            stripe_offset = 0.0
-            for seg_position, seg_angle, _seg_scale, seg_len in transforms:
-                faces_program.stripe_clip_start = stripe_offset
-                faces_program.stripe_clip_stop = stripe_offset + seg_len
-
-                stripe_vbo.render(
-                    faces_program,
-                    _point.Point(seg_position.x, 0.0, seg_position.z), seg_angle, self._scale, self.smooth)
-
-                stripe_offset += seg_len
-
-            faces_program.stripe_clip_start = 0.0
-            faces_program.stripe_clip_stop = 0.0
-
-        # print()  # DEBUG (temporary)
+        self._render_tubes()
 
     @classmethod
     @_check_types.do

@@ -42,8 +42,9 @@ class BundleLayout(_base_3d.Base3D):
     The view is data only (a position, a diameter and the row the routing logic
     reads): it has no vbo, so it is never drawn or picked, because the bundle draws
     its own rounded corner there. It has a sphere only while the waypoint is being
-    placed. A placed waypoint is dragged and deleted through its bundle (see
-    ``objects/mixins/waypoint_handles.py``).
+    placed, and where it joins a bundle cover to a transition branch (see
+    :meth:`show_branch_joint`). A placed waypoint is dragged and deleted through its
+    bundle (see ``objects/mixins/waypoint_handles.py``).
 
     ``_pick_priority`` is raised because the layout sits on the bundle's
     centreline, inside the bundle's OBB by design.
@@ -59,6 +60,9 @@ class BundleLayout(_base_3d.Base3D):
     # Sits on the bundle's centerline, inside its OBB by design -- see
     # Base3D._pick_priority.
     _pick_priority = 1
+
+    # True once this layout is the drawn joint of a covered transition branch
+    _branch_joint: bool = False
 
     @_check_types.do
     def __init__(self, parent: "_bundle_layout.BundleLayout",
@@ -229,17 +233,53 @@ class BundleLayout(_base_3d.Base3D):
         A bundle layout is always an ordinary interior waypoint of exactly one bundle
         (or of none, if unattached). It never marks a boundary between two bundle rows
         (see :meth:`~harness_designer.objects.objects_3d.bundle.Bundle.set_diameter`),
-        so there is no sibling bundle at this position to cascade into.
+        so there is no sibling bundle at this position to cascade into. A branch's
+        joint stays the branch's size whatever is passed.
 
         :param value: Diameter of the bundle in mm.
         :type value: float
         """
 
+        if self._branch_joint:
+            self.resize_branch_joint()
+            return
+
         self._diameter = value
         size = value * _handles.HANDLE_SCALE
-        scale = _point.Point(size, size, size)
-        diff = self._scale - scale
-        self._scale += diff
+        self._scale += _point.Point(size, size, size) - self._scale
+
+    @_check_types.do
+    def show_branch_joint(self) -> None:
+        """
+        Draw this layout as the joint between a transition branch and the bundle cover on it.
+
+        The branch and the cover are two tubes that end on one point, which leaves a notch wherever they meet at an angle.
+        The joint is a sphere the branch's own diameter that closes it. It is never picked, so a click there reaches the
+        cover or the transition; it moves and turns with the transition.
+        """
+
+        self._branch_joint = True
+        self._pick_priority = -1
+
+        with self.editor.context:
+            self._vbo = _sphere.create_vbo()
+
+        self.resize_branch_joint()
+
+    @_check_types.do
+    def resize_branch_joint(self) -> None:
+        """
+        Size the joint to its branch.
+        """
+
+        self._diameter = self.db_obj.diameter
+
+        with self.editor.context:
+            self._scale += _point.Point(self._diameter, self._diameter, self._diameter) - self._scale
+            self._compute_obb()
+            self._compute_aabb()
+
+        self.editor.Refresh(False)
 
     @classmethod
     @_check_types.do

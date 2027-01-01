@@ -28,6 +28,7 @@ from .objects_3d import cable as _cable_3d
 from .objects_pegboard import cable as _cable_pegboard
 from .objects_schematic import cable as _cable_schematic
 from ..shapes import sleeve as _sleeve_shape
+from ..handlers import rope_board as _rope_board
 from .. import check_types as _check_types
 from .. import task_threads as _task_threads
 from ..crash_dump import capturable
@@ -223,10 +224,7 @@ class Cable(_ObjectBase):
         :rtype: bool
         """
 
-        if start:
-            return self.db_obj.start_split_mm > 0.0
-
-        return self.db_obj.stop_split_mm > 0.0
+        return _rope_board.board_for(self.db_obj.table.db).cable(self.db_obj).is_split(start)
 
     @_check_types.do
     def max_split_mm(self, start: bool) -> float:
@@ -565,7 +563,9 @@ class Cable(_ObjectBase):
         :rtype: bool
         """
 
-        return len(self.objpegboard.split_positions(start)) == len(self.db_obj.conductors) > 0
+        notes = _rope_board.board_for(self.db_obj.table.db).cable(self.db_obj)
+
+        return len(self.objpegboard.split_positions(start)) == len(notes.conductors) > 0
 
     @_check_types.do
     def _move_board_ends(self, start: bool) -> None:
@@ -604,16 +604,15 @@ class Cable(_ObjectBase):
         if not self._board_ready(start):
             return
 
-        points = self.mainframe.project.ptables.pjt_points_pegboard_table
+        board = _rope_board.board_for(self.db_obj.table.db)
 
-        for conductor, plane in zip(self.db_obj.conductors, self.objpegboard.split_positions(start)):
-            split_id = conductor.start_split_point_pegboard_id if start else conductor.stop_split_point_pegboard_id
+        for conductor, plane in zip(board.cable(self.db_obj).conductors, self.objpegboard.split_positions(start)):
+            split_id = conductor.split_point_id(start)
 
             if split_id is None:
                 continue
 
-            row = points[split_id]
-            live = row.point
+            live = board.point(split_id)
             delta = _point.Point(float(plane[0]), 0.0, float(plane[2])) - live
 
             if float(np.linalg.norm(delta.as_numpy)) > 1e-9:
@@ -1136,7 +1135,7 @@ class Cable(_ObjectBase):
         :rtype: :class:`~harness_designer.objects.splice.Splice` | None
         """
 
-        sleeve_id = self.db_obj.shield_splice_id(start)
+        sleeve_id = _rope_board.board_for(self.db_obj.table.db).cable(self.db_obj).sleeve_id(start)
 
         if sleeve_id is None:
             return None
@@ -1535,20 +1534,18 @@ class Cable(_ObjectBase):
         :rtype: bool
         """
 
-        shape = _sleeve_shape.sizes(float(self.db_obj.part.trunk_size[0]), part.min_dia, part.max_dia, part.length)
+        board = _rope_board.board_for(self.db_obj.table.db)
+        diameter = float(board.cable(self.db_obj).part.trunk_size[0])
+        shape = _sleeve_shape.sizes(diameter, part.min_dia, part.max_dia, part.length)
         pose = self._board_sleeve_pose(start, shape['length'])
 
         if pose is None:
             return False
 
-        points = self.mainframe.project.ptables.pjt_points_pegboard_table
-        held = []  # the rows stay referenced while their points move: the write-back to a row is a weak callback
+        splice = board.splice(splice_db)
 
-        for point_id, target in ((splice_db.start_position_pegboard_id, pose[0]), (splice_db.stop_position_pegboard_id, pose[1]),
-                                 (splice_db.branch_position_pegboard_id, pose[0])):
-            row = points[point_id]
-            held.append(row)
-            live = row.point
+        for point_id, target in ((splice.start_id, pose[0]), (splice.stop_id, pose[1]), (splice.branch_id, pose[0])):
+            live = board.point(point_id)
             delta = _point.Point(float(target[0]), 0.0, float(target[2])) - live
 
             if float(np.linalg.norm(delta.as_numpy)) > 1e-9:
@@ -1578,34 +1575,34 @@ class Cable(_ObjectBase):
         if sleeve is None:
             return
 
+        board = _rope_board.board_for(self.db_obj.table.db)
         row = sleeve.db_obj
         part = row.part
-        shape = _sleeve_shape.sizes(float(self.db_obj.part.trunk_size[0]), part.min_dia, part.max_dia, part.length)
+        diameter = float(board.cable(self.db_obj).part.trunk_size[0])
+        shape = _sleeve_shape.sizes(diameter, part.min_dia, part.max_dia, part.length)
         pose = self._board_sleeve_pose(start, shape['length'])
 
         if pose is None:
             return
 
+        splice = board.splice(row)
         plane = _point.Point(float(pose[0][0]), 0.0, float(pose[0][2]))
-        old = row.start_position_pegboard
-        shift = plane - old
+        shift = plane - board.point(splice.start_id)
 
         self._place_sleeve_on_board(start, row, part)
         sleeve.objpegboard.reload_pose()
 
-        points = self.mainframe.project.ptables.pjt_points_pegboard_table
-        branch3d_id = row.branch_position3d_id
-        held = []
-
         for wire in sleeve.branch_wires:
             wire_db = wire.db_obj
-            at_stop = wire_db.stop_position3d_id == branch3d_id
+            at_stop = board.stop_point3d_id(wire_db) == splice.branch3d_id
+            start_id, stop_id = board.ends(wire_db)
 
-            near = points[wire_db.stop_position_pegboard_id if at_stop else wire_db.start_position_pegboard_id]
-            far = points[wire_db.start_position_pegboard_id if at_stop else wire_db.stop_position_pegboard_id]
-            held.extend((near, far))
+            if at_stop:
+                near_id, far_id = stop_id, start_id
+            else:
+                near_id, far_id = start_id, stop_id
 
-            near_live = near.point
+            near_live = board.point(near_id)
             near_live += plane - near_live
 
             attached = wire.start_sibling is not None if at_stop else wire.stop_sibling is not None
@@ -1613,7 +1610,7 @@ class Cable(_ObjectBase):
             if attached:
                 continue
 
-            far_live = far.point
+            far_live = board.point(far_id)
 
             if abs(float(far_live.x)) < 1e-9 and abs(float(far_live.z)) < 1e-9:
                 reach = max(float(wire_db.length_mm), 1.0)

@@ -24,6 +24,10 @@ DDL/seed for the `boots` global-catalog table.
 
 DDL/seed for `pjt_bundle_cover_layouts`, the per-project placement rows for a bundle cover.
 
+#### bundle_cables.py
+
+Schema for `pjt_bundle_cables` (2026-12-27): one row per cable per bundle (`bundle_id`, `cable_id`, `layer_id` nullable, `point2d_id`, `idx`). It imports `cables` first so the schema walk has `pjt_cables` before this table. An existing database gets the table on start. Not mirrored in the sibling `harness_designer_database` repo.
+
 #### bundle_covers.py
 
 DDL/seed for the `bundle_covers` global-catalog table (heat-shrink tubing and similar bundle-wrap parts).

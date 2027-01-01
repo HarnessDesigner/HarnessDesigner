@@ -464,10 +464,11 @@ class PJTBundleLayout(PJTEntryBase, Visible3DMixin, VisiblePegboardMixin, NotesM
     @_check_types.do
     def diameter(self) -> float:
         """
-        This waypoint's diameter, derived from the bundle it is attached to.
+        This layout's diameter: that of the transition branch whose point it is on,
+        else derived from the bundle it is attached to.
 
         It is never a stored column (there is no ``diameter`` column on
-        ``pjt_bundle_layouts``). The last of :attr:`attached_bundles` is used: the
+        ``pjt_bundle_layouts``). Off a branch, the last of :attr:`attached_bundles` is used: the
         diameter of its live 3D object when there is one, else its outermost
         concentric layer's diameter (mirroring ``PJTWireLayout.diameter``'s own
         reasoning for wires), else its part's minimum diameter. A layout that isn't
@@ -479,6 +480,17 @@ class PJTBundleLayout(PJTEntryBase, Visible3DMixin, VisiblePegboardMixin, NotesM
         :returns: The diameter in millimetres.
         :rtype: float
         """
+
+        # on a transition branch's point the layout is the branch's size
+        point3d_id = self.position3d_id
+        if point3d_id is not None:
+            column, point_id = 'point3d_id', point3d_id
+        else:
+            column, point_id = 'point_pegboard_id', self.position_pegboard_id
+
+        rows = self._table.db.pjt_transition_branches_table.select('diameter', **{column: point_id})
+        if rows:
+            return rows[0][0]
 
         bundles = self.attached_bundles
         if bundles:

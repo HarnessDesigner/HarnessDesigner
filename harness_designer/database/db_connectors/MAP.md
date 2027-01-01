@@ -10,6 +10,8 @@ Package init; no real logic of its own.
 
 (2026-12-09) `drain()` returns once every write is in the database; a no-op here, so the MySQL connector writes as before.
 
+`ConnectorBase.downloaded` (2026-12-31) is `True` when `connect()` has just downloaded the parts database (only the SQLite connector does); `MainFrame.open_database` adds the example project then.
+
 ## FOLDERS
 
 #### mysql_connector/

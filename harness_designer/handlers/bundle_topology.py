@@ -103,6 +103,24 @@ def merge_bundles(
         layer.concentric_id = merged_concentric.db_id
         layer.idx = layer_offset + i
 
+    # deleting a bundle drops what points at it, so hand the route tags and the cables over first
+    cable_rows = ptables.pjt_bundle_cables_table
+
+    for old in (bundle_before.db_obj, bundle_after.db_obj):
+        for paths in (ptables.pjt_wire_paths_table, ptables.pjt_cable_paths_table):
+            for path in paths.for_bundle(old.db_id):
+                path.bundle_id = merged_db.db_id
+
+            if old.concentric:
+                for path in paths.for_concentric(old.concentric.db_id):
+                    path.concentric_id = merged_concentric.db_id
+
+        for row in cable_rows.for_bundle(old.db_id):
+            if cable_rows.find(merged_db.db_id, row.cable_id) is None:
+                row.bundle_id = merged_db.db_id
+            else:
+                row.delete()
+
     merged_obj = _bundle.Bundle(mainframe, merged_db)
 
     if orig_start_sibling is not None:
@@ -115,12 +133,9 @@ def merge_bundles(
 
     project.add_bundle(merged_obj)
 
-    # Waypoints and concentric layers from both originals have already
-    # been re-homed onto merged_db above, so each delete() finds nothing
-    # left of its own to clean up (see PJTBundle.delete's waypoint
-    # cleanup loop) -- their now-empty concentric rows are simply
-    # abandoned, same as any other orphaned row this codebase doesn't
-    # bother sweeping (there's no DB-enforced cascade for it either way).
+    # Waypoints, concentric layers, route tags and cables of both originals
+    # have already been re-homed onto merged_db above, so each delete()
+    # finds only its now-empty concentric row left to remove.
     for b in (bundle_before, bundle_after):
         if mainframe.get_selected() is b:
             b.set_selected(False)

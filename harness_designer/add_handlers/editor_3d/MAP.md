@@ -6,7 +6,9 @@ Package docstring only; no code. Notes this is the 3D-editor add-placement packa
 
 #### bundle.py
 
-`Bundle` — skeleton-first placement (`BUNDLE_PLACEMENT.md` section 3): phase 0 places the start (free, or snapped to a free transition branch); phase 1 grows the stop one waypoint at a time, ending on a fitting free branch or free space. Tracks a narrowing `(diameter_lo, diameter_hi)` range as branches attach; seeds the peg-board position once, at the end of a successful placement (`_seed_pegboard`). Module-level `drop_joint_layout` creates a `BundleLayout` marker exactly on a branch's shared joint point.
+`Bundle` — skeleton-first placement (`BUNDLE_PLACEMENT.md` section 3): phase 0 places the start (free, or snapped to a free transition branch); phase 1 grows the stop one waypoint at a time, ending on a fitting free branch or free space. Tracks a narrowing `(diameter_lo, diameter_hi)` range as branches attach; seeds the peg-board position once, at the end of a successful placement (`_seed_pegboard`). A branch attach (`Transition.add_bundle`) puts the layouts on the branch point (`handlers/bundle_layout_handler.ensure_branch_layouts`); this handler makes only the waypoint layouts.
+
+A bundle plugged into a branch that has wires or cables routed onto it tags their route rows with the bundle, and the cables become members (`concentric_edit_handler.add_cable`).
 
 #### bundle_layout.py
 
@@ -31,6 +33,8 @@ Package docstring only; no code. Notes this is the 3D-editor add-placement packa
 #### housing.py
 
 `Housing` — single-click placement, floats freely (no attach targets/snapping), locks in on the first non-drag click. Finalizes the housing's peg-board position **before** `update_cavities()` runs, since that call reads the housing's current peg-board position to compute each cavity's own — doing it in the other order used to create every cavity against a stale pre-placement position (fixed 2026-09-07).
+
+(2026-12-31) After placing, calls `obj3d.request_model()` so a part with no model gets one built.
 
 #### note.py
 

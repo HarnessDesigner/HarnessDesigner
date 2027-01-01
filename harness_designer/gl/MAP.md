@@ -32,6 +32,16 @@ its tier is drained and deleted), lock a long arena that cannot take a model mov
 uses, and slide the fragmented ones. It never touches its input and a second plan on its own result is empty. No GL, so it can
 be tried in plain Python; `vbo.py`'s `PooledVBOHandler._execute` replays the steps on real buffers.
 
+**Threads (2026-12-31):** `arena_pool.LOCK` (an `rw_lock.RWLock`, ONE for every arena of every pool) is on the allocations and
+free ranges: any number of readers, or one writer. Every `ArenaMap` method takes its side itself (`@LOCK.reads` /
+`@LOCK.writes`); go through the arena's models with `keys()` / `is_empty`, never the `allocations` dictionary. A maintenance
+pass holds `write()` from the plan to the end of the replay. ⚠ It is the INNERMOST lock: nothing may ask for `VBO_LOCK` or
+`VBOSingleton._instances_lock` while holding it, which is why `_maintain` asks `_desired_tiers` before and calls `_executed`
+after. ⚠ A weak reference callback that reaches the arenas (`VBOSingleton._remove_ref`, `WirePool.release`) starts with
+`if _arena_pool.LOCK.defer(...): return`; a new one must too, or it can deadlock or change a free list in the middle of
+`allocate`. Why: copying an arena for the planner while another thread freed a model raised "dictionary changed size during
+iteration", and two threads changing one arena broke its free list.
+
 #### context.py
 
 `GLContext` — thread-safe, re-entrant wrapper around a `QOpenGLWidget`'s `makeCurrent()`/
@@ -63,6 +73,8 @@ under `editor3d.context`) could run while another canvas was painting and its `d
 paint with no context: every GL call failed with `GL_INVALID_OPERATION` and Qt finished the paint with
 an access violation. Not covered: the raw `QOpenGLContext` code in `app.py`, `gl/info.py` and
 `ray_tracing/renderer.py` (start-up / offscreen, never inside a paint).
+
+**2026-12-28:** `CONTEXTS.use_no_context()` marks a thread that has no GL context and wants none (the peg board rope pull thread): `with canvas.context:` does nothing on it, as on a render thread, but `has_own_context` stays `False`.
 
 #### events.py
 
@@ -136,7 +148,7 @@ context's (deleting another context's id would delete an unrelated VAO of this o
 `acquire()`/`release()` — a different, unrelated pair from `GLContext`'s, deliberately kept as a
 manual acquire/release) so every object sharing a model reuses the same uploaded GPU data;
 `NonPooledVBOHandler` extends `VBOHandlerBase.render()` via `super()` for private, non-shared
-single-buffer meshes (e.g. decals, gizmo geometry). `VBOHandlerBase.render_raw(program, position, rotation, scale, smooth, first=0, count=None)` (2026-11-14) is `render` for a caller that already holds plain floats and wants a range of the mesh: no `Point` / `Angle`, no `float(str(v))` per component, and it can draw only vertices `first` to `first + count` (the rotation rings draw their hovered tick on its own out of the one mesh that holds all 360). `position` and `scale` must be tuples of three floats and `rotation` a list of four (`w, x, y, z`): those are the program setters' hints, which the compiled build enforces exactly. `NonPooledVBOHandler.render_raw` rebuilds a dirty VAO first, as its `render` does.
+single-buffer meshes (e.g. decals, gizmo geometry). `VBOHandlerBase.render_raw(program, position, rotation, scale, smooth, first=0, count=None)` (2026-11-14) is `render` for a caller that already holds plain floats and wants a range of the mesh: no `Point` / `Angle` to convert, and it can draw only vertices `first` to `first + count` (the rotation rings draw their hovered tick on its own out of the one mesh that holds all 360). `position` and `scale` must be tuples of three floats and `rotation` a list of four (`w, x, y, z`): those are the program setters' hints, which the compiled build enforces exactly. `NonPooledVBOHandler.render_raw` rebuilds a dirty VAO first, as its `render` does. The two `glGetError` checks after `glBufferData` read the error once before the call too: with `Config.debug.opengl.error_checking` off, an error from an earlier call is still queued and would be blamed on the new buffer.
 
 #### floor_outline.py
 
@@ -161,18 +173,27 @@ takes the gate BEFORE `frame_lock` for that reason).
 (2026-12-09) `one_redraw()` gives the set of canvases it is holding. The drag step takes its own canvas out when a render
 thread will draw it (the render thread has been asked for the picture and has the paint done when it is finished), or the posted paint showed the old picture again first.
 
+**2026-12-28:** `one_redraw()` holds redraws per thread (the rope pull thread opens one too), and `CanvasBase.update`/`repaint`/`Refresh` ask `hold()` before looking at which thread they are on.
+
+#### rw_lock.py
+
+`RWLock` (2026-12-31, moved out of `vbo_lock.py` so the arena bookkeeping can use the same lock): any number of threads reading,
+or one writing; reentrant per thread, a writer may also read, a waiting writer holds back new readers (so writes arriving back
+to back with no gap keep readers out for the whole run); `write()` while only reading raises. `read()` / `write()` are context
+managers, `reads` / `writes` decorators, `defer(func, *args)` holds a call back until the calling thread is out of the lock and
+returns `False` when it is not in it (for weak reference callbacks). Users: `vbo_lock.VBO_LOCK`, `arena_pool.LOCK`. No GL.
+
 #### vbo_lock.py
 
-`VBO_LOCK`, the one read/write lock on the GPU buffers the canvases share (new 2026-12-09): any number of threads drawing, or one
-thread writing; a waiting writer holds back new readers; reentrant per thread; `write()` ends with `glFinish` (when a context is
-current) so the other contexts see the data. **The buffer classes take it themselves, callers never do**: `vbo.py` (`render` /
+`VBO_LOCK`, the one read/write lock on the GPU buffers the canvases share (new 2026-12-09): an `rw_lock.RWLock` whose
+outermost `write()` ends with `glFinish` (when a context is current) so the other contexts see the data. **The buffer classes take it themselves, callers never do**: `vbo.py` (`render` /
 `render_raw` read; building, `update`, `release`, `evict` write, through the `@_vbo_lock.writes` decorator), `wire_pool.set_rows`
 and the maintenance pass in `arena_buffer.py` write, `wire_batch.flush` reads. A new method that changes a shared buffer must be
-decorated, and a new draw from one must hold `read()`. Its semaphores are `threading.Lock` (binary), not `threading.Semaphore`,
-which cost 6 us a draw. Order: GL context, then `VBO_LOCK`, then `VBOSingleton._instances_lock` (which is why a model lookup
-that finds nothing takes the write side before `_instances_lock`). `write()` while the same thread is reading raises (it would
-deadlock), so nothing inside a `read()` block may build or change a buffer. `release_model_allocation` and `WirePool.release`
-are bookkeeping and stay unlocked: a weak-reference callback can run them in the middle of a draw. Not locked, because only one
+decorated, and a new draw from one must hold `read()`. The lock's semaphores are `threading.Lock` (binary), not
+`threading.Semaphore`, which cost 6 us a draw. Order: GL context, then `VBO_LOCK`, then `VBOSingleton._instances_lock` (which
+is why a model lookup that finds nothing takes the write side before `_instances_lock`), then `arena_pool.LOCK`. Nothing inside
+a `read()` block may build or change a buffer. `release_model_allocation` and `WirePool.release` do not take `VBO_LOCK`
+(bookkeeping only; a weak-reference callback can run them in the middle of a draw), only `arena_pool.LOCK`. Not locked, because only one
 canvas uses them: `wire_batch.py`'s entry buffers, `floor_outline.py`'s buffer (both `threading.local`: each canvas draws on its
 own thread, `canvas_base/render_thread.py`), peg-board textures. The floors take it (`set` writes, `render` reads).
 

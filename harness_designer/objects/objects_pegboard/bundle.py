@@ -30,6 +30,7 @@ from ...shapes import cylinder as _cylinder
 from ... import utils as _utils
 from ...handlers import bundle_diameter as _bundle_diameter
 from ... import check_types as _check_types
+from ... import step_batch as _step_batch
 from ...rope_pull import offline_store as _offline_store
 from ... import config as _config
 from ... import debug as _debug
@@ -148,7 +149,7 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         self._waypoint_points: list[_point.Point] = []
 
         # See suspend_updates/resume_updates/_recalculate_geometry.
-        self._update_suspended = False
+        self._suspend_depth = 0
         self._update_pending = False
 
         position = self._p1
@@ -321,10 +322,12 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         """
         Hold back geometry rebuilds while several of the bundle's points move.
 
+        May be nested; the rebuild is made when the outermost block ends.
+
         See :meth:`resume_updates`.
         """
 
-        self._update_suspended = True
+        self._suspend_depth += 1
 
     @_debug.logfunc
     @_check_types.do
@@ -337,11 +340,13 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         :type recalculate: bool
         """
 
-        self._update_suspended = False
+        self._suspend_depth -= 1
+        if self._suspend_depth:
+            return
 
         was_pending = self._update_pending
         self._update_pending = False
-        if recalculate and was_pending:
+        if recalculate and was_pending and not _step_batch.later(self._recalculate_geometry):
             self._recalculate_geometry()
 
     @_debug.logfunc
@@ -497,11 +502,15 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         return _angle.Angle.from_axis_angle(axis, angle)
 
     @_check_types.do
-    def _segment_transforms(self) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
+    def _segment_transforms(self, ray: tuple[np.ndarray, np.ndarray] | None = None) -> Iterator[tuple[_point.Point, _angle.Angle, _point.Point, float]]:
         """
         Yield the placement of each segment of the path.
 
         Segments shorter than 1e-6 are skipped.
+
+        :param ray: ``(origin, direction)`` of a pick ray. Segments the ray cannot hit are
+                    then left out, before their placement is built. None yields all.
+        :type ray: tuple[:class:`numpy.ndarray`, :class:`numpy.ndarray`] | None
 
         :returns: A generator of ``(position, angle, scale, length)`` tuples.
         :rtype: Iterator[tuple[:class:`~harness_designer.geometry.point.Point`, :class:`~harness_designer.geometry.angle.Angle`, :class:`~harness_designer.geometry.point.Point`, float]]
@@ -509,10 +518,19 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
         diameter = self._scale.x
 
+        reach = 0.0
+        if ray is not None:
+            (x1, y1, _z1), (x2, y2, _z2) = self._vbo.local_aabb
+            # the farthest the drawn cross section gets from the segment, with a margin for rounding
+            reach = 1.01 * math.hypot(float(max(abs(x1), abs(x2)) * diameter), float(max(abs(y1), abs(y2)) * diameter))
+
         for seg_p1, seg_p2 in self._segments():
             seg_vec = seg_p2 - seg_p1
             seg_len = float(np.linalg.norm(seg_vec))
             if seg_len < 1e-6:
+                continue
+
+            if ray is not None and not self._ray_passes_near(ray[0], ray[1], seg_p1, seg_p2, reach):
                 continue
 
             direction = seg_vec / seg_len
@@ -538,7 +556,7 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
 
         self._twist_plan = None
 
-        if self._update_suspended:
+        if self._suspend_depth:
             self._update_pending = True
             return
 
@@ -705,7 +723,7 @@ class Bundle(_base_pegboard.BasePegboard, _mixins.WaypointDragMixin, _tube.TubeM
         if len(vertices_local) % 3:
             return False
 
-        for seg_position, seg_angle, seg_scale, _seg_len in self._segment_transforms():
+        for seg_position, seg_angle, seg_scale, _seg_len in self._segment_transforms((ray_origin, ray_dir)):
             ray_object = ray_origin - seg_position.as_numpy
 
             vertices = (vertices_local * seg_scale.as_numpy) @ seg_angle

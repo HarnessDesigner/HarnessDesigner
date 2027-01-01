@@ -1058,7 +1058,9 @@ class HousingSlots3D:
             matrix = self._pools.angles.array(self._cavity_angles, 'matrix').reshape(count, ANGLES_PER_CAVITY, 3, 3)
 
             q_acc = _batch.compose(quat[:, ANGLE_CAVITY].astype(np.float64), delta)
-            modes = np.where(plan.cavity_known, _MODE_OBB, _MODE_SKIP)
+            # A cavity has no model: its Euler angles are simply those of its quaternion. Reading them off its box with
+            # face 4 (the wire end) as "forward" stored angles 180 degrees from the rotation, and whatever copied them was turned
+            modes = np.where(plan.cavity_known, _MODE_MATRIX, _MODE_SKIP)
 
             new_euler, keep = self._angles_from_obb(
                 q_acc, plan.cavity_model, plan.cavity_local, plan.cavity_fwd, plan.cavity_up,

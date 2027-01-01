@@ -110,11 +110,31 @@ the plugin's folder, so a plugin can ship its own wheel). They are installed by 
 activation-time `RegisterPlugin` call, before the plugin's own library imports, so a plugin writes
 `RegisterPlugin(...)` first and `import google.genai` after it.
 
-All missing libraries of one plugin go to ONE in-process `pip._internal.cli.main` call, `pip install
---target <appdata>/plugin_libs`, with **no child process** (a bare `python.exe` in the frozen app has
-no standard library, so no `python -m pip`; one lock serialises installs; pip cannot be cancelled
-once started). Checked by spying on `subprocess.Popen` / `os.system` / `os.spawn*` around a real
-install of a wheel from disk and of a wheel from the index: nothing is started. What makes that true:
+All missing libraries of one plugin are installed together, in two steps (2026-12-27):
+
+1. **pip downloads** the wheels: an in-process `pip._internal.cli.main` call, `pip download`, into
+   `<appdata>/plugin_wheels/download`. Versions already in `plugin_libs` are passed as constraints
+   first, because other plugins use them; only if that does not resolve are others accepted.
+2. **The application unpacks** them into `<appdata>/plugin_libs` itself (`libraries._unpack`):
+   folders are merged, files are created in place, another version of the same project is removed
+   first (by its `RECORD`), a distribution that is already complete is left alone, and `RECORD` is
+   written last. `.data/scripts`, `headers` and `data` are not installed.
+
+`pip install` is **never** run in the application's process. `pip install --target` was used before
+and broke in three ways: it adds a `sys.addaudithook` import hook that cannot be removed (every later
+import warns, and raises from pip 26.3); it skips a folder that exists already, so a second package in
+a shared namespace folder (`google/`) is silently left out; and it moves packages out of a
+`tempfile.mkdtemp` folder, whose owner / administrators-only permissions (CPython 3.13+ on Windows)
+go along, so what was installed while the application ran elevated cannot be read in a normal run.
+
+**Restart.** An imported library cannot be replaced. If an install would replace one, the wheels are
+moved to `plugin_wheels/waiting-<time>`, the activation fails with a message asking for a restart,
+and `add_to_path()` unpacks them at the next start before the folder goes on `sys.path`.
+
+**No child process** (a bare `python.exe` in the frozen app has no standard library, so no
+`python -m pip`; one lock serialises installs; pip cannot be cancelled once started). Checked by
+spying on `subprocess.Popen` / `os.system` around real downloads of wheels from a local folder.
+What makes that true:
 
 - **Wheels only.** pip is run with `--only-binary=:all:`, so neither the library nor any of its
   dependencies is built from source. Building is where pip starts child processes (the PEP 517
@@ -260,7 +280,7 @@ Also open: where a plugin keeps its own settings (a scoped part of `Config` / th
   values, never secrets). The existing `PreferencesPage` / `fields` building blocks are still tied to `Config` paths that only the
   application defines, so a plugin's settings page writes through `load_settings` / `save_settings` itself — in progress separately from this
   file; record its design here once built.
-- Not tested in the frozen build (that the bundled pip imports and runs there; the no-child-process
-  result was measured from source, on Python 3.11 with pip 26.0.1, with `PIP_KEYRING_PROVIDER` and
-  the user-agent patch relying on those internals: `pip._internal.network.session.user_agent` is
-  patched only if it exists, an older pip simply keeps its own probe).
+- Not tested in the frozen build (that the bundled pip imports and runs there; the build does
+  `--collect-all=pip`). Measured from source on 3.14t with pip 26.2.2. The user-agent patch relies on
+  a pip internal: `pip._internal.network.session.user_agent` is patched only if it exists, an older
+  pip simply keeps its own probe.

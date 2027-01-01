@@ -10,10 +10,12 @@ convert the stored view bounds between a list string and nested lists.
 from typing import Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 
 import ast
+import sys
 import numpy as np
 
 from .pjt_bases import PJTEntryBase, PJTTableBase, DefaultStoredValue, DefaultStoredValueType
 from .mixins import ColorMixin
+from . import table_data as _table_data
 from ... import check_types as _check_types
 from ...crash_dump import capturable, dump_property
 
@@ -112,6 +114,34 @@ class ProjectsTable(PJTTableBase):
         from ..create_database import projects
 
         projects.pjt_table.update_fields(self)
+
+    @_check_types.do
+    def load_cache(self) -> None:
+        """
+        Load every project's row into the table cache.
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        cache = _table_data.TableData(self.__table_name__, self.field_names)
+        cache.load(self._con, 0, sys.maxsize)
+        cache.set_wake(self.db.writer.wake)
+        self._cache = cache
+
+    @_check_types.do
+    def refresh(self) -> None:
+        """
+        Load the table again, to see the projects other users and programs have added.
+
+        Left as it is while changes are waiting that cannot be written yet: loading over them would undo them in the cache.
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        if self.db.writer.flush():
+            self.load_cache()
 
     @_check_types.do
     def __iter__(self) -> _Iterable["Project"]:
@@ -268,9 +298,7 @@ class Project(PJTEntryBase, ColorMixin):
         :rtype: int | float | str | bytes | None
         """
 
-        self._table.execute(
-            f'SELECT {column} FROM {self._table.table_name} WHERE id = ?;', (self._db_id,))
-        return self._table.fetchall()[0][0]
+        return self._table.select(column, id=self._db_id)[0][0]
 
     _stored_name: str | DefaultStoredValueType = DefaultStoredValue
 

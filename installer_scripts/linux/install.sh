@@ -20,7 +20,7 @@ set -euo pipefail
 APP_NAME="harness_designer"
 APP_BINARY="HD"
 APP_DISPLAY_NAME="Harness Designer"
-APP_VERSION="1.0.0"
+APP_VERSION="0.1.0a"
 ICON_NAME="harness_designer"
 
 # ── Defaults ──────────────────────────────────────────────────────────────────

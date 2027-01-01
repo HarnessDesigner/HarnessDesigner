@@ -158,7 +158,10 @@ class BootsTable(TableBase):
         self.execute(f'SELECT id, {field_name} FROM boots WHERE {field_name} LIKE ?;', (f'%{part_number}%',))
         rows = self.fetchall()
         for db_id, compat in rows:
-            compat = compat[1:-1].split(', ')
+            if compat.startswith('['):
+                compat = compat[1:-1]
+
+            compat = compat.split(', ')
 
             if part_number not in compat:
                 continue

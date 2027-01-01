@@ -1099,8 +1099,9 @@ class PJTCircuit(PJTEntryBase, NameMixin, NotesMixin):
         """
         Find the circuits that heat this one, and it them.
 
-        Starting here, every bundle a circuit's wires run through is collected, then
-        every circuit that has a wire in one of those bundles, and so on.
+        Starting here, every bundle a circuit's wires and cable conductors run through
+        is collected, then every circuit that has one in one of those bundles, and so
+        on.
 
         :returns: ``(circuits, bundles)``: the circuits by id, this one included, and
                   the bundles. ``bundles`` is empty when none of this circuit's wires is
@@ -1109,6 +1110,7 @@ class PJTCircuit(PJTEntryBase, NameMixin, NotesMixin):
         """
 
         wires_table = self._table.db.pjt_wires_table
+        conductors_table = self._table.db.pjt_cable_conductors_table
         circuits = {self._db_id: self}
         bundles = {}
         queue = deque([self])
@@ -1116,7 +1118,7 @@ class PJTCircuit(PJTEntryBase, NameMixin, NotesMixin):
         while queue:
             circuit = queue.popleft()
 
-            for wire in circuit.wires:
+            for wire in circuit.wires + circuit.cable_conductors:
                 for bundle in wire.bundles:
                     if bundle.db_id in bundles:
                         continue
@@ -1125,7 +1127,10 @@ class PJTCircuit(PJTEntryBase, NameMixin, NotesMixin):
                     bundles[bundle.db_id] = data
 
                     for wire_id in data.wire_ids:
-                        circuit_id = wires_table.select('circuit_id', id=wire_id)[0][0]
+                        # a bundle's members are wires and the conductors of its cables, each in its own table
+                        rows = (wires_table.select('circuit_id', id=wire_id) or
+                                conductors_table.select('circuit_id', id=wire_id))
+                        circuit_id = rows[0][0]
 
                         if circuit_id is not None and circuit_id not in circuits:
                             circuits[circuit_id] = self._table[circuit_id]

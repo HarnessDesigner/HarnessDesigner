@@ -109,7 +109,10 @@ class WireLayout(_base_schematic.BaseSchematic):
     @_check_types.do
     def render(self, shaders: "_shaders.ShaderProgram") -> None:
         """
-        Draw the handle, thinned on a shield wire.
+        Draw the handle: hidden on a bend until picked out, thin on a shield wire.
+
+        A wire rounds its corners, so a handle on a bend would poke out past it. It is
+        only drawn while it is selected or highlighted, and can be clicked either way.
 
         On a bend or end of a shield wire, which is thin, a handle of the full wire size
         would show as a dot that appears and disappears as the route changes, so it is
@@ -121,7 +124,15 @@ class WireLayout(_base_schematic.BaseSchematic):
 
         from . import wire as _wire_view
 
-        if self._position is None or self._scale is None or id(self._position) not in _wire_view.THIN_POINTS:
+        if self._position is None or self._scale is None:
+            super().render(shaders)
+            return
+
+        if self._material is self._unselected_material and _wire_view.is_bend(self._position):
+            self._mark_pickable()
+            return
+
+        if id(self._position) not in _wire_view.THIN_POINTS:
             super().render(shaders)
             return
 
@@ -133,6 +144,24 @@ class WireLayout(_base_schematic.BaseSchematic):
             super().render(shaders)
         finally:
             self._scale = real_scale
+
+    @_check_types.do
+    def _mark_pickable(self) -> None:
+        """
+        Keep a handle that is not drawn this frame clickable.
+
+        Picking only looks at objects marked visible in the frame, which drawing does.
+        """
+
+        if not self.is_visible or self._vbo is None:
+            return
+
+        if self._vbo.is_dirty:
+            self._compute_aabb()
+            self._compute_obb()
+
+        self._aabb_manager.mark_visible(self._aabb_index)
+        self._obb_manager.mark_visible(self._obb_index)
 
     @_check_types.do
     def can_rotate(self) -> bool:

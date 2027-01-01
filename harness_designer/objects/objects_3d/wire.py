@@ -290,8 +290,7 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
 
         from ...handlers import wire_topology as _wire_topology  # NOQA -- avoid a cycle at import time
 
-        self._hidden_waypoint_ids = _wire_topology.hidden_waypoint_ids(
-            self.mainframe.project.ptables, self.db_obj.db_id, '3d')
+        self._hidden_waypoint_ids = _wire_topology.hidden_waypoint_ids(self.db_obj, '3d')
 
     @_check_types.do
     def refresh_waypoints(self) -> None:

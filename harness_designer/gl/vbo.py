@@ -92,7 +92,7 @@ class _MeshArena(_arena_buffer.BufferArena):
         :raises ValueError: If the array length does not match the allocation.
         """
 
-        alloc = self.allocations[key]
+        alloc = self.get_allocation(key)
 
         if len(data) != alloc.count * FLOATS_PER_VERTEX:
             raise ValueError('packed array length does not match the allocation: '
@@ -215,6 +215,11 @@ class VBOSingleton(type):
         :param ref: The weak reference whose handler was collected.
         :type ref: weakref.ref
         """
+
+        # The collector can run this in the middle of this thread's own work on the arenas. It takes locks of its own, so it
+        # waits until the thread is out of that one.
+        if _arena_pool.LOCK.defer(cls._remove_ref, ref):
+            return
 
         with cls._instances_lock:
             for key, value in cls._instances.items():
@@ -900,9 +905,10 @@ class VBOHandlerBase:
             # -> normalMode=0 -> smooth shading), not int(smooth).
             program.normal_mode = int(not smooth)
 
-        program.position = position.as_float
-        program.rotation = [float(str(v)) for v in angle.as_quat_numpy.tolist()]
-        program.scale = scale.as_float
+        # the arrays already hold what the card takes: no turning each number into text and back
+        program.position = tuple(position.as_numpy.tolist())
+        program.rotation = angle.as_quat_numpy.tolist()
+        program.scale = tuple(scale.as_numpy.tolist())
 
         # Attribute offsets (including the arena allocation base) are baked
         # into the VAO, so drawing always starts at vertex 0.  Compaction
@@ -1134,6 +1140,10 @@ class NonPooledVBOHandler(VBOHandlerBase):
             vbo = GL.glGenBuffers(1)
 
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, vbo)
+
+        # with error checking off an error from an earlier call is still waiting: take it, so the check below is
+        # about this call alone
+        GL.glGetError()
 
         GL.glBufferData(GL.GL_ARRAY_BUFFER, data.nbytes, data, GL.GL_DYNAMIC_DRAW)
 
@@ -1786,7 +1796,7 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
         desired: dict[str, int] = {}
 
         for arena in cls._model_arenas:
-            for key in arena.allocations:
+            for key in arena.keys():
                 handler = cls.get(key)
 
                 if handler is None:
@@ -1898,13 +1908,18 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
         :type key: str
         """
 
-        for arena in cls._model_arenas:
-            if arena.get_allocation(key) is None:
-                continue
+        # found and freed under one hold: a maintenance pass moves models between arenas and drops arenas
+        with _arena_pool.LOCK.write():
+            for arena in cls._model_arenas:
+                if arena.get_allocation(key) is None:
+                    continue
 
-            arena.free(key)
-            cls._request_maintenance()
-            break
+                arena.free(key)
+                break
+            else:
+                return
+
+        cls._request_maintenance()
 
     @classmethod
     @_vbo_lock.writes
@@ -1973,6 +1988,10 @@ class PooledVBOHandler(VBOHandlerBase, _arena_buffer.ArenaPoolBase, metaclass=VB
 
         vbo = GL.glGenBuffers(1)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, vbo)
+
+        # with error checking off an error from an earlier call is still waiting: take it, so the check below is
+        # about this call alone
+        GL.glGetError()
 
         GL.glBufferData(GL.GL_ARRAY_BUFFER, data.nbytes, data, GL.GL_STATIC_DRAW)
 

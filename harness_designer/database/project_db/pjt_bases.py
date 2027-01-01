@@ -18,6 +18,7 @@ base classes they derive from have been defined.
 from typing import Any, Iterable as _Iterable, TYPE_CHECKING, Union as _Union
 from collections.abc import Callable
 
+import heapq
 import weakref
 import threading
 import functools
@@ -580,12 +581,12 @@ class PJTTableBase:
     """
     Base class of one project database table.
 
-    The constructor creates or upgrades the SQL table. For the tables with
-    client-generated ids, :meth:`load_cache` then loads the project's rows into a
+    The constructor creates or upgrades the SQL table. :meth:`load_cache` then loads
+    the table's rows (the project's, for a project table) into a
     :class:`~harness_designer.database.project_db.table_data.TableData` cache that
-    answers every read. Writes go to the database and the cache together, except
-    during a gesture (see :meth:`PJTTables.begin_gesture`), when they are held in
-    the cache until the gesture ends.
+    answers every read and takes every change. The write thread writes the database
+    from it, when the gesture that is open ends (see :meth:`PJTTables.begin_gesture`)
+    or at once.
 
     Class attributes a subclass sets:
 
@@ -626,6 +627,9 @@ class PJTTableBase:
         self.__field_names__ = None
         self.__column_defaults__ = None
         self._cache: _table_data.TableData | None = None
+        # see hold_writes
+        self._held_columns: frozenset[str] = frozenset()
+        self._held: dict[bytes, dict] = {}
 
         if self.__table_name__ not in table_names:
             splash.SetText(f'Creating {self.__table_name__.replace("_", " ")} database table...')
@@ -671,12 +675,8 @@ class PJTTableBase:
         """
         Load this project's rows into the table cache with one query.
 
-        Only tables whose ids are project-scoped (``__uses_uuid_id__``) are cached. The
-        others keep reading the database.
+        ``ProjectsTable``, whose ids are not project-scoped, loads its whole table instead.
         """
-
-        if not self.__uses_uuid_id__:
-            return
 
         low, high = _project_id_bounds(self.project_id)
         cache = _table_data.TableData(self.__table_name__, self.field_names)
@@ -811,33 +811,6 @@ class PJTTableBase:
         return row
 
     @_check_types.do
-    def get_records(self, project_id: int) -> list[tuple]:
-        """
-        Read every row of a project straight from the database.
-
-        :param project_id: Project whose rows are read.
-        :type project_id: int
-
-        :returns: A tuple of the column names followed by one tuple per row, in the
-                  same column order.
-        :rtype: list[tuple]
-        """
-
-        low, high = _project_id_bounds(project_id)
-        self.execute(f'SELECT {", ".join(self.field_names)} FROM {self.__table_name__} WHERE id>=? AND id<=?;',
-                     (low, high))
-
-        rows = self.fetchall()
-        if rows:
-            rows = list(rows)
-        else:
-            rows = []
-
-        rows.insert(0, tuple(self.field_names))
-
-        return rows
-
-    @_check_types.do
     def set_project(self, project_id: int | None = None) -> None:
         """
         Set the project id this table works for.
@@ -895,14 +868,7 @@ class PJTTableBase:
         :rtype: tuple | None
         """
 
-        if self.__uses_uuid_id__:
-            return self._require_cache().row(item)
-
-        self._con.execute(f'SELECT * FROM {self.__table_name__} WHERE id = ?;',
-                          (item,))
-
-        for line in self._con.fetchall():
-            return line
+        return self._require_cache().row(item)
 
     @_check_types.do
     def __iter__(self) -> _Iterable[int | bytes]:
@@ -915,19 +881,7 @@ class PJTTableBase:
         :rtype: Iterable[int | bytes]
         """
 
-        if self.__uses_uuid_id__:
-            yield from self._require_cache().row_ids()
-            return
-
-        if self.project_id is None:
-            self._con.execute(f'SELECT id FROM {self.__table_name__};')
-        else:
-            low, high = _project_id_bounds(self.project_id)
-            self._con.execute(f'SELECT id FROM {self.__table_name__} WHERE id >= ? AND id <= ?;',
-                              (low, high))
-
-        for line in self._con.fetchall():
-            yield line[0]
+        yield from self._require_cache().row_ids()
 
     @property
     @_check_types.do
@@ -953,16 +907,7 @@ class PJTTableBase:
         :rtype: bool
         """
 
-        if self.__uses_uuid_id__:
-            return self._require_cache().contains(db_id)
-
-        self._con.execute(f'SELECT id FROM {self.__table_name__} WHERE id = ?;',
-                          (db_id,))
-
-        if self._con.fetchall():
-            return True
-
-        return False
+        return self._require_cache().contains(db_id)
 
     @_check_types.do
     def insert(self, **kwargs) -> int | bytes:
@@ -989,11 +934,11 @@ class PJTTableBase:
             new_id = _id_generator.generate_project_row_id(self._con, self.project_id)
 
             cache.insert(**self._complete_row(dict(kwargs, id=new_id.bytes)))
+            self.db.note_change(self.__table_name__, 'insert', (new_id.bytes,), None)
             return new_id.bytes
 
-        # ProjectsTable only -- no cache, never gesture-deferred, still
-        # AUTO_INCREMENT (there is no real project_id column for it to
-        # scope a Python-generated id against -- see _project_id_bounds()).
+        # ProjectsTable only: the database hands out its AUTO_INCREMENT id, so the row is written here and then read into
+        # the cache, with the values the database gave the columns that were left out.
         fields = []
         values = []
         args = []
@@ -1008,7 +953,10 @@ class PJTTableBase:
         self._con.execute(f'INSERT INTO {self.__table_name__} ({fields_sql}) VALUES ({values_sql});', args)
         self._con.commit()
 
-        return self._con.lastrowid
+        new_id = self._con.lastrowid
+        self._require_cache().load(self._con, new_id, new_id)
+
+        return new_id
 
     @_check_types.do
     def select(self, *args: str, OR: bool = False, **kwargs: Any) -> list[tuple]:
@@ -1031,48 +979,16 @@ class PJTTableBase:
         :rtype: list[tuple]
         """
 
-        if self.__uses_uuid_id__:
-            return self._require_cache().select(*args, OR=OR, **kwargs)
+        rows = self._require_cache().select(*args, OR=OR, **kwargs)
 
-        args_sql = ', '.join(args)
+        row_id = kwargs.get('id')
+        if self._held and isinstance(row_id, (bytes, int)):
+            # a value being held (see hold_writes) is the row's value now
+            held = self._held.get(row_id)
+            if held is not None:
+                rows = [tuple(held.get(column, value) for column, value in zip(args, row)) for row in rows]
 
-        kwarg_clauses = []
-        kwarg_params = []
-
-        for key, value in kwargs.items():
-            if value is None:
-                kwarg_clauses.append(f'{key} IS NULL')
-            else:
-                kwarg_clauses.append(f'{key} = ?')
-                kwarg_params.append(value)
-
-        if OR:
-            kwarg_clause = ' OR '.join(kwarg_clauses)
-            if kwarg_clauses:
-                kwarg_clause = f'({kwarg_clause})'
-        else:
-            kwarg_clause = ' AND '.join(kwarg_clauses)
-
-        # project_id must always be AND-ed against the kwarg clause, even
-        # when OR=True -- otherwise "id BETWEEN low AND high OR <kwargs>"
-        # matches every row in the project regardless of the kwargs.
-        where_parts = []
-        where_params = []
-        if self.__uses_uuid_id__:
-            low, high = _project_id_bounds(self.project_id)
-            where_parts.append('(id >= ? AND id <= ?)')
-            where_params.extend((low, high))
-
-        if kwarg_clause:
-            where_parts.append(kwarg_clause)
-            where_params.extend(kwarg_params)
-
-        where_clause = ' AND '.join(where_parts)
-        where = f' WHERE {where_clause}' if where_clause else ''
-
-        self._con.execute(f'SELECT {args_sql} FROM {self.__table_name__}{where};', where_params)
-        res = self._con.fetchall()
-        return res
+        return rows
 
     @_check_types.do
     def read_many(self, fields: list[str], db_ids: list[bytes]) -> list[tuple | None]:
@@ -1127,14 +1043,47 @@ class PJTTableBase:
         :type db_id: int | bytes
         """
 
-        if self.__uses_uuid_id__:
-            self._require_cache().delete(db_id)
-            return
+        self._held.pop(db_id, None)
+        self._require_cache().delete(db_id)
+        self.db.note_change(self.__table_name__, 'delete', (db_id,), None)
 
-        self._con.execute(f'DELETE FROM {self.__table_name__} WHERE id = ?;',
-                          (db_id,))
+    @_check_types.do
+    def hold_writes(self, columns: frozenset[str]) -> None:
+        """
+        Keep changes of some columns aside instead of putting them in the cache.
 
-        self._con.commit()
+        For values that change on every step of a drag (positions and angles): the cache and the database only need the
+        last one, which :meth:`write_held` puts there. Until then :meth:`select` by ``id`` returns the held value.
+
+        :param columns: A change is held when every column it sets is one of these.
+        :type columns: frozenset[str]
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        self._held_columns = columns
+
+    @_check_types.do
+    def write_held(self) -> None:
+        """
+        Put the last value of everything held into the cache, and hold nothing more.
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        held, self._held = self._held, {}
+        self._held_columns = frozenset()
+        groups: dict[tuple, list[tuple]] = {}
+
+        for row_id, values in held.items():
+            columns = tuple(sorted(values))
+            if columns:
+                groups.setdefault(columns, []).append((*[values[column] for column in columns], row_id))
+
+        for columns, rows in groups.items():
+            self.batch_update(list(columns), rows)
 
     @_check_types.do
     def update(self, db_id: int | bytes, **kwargs) -> None:
@@ -1151,21 +1100,26 @@ class PJTTableBase:
         :type kwargs: Any
         """
 
-        if self.__uses_uuid_id__:
-            self._require_cache().change(db_id, **kwargs)
+        # a missing row goes on to change(), which raises for it
+        if self._held_columns and kwargs and kwargs.keys() <= self._held_columns and db_id in self:
+            self._held.setdefault(db_id, {}).update(kwargs)
             return
 
-        fields = []
-        values = []
+        held = self._held.get(db_id)
+        if held is not None:
+            # a column changed here is newer than what is being held for it
+            for column in kwargs:
+                held.pop(column, None)
 
-        for key, value in kwargs.items():
-            fields.append(f'{key} = ?')
-            values.append(value)
+        cache = self._require_cache()
 
-        fields_sql = ', '.join(fields)
-        values.append(db_id)
-        self._con.execute(f'UPDATE {self.__table_name__} SET {fields_sql} WHERE id = ?;', values)
-        self._con.commit()
+        # a change waits for the frame being drawn and, from a loader thread, for the main thread, so one that
+        # changes nothing is not made
+        if kwargs and cache.holds(db_id, kwargs):
+            return
+
+        cache.change(db_id, **kwargs)
+        self.db.note_change(self.__table_name__, 'change', (db_id,), frozenset(kwargs))
 
     @_check_types.do
     def batch_update(self, field_names: list, rows: list) -> None:
@@ -1183,81 +1137,61 @@ class PJTTableBase:
         if not rows:
             return
 
-        if self.__uses_uuid_id__:
-            self._require_cache().change_many(field_names, rows)
+        if self._held_columns and field_names and set(field_names) <= self._held_columns:
+            for row in rows:
+                self._held.setdefault(row[-1], {}).update(zip(field_names, row))
             return
 
-        set_clause = ', '.join(f'{f} = ?' for f in field_names)
-        sql = f'UPDATE {self.__table_name__} SET {set_clause} WHERE id = ?'
-        self._con.executemany(sql, rows)
-        self._con.commit()
+        if self._held:
+            for row in rows:
+                held = self._held.get(row[-1])
+                if held is not None:
+                    for column in field_names:
+                        held.pop(column, None)
+
+        self._require_cache().change_many(field_names, rows)
+        self.db.note_change(self.__table_name__, 'change', tuple(row[-1] for row in rows), frozenset(field_names))
 
     @_check_types.do
-    def batch_insert(self, rows: list[dict], commit: bool = True) -> None:
+    def batch_insert(self, rows: list[dict]) -> None:
         """
-        Insert many complete rows into this table in ONE ``executemany``.
+        Insert many rows into the cache in one call.
 
-        Unlike :meth:`insert`, there is no read-back: every row here already carries an
-        explicit value for every column (id included), so there is no database-computed
-        default left to discover. This is what lets a caller building hundreds of rows
-        at once (e.g. a housing's cavity set, see ``PJTHousingsTable.insert`` and
-        ``PJTHousing.update_cavities``) do it as one statement instead of looping a
-        per-row ``insert()``.
+        The write thread writes them (at once, or when the gesture that is open ends). It writes each table on its own and
+        does not order tables by foreign key (the database does not enforce them), so a caller no longer has to insert the
+        tables in dependency order.
 
-        Trade-off that comes with skipping the read-back: a caller that wants every
-        row's columns to exactly match the schema's OWN defaults
-        (``create_database/cavities.py`` etc.) has to keep its own copy of those
-        defaults up to date by hand, unlike ``insert()``'s read-back, which tolerates
-        the live table carrying columns beyond what any one INSERT names (e.g. a column
-        kept around from an earlier schema revision) because it asks the database what
-        actually landed instead of assuming. A schema change that adds, removes, or
-        re-defaults a column must update every :meth:`batch_insert` caller for that
-        table in the same change, or the next call raises (see below) rather than
-        silently drifting.
-
-        For a cached table the rows go into the cache in one call and the write thread writes them (at once, or when the
-        gesture that is open ends). The write thread writes each table on its own and does not order tables by foreign key (the
-        database does not enforce them), so a caller no longer has to insert the tables in dependency order or share one
-        commit.
-
-        :param rows: Every row to insert, each a dict of column values (id included). For a cached table a column left out
-                     takes its default (see :meth:`_complete_row`); a table with no cache needs every column.
+        :param rows: Every row to insert, each a dict of column values, ``id`` included. A column left out takes its default
+                     (see :meth:`_complete_row`).
         :type rows: list[dict]
 
-        :param commit: Only used by a table with no cache, where it commits after the insert. A cached table ignores it: the
-                       write thread decides when to commit.
-        :type commit: bool
-
-        :raises ValueError: A cached table: a row names a column the table does not have, or leaves out a column with no
-                            default that does not accept ``NULL``. A table with no cache: a row's keys don't match its columns
-                            exactly.
+        :raises ValueError: A row names a column the table does not have, or leaves out a column with no default that does not
+                            accept ``NULL``.
         """
 
         if not rows:
             return
 
-        if self.__uses_uuid_id__:
-            self._require_cache().insert_many([self._complete_row(row) for row in rows])
-            return
+        complete = [self._complete_row(row) for row in rows]
+        self._require_cache().insert_many(complete)
+        self.db.note_change(self.__table_name__, 'insert', tuple(row['id'] for row in complete), None)
 
-        fields = self.field_names
-        field_set = frozenset(fields)
+    @_check_types.do
+    def ids_after(self, cursor: bytes, count: int) -> list[bytes]:
+        """
+        The next row ids after a given one, smallest first.
 
-        for row in rows:
-            if set(row) != field_set:
-                raise ValueError(
-                    f'{self.__table_name__} batch_insert needs exactly {sorted(field_set)} per row, '
-                    f'got {sorted(row)}')
+        :param cursor: Id to start after.
+        :type cursor: bytes
 
-        columns = ', '.join(fields)
-        placeholders = ', '.join(['?'] * len(fields))
-        sql = f'INSERT INTO {self.__table_name__} ({columns}) VALUES ({placeholders});'
+        :param count: The most ids to return.
+        :type count: int
 
-        param_rows = [[row[field] for field in fields] for row in rows]
-        self._con.executemany(sql, param_rows)
+        :returns: The ids.
+        :rtype: list[bytes]
+        """
 
-        if commit:
-            self._con.commit()
+        return heapq.nsmallest(count, (row_id for row_id in self._require_cache().row_ids() if row_id > cursor))
 
     @property
     @_check_types.do
@@ -1284,77 +1218,52 @@ class PJTTableBase:
         return any([name for name in self.field_names if name.endswith('point2d_id')])
 
     @_check_types.do
-    def find_unreferenced_point3d_ids(self, candidate_ids: list[int]) -> list[int]:
+    def find_unreferenced_point3d_ids(self, candidate_ids: list[bytes]) -> list[bytes]:
         """
         Return the candidate 3D point ids that no row of this table refers to.
 
         :param candidate_ids: Point ids to check.
-        :type candidate_ids: list[int]
+        :type candidate_ids: list[bytes]
 
         :returns: The ids not referenced by any ``*point3d_id`` column.
-        :rtype: list[int]
+        :rtype: list[bytes]
         """
 
         return self._find_unreferenced_point_ids(candidate_ids, 'point3d_id')
 
     @_check_types.do
-    def find_unreferenced_point2d_ids(self, candidate_ids: list[int]) -> list[int]:
+    def find_unreferenced_point2d_ids(self, candidate_ids: list[bytes]) -> list[bytes]:
         """
         Return the candidate schematic point ids no row of this table refers to.
 
         :param candidate_ids: Point ids to check.
-        :type candidate_ids: list[int]
+        :type candidate_ids: list[bytes]
 
         :returns: The ids not referenced by any ``*point2d_id`` column.
-        :rtype: list[int]
+        :rtype: list[bytes]
         """
 
         return self._find_unreferenced_point_ids(candidate_ids, 'point2d_id')
 
     @_check_types.do
-    def _find_unreferenced_point_ids(self, candidate_ids: list[int], suffix: str) -> list[int]:
+    def _find_unreferenced_point_ids(self, candidate_ids: list[bytes], suffix: str) -> list[bytes]:
         """
         Return the candidate point ids NOT referenced by this table's point columns.
 
-        Every column whose name ends with ``suffix`` counts. A CTE defines the
-        candidates, which are LEFT JOINed against a UNION of every matching column; the
-        rows where the join found nothing are the ids not present in this table.
+        Every column whose name ends with ``suffix`` counts. The result is passed to the next table in the chain, so the set
+        only shrinks toward the confirmed orphans. The table's cache holds the open project's rows only, so another
+        project's points are never judged here.
 
-        The result is passed to the next table in the chain. Each table call can only
-        reduce or maintain the set, never grow it, so the set monotonically shrinks
-        toward the confirmed orphan set.
-
-        A project id range filter is applied to every SELECT in the UNION so that only
-        rows belonging to the currently open project are considered. This prevents a
-        cleanup pass on one seat from treating another project's mid-operation points
-        as orphaned when multiple users share the same database with different projects
-        open.
-
-        Query structure::
-
-            WITH candidates(id) AS (VALUES (?), (?), ...)
-            SELECT candidates.id
-            FROM candidates
-            LEFT JOIN (
-                SELECT col1 AS point_id FROM table
-                    WHERE id >= ? AND id <= ? AND col1 IN (?, ?, ...)
-                UNION
-                SELECT col2 FROM table
-                    WHERE id >= ? AND id <= ? AND col2 IN (?, ?, ...)
-            ) AS referenced ON candidates.id = referenced.point_id
-            WHERE referenced.point_id IS NULL;
-
-        :param candidate_ids: Ids still unconfirmed as referenced, passed in from the
-                              previous table call (or the full batch on the first).
-        :type candidate_ids: list[int]
+        :param candidate_ids: Ids still unconfirmed as referenced, passed in from the previous table call (or the full batch
+                              on the first).
+        :type candidate_ids: list[bytes]
 
         :param suffix: Column name suffix to match, e.g. ``'point3d_id'``.
         :type suffix: str
 
-        :returns: The candidates not found in this table for the current project. If
-                  the table has no column matching ``suffix``, the input list is
-                  returned unchanged so the chain continues.
-        :rtype: list[int]
+        :returns: The candidates no row of this table refers to. If the table has no column matching ``suffix``, the input
+                  list is returned unchanged.
+        :rtype: list[bytes]
         """
 
         if not candidate_ids:
@@ -1363,47 +1272,10 @@ class PJTTableBase:
         point_cols = [col for col in self.field_names if col.endswith(suffix)]
 
         if not point_cols:
-            # This table has no relevant columns — pass the set through unchanged
             return candidate_ids
 
-        params = [p for p in candidate_ids]
-        placeholders = ','.join('?' * len(params))
-
-        # CTE rows: one parameterized placeholder per candidate id (ids are
-        # now UUID bytes, not bare integers -- can't be inlined as literals)
-        cte_rows = ','.join('(?)' for _ in params)
-
-        # Each SELECT in the UNION filters to the currently open project by
-        # scanning the id range its rows fall in (see _project_id_bounds)
-        union_parts = [
-            f'SELECT {col} AS point_id '
-            f'FROM {self.__table_name__} '
-            f'WHERE id >= ? AND id <= ? AND {col} IN ({placeholders})'
-            for col in point_cols
-        ]
-        union_sql = ' UNION '.join(union_parts)
-
-        query = (f'WITH candidates(id) AS (VALUES {cte_rows}) '
-                 f'SELECT candidates.id '
-                 f'FROM candidates '
-                 f'LEFT JOIN ({union_sql}) AS referenced '
-                 f'ON candidates.id = referenced.point_id '
-                 f'WHERE referenced.point_id IS NULL;')
-
-        # CTE VALUES params first (matches their position in the query text),
-        # then one project_id (low, high) bound pair + one copy of the
-        # candidate params per column in the UNION.
-        low, high = _project_id_bounds(self.project_id)
-        all_params = params[:]
-        for _ in point_cols:
-            all_params.append(low)
-            all_params.append(high)
-            all_params.extend(params)
-
-        self._con.execute(query, all_params)
-
-        ret = {row[0] for row in self._con.fetchall() if row[0] is not None}
-        return list(ret)
+        referenced = self._require_cache().values_held(point_cols, set(candidate_ids))
+        return [point_id for point_id in candidate_ids if point_id not in referenced]
 
     @_check_types.do
     def execute(self, cmd: str, params: tuple | list | None = None) -> sqlite3.Cursor | None:
@@ -1480,6 +1352,7 @@ from .pjt_wire import PJTWiresTable  # NOQA
 from .pjt_wire_layout import PJTWireLayoutsTable  # NOQA
 from .pjt_wire_path import PJTWirePathsTable  # NOQA
 from .pjt_cable import PJTCablesTable  # NOQA
+from .pjt_bundle_cable import PJTBundleCablesTable  # NOQA
 from .pjt_cable_path import PJTCablePathsTable  # NOQA
 from .pjt_cable_conductor import PJTCableConductorsTable  # NOQA
 from .pjt_bundle_path import PJTBundlePathsTable  # NOQA
@@ -1635,6 +1508,7 @@ class PJTTables:
         self._pjt_cables_table = None
         self._pjt_cable_paths_table = None
         self._pjt_cable_conductors_table = None
+        self._pjt_bundle_cables_table = None
         self._pjt_project_plugins_table = None
 
         self._points2d = []
@@ -1654,6 +1528,9 @@ class PJTTables:
         # housing works out for a gesture is valid for that gesture only
         # (pjt_housing.py docstring, "POOLED 3D STORAGE", section 9).
         self._gesture_serial = 0
+        # see hold_geometry and add_change_listener
+        self._geometry_held = False
+        self._change_listeners: list[Callable] = []
 
         # The pooled 3D point / angle storage of every housing of the open project:
         # how it works is documented in the module docstring of pjt_housing.py
@@ -1676,6 +1553,9 @@ class PJTTables:
         self._writer = _write_thread.WriteThread(self.connector, self._write_stalled)
         self._writer.on_failure = self._on_write_failure
         self._writer.start()
+
+        # the projects table is read before any project is loaded
+        self._projects_table.load_cache()
 
     @property
     def writer(self) -> "_write_thread.WriteThread":
@@ -1762,6 +1642,7 @@ class PJTTables:
         """
 
         self.mainframe.unload()
+        self.write_held_geometry()
 
         # What the project that is closing still has waiting is written before its tables are replaced. A gesture still open
         # belongs to that project: it is closed here, and what it held is written too.
@@ -1799,53 +1680,89 @@ class PJTTables:
 
         self._current_count = 0
 
-        self._pjt_bundles_table = PJTBundlesTable(self, project_id, tables, Splash)
-        self._pjt_bundle_layouts_table = PJTBundleLayoutsTable(self, project_id, tables, Splash)
-        self._pjt_circuits_table = PJTCircuitsTable(self, project_id, tables, Splash)
-        self._pjt_points2d_table = PJTPoints2DTable(self, project_id, tables, Splash)
-        self._pjt_points3d_table = PJTPoints3DTable(self, project_id, tables, Splash)
-        self._pjt_housings_table = PJTHousingsTable(self, project_id, tables, Splash)
-        self._pjt_splices_table = PJTSplicesTable(self, project_id, tables, Splash)
-        self._pjt_transitions_table = PJTTransitionsTable(self, project_id, tables, Splash)
-        self._pjt_wires_table = PJTWiresTable(self, project_id, tables, Splash)
-        self._pjt_wire_layouts_table = PJTWireLayoutsTable(self, project_id, tables, Splash)
-        self._pjt_wire_paths_table = PJTWirePathsTable(self, project_id, tables, Splash)
-        self._pjt_bundle_paths_table = PJTBundlePathsTable(self, project_id, tables, Splash)
-        self._pjt_cavities_table = PJTCavitiesTable(self, project_id, tables, Splash)
-        self._pjt_terminals_table = PJTTerminalsTable(self, project_id, tables, Splash)
-        self._pjt_seals_table = PJTSealsTable(self, project_id, tables, Splash)
-        self._pjt_covers_table = PJTCoversTable(self, project_id, tables, Splash)
-        self._pjt_boots_table = PJTBootsTable(self, project_id, tables, Splash)
-        self._pjt_cpa_locks_table = PJTCPALocksTable(self, project_id, tables, Splash)
-        self._pjt_tpa_locks_table = PJTTPALocksTable(self, project_id, tables, Splash)
-        self._pjt_wire_markers_table = PJTWireMarkersTable(self, project_id, tables, Splash)
-        self._pjt_wire_service_loops_table = PJTWireServiceLoopsTable(self, project_id, tables, Splash)
-        self._pjt_notes_table = PJTNotesTable(self, project_id, tables, Splash)
-        self._pjt_concentrics_table = PJTConcentricsTable(self, project_id, tables, Splash)
-        self._pjt_concentric_layers_table = PJTConcentricLayersTable(self, project_id, tables, Splash)
-        self._pjt_concentric_wires_table = PJTConcentricWiresTable(self, project_id, tables, Splash)
-        self._pjt_transition_branches_table = PJTTransitionBranchesTable(self, project_id, tables, Splash)
-        self._pjt_points_pegboard_table = PJTPointsPegboardTable(self, project_id, tables, Splash)
-        self._pjt_pegboard_tables_table = PJTPegboardTablesTable(self, project_id, tables, Splash)
-        self._pjt_pegboard_sections_table = PJTPegboardSectionsTable(self, project_id, tables, Splash)
-        self._pjt_cables_table = PJTCablesTable(self, project_id, tables, Splash)
-        self._pjt_cable_paths_table = PJTCablePathsTable(self, project_id, tables, Splash)
-        self._pjt_cable_conductors_table = PJTCableConductorsTable(self, project_id, tables, Splash)
-        self._pjt_project_plugins_table = PJTProjectPluginsTable(self, project_id, tables, Splash)
-        self._pjt_electrical_symbols_table = PJTElectricalSymbolsTable(self, project_id, tables, Splash)
-        self._pjt_electrical_symbol_pins_table = PJTElectricalSymbolPinsTable(self, project_id, tables, Splash)
-        self._pjt_electrical_shapes_table = PJTElectricalShapesTable(self, project_id, tables, Splash)
-        self._pjt_electrical_traces_table = PJTElectricalTracesTable(self, project_id, tables, Splash)
-        self._pjt_electrical_trace_paths_table = PJTElectricalTracePathsTable(self, project_id, tables, Splash)
+        self._build_tables(project_id, tables, Splash)
 
         for table in self._ordered_project_tables():
             table.load_cache()
+
+        # the projects table stays cached for as long as the application runs; it is read again here so this project's row is
+        # as fresh as everything else that was just loaded
+        self._projects_table.refresh()
 
         # Every housing gets its slots now, before anything builds a Point or an Angle
         # (pjt_housing.py docstring, "POOLED 3D STORAGE", section 5).
         self.slot_pools3d.allocate_all()
         self.slot_pools_pegboard.allocate_all()
         self.slot_pools_schematic.allocate_all()
+
+    @_check_types.do
+    def create_tables(self, splash: "_splash_screen.Splash") -> None:
+        """
+        Create the project tables the database does not have, without loading a project.
+
+        A project load does this itself; this is for rows that are written before any project is opened.
+
+        :param splash: Splash screen that shows progress messages.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+        """
+
+        self._build_tables(None, self.connector.get_tables(), splash)
+
+    @_check_types.do
+    def _build_tables(self, project_id: int | None, tables: list[str],
+                      splash: "_splash_screen.Splash | type") -> None:
+        """
+        Make the table object of every project table, creating or updating the table in the database.
+
+        :param project_id: The project the tables are for, ``None`` when no project is being loaded.
+        :type project_id: int | None
+
+        :param tables: Names of the tables already in the database.
+        :type tables: list[str]
+
+        :param splash: Object whose ``SetText`` shows progress messages.
+        :type splash: :class:`~harness_designer.splash_screen.Splash` | type
+        """
+
+        self._pjt_bundles_table = PJTBundlesTable(self, project_id, tables, splash)
+        self._pjt_bundle_layouts_table = PJTBundleLayoutsTable(self, project_id, tables, splash)
+        self._pjt_circuits_table = PJTCircuitsTable(self, project_id, tables, splash)
+        self._pjt_points2d_table = PJTPoints2DTable(self, project_id, tables, splash)
+        self._pjt_points3d_table = PJTPoints3DTable(self, project_id, tables, splash)
+        self._pjt_housings_table = PJTHousingsTable(self, project_id, tables, splash)
+        self._pjt_splices_table = PJTSplicesTable(self, project_id, tables, splash)
+        self._pjt_transitions_table = PJTTransitionsTable(self, project_id, tables, splash)
+        self._pjt_wires_table = PJTWiresTable(self, project_id, tables, splash)
+        self._pjt_wire_layouts_table = PJTWireLayoutsTable(self, project_id, tables, splash)
+        self._pjt_wire_paths_table = PJTWirePathsTable(self, project_id, tables, splash)
+        self._pjt_bundle_paths_table = PJTBundlePathsTable(self, project_id, tables, splash)
+        self._pjt_cavities_table = PJTCavitiesTable(self, project_id, tables, splash)
+        self._pjt_terminals_table = PJTTerminalsTable(self, project_id, tables, splash)
+        self._pjt_seals_table = PJTSealsTable(self, project_id, tables, splash)
+        self._pjt_covers_table = PJTCoversTable(self, project_id, tables, splash)
+        self._pjt_boots_table = PJTBootsTable(self, project_id, tables, splash)
+        self._pjt_cpa_locks_table = PJTCPALocksTable(self, project_id, tables, splash)
+        self._pjt_tpa_locks_table = PJTTPALocksTable(self, project_id, tables, splash)
+        self._pjt_wire_markers_table = PJTWireMarkersTable(self, project_id, tables, splash)
+        self._pjt_wire_service_loops_table = PJTWireServiceLoopsTable(self, project_id, tables, splash)
+        self._pjt_notes_table = PJTNotesTable(self, project_id, tables, splash)
+        self._pjt_concentrics_table = PJTConcentricsTable(self, project_id, tables, splash)
+        self._pjt_concentric_layers_table = PJTConcentricLayersTable(self, project_id, tables, splash)
+        self._pjt_concentric_wires_table = PJTConcentricWiresTable(self, project_id, tables, splash)
+        self._pjt_transition_branches_table = PJTTransitionBranchesTable(self, project_id, tables, splash)
+        self._pjt_points_pegboard_table = PJTPointsPegboardTable(self, project_id, tables, splash)
+        self._pjt_pegboard_tables_table = PJTPegboardTablesTable(self, project_id, tables, splash)
+        self._pjt_pegboard_sections_table = PJTPegboardSectionsTable(self, project_id, tables, splash)
+        self._pjt_cables_table = PJTCablesTable(self, project_id, tables, splash)
+        self._pjt_cable_paths_table = PJTCablePathsTable(self, project_id, tables, splash)
+        self._pjt_cable_conductors_table = PJTCableConductorsTable(self, project_id, tables, splash)
+        self._pjt_bundle_cables_table = PJTBundleCablesTable(self, project_id, tables, splash)
+        self._pjt_project_plugins_table = PJTProjectPluginsTable(self, project_id, tables, splash)
+        self._pjt_electrical_symbols_table = PJTElectricalSymbolsTable(self, project_id, tables, splash)
+        self._pjt_electrical_symbol_pins_table = PJTElectricalSymbolPinsTable(self, project_id, tables, splash)
+        self._pjt_electrical_shapes_table = PJTElectricalShapesTable(self, project_id, tables, splash)
+        self._pjt_electrical_traces_table = PJTElectricalTracesTable(self, project_id, tables, splash)
+        self._pjt_electrical_trace_paths_table = PJTElectricalTracePathsTable(self, project_id, tables, splash)
 
     @_check_types.do
     def _ordered_project_tables(self) -> list[PJTTableBase]:
@@ -1877,6 +1794,7 @@ class PJTTables:
             self._pjt_cable_paths_table, self._pjt_project_plugins_table, self._pjt_electrical_symbols_table,
             self._pjt_electrical_symbol_pins_table, self._pjt_electrical_traces_table,
             self._pjt_electrical_trace_paths_table, self._pjt_electrical_shapes_table,
+            self._pjt_bundle_cables_table,
         ]
 
     @_check_types.do
@@ -1956,6 +1874,88 @@ class PJTTables:
                 self._gesture_serial += 1
 
     @_check_types.do
+    def add_change_listener(self, listener: Callable) -> None:
+        """
+        Be told of every row added to, changed in or removed from a project table.
+
+        Called as ``listener(table_name, kind, row_ids, columns)``: *kind* is ``'insert'``, ``'change'`` or ``'delete'``,
+        and *columns* is the set of columns changed, ``None`` for the other two. A held change (:meth:`hold_geometry`) is
+        reported when it is written.
+
+        :param listener: The function to call. It runs on the thread that makes the change and must be quick.
+        :type listener: Callable
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        self._change_listeners.append(listener)
+
+    @_check_types.do
+    def note_change(self, table_name: str, kind: str, row_ids: tuple, columns: frozenset | None) -> None:
+        """
+        Tell the listeners about a change; see :meth:`add_change_listener`.
+
+        :param table_name: The table.
+        :type table_name: str
+
+        :param kind: ``'insert'``, ``'change'`` or ``'delete'``.
+        :type kind: str
+
+        :param row_ids: The rows.
+        :type row_ids: tuple
+
+        :param columns: The columns changed, or ``None``.
+        :type columns: frozenset | None
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        for listener in self._change_listeners:
+            listener(table_name, kind, row_ids, columns)
+
+    @_check_types.do
+    def hold_geometry(self) -> None:
+        """
+        Keep changes of peg board positions and angles out of the caches until the drag ends.
+
+        The rope pull calls this on a drag's first step. The gesture's end (or a project load) writes what was held.
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        if self._geometry_held:
+            return
+
+        self._geometry_held = True
+
+        for table in self.tables:
+            if table is not None:
+                table.hold_writes(frozenset(('angle_pegboard', 'quat_pegboard')))
+
+        self._pjt_points_pegboard_table.hold_writes(frozenset(('x', 'y', 'z')))
+
+    @_check_types.do
+    def write_held_geometry(self) -> None:
+        """
+        Put what :meth:`hold_geometry` held into the caches.
+
+        :returns: Nothing.
+        :rtype: None
+        """
+
+        if not self._geometry_held:
+            return
+
+        self._geometry_held = False
+
+        for table in self.tables:
+            if table is not None:
+                table.write_held()
+
+    @_check_types.do
     def end_gesture(self) -> None:
         """
         Close one gesture.
@@ -1965,6 +1965,10 @@ class PJTTables:
 
         :raises RuntimeError: Called with no gesture open.
         """
+
+        if self._gesture_depth == 1:
+            # while the gesture is still open, so that it all goes out in the one write
+            self.write_held_geometry()
 
         with _table_data.BUFFER_LOCK:
             if self._gesture_depth == 0:
@@ -2426,6 +2430,18 @@ class PJTTables:
         """
 
         return self._pjt_cables_table
+
+    @property
+    @_check_types.do
+    def pjt_bundle_cables_table(self) -> PJTBundleCablesTable:
+        """
+        The cables that run through bundles, one row per cable per bundle.
+
+        :returns: The table.
+        :rtype: :class:`~harness_designer.database.project_db.pjt_bundle_cable.PJTBundleCablesTable`
+        """
+
+        return self._pjt_bundle_cables_table
 
     @property
     @_check_types.do
