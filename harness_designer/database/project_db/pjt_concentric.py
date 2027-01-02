@@ -282,7 +282,7 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
     @property
     @dump_property(severity=2)
     @_check_types.do
-    def transition_branch(self) -> "_pjt_transition_branches.PJTTransitionBranch":
+    def transition_branch(self) -> _Union["_pjt_transition_branches.PJTTransitionBranch", None]:
         """
         The transition branch this group belongs to.
 
@@ -296,7 +296,7 @@ class PJTConcentric(PJTEntryBase, NotesMixin):
 
     @property
     @_check_types.do
-    def transition_branch_id(self) -> bytes:
+    def transition_branch_id(self) -> bytes | None:
         """
         Row id of the transition branch this group belongs to.
 

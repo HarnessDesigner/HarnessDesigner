@@ -742,7 +742,7 @@ class PJTTransition(PJTEntryBase, Angle3DMixin, Position3DMixin, PositionPegboar
 
     @property
     @_check_types.do
-    def branch4(self) -> "_pjt_transition_branch.PJTTransitionBranch":
+    def branch4(self) -> _Union["_pjt_transition_branch.PJTTransitionBranch", None]:
         """
         Return the branch in slot 4.
 
@@ -758,7 +758,7 @@ class PJTTransition(PJTEntryBase, Angle3DMixin, Position3DMixin, PositionPegboar
 
     @property
     @_check_types.do
-    def branch5(self) -> "_pjt_transition_branch.PJTTransitionBranch":
+    def branch5(self) -> _Union["_pjt_transition_branch.PJTTransitionBranch", None]:
         """
         Return the branch in slot 5.
 
@@ -774,7 +774,7 @@ class PJTTransition(PJTEntryBase, Angle3DMixin, Position3DMixin, PositionPegboar
 
     @property
     @_check_types.do
-    def branch6(self) -> "_pjt_transition_branch.PJTTransitionBranch":
+    def branch6(self) -> _Union["_pjt_transition_branch.PJTTransitionBranch", None]:
         """
         Return the branch in slot 6.
 

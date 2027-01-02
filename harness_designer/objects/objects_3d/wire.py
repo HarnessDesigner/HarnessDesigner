@@ -42,7 +42,9 @@ from ...crash_dump import Attr, capturable
 if TYPE_CHECKING:
     from ...ui.editor_3d import editor_3d as _editor_3d
     from .. import ObjectBase as _ObjectBase
+    from ...database.project_db import pjt_cable as _pjt_cable
     from ...database.project_db import pjt_wire as _pjt_wire
+    from .. import cable as _cable
     from .. import wire as _wire
     from ...gl import shaders as _shaders
     from ... import ui as _ui
@@ -94,7 +96,8 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
     _floor_projection_enabled = False
 
     @_check_types.do
-    def __init__(self, parent: "_wire.Wire", db_obj: "_pjt_wire.PJTWire"):
+    def __init__(self, parent: _Union["_wire.Wire", "_cable.Cable"],
+                 db_obj: _Union["_pjt_wire.PJTWire", "_pjt_cable.PJTCable"]):
         """
         Read the wire's part and path and build its view.
 
@@ -102,10 +105,10 @@ class Wire(_base_3d.Base3D, _mixins.WireTypeMixin, _tube.TubeMixin, _handles.Way
         is only usable once the base initialiser has run.
 
         :param parent: The wire wrapper object this view belongs to.
-        :type parent: :class:`~harness_designer.objects.wire.Wire`
+        :type parent: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.cable.Cable`
 
         :param db_obj: The wire's project database row.
-        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
         """
 
         with parent.mainframe.editor3d.context:

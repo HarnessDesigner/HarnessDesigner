@@ -130,6 +130,7 @@ from .. import logger as _logger
 if TYPE_CHECKING:
     from ..database.project_db.pjt_bases import PJTTables as _PJTTables
     from .. import ui as _ui
+    from ..database.project_db import pjt_cable as _pjt_cable
     from ..database.project_db import pjt_wire as _pjt_wire
     from ..database.project_db import pjt_housing as _pjt_housing
     from ..database.project_db import pjt_transition as _pjt_transition
@@ -585,7 +586,7 @@ def _stub_boundary(ptables: "_PJTTables", wire_db_obj: "_pjt_wire.PJTWire") -> t
 @_debug.logfunc
 @_check_types.do
 def stub_boundary_for_chain(
-    ptables: "_PJTTables", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire"]
+    ptables: "_PJTTables", chain_db_obj: _Union["_pjt_bundle.PJTBundle", "_pjt_wire.PJTWire", "_pjt_cable.PJTCable"]
 ) -> tuple[int, int]:
     """
     Count the stub points at both ends of any chain.

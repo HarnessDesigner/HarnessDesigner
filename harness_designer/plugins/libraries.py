@@ -263,12 +263,12 @@ def is_installed(import_name: str) -> bool:
 
 
 @_check_types.do
-def missing(requirements: list[type[Requirement]]) -> list[type[Requirement]]:
+def missing(requirements: list[type[Requirement]] | tuple[type[Requirement], ...]) -> list[type[Requirement]]:
     """
     Return the requirements that cannot be imported right now.
 
     :param requirements: Requirement classes to check.
-    :type requirements: list[type[Requirement]]
+    :type requirements: list[type[Requirement]] | tuple[type[Requirement], ...]
 
     :returns: Those whose ``import_name`` cannot be found.
     :rtype: list[type[Requirement]]
@@ -741,7 +741,7 @@ def _unpack(wheel: str, libs: str) -> None:
 
 @_check_types.do
 def ensure(
-    requirements: list[type[Requirement]],
+    requirements: list[type[Requirement]] | tuple[type[Requirement], ...],
     base_dir: str,
     progress: Callable[[str], None] | None = None
 ) -> list[type[Requirement]]:
@@ -754,7 +754,7 @@ def ensure(
     takes seconds to minutes, so call this from a worker thread.
 
     :param requirements: Requirement classes the plugin needs.
-    :type requirements: list[type[Requirement]]
+    :type requirements: list[type[Requirement]] | tuple[type[Requirement], ...]
 
     :param base_dir: The plugin's folder, to resolve a relative ``package``
                      path.

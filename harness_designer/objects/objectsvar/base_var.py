@@ -33,6 +33,8 @@ if TYPE_CHECKING:
     from ...database import project_db as _project_db
     from ...database.global_db import bases as _glb_bases
     from ..objects_3d import cavity as _cavity3d
+    from ..objects_3d import transition as _transition_3d
+    from ..objects_pegboard import transition as _transition_pegboard
     from ...ui.editor_3d import editor_3d as _editor_3d
     from ...ui.editor_schematic import editor_schematic as _editor_schematic
     from ...ui.editor_pegboard import editor_pegboard as _editor_pegboard
@@ -118,7 +120,8 @@ class BaseVar:
 
     @_check_types.do
     def __init__(self, parent: "_ObjectBase", db_obj: _Union["_glb_bases.EntryBase", "_project_db.PJTEntryBase", None],
-                 vbo: _vbo_base.VBOHandlerBase | _text.Text | None,
+                 vbo: _Union[_vbo_base.VBOHandlerBase, _text.Text, "_transition_3d._Body",
+                             "_transition_pegboard._PegBody", None],
                  angle: _angle.Angle | None, position: _point.Point | None,
                  scale: _point.Point | None, material: _materials.GLMaterial | None):
         """
@@ -141,7 +144,9 @@ class BaseVar:
         :param vbo: Mesh (or text) handler that draws the object. None for a
                     placeholder with no geometry.
         :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase` |
-                   :class:`~harness_designer.shapes.text.Text` | None
+                   :class:`~harness_designer.shapes.text.Text` |
+                   :class:`~harness_designer.objects.objects_3d.transition._Body` |
+                   :class:`~harness_designer.objects.objects_pegboard.transition._PegBody` | None
 
         :param angle: Orientation of the object, or None.
         :type angle: :class:`~harness_designer.geometry.angle.angle.Angle` | None

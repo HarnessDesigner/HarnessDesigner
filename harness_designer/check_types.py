@@ -2052,7 +2052,8 @@ def _instrument(func):
 
     keywords = frozenset(positional[keyword_start:]) | frozenset(keyword_only)
 
-    # every closure made from one `def` shares a code object, so it shares one state: a nested function decorated inside
+    # every closure made from one `def` shares a code object,
+    # so it shares one state: a nested function decorated inside
     # a function that runs often must not register a new state on every call
     state = _BY_CODE.get(code)
     if state is None:
@@ -2181,14 +2182,16 @@ def _fold(con):
                     'SELECT 1 FROM calls WHERE func_id = ? '
                     'AND caller = ? AND file = ? AND signature = ? '
                     'AND return_type = ?',
-                    (state.db_id, caller, file, passed, returned)).fetchone()
+                    (state.db_id, caller,
+                     file, passed, returned)).fetchone()
 
                 if exists is None:
                     con.execute(
                         'INSERT INTO calls '
                         '(func_id, caller, file, line, signature, return_type) '
                         'VALUES (?, ?, ?, ?, ?, ?)',
-                        (state.db_id, caller, file, line, passed, returned))
+                        (state.db_id, caller, file,
+                         line, passed, returned))
 
                     added = True
 

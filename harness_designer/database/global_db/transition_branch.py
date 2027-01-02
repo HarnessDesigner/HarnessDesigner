@@ -287,7 +287,7 @@ class TransitionBranch(EntryBase):
 
     @property
     @_check_types.do
-    def bulb_offset(self) -> _point.Point:
+    def bulb_offset(self) -> _point.Point | None:
         """
         Return the offset of the bulb.
 

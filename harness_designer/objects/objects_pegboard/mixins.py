@@ -34,6 +34,7 @@ from ... import debug as _debug
 
 
 if TYPE_CHECKING:
+    from ...database.project_db import pjt_cable as _pjt_cable
     from ...database.project_db import pjt_wire as _pjt_wire
     from ...database.project_db import pjt_bundle as _pjt_bundle
     from ...database.project_db import pjt_point_pegboard as _pjt_point_pegboard
@@ -107,12 +108,12 @@ class WireTypeMixin(WaypointDragMixin, _wire_type_base.WireTypeMixin):
 
     @staticmethod
     @_check_types.do
-    def _waypoints(db_obj: _Union["_pjt_wire.PJTWire", "_pjt_bundle.PJTBundle"]) -> list["_pjt_point_pegboard.PJTPointPegboard"]:
+    def _waypoints(db_obj: _Union["_pjt_wire.PJTWire", "_pjt_bundle.PJTBundle", "_pjt_cable.PJTCable"]) -> list["_pjt_point_pegboard.PJTPointPegboard"]:
         """
         Return the ordered interior waypoints of a path's peg board route.
 
         :param db_obj: Project row of the wire or bundle.
-        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle`
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_bundle.PJTBundle` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
 
         :returns: The row's ``waypoints_pegboard`` list.
         :rtype: list[:class:`~harness_designer.database.project_db.pjt_point_pegboard.PJTPointPegboard`]

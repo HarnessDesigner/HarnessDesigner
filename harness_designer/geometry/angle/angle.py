@@ -824,12 +824,12 @@ class Angle(_app_mixins.CallbackMixin, _slot_pool.PoolMember, metaclass=AngleMet
 
     @property
     @_check_types.do
-    def as_euler_numpy(self) -> np.ndarray:
+    def as_euler_numpy(self) -> np.ndarray | None:
         """
         The cached Euler angle array itself, in degrees.
 
         :returns: The ``(3,)`` array, or ``None`` when there is no cache.
-        :rtype: :class:`numpy.ndarray`
+        :rtype: :class:`numpy.ndarray` | None
         """
 
         return self.__euler_angles

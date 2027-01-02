@@ -201,12 +201,12 @@ class PJTWireMarker(PJTEntryBase, Position2DMixin, Position3DMixin, PositionPegb
     _table: PJTWireMarkersTable = None
 
     @_check_types.do
-    def get_object(self) -> "_wire_marker_obj.WireMarker":
+    def get_object(self) -> _Union["_wire_marker_obj.WireMarker", None]:
         """
         Get the live scene object of this marker.
 
         :returns: The marker object, or ``None`` when none is attached.
-        :rtype: :class:`~harness_designer.objects.wire_marker.WireMarker`
+        :rtype: :class:`~harness_designer.objects.wire_marker.WireMarker` | None
         """
 
         if self._obj is not None:

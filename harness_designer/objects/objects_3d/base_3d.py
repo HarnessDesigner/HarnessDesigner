@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from ...database.global_db import model3d as _model3d
     from .. import ObjectBase as _ObjectBase
     from ... import ui as _ui
+    from . import transition as _transition_3d
     from ...ui.dialogs import part_orientation as _part_orientation
     from ...ui.dialogs.housing_editor import housing_editor as _housing_editor
     from ...ui.dialogs.transition_editor import dialog as _transition_editor
@@ -95,7 +96,7 @@ class Base3D(_objectsvar.BaseVar):
 
     @_check_types.do
     def __init__(self, parent: "_ObjectBase", db_obj: _Union["_glb_bases.EntryBase", "_project_db.PJTEntryBase", None],
-                 vbo: _vbo.VBOHandlerBase | _text.Text | None, angle: _angle.Angle | None,
+                 vbo: _Union[_vbo.VBOHandlerBase, _text.Text, "_transition_3d._Body", None], angle: _angle.Angle | None,
                  position: _point.Point | None, scale: _point.Point | None,
                  material: _materials.GLMaterial | None):
         """
@@ -116,7 +117,7 @@ class Base3D(_objectsvar.BaseVar):
 
         :param vbo: What is drawn.
         :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase`
-                   | :class:`~harness_designer.shapes.text.Text` | None
+                   | :class:`~harness_designer.shapes.text.Text` | :class:`~harness_designer.objects.objects_3d.transition._Body` | None
 
         :param angle: Orientation of the object.
         :type angle: :class:`~harness_designer.geometry.angle.Angle` | None

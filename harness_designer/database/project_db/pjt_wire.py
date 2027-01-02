@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from . import pjt_wire_layout as _pjt_wire_layout
     from . import pjt_wire_path as _pjt_wire_path
     from ...geometry import point as _point
+    from ...objects import cable_conductor as _cable_conductor_obj
     from ...objects import wire as _wire_obj
     from ... import ui as _ui
 
@@ -400,12 +401,12 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     _table: PJTWiresTable = None
 
     @_check_types.do
-    def get_object(self) -> "_wire_obj.Wire":
+    def get_object(self) -> _Union["_wire_obj.Wire", "_cable_conductor_obj.CableConductor", None]:
         """
         Get the live scene object of this wire.
 
         :returns: The wire object, or ``None`` when none is attached.
-        :rtype: :class:`~harness_designer.objects.wire.Wire`
+        :rtype: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.cable_conductor.CableConductor` | None
         """
 
         if self._obj is not None:
@@ -425,7 +426,7 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
         self._obj = None
 
     @_check_types.do
-    def set_object(self, obj: "_wire_obj.Wire") -> None:
+    def set_object(self, obj: _Union["_wire_obj.Wire", "_cable_conductor_obj.CableConductor", None]) -> None:
         """
         Attach the live scene object to this row.
 
@@ -433,7 +434,7 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
         :meth:`bind_object` are run with the new object.
 
         :param obj: The wire object, or ``None`` to detach.
-        :type obj: :class:`~harness_designer.objects.wire.Wire`
+        :type obj: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.cable_conductor.CableConductor` | None
         """
 
         if obj is not None:
@@ -1046,7 +1047,7 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
     @property
     @dump_property(severity=2)
     @_check_types.do
-    def part(self) -> _wire.Wire:
+    def part(self) -> _wire.Wire | _wire_conductor.WireConductor | None:
         """
         The catalog part of the wire.
 
@@ -1056,7 +1057,7 @@ class PJTWire(PJTEntryBase, StartStopPosition3DMixin, PartMixin, StartStopPositi
         object, when there is one, is registered with it.
 
         :returns: The part, or ``None`` when the wire has no part id.
-        :rtype: :class:`~harness_designer.database.global_db.wire.Wire` | None
+        :rtype: :class:`~harness_designer.database.global_db.wire.Wire` | :class:`~harness_designer.database.global_db.wire_conductor.WireConductor` | None
         """
 
         if self._stored_part is DefaultStoredValue:

@@ -39,7 +39,9 @@ if TYPE_CHECKING:
     from .. import splice as _splice_facade
     from ...ui.editor_pegboard import editor_pegboard as _editor_pegboard
     from .. import ObjectBase as _ObjectBase
+    from ...database.project_db import pjt_cable as _pjt_cable
     from ...database.project_db import pjt_wire as _pjt_wire
+    from .. import cable as _cable
     from .. import wire as _wire
     from ...gl import shaders as _shaders
     from ... import ui as _ui
@@ -157,7 +159,8 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         self.pegboard.Refresh()
 
     @_check_types.do
-    def __init__(self, parent: "_wire.Wire", db_obj: "_pjt_wire.PJTWire"):
+    def __init__(self, parent: _Union["_wire.Wire", "_cable.Cable"],
+                 db_obj: _Union["_pjt_wire.PJTWire", "_pjt_cable.PJTCable"]):
         """
         Build the peg board view of a wire.
 
@@ -166,10 +169,10 @@ class Wire(_base_pegboard.BasePegboard, _mixins.WireTypeMixin, _tube.TubeMixin, 
         ``db_obj``, so they are bound and the real geometry computed last.
 
         :param parent: Facade object this view belongs to.
-        :type parent: :class:`~harness_designer.objects.wire.Wire`
+        :type parent: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.cable.Cable`
 
         :param db_obj: Project database row of the wire.
-        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`
+        :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` | :class:`~harness_designer.database.project_db.pjt_cable.PJTCable`
         """
 
         with parent.mainframe.editor_pegboard.context:

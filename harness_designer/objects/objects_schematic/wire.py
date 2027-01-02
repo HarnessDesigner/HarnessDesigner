@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from ...ui.editor_schematic import editor_schematic as _editor_schematic
     from .. import ObjectBase as _ObjectBase
     from ...database.project_db import pjt_wire as _pjt_wire
+    from .. import cable_conductor as _cable_conductor
     from .. import wire as _wire
     from ...gl import shaders as _shaders
     from .. import terminal as _terminal_facade
@@ -207,7 +208,8 @@ class Wire(_base_schematic.BaseSchematic, _tube.TubeMixin):
     )
 
     @_check_types.do
-    def __init__(self, parent: "_wire.Wire", db_obj: "_pjt_wire.PJTWire"):
+    def __init__(self, parent: _Union["_wire.Wire", "_cable_conductor.ConductorRun"],
+                 db_obj: "_pjt_wire.PJTWire"):
         """
         Build the view and bind its ends and waypoints.
 
@@ -215,7 +217,7 @@ class Wire(_base_schematic.BaseSchematic, _tube.TubeMixin):
         segment's direction comes from its two points.
 
         :param parent: Facade object this view belongs to.
-        :type parent: :class:`~harness_designer.objects.wire.Wire`
+        :type parent: :class:`~harness_designer.objects.wire.Wire` | :class:`~harness_designer.objects.cable_conductor.ConductorRun`
 
         :param db_obj: Project database row of the wire.
         :type db_obj: :class:`~harness_designer.database.project_db.pjt_wire.PJTWire`

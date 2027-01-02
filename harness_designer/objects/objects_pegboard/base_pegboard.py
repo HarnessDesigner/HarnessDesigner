@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from ...drag_handlers import base as _drag_base
     from ...database.project_db import pjt_housing as _pjt_housing
     from ...database.project_db import pjt_transition as _pjt_transition
+    from . import transition as _transition_pegboard
     from ...database.project_db import pjt_bundle as _pjt_bundle
     from ...database.project_db import pjt_concentric as _pjt_concentric
     from .. import ObjectBase as _ObjectBase
@@ -143,7 +144,7 @@ class BasePegboard(_objectsvar.BaseVar):
         self,
         parent: "_ObjectBase",
         db_obj: _Union["_glb_bases.EntryBase", "_project_db.PJTEntryBase", None],
-        vbo: _vbo.VBOHandlerBase | _text.Text | None = None,
+        vbo: _Union[_vbo.VBOHandlerBase, _text.Text, "_transition_pegboard._PegBody", None] = None,
         angle: _angle.Angle | None = None,
         position: _point.Point | None = None,
         scale: _point.Point | None = None,
@@ -169,7 +170,7 @@ class BasePegboard(_objectsvar.BaseVar):
                     objects with no peg board presence. Passing None also leaves
                     position, angle, scale and material unset whatever is passed for
                     them, so a drawn type must never do that.
-        :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase` | :class:`~harness_designer.shapes.text.Text` | None
+        :type vbo: :class:`~harness_designer.gl.vbo.VBOHandlerBase` | :class:`~harness_designer.shapes.text.Text` | :class:`~harness_designer.objects.objects_pegboard.transition._PegBody` | None
 
         :param angle: Live, bindable peg board rotation (``db_obj.angle_pegboard``).
         :type angle: :class:`~harness_designer.geometry.angle.Angle` | None

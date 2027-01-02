@@ -243,12 +243,12 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
         self._table.db.pjt_circuits_table.members_changed(circuit_id)
 
     @_check_types.do
-    def get_object(self) -> "_wire_service_loop_obj.WireServiceLoop":
+    def get_object(self) -> _Union["_wire_service_loop_obj.WireServiceLoop", None]:
         """
         Get the live scene object of this loop.
 
         :returns: The loop object, or ``None`` when none is attached.
-        :rtype: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop`
+        :rtype: :class:`~harness_designer.objects.wire_service_loop.WireServiceLoop` | None
         """
 
         if self._obj is not None:
@@ -288,7 +288,7 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
     @property
     @dump_property(severity=2)
     @_check_types.do
-    def terminal(self) -> "_pjt_terminal.PJTTerminal":
+    def terminal(self) -> _Union["_pjt_terminal.PJTTerminal", None]:
         """
         The terminal at either end of the loop.
 
@@ -631,7 +631,7 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
     @property
     @dump_property(severity=2)
     @_check_types.do
-    def part(self) -> _wire.Wire:
+    def part(self) -> _wire.Wire | _wire_conductor.WireConductor | None:
         """
         The catalog part of the loop's wire.
 
@@ -641,7 +641,7 @@ class PJTWireServiceLoop(PJTEntryBase, Angle3DMixin, AnglePegboardMixin, StartSt
         object, when there is one, is registered with it.
 
         :returns: The part, or ``None`` when the loop has no part id.
-        :rtype: :class:`~harness_designer.database.global_db.wire.Wire` | None
+        :rtype: :class:`~harness_designer.database.global_db.wire.Wire` | :class:`~harness_designer.database.global_db.wire_conductor.WireConductor` | None
         """
 
         if self._stored_part is DefaultStoredValue:

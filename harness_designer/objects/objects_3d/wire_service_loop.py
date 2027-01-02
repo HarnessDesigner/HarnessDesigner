@@ -1763,7 +1763,7 @@ class WireServiceLoopStripe(_base_3d.Base3D):
 
     @_obb.setter
     @_check_types.do
-    def _obb(self, value: np.ndarray) -> None:
+    def _obb(self, value: np.ndarray | None) -> None:
         """
         Discard a written box.
 
@@ -1771,7 +1771,7 @@ class WireServiceLoopStripe(_base_3d.Base3D):
         :meth:`_compute_obb`; the loop is the source of truth.
 
         :param value: Ignored.
-        :type value: :class:`numpy.ndarray`
+        :type value: :class:`numpy.ndarray` | None
         """
 
         # Base3D.__init__ assigns this once before calling _compute_obb();

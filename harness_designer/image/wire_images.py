@@ -59,6 +59,7 @@ from .. import check_types as _check_types
 if TYPE_CHECKING:
     from ..database.global_db import color as _color
     from ..database.global_db import wire as _wire
+    from ..database.global_db import wire_conductor as _wire_conductor
     from ..database.project_db import pjt_wire as _pjt_wire
     from ..database.project_db import pjt_wire_service_loop as _pjt_wire_service_loop
 
@@ -1331,7 +1332,7 @@ def _loop_image(wire: "_wire.Wire") -> _Union[Image, None]:
 
 @_check_types.do
 def build_image(
-    row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", WireImageRow]
+    row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", "_wire_conductor.WireConductor", WireImageRow]
 ) -> _Union[Image, None]:
 
     """

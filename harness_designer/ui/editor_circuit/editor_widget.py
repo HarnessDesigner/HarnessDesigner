@@ -69,6 +69,10 @@ def _guarded(fallback: Any = None):
     *fallback* is returned (called, when it is callable) so the dock carries on
     without that one thing.
 
+    Put it ABOVE ``@_check_types.do``. The recorder keys what it knows by code
+    object, and every function this wraps shares one ``wrapper``: below the
+    recorder, all of them are judged against the hints of the first one decorated.
+
     :param fallback: What to return after a failure, or a callable that makes it.
     :type fallback: :class:`~typing.Any`
 
@@ -1178,8 +1182,8 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
             f.setBold(True)
             return f
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def data(self, index: QtCore.QModelIndex,
              role: QtCore.Qt.ItemDataRole = QtCore.Qt.ItemDataRole.DisplayRole
              ) -> str | bytes | CircuitRow | QtGui.QBrush | QtCore.Qt.AlignmentFlag | None:
@@ -1265,8 +1269,8 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
 
         return None
 
-    @_check_types.do
     @_guarded(False)
+    @_check_types.do
     def setData(self, index: QtCore.QModelIndex, value: Any,
                 role: QtCore.Qt.ItemDataRole = QtCore.Qt.ItemDataRole.EditRole) -> bool:
         """
@@ -1357,8 +1361,8 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
 
         return [self.MIME]
 
-    @_check_types.do
     @_guarded(QtCore.QMimeData)
+    @_check_types.do
     def mimeData(self, indexes: list[QtCore.QModelIndex]) -> QtCore.QMimeData:
         """
         Pack the dragged rows for a drag and drop.
@@ -1385,8 +1389,8 @@ class CircuitTableModel(QtCore.QAbstractTableModel):
 
         return m
 
-    @_check_types.do
     @_guarded(False)
+    @_check_types.do
     def dropMimeData(self, data: QtCore.QMimeData, action: QtCore.Qt.DropAction,
                      row: int, col: int, parent: QtCore.QModelIndex) -> bool:
         """
@@ -1488,8 +1492,8 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
         self._severities = severities
         self.invalidateFilter()
 
-    @_check_types.do
     @_guarded(False)
+    @_check_types.do
     def lessThan(self, left: QtCore.QModelIndex, right: QtCore.QModelIndex) -> bool:
         """
         Compare two cells for sorting.
@@ -1519,8 +1523,8 @@ class CircuitFilterProxy(QtCore.QSortFilterProxyModel):
 
         return super().lessThan(left, right)
 
-    @_check_types.do
     @_guarded(True)
+    @_check_types.do
     def filterAcceptsRow(self, src_row: int, src_parent: QtCore.QModelIndex) -> bool:
         """
         Decide whether a row passes the severity and text filters.
@@ -1604,8 +1608,8 @@ class WireDelegate(QtWidgets.QStyledItemDelegate):
 
         return [px for px in pixmaps if px is not None and not px.isNull()]
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def paint(self, painter: QtGui.QPainter, option: QtWidgets.QStyleOptionViewItem,
               index: QtCore.QModelIndex) -> None:
         """
@@ -1655,8 +1659,8 @@ class WireDelegate(QtWidgets.QStyledItemDelegate):
 
         painter.restore()
 
-    @_check_types.do
     @_guarded(lambda: QtCore.QSize(WIRE_TABLE_SIZE[0] + 12, _bitmaps.ROW_H))
+    @_check_types.do
     def sizeHint(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> QtCore.QSize:
         """
         Ask for a cell as tall as its stacked pictures.
@@ -1727,8 +1731,8 @@ class ConnectorImageDelegate(QtWidgets.QStyledItemDelegate):
 
         return imgs, name
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def paint(self, painter: QtGui.QPainter, option: QtWidgets.QStyleOptionViewItem,
               index: QtCore.QModelIndex) -> None:
         """
@@ -1783,8 +1787,8 @@ class ConnectorImageDelegate(QtWidgets.QStyledItemDelegate):
 
         painter.restore()
 
-    @_check_types.do
     @_guarded(lambda: QtCore.QSize(80, _bitmaps.ROW_H))
+    @_check_types.do
     def sizeHint(self, option: QtWidgets.QStyleOptionViewItem, index: QtCore.QModelIndex) -> QtCore.QSize:
         """
         Ask for a cell wide enough for all of its pictures, at least 80 px.
@@ -1811,8 +1815,8 @@ class NumericDelegate(QtWidgets.QStyledItemDelegate):
     Formats the text of the numeric columns.
     """
 
-    @_check_types.do
     @_guarded("")
+    @_check_types.do
     def displayText(self, value: str, locale: QtCore.QLocale) -> str:
         """
         Format a cell value for display.
@@ -2215,8 +2219,8 @@ class CircuitTableView(QtWidgets.QTableView):
         self.setColumnWidth(COL_TO_CONNS, 160)
         self.setColumnWidth(COL_WIRE_COLOR, WIRE_TABLE_SIZE[0] + 12)
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def contextMenuEvent(self, event: QtGui.QContextMenuEvent) -> None:
         """
         Right-click a circuit for its menu: Delete Circuit.
@@ -2263,8 +2267,8 @@ class CircuitTableView(QtWidgets.QTableView):
 
         return menu.exec(global_pos)
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def selectionChanged(self, selected: QtCore.QItemSelection,
                          deselected: QtCore.QItemSelection) -> None:
         """
@@ -2407,8 +2411,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         self._proxy.rowsRemoved.connect(self._update_count)
 
     # ── Public ────────────────────────────────────────────────────────
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def load_project(self, project_db: _Union["_project_db.PJTTables", None]) -> None:
         """
         Point the dock at a project, or at none when it closes.
@@ -2425,8 +2429,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         if project_db is None or self.isVisible():
             self.refresh()
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def showEvent(self, event: QtGui.QShowEvent) -> None:
         """
         Rebuild the rows whenever the dock is shown.
@@ -2442,8 +2446,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         if self._project_db is not None:
             self.refresh()
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def refresh(self) -> None:
         """
         Rebuild the rows from the project on a new worker thread.
@@ -2477,8 +2481,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         self._thread.finished.connect(self._on_thread_finished)
         self._thread.start()
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def deselect_circuit(self, circuit_db_id: bytes) -> None:
         """
         Clear the table's selection if the selected row is this circuit's.
@@ -2503,8 +2507,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
 
         self._view.clearSelection()
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def highlight_circuit(self, circuit_db_id: bytes) -> None:
         """
         Select a circuit's row in the table and scroll to it.
@@ -2599,8 +2603,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         tb.addWidget(self._count_label)
         return tb
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def _on_sev_changed(self, _: _check_choice_ctrl.CheckChoiceItem) -> None:
         """
         Show the rows of the severities ticked in the toolbar.
@@ -2612,8 +2616,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         self._proxy.set_severities(
             {item.get_user_data() for item in self._sev_choice.get_checked_items()})
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def _on_thread_finished(self) -> None:
         """
         Let go of the finished build's thread and worker.
@@ -2634,8 +2638,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
             self._refresh_pending = False
             self.refresh()
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def _on_loaded(self, rows: list[CircuitRow]) -> None:
         """
         Put the rows a worker built into the table.
@@ -2712,8 +2716,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
 
         return button == QtWidgets.QMessageBox.StandardButton.Yes
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def _on_delete_requested(self, circuit_db_id: bytes) -> None:
         """
         Delete the circuit whose Delete Circuit was chosen, after asking.
@@ -2748,8 +2752,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         self._detail.show_row(None)
         self.refresh()
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def _on_row_selected(self, row: CircuitRow | None) -> None:
         """
         Show the selected row and keep the circuit's selection in step with it.
@@ -2794,8 +2798,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
 
             self._mainframe.set_selected(obj)
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def _on_cell_edited(self, circuit_db_id: bytes, col: int, value: Any) -> None:
         """
         Write an edited net name or notes value to the circuit.
@@ -2823,8 +2827,8 @@ class EditorCircuitPanel(QtWidgets.QWidget):
         elif col == COL_NOTES:
             c.notes = str(value)
 
-    @_check_types.do
     @_guarded(None)
+    @_check_types.do
     def _update_count(self) -> None:
         """
         Show how many circuits are listed and how many have errors.

@@ -6,7 +6,7 @@ The owning housing column of a project row.
 Defines :class:`HousingMixin`.
 """
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Union as _Union
 
 from .base import BaseMixin
 from .... import check_types as _check_types
@@ -23,7 +23,7 @@ class HousingMixin(BaseMixin):
 
     @property
     @_check_types.do
-    def housing(self) -> "_pjt_housing.PJTHousing":
+    def housing(self) -> _Union["_pjt_housing.PJTHousing", None]:
         """
         The housing this object belongs to.
 
@@ -37,7 +37,7 @@ class HousingMixin(BaseMixin):
 
     @property
     @_check_types.do
-    def housing_id(self) -> bytes:
+    def housing_id(self) -> bytes | None:
         """
         Row id of the housing this object belongs to.
 

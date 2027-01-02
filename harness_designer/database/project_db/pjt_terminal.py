@@ -8,7 +8,7 @@ holds its positions in all three views, the points wires and seals attach to,
 and its electrical settings.
 """
 
-from typing import Any, TYPE_CHECKING, Iterable as _Iterable
+from typing import Any, TYPE_CHECKING, Iterable as _Iterable, Union as _Union
 
 import weakref
 from PySide6 import QtWidgets
@@ -368,7 +368,7 @@ class PJTTerminal(PJTEntryBase, Angle3DMixin, Angle2DMixin, AnglePegboardMixin,
             cavity._populate('terminal_id')  # see PJTTerminalsTable.insert
 
     @_check_types.do
-    def get_object(self) -> "_terminal_obj.Terminal":
+    def get_object(self) -> _Union["_terminal_obj.Terminal", None]:
         """
         Return the live scene object of this terminal.
 

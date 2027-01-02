@@ -28,7 +28,6 @@ if TYPE_CHECKING:
     from .canvas_3d import camera as _camera3d
     from .canvas_schematic import camera as _camera2d
     from .canvas_base import canvas_base as _canvas_base
-    from .canvas_base import canvas_window_base as _canvas_window_base
     from .. import objects as _objects
     from ..bounds import array_pool as _array_pool
     from ...objects.objectsvar import base_var as _base_var
@@ -241,7 +240,7 @@ def _render_id_of(wrapped: "_base_var.BaseVar") -> int:
 @_debug.logfunc
 @_check_types.do
 def find_object(mouse_pos: "_point.Point", camera: _Union["_camera3d.Camera", "_camera2d.Camera"],
-                canvas: "_canvas_window_base.CanvasWindowBase", current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union["_objects.ObjectBase", None]:
+                canvas: "_canvas_base.CanvasBase", current_selection: _Union["_objects.ObjectBase", None] = None) -> _Union["_objects.ObjectBase", None]:
     """
     Find the object under the mouse among everything registered with a canvas.
 
@@ -267,7 +266,7 @@ def find_object(mouse_pos: "_point.Point", camera: _Union["_camera3d.Camera", "_
     :param canvas: The canvas being picked against. Only
                    ``canvas.bounds_manager.aabb`` and ``canvas.bounds_manager.obb``
                    are used, so anything exposing that pair works.
-    :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_window_base.CanvasWindowBase`
+    :type canvas: :class:`~harness_designer.gl.canvas_base.canvas_base.CanvasBase`
 
     :param current_selection: Currently selected object. If it is the best ranked
                               hit the next one is returned, so repeated clicks

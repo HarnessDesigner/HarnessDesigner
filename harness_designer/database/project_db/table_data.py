@@ -44,7 +44,7 @@ class RowDeletedError(Exception):
     """
 
     @_check_types.do
-    def __init__(self, table_name: str, row_id: bytes):
+    def __init__(self, table_name: str, row_id: int | bytes):
         """
         Build the error and its message.
 
@@ -52,7 +52,7 @@ class RowDeletedError(Exception):
         :type table_name: str
 
         :param row_id: The id of the deleted row.
-        :type row_id: bytes
+        :type row_id: int | bytes
         """
 
         super().__init__(f'row {row_id!r} in {table_name} has been deleted')
@@ -393,14 +393,14 @@ class TableData:
         self._indexes[column] = index
 
     @_check_types.do
-    def _store(self, row_id: bytes, row: _Row) -> None:
+    def _store(self, row_id: int | bytes, row: _Row) -> None:
         """
         Put a new row in the cache and in every index.
 
         This is the one way a row enters ``_rows``.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :param row: The row, every column.
         :type row: dict[str, int | float | str | bytes | None]
@@ -416,14 +416,14 @@ class TableData:
                 index.setdefault(row[column], set()).add(row_id)
 
     @_check_types.do
-    def _remove(self, row_id: bytes) -> None:
+    def _remove(self, row_id: int | bytes) -> None:
         """
         Take a row out of the cache and out of every index.
 
         This is the one way a row leaves ``_rows``.
 
         :param row_id: The row id. A row that is not cached is ignored.
-        :type row_id: bytes
+        :type row_id: int | bytes
         """
 
         with self._lock:
@@ -443,7 +443,7 @@ class TableData:
                         del index[row[column]]
 
     @_check_types.do
-    def _revalue(self, row_id: bytes, row: _Row, values: dict[str, _CellValue]) -> None:
+    def _revalue(self, row_id: int | bytes, row: _Row, values: dict[str, _CellValue]) -> None:
         """
         Give a cached row new values and update the indexes.
 
@@ -451,7 +451,7 @@ class TableData:
         changed columns. This is the one way a cached row changes.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :param row: The cached row.
         :type row: dict[str, int | float | str | bytes | None]
@@ -485,12 +485,12 @@ class TableData:
             row.update(values)
 
     @_check_types.do
-    def row(self, row_id: bytes) -> tuple[_CellValue, ...] | None:
+    def row(self, row_id: int | bytes) -> tuple[_CellValue, ...] | None:
         """
         Return one row as a tuple in column order.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :returns: The row's values in column order, or ``None`` when not cached.
         :rtype: tuple | None
@@ -607,12 +607,12 @@ class TableData:
         return bool(self._writes or self._deletes)
 
     @_check_types.do
-    def contains(self, row_id: bytes) -> bool:
+    def contains(self, row_id: int | bytes) -> bool:
         """
         Return whether a row is in the cache.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :returns: ``True`` when the row is cached.
         :rtype: bool
@@ -691,14 +691,14 @@ class TableData:
     @_main_call.on_main
     @_scene_gate.changes_scene
     @_check_types.do
-    def change(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
+    def change(self, row_id: int | bytes, **values: dict[str, _CellValue]) -> None:
         """
         Change columns of a row in the read cache and record them in the write cache.
 
         The read cache is changed and its lock let go of before the write cache is touched.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :param values: Column names and their new values.
         :type values: int | float | str | bytes | None
@@ -858,7 +858,7 @@ class TableData:
     @_main_call.on_main
     @_scene_gate.changes_scene
     @_check_types.do
-    def delete(self, row_id: bytes) -> None:
+    def delete(self, row_id: int | bytes) -> None:
         """
         Remove a row from the read cache and queue its deletion.
 
@@ -866,7 +866,7 @@ class TableData:
         nothing reaches the database. Any other row has its id put in the delete cache.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :raises RowDeletedError: The row is not in the cache.
         """
@@ -1047,14 +1047,14 @@ class TableData:
     @_main_call.on_main
     @_scene_gate.changes_scene
     @_check_types.do
-    def mirror_update(self, row_id: bytes, **values: dict[str, _CellValue]) -> None:
+    def mirror_update(self, row_id: int | bytes, **values: dict[str, _CellValue]) -> None:
         """
         Apply a change that was just written to the database.
 
         No pending write is recorded.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :param values: Column names and their new values.
         :type values: int | float | str | bytes | None
@@ -1077,14 +1077,14 @@ class TableData:
     @_main_call.on_main
     @_scene_gate.changes_scene
     @_check_types.do
-    def mirror_delete(self, row_id: bytes) -> None:
+    def mirror_delete(self, row_id: int | bytes) -> None:
         """
         Remove a row that was just deleted from the database.
 
         No pending write is recorded.
 
         :param row_id: The row id.
-        :type row_id: bytes
+        :type row_id: int | bytes
 
         :raises RowDeletedError: The row is not in the cache.
         """

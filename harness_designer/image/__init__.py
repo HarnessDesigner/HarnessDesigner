@@ -23,6 +23,7 @@ from .. import check_types as _check_types
 
 if TYPE_CHECKING:
     from ..database.global_db import wire as _wire
+    from ..database.global_db import wire_conductor as _wire_conductor
     from ..database.project_db import pjt_wire as _pjt_wire
     from ..database.project_db import pjt_wire_service_loop as _pjt_wire_service_loop
     from . import wire_images as _wire_images
@@ -420,7 +421,7 @@ class ImageLoader:
     @_check_types.do
     def __build_wire(
         self,
-        row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", "_wire_images.WireImageRow"]
+        row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", "_wire_conductor.WireConductor", "_wire_images.WireImageRow"]
     ) -> _Union[Image, None]:
         """
         Get the picture of a wire (``images.build_wire(row)``).
@@ -438,6 +439,7 @@ class ImageLoader:
         :type row: :class:`~harness_designer.database.global_db.wire.Wire` |
                    :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` |
                    :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoop` |
+                   :class:`~harness_designer.database.global_db.wire_conductor.WireConductor` |
                    :class:`~harness_designer.image.wire_images.WireImageRow`
 
         :returns: The image, or ``None`` when the row cannot be drawn.
@@ -639,7 +641,7 @@ if TYPE_CHECKING:
 
         @staticmethod
         def build_wire(
-            row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", "_wire_images.WireImageRow"]  # NOQA
+            row: _Union["_wire.Wire", "_pjt_wire.PJTWire", "_pjt_wire_service_loop.PJTWireServiceLoop", "_wire_conductor.WireConductor", "_wire_images.WireImageRow"]  # NOQA
         ) -> _Union[Image, None]:
             """
             Type checking stub of the wire picture builder.
@@ -651,6 +653,7 @@ if TYPE_CHECKING:
             :type row: :class:`~harness_designer.database.global_db.wire.Wire` |
                        :class:`~harness_designer.database.project_db.pjt_wire.PJTWire` |
                        :class:`~harness_designer.database.project_db.pjt_wire_service_loop.PJTWireServiceLoop` |
+                       :class:`~harness_designer.database.global_db.wire_conductor.WireConductor` |
                        :class:`~harness_designer.image.wire_images.WireImageRow`
 
             :returns: The image, or ``None`` when the row cannot be drawn.
