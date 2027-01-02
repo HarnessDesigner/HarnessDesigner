@@ -765,8 +765,8 @@ A helper or check script that imports `harness_designer` appends its output, tra
 The user wants to be able to apply wire markers to bundles, not only to wires. This is a code change in the app.
 Not started, not designed.
 
-### App version numbers (user, 2026-12-31: the alpha is 0.1.0a)
-`0.MINOR.MICRO`, with `a` on the end for an alpha; MICRO is raised for small bug fixes. The number is written by hand in
+### App version numbers (user, 2026-12-31; 0.1.1a since 2027-01-01)
+`0.MINOR.MICRO`, with `a` on the end for an alpha; MICRO is raised for small bug fixes. `__version__.py` holds it twice (`string`, and `MAJOR` / `MINOR` / `MICRO` / `TYPE`): change both. The number is written by hand in
 `harness_designer/__version__.py`, `pyproject.toml`, `builder/version_info.txt`, `installer_scripts/windows/harness_designer.iss`
 (only the default used when compiling by hand), `installer_scripts/linux/install.sh`, and `installer_scripts/macos/build_pkg.sh`
 and `distribution.xml`: change them together. The database repo needs a release with the same MAJOR.MINOR, tagged `vX.Y.Z` with no letter.

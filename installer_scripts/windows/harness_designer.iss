@@ -18,7 +18,7 @@
 ; builder/installer.py passes /DAppVersion=<version>. The guard keeps this
 ; default, used when compiling by hand, from replacing that value.
 #ifndef AppVersion
-  #define AppVersion "0.1.0a"
+  #define AppVersion "0.1.1a"
 #endif
 #define AppPublisher "Kevin G. Schlosser"
 #define AppURL       "https://github.com/HarnessDesigner/HarnessDesigner"

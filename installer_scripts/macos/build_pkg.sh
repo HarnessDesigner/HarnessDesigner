@@ -16,7 +16,7 @@
 #
 # Usage:
 #   chmod +x build_pkg.sh
-#   ./build_pkg.sh [--version 0.1.0a] [--sign]
+#   ./build_pkg.sh [--version 0.1.1a] [--sign]
 
 set -euo pipefail
 
@@ -24,7 +24,7 @@ set -euo pipefail
 
 APP_NAME="HarnessDesigner"
 APP_DISPLAY_NAME="Harness Designer"
-APP_VERSION="0.1.0a"
+APP_VERSION="0.1.1a"
 BUNDLE_ID="com.kevinschlosser.harnessdesigner"
 SIGN=""   # set to non-empty (e.g. 1) only when --sign is passed
 

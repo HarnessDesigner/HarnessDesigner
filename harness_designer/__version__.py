@@ -4,7 +4,7 @@
 
 MAJOR = 0
 MINOR = 1
-MICRO = 0
+MICRO = 1
 TYPE = 'a'
 
-string = '0.1.0a'
+string = '0.1.1a'

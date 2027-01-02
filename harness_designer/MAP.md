@@ -6,7 +6,7 @@ Package init. A bare `import harness_designer` triggers `config.py`'s `Config.op
 
 #### __version__.py
 
-Version string only, no logic.
+The version, written by hand twice: `MAJOR` / `MINOR` / `MICRO` / `TYPE` and `string`. No logic.
 
 #### app.py
 
