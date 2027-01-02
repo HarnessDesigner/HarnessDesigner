@@ -110,6 +110,38 @@ def catalog_changes(con: sqlite3.Connection) -> list[tuple[str, list[str], tuple
     return found
 
 
+def named_by_project(con: sqlite3.Connection, ids: set[bytes]) -> set[bytes]:
+    """The ids the project reaches through catalog rows, whether or not those rows changed since the download.
+
+    A part whose own row is as downloaded still names its model, and the model row may be the one that changed.
+    """
+    catalog = {}
+    for table in tables(con):
+        names = columns(con, 'main', table)
+        if not table.startswith('pjt_') and table not in LOCAL_TABLES and names[0] == 'id':
+            catalog[table] = names
+
+    wanted = set(ids)
+    unread = set(ids)
+    while unread:
+        batch = list(unread)[:500]
+        unread.difference_update(batch)
+        marks = ', '.join('?' * len(batch))
+        for table, names in catalog.items():
+            where = f'"id" IN ({marks})'
+            values = batch
+            if table == 'cavities':
+                where += f' OR "housing_id" IN ({marks})'
+                values = batch + batch
+
+            for row in con.execute(f'SELECT {quoted(names)} FROM main.{table} WHERE {where}', values):
+                found = ids_in(row) - wanted
+                wanted |= found
+                unread |= found
+
+    return wanted
+
+
 def used_by_project(changes: list, wanted: set[bytes]) -> tuple[list, list]:
     """Split the changes into those the project points at, directly or through another one, and the rest."""
     kept = []
@@ -176,7 +208,7 @@ def main() -> None:
         for row in rows:
             wanted |= ids_in(row)
 
-    kept, rest = used_by_project(catalog_changes(con), wanted)
+    kept, rest = used_by_project(catalog_changes(con), named_by_project(con, wanted))
     added = {}
     updates = []
     for table, names, row, then in kept:

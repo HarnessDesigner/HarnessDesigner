@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Union as _Union
 import os
 import sys
 import json
+import time
 import threading
 
 from . import pool as _pool
@@ -58,11 +59,10 @@ class DownloadManager:
         """
 
         self.mainframe = mainframe
-        self._progress_lock = threading.Lock()
 
-        # model id -> (part number, step), one entry for each conversion
-        # that is running
-        self._model_progress: dict[int, tuple[str, int]] = {}
+        # ``False`` while a failed conversion is only to be logged, not shown
+        self.show_model_errors = True
+
         self._images: _pool.WorkerPool | None = None
         self._models: _pool.WorkerPool | None = None
 
@@ -280,12 +280,35 @@ class DownloadManager:
         # models are done in the order they were asked for
         self._models.add(_pool.Job(model_db, resource_db, 0, data))
 
+    def wait_for_models(self) -> bool:
+        """
+        Wait until no model is queued or being converted.
+
+        Must not be called on the main thread: the conversions report there.
+
+        :returns: ``False`` if the pools were told to stop.
+        :rtype: bool
+        """
+
+        while self._models.pending:
+            if self._models.stopping:
+                return False
+
+            time.sleep(0.05)
+
+        # what the last conversion reported has to be handled before its row is used
+        done = threading.Event()
+        self._app.CallAfter(done.set)
+        done.wait()
+
+        return True
+
     def model_step(self, job: _pool.Job, step: int) -> None:
         """
         Report that a conversion reached a step; called on a pool thread.
 
-        With several conversions running, the bar shows whichever reported last,
-        and goes away with the last one.
+        Each conversion has a progress bar of its own. Calls made from one
+        thread reach the main thread in the order they were made.
 
         :param job: The conversion.
         :type job: :class:`~harness_designer.resource_downloader.pool.Job`
@@ -294,33 +317,14 @@ class DownloadManager:
         :type step: int
         """
 
-        job_id = job.data['id']
-        bar_part = str(job.data['part_number'])
-        bar_step = step
-
-        # the calls are made while the lock is held so that they reach the
-        # main thread in the order the steps happened
-        with self._progress_lock:
-            start = not self._model_progress
-
-            if step == _MODEL_LAST_STEP:
-                self._model_progress.pop(job_id, None)
-
-                # the bar belongs to the conversions that are still running
-                for bar_part, bar_step in self._model_progress.values():
-                    break
-            else:
-                self._model_progress[job_id] = (bar_part, step)
-
-            self._app.CallAfter(
-                self._show_model_step, start, bar_step, bar_part,
-                step, job.key, job.resource)
+        self._app.CallAfter(
+            self._show_model_step, job.data['id'], str(job.data['part_number']),
+            step, job.key, job.resource)
 
     def _show_model_step(
         self,
-        start: bool,
-        bar_step: int,
-        bar_part: str,
+        model_id: int | bytes,
+        part_number: str,
         step: int,
         model_db: "_model3d.Model3D",
         resource_db: "_resource_state.ResourceState"
@@ -332,29 +336,29 @@ class DownloadManager:
         On the last step the resource state row is deleted and the model row is
         told the download is complete.
 
-        :param start: Whether the progress bar has to be started first.
-        :type start: bool
+        :param model_id: Id of the model, which its progress bar is kept under.
+        :type model_id: int | bytes
 
-        :param bar_step: Step the progress bar shows.
-        :type bar_step: int
+        :param part_number: Part number of the model.
+        :type part_number: str
 
-        :param bar_part: Part number the progress bar shows.
-        :type bar_part: str
-
-        :param step: Step the reporting conversion reached.
+        :param step: Step the conversion reached.
         :type step: int
 
-        :param model_db: Row of the reporting conversion's model.
+        :param model_db: Row of the model.
         :type model_db: :class:`~harness_designer.database.global_db.model3d.Model3D`
 
         :param resource_db: Resource state row of that download.
         :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
         """
 
-        if start:
-            self.mainframe.start_progress('', _MODEL_LAST_STEP)
+        # the first step starts the bar, also when a conversion is tried again
+        if step == 1:
+            self.mainframe.start_progress(
+                f'Downloading model {part_number}...', _MODEL_LAST_STEP, model_id)
 
-        self.mainframe.set_progress(bar_step, bar_part)
+        # the last step fills the bar, which removes it
+        self.mainframe.set_progress(step, None, model_id)
         resource_db.update_progress(step)
 
         if step == _MODEL_LAST_STEP:
@@ -377,24 +381,23 @@ class DownloadManager:
         :type title: str
         """
 
-        with self._progress_lock:
-            self._model_progress.pop(job.data['id'], None)
-            last = not self._model_progress
-
-            self._app.CallAfter(
-                self._show_model_error, job.resource, message.copy(),
-                title, last)
+        self._app.CallAfter(
+            self._show_model_error, job.data['id'], job.resource,
+            message.copy(), title)
 
     def _show_model_error(
         self,
+        model_id: int | bytes,
         resource_db: "_resource_state.ResourceState",
         message: dict[str, Any],
-        title: str,
-        last: bool
+        title: str
     ) -> None:
 
         """
         Record a failed conversion and show it; runs on the main thread.
+
+        :param model_id: Id of the model, whose progress bar is removed.
+        :type model_id: int | bytes
 
         :param resource_db: Resource state row of the download.
         :type resource_db: :class:`~harness_designer.database.global_db.resource_state.ResourceState`
@@ -404,18 +407,17 @@ class DownloadManager:
 
         :param title: Title of the error dialog.
         :type title: str
-
-        :param last: Whether no conversion is left running, so the progress bar
-                     is ended.
-        :type last: bool
         """
 
         from ..ui.dialogs import error as _error
 
-        if last:
-            self.mainframe.end_progress_bar()
+        self.mainframe.end_progress_bar(model_id)
 
         resource_db.set_error(**message)
+
+        if not self.show_model_errors:
+            self.mainframe.logger.error(f'{title}: {json.dumps(message, default=str)}')
+            return
 
         dlg = _error.ErrorDialog(
             self.mainframe, json.dumps(message, indent=4, default=str), title)

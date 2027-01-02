@@ -33,7 +33,7 @@
 
     <pkg-ref
         id="com.kevinschlosser.harnessdesigner"
-        version="0.1.1a"
+        version="0.1.2a"
         onConclusion="none"
     >HarnessDesigner-component.pkg</pkg-ref>
 

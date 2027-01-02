@@ -16,7 +16,7 @@ backend-path = ["."]
 
 [project]
 name = "harness_designer"
-version = "0.1.1a"
+version = "0.1.2a"
 description = "Wiring harness design software."
 readme = "README.md"
 requires-python = ">=3.11"

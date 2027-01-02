@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from .dialogs import ray_tracing_dialog as _ray_tracing_dialog
     from .dialogs import pegboard_print_dialog as _pegboard_print_dialog
     from ..database import global_db as _global_db
+    from ..database.global_db import model3d as _model3d
     from ..database import project_db as _project_db
     from ..objects import project as _project
     from .. import objects as _objects
@@ -373,14 +374,15 @@ class MainFrame(QtWidgets.QMainWindow):
 
         self._coordinate_thread.start()
 
-        self.progress_bar = QtWidgets.QProgressBar()
-        self.progress_bar.setRange(0, 100)  # Set your known max here
-        self.progress_bar.setValue(0)
-        self.progress_bar.setMaximumWidth(300)
-        self.progress_bar.setTextVisible(True)  # Shows "X%" label inside bar
-        self.progress_bar.hide()
+        # one place in the status bar for a progress bar per thing in progress: the one last updated is shown
+        self._progress_stack = QtWidgets.QStackedWidget()
+        self._progress_stack.setMaximumWidth(300)
+        self._progress_stack.hide()
 
-        status_bar.addPermanentWidget(self.progress_bar)
+        # key -> (bar, status message), the one last updated at the end
+        self._progress_bars: dict = {}
+
+        status_bar.addPermanentWidget(self._progress_stack)
         status_bar.showMessage("Ready")
 
         splash.SetText('Creating bounds manager...')
@@ -707,61 +709,106 @@ class MainFrame(QtWidgets.QMainWindow):
     # ------------------------------------------------------------------
 
     @_check_types.do
-    def end_progress_bar(self) -> None:
+    def end_progress_bar(self, key: object = None) -> None:
         """
-        Hide the status bar progress bar.
+        Remove a progress bar and show the one updated before it, if there is one.
+
+        :param key: What the bar was started for; ``None`` is the project load.
+        :type key: object
         """
 
-        self.progress_bar.hide()
+        entry = self._progress_bars.pop(key, None)
+        if entry is None:
+            return
+
+        self._progress_stack.removeWidget(entry[0])
+        entry[0].deleteLater()
+
+        self._show_last_progress()
 
     @_check_types.do
-    def set_progress(self, value: int, label: str | None = None) -> None:
+    def set_progress(self, value: int, label: str | None = None, key: object = None) -> None:
         """
-        Move the status bar progress bar and repaint.
+        Move a progress bar and show it in place of any other.
 
-        Reaching the maximum hides the bar and shows "Ready". The event queue is
-        processed so the bar repaints and Windows does not flag the window "Not
-        Responding" during a long synchronous loop.
+        Reaching the maximum removes the bar. The event queue is not processed
+        here: this is called from events, and processing it would run the next
+        such call inside this one, until the stack runs out.
 
         :param value: New progress value.
         :type value: int
 
-        :param label: Status bar message to show, or ``None`` to leave it.
+        :param label: Status bar message of this bar, or ``None`` to leave it.
         :type label: str or None
+
+        :param key: What the bar was started for; ``None`` is the project load.
+        :type key: object
         """
 
-        if label is not None:
-            self.status_bar.showMessage(label)
+        entry = self._progress_bars.pop(key, None)
+        if entry is None:
+            # never started, or finished already
+            return
 
-        self.progress_bar.setValue(value)
+        bar = entry[0]
+        bar.setValue(value)
+        self._progress_bars[key] = (bar, entry[1] if label is None else label)
 
-        if value == self.progress_bar.maximum():
-            self.status_bar.showMessage("Ready")
-            self.progress_bar.hide()
-
-        # Pumps the event queue so the bar/label actually repaint and
-        # Windows doesn't flag the window "Not Responding" during a long
-        # synchronous loop (e.g. Project.__init__'s object-loading loop) --
-        # same pattern the shutdown sequence already uses (see MainFrame's
-        # close handler).
-        QtWidgets.QApplication.processEvents()
+        if value >= bar.maximum():
+            self.end_progress_bar(key)
+        else:
+            self._show_last_progress()
 
     @_check_types.do
-    def start_progress(self, label: str, max_value: int) -> None:
+    def start_progress(self, label: str, max_value: int, key: object = None) -> None:
         """
-        Show the status bar progress bar, starting at zero.
+        Show a progress bar, starting at zero.
+
+        Everything in progress has a bar of its own, with its own maximum; the
+        one last updated is the one shown.
 
         :param label: Status bar message to show.
         :type label: str
 
         :param max_value: Value at which the bar is full.
         :type max_value: int
+
+        :param key: What the bar is for; ``None`` is the project load.
+        :type key: object
         """
 
-        self.progress_bar.setRange(0, max_value)
-        self.progress_bar.setValue(0)
-        self.status_bar.showMessage(label)
-        self.progress_bar.show()
+        entry = self._progress_bars.pop(key, None)
+
+        if entry is None:
+            bar = QtWidgets.QProgressBar()
+            bar.setTextVisible(True)  # Shows "X%" label inside bar
+            self._progress_stack.addWidget(bar)
+        else:
+            bar = entry[0]
+
+        bar.setRange(0, max_value)
+        bar.setValue(0)
+        self._progress_bars[key] = (bar, label)
+
+        self._show_last_progress()
+
+    @_check_types.do
+    def _show_last_progress(self) -> None:
+        """
+        Show the progress bar that was updated last, or "Ready" when none is left.
+        """
+
+        if self._progress_bars:
+            bar, label = next(reversed(self._progress_bars.values()))
+            self._progress_stack.setCurrentWidget(bar)
+            self._progress_stack.show()
+            self.status_bar.showMessage(label)
+        else:
+            self._progress_stack.hide()
+            self.status_bar.showMessage('Ready')
+
+        # painted at once, without processing the event queue
+        self.status_bar.repaint()
 
     @_check_types.do
     def _center_on_screen(self) -> None:
@@ -4566,6 +4613,57 @@ class MainFrame(QtWidgets.QMainWindow):
 
         # the list of projects was read before the example was in it
         self.project_db.projects_table.refresh()
+
+        # done now, behind the splash, so that opening the example downloads nothing while it loads
+        try:
+            self._download_example_models(splash, example_project.models(self.db_connector.db_name))
+        except Exception as err:  # NOQA
+            self.logger.traceback(err, 'the models of the example project could not be downloaded')
+
+    @_check_types.do
+    def _download_example_models(self, splash: "_splash_screen.Splash",
+                                 models: list[tuple[bytes, str, str]]) -> None:
+        """
+        Download and convert the models of the example project, one at a time.
+
+        A model that cannot be had is logged and the next one is done: it is
+        asked for again when the project is opened.
+
+        :param splash: Startup splash used to report progress.
+        :type splash: :class:`~harness_designer.splash_screen.Splash`
+
+        :param models: ``(model id, manufacturer, part number)`` of each model.
+        :type models: list[tuple[bytes, str, str]]
+        """
+
+        downloads = self.download_manager
+
+        # the splash stays on top of other windows: an error dialog would open hidden behind it
+        downloads.show_model_errors = False
+
+        try:
+            for number, (model_id, mfg, part_number) in enumerate(models, 1):
+                splash.SetText(f'Downloading example model {number} of {len(models)}...')
+
+                # the example script wrote this row on a connection of its own
+                self.global_db.models3d_table.reload_row(model_id)
+                self.global_db.models3d_table[model_id].load(mfg, part_number, self._example_model_ready)
+
+                if not downloads.wait_for_models():
+                    break
+        finally:
+            downloads.show_model_errors = True
+
+    @_check_types.do
+    def _example_model_ready(self, model: "_model3d.Model3D") -> None:
+        """
+        Take a model that :meth:`_download_example_models` asked for.
+
+        Nothing is built from it here: the project does that when it is loaded.
+
+        :param model: The model whose geometry file is there.
+        :type model: :class:`~harness_designer.database.global_db.model3d.Model3D`
+        """
 
     @_check_types.do
     def open_database(self, splash: "_splash_screen.Splash") -> None:
